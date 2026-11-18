@@ -26,15 +26,19 @@ S7. Agregar .pre-commit_config.yaml y LICENSE (Apache 2.0) al repositorio de Eri
 
 | ID | Spec | Route | Status | Commit |
 |---|---|---|---|---|
-| T1 | S1 | inline | pending | — |
-| T2 | S2 | inline | pending | — |
-| T3 | S3 | inline | pending | — |
-| T4 | S4 | inline | pending | — |
-| T5 | S5 | inline | pending | — |
-| T6 | S6 | inline | pending | — |
-| T7 | S7 | inline | pending | — |
-| T8 | S1-S7 | inline | pending | — |
+| T1 | S1 | inline | completed | d14ab30 |
+| T2 | S2 | inline | completed | d14ab30 |
+| T3 | S3 | inline | completed | d14ab30 |
+| T4 | S4 | inline | completed | d14ab30 |
+| T5 | S5 | inline | completed | d14ab30 |
+| T6 | S6 | inline | completed | d14ab30 |
+| T7 | S7 | inline | completed | d14ab30 |
+| T8 | S1-S7 | inline | completed | d14ab30 |
 
 ## Log
 
 L1. Usuario pidió analizar OpenJarvis y compararlo con Eris, encontrar fallos, agregar lo que falte, mejorar partes malas y optimizar Eris. (2026-11-18)
+
+L2. Comparativa completada: OpenJarvis tiene prompt injection scanner, guardrails (WARN/REDACT/BLOCK), RBAC CapabilityPolicy, traces, telemetry, connectors OAuth, scheduler, pre-commit, licencia Apache 2.0. Eris carecía de todos estos. (2026-11-18)
+
+L3. Implementado prompt_injection_scanner.py, guardrails.py, traces.py, telemetry.py, scheduler.py, core/connectors/ (oauth, gmail, calendar), mejora de permission_gate.py con RBAC, .pre-commit-config.yaml, LICENSE. Commit d14ab30. Tests: 178 PASS / 0 FAIL / 2 WARN. (2026-11-18)
