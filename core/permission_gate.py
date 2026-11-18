@@ -24,6 +24,8 @@ import time
 import json
 from pathlib import Path
 from typing import Optional, Callable
+from enum import Enum
+from dataclasses import dataclass, field
 
 _BASE = Path(__file__).resolve().parent.parent
 _DATA_DIR = _BASE / "data"
@@ -550,3 +552,260 @@ def permission_policy_tool(parameters=None, player=None) -> str:
         return "Políticas reseteadas: vuelve la heurística por defecto."
 
     return "Acciones válidas de permission_policy: view, allow, ask, deny, trust, untrust, reset."
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# RBAC Capabilities (modelo: OpenJarvis security/capabilities.py)
+# ══════════════════════════════════════════════════════════════════════════════
+
+class Capability(str, Enum):
+    """Fine-grained capability labels for tool dispatch."""
+
+    FILE_READ = "file:read"
+    FILE_WRITE = "file:write"
+    NETWORK_FETCH = "network:fetch"
+    CODE_EXECUTE = "code:execute"
+    MEMORY_READ = "memory:read"
+    MEMORY_WRITE = "memory:write"
+    CHANNEL_SEND = "channel:send"
+    TOOL_INVOKE = "tool:invoke"
+    SCHEDULE_CREATE = "schedule:create"
+    SYSTEM_ADMIN = "system:admin"
+
+
+@dataclass(slots=True)
+class CapabilityGrant:
+    """A single capability grant for an agent."""
+
+    capability: str
+    pattern: str = "*"
+
+
+@dataclass(slots=True)
+class AgentPolicy:
+    """Policy for a specific agent."""
+
+    agent_id: str
+    grants: list[CapabilityGrant] = field(default_factory=list)
+    deny: list[str] = field(default_factory=list)
+
+
+class CapabilityPolicy:
+    """
+    RBAC capability policy for tool dispatch.
+
+    Checks whether an agent has the required capability to invoke a tool.
+    Policy can be loaded from a JSON file or configured programmatically.
+
+    Default policy: if no explicit policy exists for an agent, all
+    capabilities are granted (open by default). Set ``default_deny=True``
+    to flip to deny-by-default.
+    """
+
+    _DEFAULT_AGENT = "_default"
+
+    def __init__(self, *, policy_path: str | None = None, default_deny: bool = False) -> None:
+        self._policies: dict[str, AgentPolicy] = {}
+        self._default_deny = default_deny
+
+        if policy_path:
+            self._load_file(Path(policy_path))
+
+    def grant(self, agent_id: str, capability: str, pattern: str = "*") -> None:
+        """Grant a capability to an agent."""
+        policy = self._policies.setdefault(agent_id, AgentPolicy(agent_id=agent_id))
+        policy.grants.append(CapabilityGrant(capability=capability, pattern=pattern))
+
+    def deny(self, agent_id: str, capability: str) -> None:
+        """Explicitly deny a capability to an agent."""
+        policy = self._policies.setdefault(agent_id, AgentPolicy(agent_id=agent_id))
+        policy.deny.append(capability)
+
+    def check(self, agent_id: str, capability: str, resource: str = "") -> bool:
+        """Check whether *agent_id* has *capability* for *resource*.
+
+        Falls back to the ``_default`` wildcard agent's grants only when
+        *agent_id* has no explicit policy of its own. An agent-specific denial
+        always wins.
+        """
+        if agent_id and agent_id not in self._policies and self._DEFAULT_AGENT in self._policies:
+            agent_id = self._DEFAULT_AGENT
+
+        policy = self._policies.get(agent_id)
+        if policy is None:
+            return not self._default_deny
+
+        # Explicit denials take precedence
+        for denied in policy.deny:
+            if _glob_match(denied, capability):
+                return False
+
+        # Check grants
+        for grant in policy.grants:
+            if _glob_match(grant.capability, capability):
+                if resource and grant.pattern != "*":
+                    if _glob_match(grant.pattern, resource):
+                        return True
+                else:
+                    return True
+
+        return not self._default_deny
+
+    def list_grants(self, agent_id: str) -> list[CapabilityGrant]:
+        policy = self._policies.get(agent_id)
+        return list(policy.grants) if policy else []
+
+    def list_agents(self) -> list[str]:
+        return list(self._policies.keys())
+
+    def _load_file(self, path: Path) -> None:
+        import json as _json
+
+        data = _json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or not isinstance(data.get("agents"), list):
+            raise ValueError("Capability policy must contain an agents list")
+        for agent_data in data["agents"]:
+            if not isinstance(agent_data, dict):
+                raise ValueError("Capability policy agent must be an object")
+            agent_id = agent_data.get("agent_id")
+            if not isinstance(agent_id, str) or not agent_id.strip():
+                raise ValueError("Capability policy agent_id must be a nonempty string")
+            grants = agent_data.get("grants", [])
+            denied = agent_data.get("deny", [])
+            if not isinstance(grants, list) or not isinstance(denied, list):
+                raise ValueError("Capability policy grants and deny must be lists")
+            for grant in grants:
+                if (
+                    not isinstance(grant, dict)
+                    or not isinstance(grant.get("capability"), str)
+                    or not grant["capability"].strip()
+                ):
+                    raise ValueError("Capability policy grant must specify a capability")
+            if any(not isinstance(cap, str) or not cap.strip() for cap in denied):
+                raise ValueError("Capability policy deny entries must be strings")
+
+            self._policies.setdefault(agent_id, AgentPolicy(agent_id=agent_id))
+            for grant in grants:
+                self.grant(agent_id, grant["capability"], grant.get("pattern", "*"))
+            for denied_cap in denied:
+                self.deny(agent_id, denied_cap)
+
+    def save(self, path: Path) -> None:
+        import json as _json
+
+        agents = []
+        for agent_id, policy in self._policies.items():
+            agents.append(
+                {
+                    "agent_id": agent_id,
+                    "grants": [
+                        {"capability": g.capability, "pattern": g.pattern}
+                        for g in policy.grants
+                    ],
+                    "deny": policy.deny,
+                }
+            )
+        path.write_text(_json.dumps({"agents": agents}, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def _glob_match(pattern: str, text: str) -> bool:
+    """Match the native policy grammar: case-sensitive ``*`` wildcards only."""
+    if pattern == "*" or pattern == text:
+        return True
+    parts = pattern.split("*")
+    if len(parts) == 1:
+        return False
+    position = 0
+    for index, part in enumerate(parts):
+        if not part:
+            continue
+        found = text.find(part, position)
+        if found < 0 or (index == 0 and found != 0):
+            return False
+        position = found + len(part)
+    return not parts[-1] or text.endswith(parts[-1])
+
+
+# Canonical capability requirements for Eris built-in tools.
+# Tools not listed here fail closed as system:admin.
+DEFAULT_TOOL_CAPABILITIES: dict[str, list[str]] = {
+    "calculator": [],
+    "think": [],
+    "delete": [Capability.FILE_WRITE],
+    "write": [Capability.FILE_WRITE],
+    "shell_session": [Capability.CODE_EXECUTE],
+    "terminal_agent": [Capability.CODE_EXECUTE],
+    "pc_control": [Capability.SYSTEM_ADMIN],
+    "process_manager": [Capability.CODE_EXECUTE],
+    "git_control": [Capability.SYSTEM_ADMIN],
+    "shutdown_eris": [Capability.SYSTEM_ADMIN],
+    "file_editor": [Capability.FILE_READ, Capability.FILE_WRITE],
+    "memory_store": [Capability.MEMORY_WRITE],
+    "memory_retrieve": [Capability.MEMORY_READ],
+    "memory_search": [Capability.MEMORY_READ],
+    "web_search": [Capability.NETWORK_FETCH],
+    "http_request": [Capability.NETWORK_FETCH],
+}
+
+
+def canonical_tool_capabilities(tool_name: str) -> list[str]:
+    """Return the non-bypassable capability floor for *tool_name*."""
+    if tool_name in DEFAULT_TOOL_CAPABILITIES:
+        return list(DEFAULT_TOOL_CAPABILITIES[tool_name])
+    return [Capability.SYSTEM_ADMIN]
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Integración de CapabilityPolicy en PermissionGate
+# ══════════════════════════════════════════════════════════════════════════════
+
+# Agregar al __init__ de PermissionGate una instancia de CapabilityPolicy.
+_original_gate_init = PermissionGate.__init__
+
+
+def _gate_init_with_capabilities(self) -> None:
+    _original_gate_init(self)
+    self._cap_policy = CapabilityPolicy(default_deny=False)
+
+
+PermissionGate.__init__ = _gate_init_with_capabilities
+
+# Agregar un método para verificar capabilities antes de la heurística.
+_original_check = PermissionGate.check
+
+
+def _check_with_capabilities(
+    self,
+    tool_name: str,
+    params: dict,
+    user: str = "default",
+) -> PermissionResult:
+    """Wrap check() con verificación de capabilities RBAC."""
+    agent_id = params.get("agent_id") or user or "default"
+
+    # Verificar capability requerida para esta tool
+    required_caps = canonical_tool_capabilities(tool_name)
+    for cap in required_caps:
+        if not self._cap_policy.check(agent_id, cap):
+            self._log_decision(tool_name, params, False, "denied_by_capability")
+            return PermissionResult(False, f"denied_by_capability: {cap}")
+
+    return _original_check(self, tool_name, params, user)
+
+
+PermissionGate.check = _check_with_capabilities
+
+
+__all__ = [
+    "Capability",
+    "CapabilityGrant",
+    "AgentPolicy",
+    "CapabilityPolicy",
+    "canonical_tool_capabilities",
+    "DEFAULT_TOOL_CAPABILITIES",
+    "PermissionResult",
+    "PermissionGate",
+    "get_permission_gate",
+    "permission_policy_tool",
+]
+
