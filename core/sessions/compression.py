@@ -1,8 +1,10 @@
 """
-core/sessions/compression.py — Compresión de contexto de sesión.
+core/sessions/compression.py — Compresión de contexto de sesión para ERIS.
 
 Proporciona algoritmos de compresión para reducir el uso de memoria de
 sesiones de usuario, eliminando información redundante y antigua.
+
+Modelo: OpenJarvis core/sessions/compression.py.
 """
 
 from __future__ import annotations
@@ -10,7 +12,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any
+from typing import Any, Dict, List
 
 
 class CompressionLevel(str, Enum):
@@ -23,14 +25,13 @@ class CompressionLevel(str, Enum):
 
 
 class ContextCompression:
-    """
-    Comprime el contexto de una sesión para reducir uso de memoria.
+    """Comprime el contexto de una sesión para reducir uso de memoria.
 
     Aplica diferentes niveles de compresión según la configuración:
         - NONE: sin compresión
-        - LIGHT: eliminar datos duplicados
-        - MEDIUM: resumir conversaciones antiguas
-        - AGGRESSIVE: mantener solo lo esencial
+        - LIGHT: eliminar datos duplicados y vacíos
+        - MEDIUM: mantener solo los últimos N elementos
+        - AGGRESSIVE: mantener solo claves importantes y últimos elementos
     """
 
     def __init__(self, level: CompressionLevel = CompressionLevel.MEDIUM) -> None:
@@ -38,18 +39,17 @@ class ContextCompression:
 
     def compress(
         self,
-        session_data: dict[str, Any],
+        session_data: Dict[str, Any],
         max_items: int = 50,
-    ) -> dict[str, Any]:
-        """
-        Comprime los datos de sesión.
+    ) -> Dict[str, Any]:
+        """Comprime los datos de sesión.
 
         Devuelve un nuevo diccionario con los datos comprimidos.
         """
         if self.level == CompressionLevel.NONE:
             return dict(session_data)
 
-        compressed: dict[str, Any] = {}
+        compressed: Dict[str, Any] = {}
 
         if self.level == CompressionLevel.LIGHT:
             # Eliminar valores None y vacíos
@@ -68,7 +68,7 @@ class ContextCompression:
             for key, value in session_data.items():
                 if any(key.startswith(p) for p in important_prefixes):
                     compressed[key] = value
-            # También mantener los últimos 10 elementos sin importar la clave
+            # También mantener los últimos 10 elementos
             items = list(session_data.items())[-10:]
             for key, value in items:
                 compressed[key] = value
@@ -77,11 +77,10 @@ class ContextCompression:
 
     def get_compression_ratio(
         self,
-        original: dict[str, Any],
-        compressed: dict[str, Any],
+        original: Dict[str, Any],
+        compressed: Dict[str, Any],
     ) -> float:
-        """
-        Calcula la ratio de compresión (tamaño comprimido / tamaño original).
+        """Calcula la ratio de compresión (tamaño comprimido / tamaño original).
 
         Devuelve 1.0 si no hay compresión, valores menores indican más compresión.
         """

@@ -26,6 +26,9 @@ from core.skills.executor import SkillExecutor
 from core.skills.security import SkillSecurityValidator
 from core.skills.tool_adapter import SkillToolAdapter
 from core.skills.tool_translator import SkillToolTranslator
+from core.skills.dependency import Dependency, DependencyResolver, SkillDependencyInfo
+from core.skills.index import SkillIndex, SkillIndexEntry
+from core.skills.overlay import OverlayManager, OverlayRule
 
 __all__ = [
     "Skill",
@@ -39,4 +42,11 @@ __all__ = [
     "SkillSecurityValidator",
     "SkillToolAdapter",
     "SkillToolTranslator",
+    "Dependency",
+    "DependencyResolver",
+    "SkillDependencyInfo",
+    "SkillIndex",
+    "SkillIndexEntry",
+    "OverlayManager",
+    "OverlayRule",
 ]

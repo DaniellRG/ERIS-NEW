@@ -1,0 +1,35 @@
+# Deploy Docker Compose para ERIS
+# Uso: docker-compose up -d
+
+version: "3.8"
+
+services:
+  eris:
+    build:
+      context: ..
+      dockerfile: deploy/docker/Dockerfile
+    container_name: eris
+    ports:
+      - "8080:8080"   # API REST
+      - "8765:8765"   # Chat
+      - "8888:8888"   # Web dashboard
+      - "8766:8766"   # WebSocket
+    environment:
+      - ERIS_ENVIRONMENT=production
+      - ERIS_LOG_LEVEL=info
+      - ERIS_HOST=0.0.0.0
+      - ERIS_PORT=8080
+    volumes:
+      - ./config/api_keys.json:/app/config/api_keys.json:ro
+      - ./memory:/app/memory
+      - ./data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+networks:
+  eris-network:
+    driver: bridge
