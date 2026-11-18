@@ -32,16 +32,16 @@ S10. Analytics: `core/analytics/` con AnalyticsClient (envío de eventos, redact
 
 | ID | Spec | Route | Status | Commit |
 |---|---|---|---|---|
-| T1 | S1 | inline | completed | pendiente |
-| T2 | S2 | inline | completed | pendiente |
-| T3 | S3 | inline | completed | pendiente |
-| T4 | S4 | inline | completed | pendiente |
-| T5 | S5 | inline | completed | pendiente |
-| T6 | S6 | inline | completed | pendiente |
-| T7 | S7 | inline | completed | pendiente |
-| T8 | S8 | inline | completed | pendiente |
-| T9 | S9 | inline | completed | pendiente |
-| T10 | S10 | inline | completed | pendiente |
+| T1 | S1 | inline | completed | c26700d |
+| T2 | S2 | inline | completed | c26700d |
+| T3 | S3 | inline | completed | c26700d |
+| T4 | S4 | inline | completed | c26700d |
+| T5 | S5 | inline | completed | c26700d |
+| T6 | S6 | inline | completed | c26700d |
+| T7 | S7 | inline | completed | c26700d |
+| T8 | S8 | inline | completed | c26700d |
+| T9 | S9 | inline | completed | c26700d |
+| T10 | S10 | inline | completed | c26700d |
 
 ## Log
 
