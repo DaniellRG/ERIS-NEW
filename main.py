@@ -2519,7 +2519,7 @@ class ErisLive:
             _cur = str(_all.get("tts_backend", "gemini")).lower()
         except Exception:
             _all = {}
-        if _cur in ("kokoro", "pykokoro", "edge"):
+        if _cur in ("kokoro", "pykokoro", "edge", "voicebox"):
             if getattr(self, "_voice_resilient", False):
                 self.ui.write_log("SYS: Voz ya en modo local (resiliente).")
             return

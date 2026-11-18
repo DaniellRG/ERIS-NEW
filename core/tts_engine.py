@@ -97,8 +97,8 @@ def tts_set_voice(parameters: dict, player=None) -> str:
         return f"Velocidad de voz configurada: {cfg['tts_speed']}"
     if action == "set_backend":
         backend = (parameters.get("backend") or "edge").lower().strip()
-        if backend not in ("edge", "gemini", "kokoro", "pykokoro", "bark", "sapi", "windows", "local", "elevenlabs", "fish", "piper", "gtts"):
-            return f"Backend no soportado: {backend}. Opciones: edge, gemini, kokoro, bark, sapi, elevenlabs, fish."
+        if backend not in ("edge", "gemini", "kokoro", "pykokoro", "bark", "sapi", "windows", "local", "elevenlabs", "fish", "piper", "gtts", "voicebox"):
+            return f"Backend no soportado: {backend}. Opciones: edge, gemini, kokoro, bark, sapi, elevenlabs, fish, voicebox."
         cfg = _load_cfg()
         cfg["tts_backend"] = backend
         _save_cfg(cfg)
@@ -189,6 +189,9 @@ async def synthesize(text: str, backend: str | None = None, voice: str | None = 
 
     if backend == "gtts":
         return await _synthesize_gtts(text, voice)
+
+    if backend == "voicebox":
+        return await _synthesize_voicebox(text, voice)
 
     return b""
 
@@ -745,6 +748,170 @@ async def _synthesize_gtts(text: str, voice: str = "") -> bytes:
     return pcm if pcm else b""
 
 
+# ── Voicebox (voz clonada local, puerto 17493) ────────────────────────────────
+_VOICEBOX_DEFAULT_URL = "http://127.0.0.1:17493"
+
+
+def _voicebox_base_url() -> str:
+    cfg = _load_cfg()
+    return (cfg.get("voicebox_api_url") or _VOICEBOX_DEFAULT_URL).rstrip("/")
+
+
+async def _synthesize_voicebox(text: str, voice: str = "") -> bytes:
+    """Synthesize con Voicebox (voz clonada local, 127.0.0.1:17493).
+
+    `voice` es el profile_id de la voz clonada (configurado en tts_voice).
+    Flujo: POST /generate -> polling GET /generate/{id}/status ->
+    GET /audio/{id} (WAV) -> PCM 24kHz mono int16 (igual que el resto de
+    backends locales). Devuelve b"" si Voicebox no responde o falla.
+    """
+    import asyncio as _asyncio
+    import json as _json
+    import subprocess
+    import urllib.error
+    import urllib.request
+
+    base = _voicebox_base_url()
+    profile_id = (voice or "").strip()
+    if not profile_id:
+        safe_print("[TTS] ⚠️ voicebox: no se configuró profile_id (tts_voice).")
+        return b""
+
+    def _post_generate():
+        url = f"{base}/generate"
+        payload = _json.dumps({
+            "text": text,
+            "profile_id": profile_id,
+            "language": "es",
+            "engine": "chatterbox_turbo",
+        }).encode("utf-8")
+        req = urllib.request.Request(url, data=payload, headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }, method="POST")
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return _json.loads(resp.read().decode("utf-8"))
+    def _get_status(gen_id: str):
+        url = f"{base}/generate/{gen_id}/status"
+        req = urllib.request.Request(url, headers={"Accept": "text/event-stream"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            body = resp.read().decode("utf-8")
+        # Voicebox devuelve SSE: "data: {json}". Extraer el JSON tras "data: ".
+        status = None
+        for line in body.splitlines():
+            line = line.strip()
+            if line.startswith("data:"):
+                payload = line[len("data:"):].strip()
+                try:
+                    obj = _json.loads(payload)
+                    status = obj.get("status")
+                except Exception:
+                    pass
+        return {"status": status}
+
+
+    def _get_audio(gen_id: str) -> bytes:
+        url = f"{base}/audio/{gen_id}"
+        req = urllib.request.Request(url, headers={"Accept": "audio/wav"})
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            return resp.read()
+
+
+    try:
+        gen = await asyncio.to_thread(_post_generate)
+    except urllib.error.HTTPError as e:
+        body = ""
+        try:
+            body = e.read().decode("utf-8", errors="replace")[:200]
+        except Exception:
+            pass
+        safe_print(f"[TTS] ⚠️ Voicebox generate error {e.code}: {body}")
+        return b""
+    except Exception as e:
+        safe_print(f"[TTS] ⚠️ Voicebox generate error: {e}")
+        return b""
+
+    gen_id = gen.get("id") or gen.get("generation_id")
+    if not gen_id:
+        safe_print(f"[TTS] ⚠️ Voicebox no devolvió id de generación: {gen}")
+        return b""
+
+    # Voicebox puede devolver status "completed" ya en POST /generate, o
+    # "generating" requiring polling en /generate/{id}/status (SSE).
+    status = gen.get("status")
+    if status == "completed":
+        audio_path = gen.get("audio_path")
+        if audio_path:
+            try:
+                wav_data = await asyncio.to_thread(_get_audio, gen_id)
+            except Exception as e:
+                safe_print(f"[TTS] ⚠️ Voicebox audio fetch error: {e}")
+                return b""
+        else:
+            safe_print("[TTS] ⚠️ Voicebox completó sin audio_path")
+            return b""
+    else:
+        # Polling hasta completar (máx ~60 s). Voicebox puede devolver
+        # status "generating" de forma inmediata.
+        deadline = time.monotonic() + 60.0
+        while status in (None, "generating", "pending", "queued"):
+            if time.monotonic() > deadline:
+                safe_print("[TTS] ⚠️ Voicebox timeout esperando generación")
+                return b""
+            await _asyncio.sleep(1.5)
+            try:
+                st = await asyncio.to_thread(_get_status, gen_id)
+            except Exception as e:
+                safe_print(f"[TTS] ⚠️ Voicebox status error: {e}")
+                return b""
+            status = st.get("status") or status
+            if status == "completed":
+                break
+            if status in ("failed", "error", "cancelled"):
+                safe_print(f"[TTS] ⚠️ Voicebox generación falló: {status}")
+                return b""
+
+        if status != "completed":
+            safe_print(f"[TTS] ⚠️ Voicebox generación no completó (status={status})")
+            return b""
+
+        try:
+            wav_data = await asyncio.to_thread(_get_audio, gen_id)
+        except Exception as e:
+            safe_print(f"[TTS] ⚠️ Voicebox audio fetch error: {e}")
+            return b""
+
+    if not wav_data or len(wav_data) < 100:
+        return b""
+
+    # Leer WAV de Voicebox y devolver PCM 24kHz mono int16 (igual que el resto
+    # de backends). Voicebox ya entrega WAV 24kHz mono int16, así que solo
+    # extraemos los frames de audio sin depender de ffmpeg.
+    import io as _io
+    import wave as _wave
+
+    wav_buf = _io.BytesIO(wav_data)
+    try:
+        with _wave.open(wav_buf, "rb") as wf:
+            n_channels = wf.getnchannels()
+            samp_width = wf.getsampwidth()
+            frame_rate = wf.getframerate()
+            n_frames = wf.getnframes()
+            pcm = wf.readframes(n_frames)
+    except Exception as e:
+        safe_print(f"[TTS] ⚠️ Voicebox WAV read error: {e}")
+        return b""
+
+    # Voicebox entrega 24kHz mono int16. Si llegara otro formato, aun así
+    # devolvemos los bytes PCM crudos; el reproductor de Eris espera 24kHz/1ch.
+    if n_channels != 1 or samp_width != 2 or frame_rate != 24000:
+        safe_print(
+            f"[TTS] ⚠️ Voicebox WAV no es 24kHz mono int16 "
+            f"(ch={n_channels}, sw={samp_width}, rate={frame_rate}); "
+            f"devolviendo PCM crudo."
+        )
+    return pcm if pcm else b""
+
 async def warmup_kokoro():
     """Precarga el pipeline Kokoro para evitar delay en primera síntesis."""
     if _KOKORO_PIPELINE is not None:
@@ -793,6 +960,12 @@ async def list_voices() -> list[dict]:
         custom_id = cfg.get("elevenlabs_voice_id", "")
         if custom_id and custom_id not in _EL_PRESETS:
             result.append({"backend": "elevenlabs", "name": f"ElevenLabs: Custom ({custom_id[:8]}...)", "type": "cloud", "voice": custom_id})
+
+    # Voicebox (voz clonada local, 127.0.0.1:17493)
+    cfg = _load_cfg()
+    if cfg.get("tts_backend") == "voicebox" or cfg.get("voicebox_api_url"):
+        vname = cfg.get("tts_voice", "<profile_id>")
+        result.append({"backend": "voicebox", "name": f"Voicebox: {vname}", "type": "local", "voice": vname})
 
     return result
 
