@@ -1,0 +1,32 @@
+{
+  "receta_id": "investigacion_web_ejemplo",
+  "nombre": "Investigación Web Ejemplo",
+  "descripcion": "Ejemplo de receta para búsqueda y síntesis web",
+  "pasos": [
+    {
+      "paso_id": "buscar_1",
+      "nombre": "Buscar en web",
+      "herramienta": "web_search",
+      "accion": "buscar",
+      "parametros": {
+        "query": "{query}"
+      },
+      "siguiente": "sintetizar_1"
+    },
+    {
+      "paso_id": "sintetizar_1",
+      "nombre": "Sintetizar resultados",
+      "herramienta": "llm",
+      "accion": "sintetizar",
+      "parametros": {
+        "fuentes": "{resultados_busqueda}"
+      },
+      "siguiente": null
+    }
+  ],
+  "paso_inicial": "buscar_1",
+  "metadatos": {
+    "categoria": "investigacion",
+    "version": "1.0"
+  }
+}
