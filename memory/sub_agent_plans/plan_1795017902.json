@@ -1,0 +1,42 @@
+{
+  "objective": "hacer un plan",
+  "steps": [
+    {
+      "order": 1,
+      "action": "Definir el alcance y los objetivos SMART mediante una sesión de lluvia de ideas.",
+      "status": "pending"
+    },
+    {
+      "order": 2,
+      "action": "Identificar los recursos, plazos y responsables utilizando una matriz RACI. [Riesgo: Asignación insuficiente de presupuesto].",
+      "status": "pending"
+    },
+    {
+      "order": 3,
+      "action": "Desglosar las tareas en hitos críticos mediante un diagrama de Gantt.",
+      "status": "pending"
+    },
+    {
+      "order": 4,
+      "action": "Establecer métricas de desempeño y KPIs para monitorear el progreso en Excel o Notion. [Riesgo: Falta de indicadores claros].",
+      "status": "pending"
+    },
+    {
+      "order": 5,
+      "action": "Analizar los posibles cuellos de botella y crear planes de contingencia mediante una matriz de riesgos.",
+      "status": "pending"
+    },
+    {
+      "order": 6,
+      "action": "Comunicar el plan detallado a los stakeholders para obtener validación y feedback. [Riesgo: Resistencia al cambio].",
+      "status": "pending"
+    },
+    {
+      "order": 7,
+      "action": "Ejecutar la primera fase del cronograma mediante la plataforma de gestión de proyectos elegida.",
+      "status": "pending"
+    }
+  ],
+  "status": "active",
+  "created": 1795017902.1873665
+}

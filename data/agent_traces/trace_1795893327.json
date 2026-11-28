@@ -1,0 +1,11 @@
+{
+  "ts": 1795893327.9310932,
+  "agent": "test",
+  "action": "record",
+  "request": "prueba",
+  "tools": [
+    ""
+  ],
+  "result": "ok",
+  "ok": true
+}

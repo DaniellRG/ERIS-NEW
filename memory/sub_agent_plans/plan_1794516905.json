@@ -1,0 +1,42 @@
+{
+  "objective": "hacer un plan",
+  "steps": [
+    {
+      "order": 1,
+      "action": "Definir el alcance, los hitos clave y los entregables esperados mediante el marco de trabajo SMART.",
+      "status": "pending"
+    },
+    {
+      "order": 2,
+      "action": "Identificar los recursos necesarios, los responsables de cada tarea y los tiempos estimados en una hoja de cálculo o software de gestión. [Riesgo: Subestimación de tiempos]",
+      "status": "pending"
+    },
+    {
+      "order": 3,
+      "action": "Analizar las dependencias críticas y los cuellos de botella potenciales utilizando un diagrama de Gantt.",
+      "status": "pending"
+    },
+    {
+      "order": 4,
+      "action": "Establecer un protocolo de comunicación interna y un sistema de seguimiento de avances para el equipo.",
+      "status": "pending"
+    },
+    {
+      "order": 5,
+      "action": "Evaluar los riesgos operativos y desarrollar planes de contingencia para cada amenaza detectada. [Riesgo: Contingencias insuficientes]",
+      "status": "pending"
+    },
+    {
+      "order": 6,
+      "action": "Validar el plan maestro con los stakeholders clave para asegurar el consenso y la viabilidad del proyecto.",
+      "status": "pending"
+    },
+    {
+      "order": 7,
+      "action": "Ejecutar la primera fase del cronograma monitoreando el desempeño frente a los indicadores de gestión establecidos. [Riesgo: Desviación de objetivos iniciales]",
+      "status": "pending"
+    }
+  ],
+  "status": "active",
+  "created": 1794516905.6052072
+}

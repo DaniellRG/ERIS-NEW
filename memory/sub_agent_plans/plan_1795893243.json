@@ -1,0 +1,47 @@
+{
+  "objective": "hacer un plan",
+  "steps": [
+    {
+      "order": 1,
+      "action": "Definir el alcance y los objetivos específicos del proyecto con el uso de una Matriz de Priorización.",
+      "status": "pending"
+    },
+    {
+      "order": 2,
+      "action": "Identificar los hitos clave y los entregables finales mediante un Diagrama de Gantt.",
+      "status": "pending"
+    },
+    {
+      "order": 3,
+      "action": "Desglosar las tareas necesarias en una Estructura de Desglose de Trabajo (EDT). [Riesgo: Ambigüedad en la definición de tareas]",
+      "status": "pending"
+    },
+    {
+      "order": 4,
+      "action": "Asignar responsabilidades y recursos a cada etapa utilizando una Matriz RACI.",
+      "status": "pending"
+    },
+    {
+      "order": 5,
+      "action": "Establecer un cronograma de ejecución realista con fechas límite claras en el software Notion o Jira. [Riesgo: Estimación optimista de tiempos]",
+      "status": "pending"
+    },
+    {
+      "order": 6,
+      "action": "Implementar un sistema de seguimiento y control para monitorear el progreso mediante KPIs.",
+      "status": "pending"
+    },
+    {
+      "order": 7,
+      "action": "Evaluar los posibles obstáculos y definir planes de contingencia para cada punto crítico. [Riesgo: Falta de recursos imprevistos]",
+      "status": "pending"
+    },
+    {
+      "order": 8,
+      "action": "Validar el plan integral con los stakeholders para asegurar su alineación y aprobación final.",
+      "status": "pending"
+    }
+  ],
+  "status": "active",
+  "created": 1795893243.8787677
+}

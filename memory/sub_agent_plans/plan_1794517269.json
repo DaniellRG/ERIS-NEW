@@ -1,0 +1,42 @@
+{
+  "objective": "hacer un plan",
+  "steps": [
+    {
+      "order": 1,
+      "action": "Definir el alcance y los objetivos específicos del plan mediante una matriz de prioridades.",
+      "status": "pending"
+    },
+    {
+      "order": 2,
+      "action": "Identificar los recursos necesarios y las restricciones operativas utilizando un análisis FODA.",
+      "status": "pending"
+    },
+    {
+      "order": 3,
+      "action": "Secuenciar las tareas en un cronograma detallado mediante un diagrama de Gantt. [Riesgo: Sobrestimación de tiempos de ejecución].",
+      "status": "pending"
+    },
+    {
+      "order": 4,
+      "action": "Asignar responsables y KPIs de seguimiento a cada fase mediante una matriz RACI.",
+      "status": "pending"
+    },
+    {
+      "order": 5,
+      "action": "Establecer un protocolo de gestión de contingencias mediante un plan de mitigación de riesgos. [Riesgo: Baja adaptabilidad ante cambios imprevistos].",
+      "status": "pending"
+    },
+    {
+      "order": 6,
+      "action": "Validar la viabilidad del plan con los stakeholders clave mediante una sesión de revisión técnica.",
+      "status": "pending"
+    },
+    {
+      "order": 7,
+      "action": "Activar el plan y monitorear el progreso mediante un panel de control (Dashboard) de gestión.",
+      "status": "pending"
+    }
+  ],
+  "status": "active",
+  "created": 1794517269.2354398
+}

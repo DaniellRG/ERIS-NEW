@@ -1,137 +1,91 @@
 """
-core/connectors/base.py — Clase base para conectores de servicios externos.
+core/connectors/base.py — Clase base para conectores de datos RAG.
 
-Modelo: OpenJarvis connectors/. Define la interfaz común que todos los
-conectores deben implementar: autenticación, solicitud de datos y manejo de
-errores.
+Define la interfaz común que todos los conectores de datos deben implementar:
+  * fetch() -> obtiene datos de la fuente externa
+  * sync() -> sincroniza datos incrementalemente
+  * authenticate() -> autentica con la fuente
+  * is_authenticated() -> verifica estado de autenticación
 """
 
 from __future__ import annotations
 
-import json
-import time
-from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Any
-
-
-class ConnectorError(Exception):
-    """Error levantado por un conector al fallar una operación."""
+from datetime import datetime
+from typing import Any, Optional
 
 
 @dataclass(slots=True)
-class ConnectorToken:
-    """Token de autenticación de un conector."""
+class ConnectorResult:
+    """Resultado de una operación de conector."""
 
-    access_token: str
-    refresh_token: str | None = None
-    expires_at: float = 0.0  # timestamp de expiración
-    token_type: str = "Bearer"
-    scope: str = ""
-
-    def is_expired(self, skew: int = 60) -> bool:
-        """True si el token está expirado o está por expirar (con skew)."""
-        return time.time() >= (self.expires_at - skew)
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "access_token": self.access_token,
-            "refresh_token": self.refresh_token,
-            "expires_at": self.expires_at,
-            "token_type": self.token_type,
-            "scope": self.scope,
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "ConnectorToken":
-        return cls(
-            access_token=data["access_token"],
-            refresh_token=data.get("refresh_token"),
-            expires_at=data.get("expires_at", 0.0),
-            token_type=data.get("token_type", "Bearer"),
-            scope=data.get("scope", ""),
-        )
+    success: bool
+    data: Any = None
+    error: Optional[str] = None
+    items_processed: int = 0
+    items_added: int = 0
+    items_updated: int = 0
+    items_skipped: int = 0
+    metadata: dict = field(default_factory=dict)
 
 
-class Connector(ABC):
-    """Clase base para conectores de servicios externos.
+@dataclass(slots=True)
+class Document:
+    """Documento unificado de cualquier fuente de datos."""
+
+    doc_id: str
+    source: str  # nombre del conector (notion, obsidian, dropbox, etc.)
+    title: str
+    content: str
+    url: Optional[str] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    metadata: dict = field(default_factory=dict)
+    tags: list[str] = field(default_factory=list)
+
+
+class DataConnector:
+    """
+    Clase base para conectores de datos RAG.
 
     Subclases deben implementar:
-        - authenticate(): realizar el flujo de autenticación
-        - request(method, url, **kwargs): hacer una petición autenticada
+        - authenticate() -> bool
+        - fetch(limit, since) -> list[Document]
+        - sync() -> ConnectorResult
     """
 
     def __init__(
         self,
         name: str,
-        token_path: str | None = None,
-        auto_refresh: bool = True,
+        config: dict | None = None,
     ) -> None:
         self.name = name
-        self._token_path = Path(token_path) if token_path else None
-        self.auto_refresh = auto_refresh
-        self._token: ConnectorToken | None = None
-        self._load_token()
+        self.config = config or {}
+        self._authenticated = False
+        self._last_sync: Optional[datetime] = None
 
-    # -- Token persistence --------------------------------------------------
-
-    def _load_token(self) -> None:
-        if self._token_path and self._token_path.exists():
-            try:
-                data = json.loads(self._token_path.read_text(encoding="utf-8"))
-                self._token = ConnectorToken.from_dict(data)
-            except Exception:
-                self._token = None
-
-    def _save_token(self) -> None:
-        if self._token_path and self._token:
-            self._token_path.parent.mkdir(parents=True, exist_ok=True)
-            self._token_path.write_text(
-                json.dumps(self._token.to_dict(), indent=2, ensure_ascii=False),
-                encoding="utf-8",
-            )
-
-    def set_token(self, token: ConnectorToken) -> None:
-        """Establece el token de autenticación y lo persiste."""
-        self._token = token
-        self._save_token()
-
-    def get_token(self) -> ConnectorToken | None:
-        """Devuelve el token actual, refrescando si es necesario y auto_refresh está activo."""
-        if not self._token:
-            return None
-        if self.auto_refresh and self._token.is_expired():
-            self._refresh_token()
-        return self._token
-
-    @abstractmethod
-    def authenticate(self) -> ConnectorToken:
-        """Realiza el flujo de autenticación y devuelve el token."""
+    def authenticate(self) -> bool:
+        """Autentica con la fuente de datos. Devuelve True si tuvo éxito."""
         raise NotImplementedError
 
-    @abstractmethod
-    def _refresh_token(self) -> None:
-        """Refresca el token de acceso usando el refresh token."""
-        raise NotImplementedError
-
-    @abstractmethod
-    def request(
+    def fetch(
         self,
-        method: str,
-        url: str,
-        **kwargs: Any,
-    ) -> Any:
-        """Hace una petición autenticada al servicio externo."""
+        limit: int = 50,
+        since: Optional[datetime] = None,
+    ) -> list[Document]:
+        """Obtiene documentos de la fuente de datos."""
+        raise NotImplementedError
+
+    def sync(self) -> ConnectorResult:
+        """Sincroniza datos incrementalemente desde la última sincronización."""
         raise NotImplementedError
 
     def is_authenticated(self) -> bool:
-        """True si hay un token válido."""
-        token = self.get_token()
-        return token is not None and not token.is_expired()
+        """Devuelve True si el conector está autenticado."""
+        return self._authenticated
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(name={self.name!r})"
 
 
-__all__ = ["Connector", "ConnectorError", "ConnectorToken"]
+__all__ = ["DataConnector", "ConnectorResult", "Document"]

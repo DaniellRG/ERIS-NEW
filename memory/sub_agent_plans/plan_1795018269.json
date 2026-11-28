@@ -1,0 +1,42 @@
+{
+  "objective": "hacer un plan",
+  "steps": [
+    {
+      "order": 1,
+      "action": "Definir el alcance y los objetivos específicos del plan mediante una matriz de prioridades.",
+      "status": "pending"
+    },
+    {
+      "order": 2,
+      "action": "Identificar los recursos necesarios y las limitaciones temporales usando un cronograma de hitos. [Riesgo: Estimación imprecisa de tiempos]",
+      "status": "pending"
+    },
+    {
+      "order": 3,
+      "action": "Desglosar las tareas principales en subtareas ejecutables empleando un diagrama de Gantt o tablero Kanban.",
+      "status": "pending"
+    },
+    {
+      "order": 4,
+      "action": "Asignar responsabilidades claras a cada miembro del equipo mediante una matriz RACI. [Riesgo: Sobrecarga de roles críticos]",
+      "status": "pending"
+    },
+    {
+      "order": 5,
+      "action": "Establecer los indicadores clave de desempeño (KPIs) para medir el avance utilizando un tablero de control.",
+      "status": "pending"
+    },
+    {
+      "order": 6,
+      "action": "Ejecutar las tareas planificadas siguiendo la secuencia lógica definida en el flujo de trabajo. [Riesgo: Desviación del plan original por imprevistos]",
+      "status": "pending"
+    },
+    {
+      "order": 7,
+      "action": "Monitorear los resultados periódicamente y realizar ajustes mediante reuniones de seguimiento y retrospectivas.",
+      "status": "pending"
+    }
+  ],
+  "status": "active",
+  "created": 1795018269.7018673
+}

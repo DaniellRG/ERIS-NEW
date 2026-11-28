@@ -61,3 +61,8 @@ Mem:            12Gi       9.2Gi       967Mi       153Mi       3.4Gi       3.5Gi
 Activa desde: up 59 minutes
 CPU: 12 núcleos
 Tareas de mantenimiento: 4 activas
+
+## 2026-11-12 11:23
+Disco: 123G usados de 510G (24%), libre 387G
+CPU: 16 núcleos
+Tareas de mantenimiento: 4 activas

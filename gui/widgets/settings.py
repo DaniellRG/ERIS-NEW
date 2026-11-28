@@ -422,8 +422,8 @@ class SettingsDialog(QDialog):
         lbl_eng.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px;")
         hl.addWidget(lbl_eng)
         self._tts = QComboBox()
-        self._tts.addItems(["fish", "edge", "elevenlabs", "gemini", "system", "kokoro", "pykokoro", "piper", "gtts"])
-        self._tts.setCurrentText(self._cfg.get("tts_backend", "edge"))
+        self._tts.addItems(["voicebox", "edge"])
+        self._tts.setCurrentText(self._cfg.get("tts_backend", "voicebox"))
         hl.addWidget(self._tts)
         hl.addStretch()
         gb_layout.addLayout(hl)
@@ -452,43 +452,6 @@ class SettingsDialog(QDialog):
         hl2.addWidget(self._voice)
         hl2.addStretch()
         gb_layout.addLayout(hl2)
-
-        hl3 = QHBoxLayout()
-        lbl_el = QLabel("ElevenLabs API Key:")
-        lbl_el.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px;")
-        hl3.addWidget(lbl_el)
-        self._el_api_key = _NeonField("ELEVENLABS API KEY", "sk_...", password=True, default=self._cfg.get("elevenlabs_api_key", ""))
-        hl3.addWidget(self._el_api_key.entry)
-        hl3.addStretch()
-        gb_layout.addLayout(hl3)
-
-        hl4 = QHBoxLayout()
-        lbl_elv = QLabel("ElevenLabs Voice ID:")
-        lbl_elv.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px;")
-        hl4.addWidget(lbl_elv)
-        self._el_voice_id = _NeonField("VOICE ID", "0ASlVJI7QecvFHVE5VQk", default=self._cfg.get("elevenlabs_voice_id", ""))
-        hl4.addWidget(self._el_voice_id.entry)
-        hl4.addStretch()
-        gb_layout.addLayout(hl4)
-
-        # Fish Audio fields
-        hl_fish1 = QHBoxLayout()
-        lbl_fish = QLabel("Fish Audio API Key:")
-        lbl_fish.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px;")
-        hl_fish1.addWidget(lbl_fish)
-        self._fish_api_key = _NeonField("FISH AUDIO API KEY", "sk-fish-...", password=True, default=self._cfg.get("fish_api_key", ""))
-        hl_fish1.addWidget(self._fish_api_key.entry)
-        hl_fish1.addStretch()
-        gb_layout.addLayout(hl_fish1)
-
-        hl_fish2 = QHBoxLayout()
-        lbl_fishv = QLabel("Fish Audio Voice ID:")
-        lbl_fishv.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px;")
-        hl_fish2.addWidget(lbl_fishv)
-        self._fish_voice_id = _NeonField("FISH VOICE ID", "d942b64244ef4c47b0d4a34d5301c796", default=self._cfg.get("fish_voice_id", ""))
-        hl_fish2.addWidget(self._fish_voice_id.entry)
-        hl_fish2.addStretch()
-        gb_layout.addLayout(hl_fish2)
 
         # TTS test button
         self._voice_test_btn = QPushButton("▶  TEST VOICE")
@@ -619,97 +582,23 @@ class SettingsDialog(QDialog):
                 ("es-ES-AlvaroNeural", "ES-ES Alvaro (Masc)"),
                 ("es-MX-DaliaNeural", "ES-MX Dalia (Fem)"),
                 ("es-MX-JorgeNeural", "ES-MX Jorge (Masc)"),
-                ("es-CO-GonzaloNeural", "ES-CO Gonzalo (Masc)"),
-                ("es-CO-SalomeNeural", "ES-CO Salome (Fem)"),
-                ("es-US-PalomaNeural", "ES-US Paloma (Fem)"),
-                ("es-US-AlonsoNeural", "ES-US Alonso (Masc)"),
-                ("es-VE-PaolaNeural", "ES-VE Paola (Fem)"),
-                ("es-VE-SebastianNeural", "ES-VE Sebastian (Masc)"),
-                ("es-CL-CatalinaNeural", "ES-CL Catalina (Fem)"),
-                ("es-CL-LorenzoNeural", "ES-CL Lorenzo (Masc)"),
-                ("es-PE-AlexNeural", "ES-PE Alex (Masc)"),
-                ("es-PE-CamilaNeural", "ES-PE Camila (Fem)"),
-                ("es-UY-MateoNeural", "ES-UY Mateo (Masc)"),
-                ("es-UY-ValentinaNeural", "ES-UY Valentina (Fem)"),
-                ("es-BO-MarceloNeural", "ES-BO Marcelo (Masc)"),
-                ("es-BO-SofiaNeural", "ES-BO Sofia (Fem)"),
-                ("es-CR-JuanNeural", "ES-CR Juan (Masc)"),
-                ("es-CR-MariaNeural", "ES-CR Maria (Fem)"),
-                ("es-DO-EmilioNeural", "ES-DO Emilio (Masc)"),
-                ("es-DO-RamonaNeural", "ES-DO Ramona (Fem)"),
-                ("es-EC-AndreaNeural", "ES-EC Andrea (Fem)"),
-                ("es-EC-LuisNeural", "ES-EC Luis (Masc)"),
-                ("es-GT-AndresNeural", "ES-GT Andres (Masc)"),
-                ("es-GT-MartaNeural", "ES-GT Marta (Fem)"),
-                ("es-HN-CarlosNeural", "ES-HN Carlos (Masc)"),
-                ("es-HN-KarlaNeural", "ES-HN Karla (Fem)"),
-                ("es-PR-KarinaNeural", "ES-PR Karina (Fem)"),
-                ("es-PR-VictorNeural", "ES-PR Victor (Masc)"),
             ]
             for v_id, v_label in voices:
                 self._voice.addItem(v_label, v_id)
-        elif engine == "elevenlabs":
+        elif engine == "voicebox":
+            import urllib.request
+            import json as _json
             try:
-                import json as _json
-                from core.logging_setup import API_CONFIG_PATH as _ap
-                cfg = _json.loads(_ap.read_text(encoding="utf-8"))
-                from elevenlabs.client import ElevenLabs
-                client = ElevenLabs(api_key=cfg.get("elevenlabs_api_key", ""))
-                el_voices = client.voices.get_all()
-                for v in el_voices.voices:
-                    label = f"{v.name} ({v.category})"
-                    self._voice.addItem(label, v.voice_id)
+                req = urllib.request.Request("http://127.0.0.1:17493/profiles")
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    data = _json.loads(resp.read().decode("utf-8"))
+                for p in data:
+                    pid = p.get("id", "")
+                    pname = p.get("name", pid)
+                    self._voice.addItem(f"{pname}", pid)
             except Exception:
-                self._voice.addItem("Eris (Cloned)", "0ASlVJI7QecvFHVE5VQk")
-        elif engine == "system":
-            try:
-                import pyttsx3
-                e = pyttsx3.init()
-                for v in e.getProperty("voices"):
-                    self._voice.addItem(v.name, v.id)
-            except Exception:
-                self._voice.addItem("Default", "default")
-        elif engine in ("pykokoro", "kokoro"):
-            try:
-                _voices = [
-                    ("af_heart", "Heart (Fem EN)"),
-                    ("af_bella", "Bella (Fem EN)"),
-                    ("am_adam", "Adam (Masc EN)"),
-                    ("ef_dora", "Dora (Fem ES)"),
-                ]
-                for v_id, v_label in _voices:
-                    self._voice.addItem(v_label, v_id)
-            except ImportError:
-                self._voice.addItem("Kokoro no cargado", "")
-        elif engine == "piper":
-            import glob as _glob
-            _voices = []
-            for vf in _glob.glob(str(__import__("pathlib").Path(__file__).parent / "voices" / "*.onnx")):
-                vname = __import__("os").path.basename(vf).replace(".onnx", "")
-                _voices.append((vf, vname))
-            if _voices:
-                for v_id, v_label in _voices:
-                    self._voice.addItem(v_label, v_id)
-            else:
-                self._voice.addItem("No hay voces Piper", "")
-        elif engine == "gtts":
-            self._voice.addItem("Google TTS español", "es")
-        elif engine == "gemini":
-            from core.audio_config import ERIS_VOICES as _av
-            for _vk, (_vg, _vd) in _av.items():
-                self._voice.addItem(f"{_vk} ({_vg})", _vk)
-        elif engine == "fish":
-            fish_voices = [
-                ("d942b64244ef4c47b0d4a34d5301c796", "Mi Voz Personalizada (Fem ES)"),
-                ("9affd80294e9426d864d07f7bcb33d52", "Crumbs Sugar Cookie (Fem ES)"),
-                ("b252e3f24d4c41e4ad0892c582e4a03a", "Tempezt Shadow (Fem ES Latino)"),
-                ("a7ff580f68ae44c1baa1d77c93544495", "Malvatti (Fem ES Animada)"),
-                ("a672af99a1354a71a5ab7054c98c26be", "Mark Espanol (Masc Profesional)"),
-                ("6cdd04c077d245fe8c55827568e870b7", "Remastered Espanol (Masc Inspirador)"),
-                ("10c8d9574c4648ff862343d0f3f589e8", "Voz Espanol (Masc Calmado)"),
-            ]
-            for v_id, v_label in fish_voices:
-                self._voice.addItem(v_label, v_id)
+                # Fallback: mostrar el perfil "voz Eris" conocido
+                self._voice.addItem("voz Eris (clonada)", "8e88fd71-3700-4d31-a8ce-89e5cf499331")
         else:
             self._voice.addItem("Default", "default")
         # Restore selection
@@ -1322,10 +1211,6 @@ class SettingsDialog(QDialog):
             "spotify_redirect_uri": self._cfg.get("spotify_redirect_uri", "http://127.0.0.1:8888/callback"),
             "tmdb_api_key": self._tmdb_key.entry.text(),
             "openweather_api_key": self._weather_key.entry.text(),
-            "elevenlabs_api_key": self._el_api_key.entry.text(),
-            "elevenlabs_voice_id": self._el_voice_id.entry.text(),
-            "fish_api_key": self._fish_api_key.entry.text(),
-            "fish_voice_id": self._fish_voice_id.entry.text(),
             "tts_backend": self._tts.currentText(),
             "voice_mode": "cloud" if self._voice_mode.currentIndex() == 0 else "local",
             "tts_voice": self._voice.currentData() or self._voice.currentText(),

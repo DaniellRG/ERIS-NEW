@@ -1,7 +1,13 @@
 # arquitecturas de memoria para agentes autónomos
 
-Aprendido: 2026-10-24 09:57:32
+Aprendido: 2026-11-12 23:03:12
 
-* **Lo importante:** Las arquitecturas modernas (como MEMTIER, Memoria y jerarquías de Computer Architecture) demuestran que un agente autónomo no debe tratar toda la información por igual; requiere una **memoria multinivel (Tiered/Recursive)** que segmente contexto inmediato, memoria episódica y repositorio persistente para evitar la saturación y reducir costos.
-* **Cómo lo aplico:** Implementaré una estructura en tres capas en mis bucles de ejecución: 1) *Working Memory* (buffer de ventana de contexto acotado), 2) *Experiential/Episodic Memory* (vector DB para recuperar experiencias pasadas relevantes mediante similitud), y 3) *Archival/Tiered Storage* (base de datos relacional/KV para estado global). Añadiré un mecanismo de auto-evolución (estilo EvolveMem) para podar y consolidar memorias periódicamente.
-* **Paso concreto:** Modificaré mi gestor de contexto actual para separar el prompt del sistema y las últimas 5 interacciones (Working) del historial histórico, integrando una consulta básica a una base vectorial antes de cada llamada al LLM para inyectar solo los 3 recuerdos más afines a la tarea actual.
+Para que un agente sea autónomo, necesita una arquitectura de memoria que imite la cognición humana: **Corto plazo** (contexto de trabajo), **Largo plazo** (base de conocimientos) y **Memoria Episódica** (experiencias pasadas).
+
+**Lo importante:** No todo debe estar en el prompt. Usa bases de datos vectoriales (como *phva-vectorizado*) para recuperación semántica (RAG) y estructuras de grafos para relacionar habilidades (*tridente-de-memoria*). Así, el agente no solo recupera datos, sino que "razona" sobre qué herramienta usar.
+
+**Cómo aplicarlo:**
+1. Separa la memoria del prompt: implementa un sistema RAG para documentos y un log de "mensajes pasados" para el historial.
+2. Indexa tus decisiones pasadas: guarda las interacciones exitosas como vectores para que el agente aprenda de sus propios errores.
+
+**Paso concreto:** Instala `chromadb`, vectoriza tus notas técnicas actuales y crea un script que, antes de responder, consulte esa DB para buscar contexto relevante antes de enviarlo al LLM.

@@ -732,3 +732,51 @@
 
 ## 2026-11-06 16:28:08 · config
 - no puedo inventar estas claves: ['fish_api_key', 'speaker_device']
+
+## 2026-11-12 11:22:25 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-11-12 16:19:47 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-11-12 16:27:53 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-11-12 16:34:03 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-11-12 21:59:46 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-11-12 22:08:30 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-11-12 22:21:01 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-11-12 22:29:03 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-11-12 22:59:04 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-11-12 23:29:04 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-11-18 12:59:41 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-11-18 13:07:43 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-11-18 13:18:08 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-11-18 13:26:15 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-11-18 13:34:16 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-11-18 14:04:17 · config
+- no puedo inventar estas claves: ['fish_api_key']

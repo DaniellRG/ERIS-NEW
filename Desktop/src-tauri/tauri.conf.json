@@ -1,0 +1,53 @@
+"""
+desktop/src-tauri/tauri.conf.json — Configuración de Tauri para ERIS.
+
+Define la configuración de la aplicación de escritorio, incluyendo ventana,
+seguridad, permisos y características.
+
+Uso típico:
+    Editar este archivo para personalizar la aplicación de escritorio.
+"""
+
+{
+  "productName": "Eris",
+  "version": "4.0.1",
+  "identifier": "com.eris.desktop",
+  "build": {
+    "devUrl": "http://127.0.0.1:5173",
+    "frontendDist": "../frontend",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Eris - Asistente Agéntico",
+        "width": 1200,
+        "height": 800,
+        "resizable": true,
+        "maximizable": true,
+        "minimizable": true,
+        "closable": true,
+        "url": "http://127.0.0.1:8080"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "identifier": "com.eris.desktop",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128x2.png",
+      "icons/icns.icns",
+      "icons/ico.ico"
+    ]
+  },
+  "security": {
+    "csp": null
+  }
+}

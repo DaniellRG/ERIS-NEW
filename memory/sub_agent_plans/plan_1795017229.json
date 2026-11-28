@@ -1,0 +1,42 @@
+{
+  "objective": "hacer un plan",
+  "steps": [
+    {
+      "order": 1,
+      "action": "Definir el alcance y los objetivos específicos del plan mediante una sesión de lluvia de ideas.",
+      "status": "pending"
+    },
+    {
+      "order": 2,
+      "action": "Identificar los recursos necesarios y las limitaciones temporales usando una matriz de disponibilidad.",
+      "status": "pending"
+    },
+    {
+      "order": 3,
+      "action": "Desglosar las tareas principales en subtareas ejecutables utilizando un diagrama de Gantt. [Riesgo: Sobrecarga de tareas inicial]",
+      "status": "pending"
+    },
+    {
+      "order": 4,
+      "action": "Asignar responsables y plazos límite a cada subtarea mediante un software de gestión de proyectos.",
+      "status": "pending"
+    },
+    {
+      "order": 5,
+      "action": "Establecer indicadores clave de desempeño (KPIs) para medir el progreso con paneles de control. [Riesgo: Métricas irrelevantes]",
+      "status": "pending"
+    },
+    {
+      "order": 6,
+      "action": "Implementar mecanismos de revisión y ajuste continuo mediante reuniones de seguimiento semanales.",
+      "status": "pending"
+    },
+    {
+      "order": 7,
+      "action": "Documentar los procedimientos y resultados finales en un repositorio centralizado de información.",
+      "status": "pending"
+    }
+  ],
+  "status": "active",
+  "created": 1795017229.0554101
+}
