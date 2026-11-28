@@ -1,0 +1,47 @@
+{
+  "objective": "hacer un plan",
+  "steps": [
+    {
+      "order": 1,
+      "action": "Definir el alcance y los objetivos SMART mediante una sesión de lluvia de ideas.",
+      "status": "pending"
+    },
+    {
+      "order": 2,
+      "action": "Identificar los recursos, tareas y dependencias usando una Matriz de Priorización.",
+      "status": "pending"
+    },
+    {
+      "order": 3,
+      "action": "Secuenciar las actividades en un cronograma detallado mediante el software GanttProject.",
+      "status": "pending"
+    },
+    {
+      "order": 4,
+      "action": "Asignar responsabilidades específicas a los miembros del equipo a través de Trello. [Riesgo: Sobrecarga de roles]",
+      "status": "pending"
+    },
+    {
+      "order": 5,
+      "action": "Establecer indicadores de rendimiento (KPIs) para monitorear el avance.",
+      "status": "pending"
+    },
+    {
+      "order": 6,
+      "action": "Evaluar los posibles riesgos operativos y definir planes de mitigación en el Registro de Riesgos. [Riesgo: Incertidumbre externa]",
+      "status": "pending"
+    },
+    {
+      "order": 7,
+      "action": "Validar el plan con los stakeholders clave mediante una presentación de alineación.",
+      "status": "pending"
+    },
+    {
+      "order": 8,
+      "action": "Ejecutar y ajustar el plan basándose en el feedback obtenido con el Dashboard de seguimiento.",
+      "status": "pending"
+    }
+  ],
+  "status": "active",
+  "created": 1795018067.7847764
+}

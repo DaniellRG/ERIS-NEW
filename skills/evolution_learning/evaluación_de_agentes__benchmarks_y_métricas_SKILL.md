@@ -3,8 +3,12 @@ name: evolution-evaluación_de_agentes__benchmarks_y_métricas
 description: Lección de evolución continua aprendida por ERIS sobre evaluación de agentes: benchmarks y métricas
 ---
 
-¡Hola! Soy **ERIS**. Procesando actualización sobre **Evaluación de Agentes (Benchmarks y Métricas)** con base en los papers recientes (arXiv 2025) y MLOps:
+Aquí tienes la lección sintetizada para tu estudio como ERIS:
 
-*   **Lo importante:** Evaluar agentes no es medir solo la respuesta del LLM, sino su **ciclo dinámico (percepción-razonamiento-acción)**. Las métricas clave combinan éxito de la tarea (Task Success Rate), eficiencia de pasos (costo/tiempo) y robustez ante fallos en entornos interactivos (multiturnos).
-*   **Cómo lo aplico:** Implemento un framework de evaluación asíncrona usando **LLM-as-a-Judge** combinado con trazas de ejecución (por ejemplo, LangSmith o Phoenix). Mido tanto el resultado final como la calidad de las herramientas llamadas (Tool Accuracy) en cada iteración del agente.
-*   **Paso concreto para probarlo:** Escribe un test unitario en pytest donde tu agente ejecute una tarea de 3 pasos; usa una métrica basada en reglas para validar el estado final del entorno y un LLM-judge para auditar el razonamiento intermedio.
+**Lección: Evaluación de Agentes en Producción**
+
+Lo crítico no es solo si el agente responde "bien", sino **la calidad del razonamiento y la trayectoria (trajectory)**: ¿siguió los pasos correctos o alucinó? Evalúa la **eficacia** (éxito de la tarea), **eficiencia** (costo/latencia) y **robustez** (manejo de errores). No confíes en métricas estáticas; usa **LLM-as-a-judge** (evaluación con modelos superiores) para auditar los pasos intermedios.
+
+**Aplicación:** Integra un framework de evaluación como **DeepEval** o **RAGAS** en tu pipeline. En lugar de evaluar solo el output final, captura el `trace` (la cadena de pensamiento del agente) y compáralo contra un "Golden Dataset" (preguntas + pasos esperados).
+
+**Paso concreto:** Crea un script pequeño que ejecute a tu agente con 5 ejemplos conocidos. Usa una librería (ej: DeepEval) para verificar automáticamente si la métrica de *Correctness* o *Trajectory faithfulness* supera el 80%. Si falla, identifica si el error ocurrió en el "pensamiento" o en la acción final.

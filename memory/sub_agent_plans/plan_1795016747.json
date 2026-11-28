@@ -1,0 +1,47 @@
+{
+  "objective": "hacer un plan",
+  "steps": [
+    {
+      "order": 1,
+      "action": "Definir el alcance, los objetivos SMART y los plazos límite del proyecto.",
+      "status": "pending"
+    },
+    {
+      "order": 2,
+      "action": "Identificar los recursos necesarios, el presupuesto y los stakeholders clave.",
+      "status": "pending"
+    },
+    {
+      "order": 3,
+      "action": "Desglosar el proyecto en tareas accionables mediante una Estructura de Desglose de Trabajo (EDT). [Riesgo: Subestimación de tiempos en tareas críticas].",
+      "status": "pending"
+    },
+    {
+      "order": 4,
+      "action": "Establecer dependencias y una secuencia lógica de ejecución utilizando un diagrama de Gantt.",
+      "status": "pending"
+    },
+    {
+      "order": 5,
+      "action": "Asignar responsabilidades específicas a cada miembro del equipo según su perfil. [Riesgo: Sobrecarga de roles o falta de competencias].",
+      "status": "pending"
+    },
+    {
+      "order": 6,
+      "action": "Diseñar un sistema de seguimiento y KPIs para monitorear el progreso semanal.",
+      "status": "pending"
+    },
+    {
+      "order": 7,
+      "action": "Planificar medidas de mitigación para los posibles obstáculos detectados. [Riesgo: Aparición de contingencias imprevistas no contempladas].",
+      "status": "pending"
+    },
+    {
+      "order": 8,
+      "action": "Validar el plan con el equipo y los responsables finales para asegurar el consenso.",
+      "status": "pending"
+    }
+  ],
+  "status": "active",
+  "created": 1795016747.1394615
+}

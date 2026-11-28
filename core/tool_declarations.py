@@ -6188,6 +6188,51 @@ TOOL_DECLARATIONS = [
     # ── Level 10: Super Capabilities ──
 
     {
+        "name": "video_edit",
+        "description": "Edicion de video: crear proyectos, extraer clips, aplicar plantillas, agregar subtítulos y exportar videos. Acciones: create_project, extract_clip, apply_template, add_captions, export, list_clips, get_clip, delete_clip, list_projects.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "create_project, extract_clip, apply_template, add_captions, export, list_clips, get_clip, delete_clip, list_projects"},
+                "project_name": {"type": "STRING", "description": "Nombre del proyecto (para create_project)"},
+                "source_file": {"type": "STRING", "description": "Ruta del archivo de video fuente"},
+                "clip_id": {"type": "STRING", "description": "ID del clip"},
+                "start_time": {"type": "NUMBER", "description": "Tiempo de inicio en segundos"},
+                "end_time": {"type": "NUMBER", "description": "Tiempo de final en segundos"},
+                "output_file": {"type": "STRING", "description": "Ruta del archivo de salida"},
+                "width": {"type": "INTEGER", "description": "Ancho del video de salida"},
+                "height": {"type": "INTEGER", "description": "Alto del video de salida"},
+                "apply_captions": {"type": "BOOLEAN", "description": "Si se deben agregar subtítulos"},
+                "caption_text": {"type": "STRING", "description": "Texto de los subtítulos"},
+                "template": {"type": "STRING", "description": "Nombre de la plantilla a aplicar"},
+                "format": {"type": "STRING", "description": "Formato de salida (mp4, mov, avi, etc.)"},
+                "quality": {"type": "STRING", "description": "Calidad de salida (low, medium, high, ultra)"},
+            },
+            "required": ["action"],
+        }
+    },
+    {
+        "name": "video_clip_tool",
+        "description": "Crea clips cortos a partir de videos largos para redes sociales (TikTok, Reels, Shorts). Detección automática de momentos clave, corte automático, plantillas por plataforma, subtítulos automáticos y exportación optimizada. Acciones: create_clip_from_video, batch_create_clips, analyze_video, list_clips, get_clip_info, delete_clip.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "create_clip_from_video, batch_create_clips, analyze_video, list_clips, get_clip_info, delete_clip"},
+                "source_video": {"type": "STRING", "description": "Ruta del video fuente"},
+                "output_file": {"type": "STRING", "description": "Ruta del archivo de salida"},
+                "start_time": {"type": "NUMBER", "description": "Tiempo de inicio en segundos"},
+                "end_time": {"type": "NUMBER", "description": "Tiempo de final en segundos"},
+                "duration": {"type": "NUMBER", "description": "Duración deseada del clip en segundos (default: 60)"},
+                "target_platform": {"type": "STRING", "description": "Plataforma destino (tiktok, instagram_reels, youtube_shorts, etc.)"},
+                "apply_template": {"type": "BOOLEAN", "description": "Si se debe aplicar plantilla de la plataforma"},
+                "auto_captions": {"type": "BOOLEAN", "description": "Si se deben agregar subtítulos automáticamente"},
+                "caption_text": {"type": "STRING", "description": "Texto personalizado de subtítulos (opcional)"},
+                "template": {"type": "STRING", "description": "Nombre de la plantilla específica (opcional)"},
+            },
+            "required": ["action"],
+        }
+    },
+    {
         "name": "web_search",
         "description": "Búsqueda web REAL-TIME en DuckDuckGo. Usá esto cuando necesités información actual, noticias, o cualquier cosa que Eris no tenga en su conocimiento local. Acciones: search (búsqueda general), news (noticias recientes), images (imágenes).",
         "parameters": {

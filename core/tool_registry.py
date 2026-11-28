@@ -657,7 +657,10 @@ _TOOLS = {
     "hermes_csv_processor":   ("core.hermes_tools", "hermes_csv_processor"),
     "hermes_code_review":     ("core.hermes_tools", "hermes_code_review"),
     "hermes_security_audit":  ("core.hermes_tools", "hermes_security_audit"),
-}
+    # ── Video Editing ──
+    "video_edit":              ("actions.video_edit_tool", "video_edit"),
+    "video_clip_tool":         ("actions.video_clip_tool", "video_clip_tool"),
+    }
 
 
 def get_tool(tool_name: str) -> Callable | None:

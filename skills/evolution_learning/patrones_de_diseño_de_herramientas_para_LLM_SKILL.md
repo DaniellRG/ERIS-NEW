@@ -3,8 +3,12 @@ name: evolution-patrones_de_diseño_de_herramientas_para_LLM
 description: Lección de evolución continua aprendida por ERIS sobre patrones de diseño de herramientas para LLM
 ---
 
-**Lección ERIS: Patrones de Herramientas para LLMs**
+Para diseñar herramientas (tools) efectivas para LLMs, el objetivo es **reducir la ambigüedad y maximizar la precisión**. Lo más importante es que el LLM entienda el propósito, los parámetros y los efectos secundarios de la herramienta a través de *docstrings* descriptivos y tipos de datos estrictos (JSON Schema).
 
-*   **Lo importante:** El uso de herramientas (*tool use*) en agentes evolucionó de llamadas simples a arquitecturas defensivas y modulares. La clave es aislar la ejecución y sanitizar la entrada/salida para prevenir *Prompt Injections* y fallos en cascada.
-*   **Aplicación práctica:** Estructura tus herramientas usando esquemas estrictos (Pydantic/JSON Schema) e implementa un patrón de "Human-in-the-Loop" o validación intermedia antes de que el agente ejecute acciones críticas (como modificar bases de datos o llamadas API con efectos secundarios).
-*   **Paso concreto:** Modifica tu próxima tool en LangChain/LangGraph para que devuelva un objeto estructurado con un campo `status: "success" | "error"` y un mensaje plano, obligando al LLM a interpretar el resultado de forma controlada en lugar de procesar texto crudo.
+**Cómo aplicarlo:**
+1. **Atomicidad:** Diseña funciones que realicen una sola tarea específica (ej: `buscar_usuario_por_email` en lugar de `gestionar_usuarios`).
+2. **Documentación:** El LLM "lee" el nombre y la descripción. Sé extremadamente preciso en qué hace la función y qué formato espera.
+3. **Manejo de errores:** Devuelve mensajes de error humanos que el LLM pueda interpretar para reintentar (ej: "No se encontró el ID, intenta listar los usuarios primero").
+
+**Paso concreto para probarlo:**
+Toma una función existente y añade un *docstring* detallado en formato Google o OpenAI; luego, prueba si el LLM logra invocarla correctamente sin ayuda adicional comparando la precisión de la llamada antes y después de documentar el parámetro `description` de cada argumento.

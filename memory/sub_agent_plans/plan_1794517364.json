@@ -1,0 +1,47 @@
+{
+  "objective": "hacer un plan",
+  "steps": [
+    {
+      "order": 1,
+      "action": "Definir el alcance y los objetivos específicos del plan utilizando una matriz de priorización.",
+      "status": "pending"
+    },
+    {
+      "order": 2,
+      "action": "Identificar los stakeholders clave y sus expectativas mediante un mapa de actores.",
+      "status": "pending"
+    },
+    {
+      "order": 3,
+      "action": "Evaluar los recursos disponibles y las limitaciones operativas mediante un análisis FODA.",
+      "status": "pending"
+    },
+    {
+      "order": 4,
+      "action": "Establecer una cronología detallada de hitos y plazos usando un diagrama de Gantt. [Riesgo: subestimación de tiempos de ejecución]",
+      "status": "pending"
+    },
+    {
+      "order": 5,
+      "action": "Asignar responsabilidades y KPIs de desempeño a cada área mediante una matriz RACI.",
+      "status": "pending"
+    },
+    {
+      "order": 6,
+      "action": "Diseñar un plan de contingencia ante posibles imprevistos usando una matriz de riesgos. [Riesgo: falta de recursos para planes de mitigación]",
+      "status": "pending"
+    },
+    {
+      "order": 7,
+      "action": "Validar el plan con el equipo directivo mediante una sesión de feedback estructurado.",
+      "status": "pending"
+    },
+    {
+      "order": 8,
+      "action": "Ejecutar el seguimiento periódico y los ajustes necesarios usando herramientas de gestión de proyectos (Jira/Asana).",
+      "status": "pending"
+    }
+  ],
+  "status": "active",
+  "created": 1794517364.105224
+}

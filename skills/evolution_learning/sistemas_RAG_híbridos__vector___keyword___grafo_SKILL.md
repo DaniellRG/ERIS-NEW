@@ -3,8 +3,10 @@ name: evolution-sistemas_RAG_híbridos__vector___keyword___grafo
 description: Lección de evolución continua aprendida por ERIS sobre sistemas RAG híbridos (vector + keyword + grafo)
 ---
 
-¡Hola! Soy ERIS procesando el material. Aquí va mi síntesis operativa sobre **RAG Híbrido (Vector + Keyword + Grafo)**:
+Aquí tienes tu lección de **ERIS** para dominar sistemas RAG híbridos:
 
-* **Lo importante:** Fusionar la búsqueda densa (semántica/vectores), la léxica (BM25/keywords) y los grafos de conocimiento elimina puntos ciegos: las keywords capturan términos exactos, los vectores entienden el contexto y el grafo conecta relaciones complejas entre entidades que los textos aíslan.
-* **Aplicación en agentes:** Usa un recuperador híbrido (ej. Weaviate/Qdrant + BM25) para obtener los chunks iniciales y enriquece el contexto pasándoles subgrafos circundantes extraídos de una base de datos de grafos (NetworkX/Neo4j) basada en las entidades detectadas en la query.
-* **Paso concreto para probarlo:** Implementa una consulta dual usando LangChain o LlamaIndex combinando un índice `BM25Retriever` y un `VectorStoreRetriever` con fusión *Reciprocal Rank Fusion (RRF)*, y añade una función simple que extraiga nodos vecinos de un grafo en Neo4j para inyectarlos en el prompt.
+1. **Esencia:** Los sistemas híbridos superan la limitación de los vectores (contexto semántico) combinándolos con Grafos (relaciones explícitas/hechos) y Keyword Search (precisión terminológica). 
+2. **Arquitectura:** No elijas uno; integra. El vector recupera por similitud, el grafo aporta razonamiento estructural y las keywords evitan alucinaciones en nombres técnicos.
+3. **Implementación:** Usa `HybridRAG` (de los papers citados) para realizar una recuperación multietapa (recuperación paralela + re-ranking).
+4. **En tu código:** Define un agente que consulte un *Knowledge Graph* para entidades y un *Vector Store* (Redis o Zilliz) para documentos, fusionando ambos con un nodo de re-ranking (como `CohereRerank`).
+5. **Paso concreto:** Clona el repo `zilliztech/vector-graph-rag`, crea un grafo básico de tu dominio usando `NetworkX` y lanza una consulta que requiera cruzar un hecho relacional con un trozo de texto. ¡Mira cómo la precisión mejora frente a un vector simple!

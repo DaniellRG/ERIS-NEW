@@ -1,0 +1,42 @@
+{
+  "objective": "hacer un plan",
+  "steps": [
+    {
+      "order": 1,
+      "action": "Definir el alcance y los objetivos SMART mediante una sesión de lluvia de ideas.",
+      "status": "pending"
+    },
+    {
+      "order": 2,
+      "action": "Identificar los recursos, personas y plazos necesarios usando una matriz RACI.",
+      "status": "pending"
+    },
+    {
+      "order": 3,
+      "action": "Desglosar las metas en tareas accionables mediante un diagrama de Gantt (Riesgo: subestimación de tiempos).",
+      "status": "pending"
+    },
+    {
+      "order": 4,
+      "action": "Asignar responsabilidades específicas a cada miembro del equipo a través de una plataforma de gestión (ej. Jira o Trello).",
+      "status": "pending"
+    },
+    {
+      "order": 5,
+      "action": "Establecer indicadores de desempeño (KPIs) para monitorear el progreso del proyecto (Riesgo: métricas mal definidas).",
+      "status": "pending"
+    },
+    {
+      "order": 6,
+      "action": "Ejecutar las tareas priorizadas siguiendo el cronograma establecido.",
+      "status": "pending"
+    },
+    {
+      "order": 7,
+      "action": "Evaluar los resultados obtenidos y ajustar el plan mediante un informe de lecciones aprendidas (Riesgo: falta de flexibilidad ante cambios).",
+      "status": "pending"
+    }
+  ],
+  "status": "active",
+  "created": 1795017510.88656
+}

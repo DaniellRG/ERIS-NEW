@@ -1,0 +1,42 @@
+{
+  "objective": "hacer un plan",
+  "steps": [
+    {
+      "order": 1,
+      "action": "Definir el objetivo central y los indicadores clave de éxito (KPIs) mediante la técnica SMART.",
+      "status": "pending"
+    },
+    {
+      "order": 2,
+      "action": "Identificar los recursos disponibles y las limitaciones operativas mediante una matriz de capacidades.",
+      "status": "pending"
+    },
+    {
+      "order": 3,
+      "action": "Desglosar las tareas necesarias en una estructura de desglose de trabajo (EDT). [Riesgo: Sobrecarga de tareas].",
+      "status": "pending"
+    },
+    {
+      "order": 4,
+      "action": "Establecer un cronograma detallado asignando plazos a cada hito mediante un Diagrama de Gantt.",
+      "status": "pending"
+    },
+    {
+      "order": 5,
+      "action": "Asignar roles y responsabilidades específicas a cada miembro del equipo utilizando una matriz RACI. [Riesgo: Confusión de roles].",
+      "status": "pending"
+    },
+    {
+      "order": 6,
+      "action": "Determinar los posibles obstáculos y sus respectivos planes de contingencia mediante una matriz de riesgos.",
+      "status": "pending"
+    },
+    {
+      "order": 7,
+      "action": "Implementar un sistema de seguimiento y control para evaluar el progreso mediante tableros de mando (Dashboards). [Riesgo: Desviación del presupuesto].",
+      "status": "pending"
+    }
+  ],
+  "status": "active",
+  "created": 1795018454.0549395
+}

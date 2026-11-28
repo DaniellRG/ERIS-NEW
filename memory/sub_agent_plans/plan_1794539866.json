@@ -1,0 +1,47 @@
+{
+  "objective": "hacer un plan",
+  "steps": [
+    {
+      "order": 1,
+      "action": "Definir el alcance y los objetivos específicos del plan utilizando el marco SMART.",
+      "status": "pending"
+    },
+    {
+      "order": 2,
+      "action": "Identificar los recursos necesarios y las limitaciones actuales mediante una matriz de disponibilidad.",
+      "status": "pending"
+    },
+    {
+      "order": 3,
+      "action": "Desglosar el objetivo principal en tareas ejecutables utilizando un diagrama de Gantt o tablero Kanban. [Riesgo: Sobrecarga de tareas].",
+      "status": "pending"
+    },
+    {
+      "order": 4,
+      "action": "Establecer hitos de control y fechas límite para cada etapa del proceso.",
+      "status": "pending"
+    },
+    {
+      "order": 5,
+      "action": "Asignar responsabilidades específicas a los miembros del equipo mediante una matriz RACI. [Riesgo: Ambigüedad en roles].",
+      "status": "pending"
+    },
+    {
+      "order": 6,
+      "action": "Determinar los indicadores clave de desempeño (KPIs) para medir el éxito de la ejecución.",
+      "status": "pending"
+    },
+    {
+      "order": 7,
+      "action": "Documentar los posibles puntos de fallo y diseñar planes de mitigación preventivos. [Riesgo: Eventualidades externas no previstas].",
+      "status": "pending"
+    },
+    {
+      "order": 8,
+      "action": "Validar el plan final con los interesados clave para asegurar la alineación de expectativas.",
+      "status": "pending"
+    }
+  ],
+  "status": "active",
+  "created": 1794539866.405893
+}

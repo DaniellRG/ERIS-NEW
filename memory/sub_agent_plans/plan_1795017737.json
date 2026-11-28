@@ -1,0 +1,37 @@
+{
+  "objective": "hacer un plan",
+  "steps": [
+    {
+      "order": 1,
+      "action": "Definir el alcance, los hitos clave y los entregables esperados mediante matriz de objetivos.",
+      "status": "pending"
+    },
+    {
+      "order": 2,
+      "action": "Identificar los recursos humanos, técnicos y temporales necesarios mediante hoja de cálculo o software de gestión. [Riesgo: Subestimación de tiempos]",
+      "status": "pending"
+    },
+    {
+      "order": 3,
+      "action": "Secuenciar las tareas críticas y las dependencias lógicas utilizando un diagrama de Gantt.",
+      "status": "pending"
+    },
+    {
+      "order": 4,
+      "action": "Asignar responsabilidades específicas a cada miembro del equipo mediante tabla de roles y funciones (RACI). [Riesgo: Sobrecarga de perfiles clave]",
+      "status": "pending"
+    },
+    {
+      "order": 5,
+      "action": "Establecer indicadores de rendimiento (KPIs) para medir el avance mediante panel de control o dashboard.",
+      "status": "pending"
+    },
+    {
+      "order": 6,
+      "action": "Formalizar el plan de comunicación y los canales de reporte mediante herramienta de mensajería unificada. [Riesgo: Fallo en la fluidez de la información]",
+      "status": "pending"
+    }
+  ],
+  "status": "active",
+  "created": 1795017737.2257826
+}

@@ -1,0 +1,42 @@
+{
+  "objective": "hacer un plan",
+  "steps": [
+    {
+      "order": 1,
+      "action": "Definir el alcance y los objetivos específicos del plan utilizando una matriz SMART.",
+      "status": "pending"
+    },
+    {
+      "order": 2,
+      "action": "Identificar los recursos necesarios y los interesados clave mediante un mapa de actores.",
+      "status": "pending"
+    },
+    {
+      "order": 3,
+      "action": "Desglosar las tareas en hitos alcanzables con una estructura de desglose de trabajo (WBS). [Riesgo: Sobrecarga de tareas inicial]",
+      "status": "pending"
+    },
+    {
+      "order": 4,
+      "action": "Establecer un cronograma detallado con dependencias mediante un diagrama de Gantt.",
+      "status": "pending"
+    },
+    {
+      "order": 5,
+      "action": "Asignar responsabilidades claras a cada miembro del equipo a través de una matriz RACI.",
+      "status": "pending"
+    },
+    {
+      "order": 6,
+      "action": "Ejecutar el plan monitoreando el progreso con indicadores de rendimiento (KPIs). [Riesgo: Desviación del presupuesto]",
+      "status": "pending"
+    },
+    {
+      "order": 7,
+      "action": "Evaluar los resultados obtenidos comparándolos con las metas iniciales mediante un informe de cierre.",
+      "status": "pending"
+    }
+  ],
+  "status": "active",
+  "created": 1795017836.5478418
+}

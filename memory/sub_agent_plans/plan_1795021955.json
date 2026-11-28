@@ -1,0 +1,42 @@
+{
+  "objective": "hacer un plan",
+  "steps": [
+    {
+      "order": 1,
+      "action": "Definir el alcance, los objetivos SMART y los recursos disponibles mediante el Documento de Especificación.",
+      "status": "pending"
+    },
+    {
+      "order": 2,
+      "action": "Identificar los hitos clave y los plazos de entrega utilizando un Diagrama de Gantt. [Riesgo: Estimación optimista de tiempos]",
+      "status": "pending"
+    },
+    {
+      "order": 3,
+      "action": "Asignar responsabilidades específicas a cada miembro del equipo a través de la Matriz RACI.",
+      "status": "pending"
+    },
+    {
+      "order": 4,
+      "action": "Establecer métricas de desempeño y KPIs de seguimiento mediante paneles de control. [Riesgo: Falta de indicadores claros]",
+      "status": "pending"
+    },
+    {
+      "order": 5,
+      "action": "Ejecutar la secuencia de tareas prioritarias utilizando el software de gestión de proyectos Asana o Jira.",
+      "status": "pending"
+    },
+    {
+      "order": 6,
+      "action": "Evaluar el progreso y detectar desviaciones mediante reuniones de revisión semanal. [Riesgo: Resistencia al cambio o baja comunicación]",
+      "status": "pending"
+    },
+    {
+      "order": 7,
+      "action": "Ajustar la estrategia según el feedback recibido mediante sesiones de retrospectiva ágil.",
+      "status": "pending"
+    }
+  ],
+  "status": "active",
+  "created": 1795021955.4373198
+}

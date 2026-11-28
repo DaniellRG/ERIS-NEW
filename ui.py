@@ -3918,6 +3918,8 @@ class ErisUI:
 
         Reusa el bridge de `_marshal` para correr el callback en el hilo de Qt,
         exactamente como si el usuario hubiera escrito en el campo de texto.
+        IMPORTANTE: no toca _chat_input directamente para no borrar lo que el
+        usuario esté escribiendo. Solo despacha el comando a on_text_command.
         """
         cb = self._win.on_text_command
         if cb:

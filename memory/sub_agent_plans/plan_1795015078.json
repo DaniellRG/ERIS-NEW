@@ -1,0 +1,47 @@
+{
+  "objective": "hacer un plan",
+  "steps": [
+    {
+      "order": 1,
+      "action": "Definir el alcance, los objetivos SMART y los plazos límite utilizando un documento de planificación centralizado.",
+      "status": "pending"
+    },
+    {
+      "order": 2,
+      "action": "Identificar los recursos necesarios (humanos, financieros y técnicos) mediante una matriz de disponibilidad. [Riesgo: Déficit de recursos críticos]",
+      "status": "pending"
+    },
+    {
+      "order": 3,
+      "action": "Descomponer el objetivo principal en hitos intermedios y tareas específicas empleando una Estructura de Desglose de Trabajo (EDT).",
+      "status": "pending"
+    },
+    {
+      "order": 4,
+      "action": "Asignar responsabilidades a cada miembro del equipo utilizando una matriz RACI. [Riesgo: Sobrecarga de roles o falta de claridad]",
+      "status": "pending"
+    },
+    {
+      "order": 5,
+      "action": "Establecer un cronograma detallado con dependencias entre tareas utilizando un diagrama de Gantt.",
+      "status": "pending"
+    },
+    {
+      "order": 6,
+      "action": "Evaluar los riesgos potenciales y diseñar planes de mitigación mediante un registro de riesgos. [Riesgo: Incumplimiento de fechas clave]",
+      "status": "pending"
+    },
+    {
+      "order": 7,
+      "action": "Implementar mecanismos de seguimiento y comunicación periódica mediante herramientas de gestión de proyectos como Jira o Trello.",
+      "status": "pending"
+    },
+    {
+      "order": 8,
+      "action": "Validar el plan final con los interesados clave para obtener la aprobación y el compromiso formal.",
+      "status": "pending"
+    }
+  ],
+  "status": "active",
+  "created": 1795015078.5544329
+}

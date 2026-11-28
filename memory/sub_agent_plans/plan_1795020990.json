@@ -1,0 +1,42 @@
+{
+  "objective": "hacer un plan",
+  "steps": [
+    {
+      "order": 1,
+      "action": "Definir el alcance y los objetivos SMART mediante una sesión de lluvia de ideas.",
+      "status": "pending"
+    },
+    {
+      "order": 2,
+      "action": "Identificar los recursos, plazos y responsables utilizando una matriz RACI.",
+      "status": "pending"
+    },
+    {
+      "order": 3,
+      "action": "Descomponer el objetivo principal en hitos y entregables mediante un diagrama de Gantt. [Riesgo: subestimación de tiempos].",
+      "status": "pending"
+    },
+    {
+      "order": 4,
+      "action": "Evaluar las posibles amenazas y bloqueos mediante una matriz de riesgos. [Riesgo: falta de mitigación ante imprevistos].",
+      "status": "pending"
+    },
+    {
+      "order": 5,
+      "action": "Establecer los canales y la frecuencia de seguimiento mediante una herramienta de gestión de proyectos (Jira/Trello).",
+      "status": "pending"
+    },
+    {
+      "order": 6,
+      "action": "Ejecutar y monitorizar el progreso mediante reuniones de sincronización semanales.",
+      "status": "pending"
+    },
+    {
+      "order": 7,
+      "action": "Validar los resultados finales contra los indicadores clave de desempeño (KPIs) establecidos.",
+      "status": "pending"
+    }
+  ],
+  "status": "active",
+  "created": 1795020990.5037549
+}

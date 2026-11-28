@@ -2,6 +2,4 @@
 
 Nivel: 2/8
 
-- Receta nueva: No sé calcular la mediana de una lista
-- Receta nueva: Dependencia dotnet-sdk no instalada para verificar C#
-- Receta nueva: Contexto de tarea desconocido por mensaje truncado
+- Nueva lección: El learning_pipeline es crucial para la autonomía y crecimiento de ERIS, permitiendo la investigación y síntesis continu

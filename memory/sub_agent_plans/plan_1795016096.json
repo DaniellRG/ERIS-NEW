@@ -1,0 +1,47 @@
+{
+  "objective": "hacer un plan",
+  "steps": [
+    {
+      "order": 1,
+      "action": "Definir el alcance y los objetivos específicos del plan utilizando una matriz de priorización.",
+      "status": "pending"
+    },
+    {
+      "order": 2,
+      "action": "Identificar los recursos necesarios y los interesados clave mediante un mapa de actores.",
+      "status": "pending"
+    },
+    {
+      "order": 3,
+      "action": "Desglosar las tareas principales en hitos ejecutables con un diagrama de Gantt.",
+      "status": "pending"
+    },
+    {
+      "order": 4,
+      "action": "Establecer métricas de éxito y KPIs para el seguimiento del rendimiento.",
+      "status": "pending"
+    },
+    {
+      "order": 5,
+      "action": "Evaluar los riesgos potenciales y definir planes de contingencia (Riesgo: falta de recursos críticos).",
+      "status": "pending"
+    },
+    {
+      "order": 6,
+      "action": "Asignar responsabilidades claras a los miembros del equipo a través de una matriz RACI.",
+      "status": "pending"
+    },
+    {
+      "order": 7,
+      "action": "Comunicar el plan final a todos los involucrados para alinear expectativas (Riesgo: resistencia al cambio).",
+      "status": "pending"
+    },
+    {
+      "order": 8,
+      "action": "Ejecutar la primera fase y realizar revisiones periódicas con reuniones de control.",
+      "status": "pending"
+    }
+  ],
+  "status": "active",
+  "created": 1795016096.5156555
+}
