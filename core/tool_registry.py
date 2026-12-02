@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import importlib
 import threading
-from typing import Callable
+from typing import Any, Callable, Optional
+
+from core.permission_modes import PermissionMode as _PermissionMode
 
 _cache = {}
 _failed = {}  # tool_name → (module_path, func_name, fail_count)
@@ -789,3 +791,35 @@ def preload_tools(names: list[str]):
             get_tool(name)
         except Exception:
             pass
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Integración con PermissionMode (permission_modes.py)
+# ═════════════════════════════════════════════════════════════════════════════
+
+_gate_mode: Optional[_PermissionMode] = None
+
+
+def get_permission_mode() -> Optional[_PermissionMode]:
+    """Devuelve el modo de permiso actual."""
+    return _gate_mode
+
+
+def set_permission_mode(mode: _PermissionMode) -> None:
+    """Establece el modo de permiso global."""
+    global _gate_mode
+    _gate_mode = mode
+
+
+def get_permission_gate_with_mode(
+    mode: _PermissionMode = _PermissionMode.NORMAL,
+) -> PermissionGateWithMode:
+    """Devuelve el PermissionGateWithMode (singleton)."""
+    global _permission_gate_with_mode
+    if _permission_gate_with_mode is None:
+        # Importación perezosa para evitar ciclo de importación
+        from core.permission_gate import PermissionGate as _PermissionGate
+
+        base_gate = _gate_get_permission_gate()
+        _permission_gate_with_mode = PermissionGateWithMode(base_gate, mode)
+    return _permission_gate_with_mode
