@@ -107,6 +107,7 @@ config/vosk_model/
 android_eris/assets/eris_config.json
 
 # ===== Venv local (esta PC) =====
+.venv/
 .venv-linux/
 .venv-linux
 mobile/eris_mobile.config.json
