@@ -115,7 +115,7 @@ class Controller:
         except Exception:
             _all = {}
 
-        if _cur in ("kokoro", "pykokoro", "edge", "voicebox"):
+        if _cur in ("kokoro", "pykokoro", "edge"):
             log_cb("SYS: Voz ya en modo local (resiliente).")
             return
 

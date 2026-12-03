@@ -10,7 +10,7 @@ Uso típico:
     python -m core.cli doctor
     python -m core.cli scan
     python -m core.cli chat "Hola Eris"
-    python -m core.cli config --set tts_backend voicebox
+    python -m core.cli config --set tts_backend gemini
 """
 
 from core.cli.main import CLI, main

@@ -28,7 +28,6 @@ class AuthCommand(Command):
             print("=== Estado de Autenticación ===")
             print("  Ollama: local (no requiere auth)")
             print("  Gemini: requiere API key en config/api_keys.json")
-            print("  Voicebox: requiere app local en puerto 17493")
             return 0
         if args.action == "login":
             print(f"Iniciando sesión en {args.servicio}...")

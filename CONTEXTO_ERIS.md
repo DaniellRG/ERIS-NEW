@@ -10,7 +10,7 @@ Características principales:
 - ~525 herramientas (action modules)
 - Cerebro NeuroSpheres (auto-creciente)
 - Chat dual: Ollama (local) + Gemini (nube)
-- TTS local: Kokoro-82M (español) + Edge TTS + Voicebox (clonación de voz)
+- Voz: audio nativo de Gemini Live + fallback local Edge TTS
 - Memoria semántica/episódica + RAG
 - Auto-evolución, laboratorio de pentest, simulación de mundo
 - Interfaz de escritorio PyQt6 con orbe visual 3D
@@ -30,7 +30,7 @@ ERIS-NEW/
 │   ├── tool_declarations.py   # Declaraciones LLM de 525 tools
 │   ├── permission_gate.py     # Gate de seguridad (fail-closed para high/critical)
 │   ├── shell_session.py       # Shell persistente (bash/powershell)
-│   ├── tts_engine.py          # Motor de texto-a-voz (Edge, Kokoro, Voicebox, etc.)
+│   ├── tts_engine.py          # Motor de texto-a-voz (fallback local Edge TTS)
 │   ├── api_keys.json          # (NO está en git, contiene claves API)
 │   ├── prompts/               # Secciones modulares del prompt (61 archivos .md)
 │   │   ├── ORDER.txt
@@ -79,7 +79,6 @@ Tarea	Descripción	Prioridad
 Seguridad F-04	permission_gate.py: ya no auto-aprueba riesgo medio	✅ Hecho
 Seguridad F-05	shell_session.py: lista blanca de comandos seguros	✅ Hecho
 Seguridad F-06	code_sandbox.py y calculator.py: sin eval crudo	✅ Hecho
-Integración Voicebox	Conectar Voicebox (puerto 17493) para voz clonada	En progreso
 Refactor final	Partir MainWindow y ErisUI de ui.py a gui/main_window.py y gui/eris_ui.py	Pendiente
 Tests consistentes	Estandarizar baseline (178 PASS / 0 FAIL / 2 WARN)	Pendiente
 CI/CD	.github/workflows/ci.yml ejecutándose automáticamente	Creado, pendiente verificar en GitHub Actions
@@ -94,8 +93,6 @@ NUNCA exponer estos puertos a 0.0.0.0 o a la red local sin autenticación.
 Token de seguridad:
 El token se genera automáticamente al arrancar si no existe. Configurar en config/api_keys.json:
 {
-  "tts_backend": "voicebox",
-  "tts_voice": "NombreDeTuPerfil",
   "ERIS_MOBILE_TOKEN": "el_token_generado"
 }
 O como variable de entorno: ERIS_MOBILE_TOKEN=<token>
@@ -104,13 +101,10 @@ Backends disponibles:
 Backend	Descripción	Requisitos
 kokoro	Kokoro-82M local (voz ef_dora en español)	PyQt6 + deps
 edge	Edge TTS de Windows (voces nativas)	Internet para primeras descargas
-voicebox	Voicebox local en 127.0.0.1:17493	App de Voicebox abierta
 sapi	Windows SAPI (100% offline)	Windows
-elevenlabs	ElevenLabs API	API key + internet
 Configurar voz en config/api_keys.json:
 {
-  "tts_backend": "voicebox",
-  "tts_voice": "NombreDeTuPerfilDeVoz"
+  "tts_backend": "gemini"
 }
 O para Edge TTS:
 {

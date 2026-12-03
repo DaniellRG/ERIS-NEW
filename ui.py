@@ -1455,7 +1455,7 @@ class SettingsDialog(QDialog):
         lbl_eng.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px;")
         hl.addWidget(lbl_eng)
         self._tts = QComboBox()
-        self._tts.addItems(["fish", "edge", "elevenlabs", "gemini", "system", "kokoro", "pykokoro", "piper", "gtts"])
+        self._tts.addItems(["gemini", "fish", "edge", "system", "kokoro", "pykokoro", "piper", "gtts"])
         self._tts.setCurrentText(self._cfg.get("tts_backend", "edge"))
         hl.addWidget(self._tts)
         hl.addStretch()
@@ -1485,24 +1485,6 @@ class SettingsDialog(QDialog):
 
         # Update voices when engine changes
         self._tts.currentTextChanged.connect(self._on_engine_changed)
-
-        hl3 = QHBoxLayout()
-        lbl_el = QLabel("ElevenLabs API Key:")
-        lbl_el.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px;")
-        hl3.addWidget(lbl_el)
-        self._el_api_key = _NeonField("ELEVENLABS API KEY", "sk_...", password=True, default=self._cfg.get("elevenlabs_api_key", ""))
-        hl3.addWidget(self._el_api_key.entry)
-        hl3.addStretch()
-        gb_layout.addLayout(hl3)
-
-        hl4 = QHBoxLayout()
-        lbl_elv = QLabel("ElevenLabs Voice ID:")
-        lbl_elv.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px;")
-        hl4.addWidget(lbl_elv)
-        self._el_voice_id = _NeonField("VOICE ID", "0ASlVJI7QecvFHVE5VQk", default=self._cfg.get("elevenlabs_voice_id", ""))
-        hl4.addWidget(self._el_voice_id.entry)
-        hl4.addStretch()
-        gb_layout.addLayout(hl4)
 
         # Fish Audio fields
         hl_fish1 = QHBoxLayout()
@@ -1681,19 +1663,6 @@ class SettingsDialog(QDialog):
             ]
             for v_id, v_label in voices:
                 self._voice.addItem(v_label, v_id)
-        elif engine == "elevenlabs":
-            try:
-                import json as _json
-                from core.logging_setup import API_CONFIG_PATH as _ap
-                cfg = _json.loads(_ap.read_text(encoding="utf-8"))
-                from elevenlabs.client import ElevenLabs
-                client = ElevenLabs(api_key=cfg.get("elevenlabs_api_key", ""))
-                el_voices = client.voices.get_all()
-                for v in el_voices.voices:
-                    label = f"{v.name} ({v.category})"
-                    self._voice.addItem(label, v.voice_id)
-            except Exception:
-                self._voice.addItem("Eris (Cloned)", "0ASlVJI7QecvFHVE5VQk")
         elif engine == "system":
             try:
                 import pyttsx3
@@ -2355,8 +2324,6 @@ class SettingsDialog(QDialog):
             "spotify_redirect_uri": self._cfg.get("spotify_redirect_uri", "http://127.0.0.1:8888/callback"),
             "tmdb_api_key": self._tmdb_key.entry.text(),
             "openweather_api_key": self._weather_key.entry.text(),
-            "elevenlabs_api_key": self._el_api_key.entry.text(),
-            "elevenlabs_voice_id": self._el_voice_id.entry.text(),
             "fish_api_key": self._fish_api_key.entry.text(),
             "fish_voice_id": self._fish_voice_id.entry.text(),
             "tts_backend": self._tts.currentText(),

@@ -1,14 +1,12 @@
-# AGENTS.md — ERIS AI
+# AGENTS.md — ERIS AI Assistant
 
 **Versión: 4.0.1 "Constellation Prime"** (2026-10-16) · fuente de verdad: `core/version.py`.
 
-Windows desktop assistant (Python 3.14, PyQt6). **525 tools**,
-NeuroSpheres brain, dual Ollama/Gemini chat, Kokoro-82M local Spanish TTS
-(ef_dora). También corre en Linux (.venv-linux) con scripts adaptados.
-**14 agentes** especializados, con empaquetado nativo
-(PKGBUILD), despliegue Docker y .desktop file para menú Linux.
+Windows desktop assistant (Python 3.14, PyQt6). **527 tools**, NeuroSpheres brain, dual Ollama/Gemini chat, Kokoro-82M local Spanish TTS (ef_dora). También corre en Linux (.venv-linux) con scripts adaptados. **14 agentes** especializados, con empaquetado nativo (PKGBUILD), despliegue Docker y .desktop file para menú.
 
-## Commands
+---
+
+## Comandos
 
 - **Run full test suite**: `python test_all.py` (baseline: ejecutar `python scripts/metrics_ssot.py` para métricas SSOT; en clon fresco fallan pruebas por archivos de datos ausentes — usar `python scripts/ci_seed.py` primero)
 - **Run single test**: `python -m pytest tests/test_neurospheres.py -x` (pytest-compatible)
@@ -16,29 +14,33 @@ NeuroSpheres brain, dual Ollama/Gemini chat, Kokoro-82M local Spanish TTS
 - **Linux setup**: `./run_linux.sh` (crea .venv-linux, instala deps, arranca)
 - **Windows**: `.venv\Scripts\python.exe main.py`
 
-## Architecture
+---
+
+## Arquitectura
 
 | File | Role |
 |------|------|
-| `main.py` | GUI entry point (PyQt6, ~5380 lines) |
-| `eris_cli.py` | CLI entry point (terminal, Ollama/Gemini chat, ~872 lines) |
-| `ui.py` | PyQt6 UI (~1186 lines, ErisUI class; widgets en gui/widgets/) |
-| `core/tool_registry.py` | 525 tool callables |
-| `core/tool_declarations.py` | 525 LLM-facing declarations (0 dupes, sync verificado) |
+| `main.py` | GUI entry point (PyQt6, ~5004 lines) |
+| `eris_cli.py` | CLI entry point (terminal, chat Ollama/Gemini) |
+| `ui.py` | PyQt6 UI (~3631 lines, ErisUI class; widgets en gui/widgets/) |
+| `core/tool_registry.py` | 527 tool callables |
+| `core/tool_declarations.py` | 527 LLM-facing declarations (0 dupes, sync verificado) |
 | `core/tool_dispatcher.py` | Executes tools by name |
 | `core/action_imports.py` | Lazy registry of action modules (`_LAZY` + `__getattr__`, PEP 562) |
 | `core/gemini_text_chat.py` | Dual Ollama (default) / Gemini (fallback) chat |
 | `core/neuro_spheres.py` | Visual brain (self-growing), `learn_from_sessions()` |
-| `core/prompt.txt` | System prompt (~2142 lines) |
+| `core/prompt.txt` | System prompt (~1868 lines) |
 | `core/emotional_core.py` | 12-emotion nucleus, learns daily |
 | `core/agent_definitions.py` | 14 specialist agents |
 | `core/agent_router.py` | Intent classification (`classify_intent()`, threshold ≥3) |
 | `actions/` | 309 action modules (one tool per file) |
-| `agents/` | 14 specialist agents + 15 sub-agents |
+| `agents/` | 14 specialist agents + 26 sub-agents |
 | `skills/` | Builtin + user_created skills (52 SKILL.md) |
 | `config/api_keys.json` | All API keys and settings (UTF-8 without BOM) |
-| `data/knowledge/` | 78 knowledge .md files |
+| `data/knowledge/` | 81 knowledge .md files |
 | `memory/` | Semantic, episodic, working memory + NeuroSpheres state |
+
+---
 
 ## Non-obvious constraints
 
@@ -65,7 +67,7 @@ NeuroSpheres brain, dual Ollama/Gemini chat, Kokoro-82M local Spanish TTS
 
 - **Default**: Ollama local (`qwen3:8b`) — no rate limits
 - **Fallback**: Gemini API (`gemini-3.1-flash-lite`) — low free-tier quota
-- **TTS**: Kokoro-82M local (`pykokoro`, backend `kokoro`) — voz `ef_dora`, Apache-2.0. Alternativa nube: `edge` (`es-AR-TomasNeural`). En Linux: `tts_backend: "gemini"` reproduce audio nativo via `response.data → pacat`.
+- **TTS**: audio nativo de Gemini Live (`tts_backend: "gemini"`). Fallback local: `edge` (`es-AR-TomasNeural`).
 - **Config**: `config/api_keys.json`
 
 ## Ollama
@@ -76,7 +78,7 @@ NeuroSpheres brain, dual Ollama/Gemini chat, Kokoro-82M local Spanish TTS
 
 ## Testing
 
-`test_all.py` verifica: tool registry (525), declarations (525), sync, sin duplicados, core modules, agents, NeuroSpheres, CLI, action imports, data files, knowledge, Python env, compile check, BOM check, GUI window, sesión summaries, rutinas, cerebro, vida interior, relaciones, mundo nuevo I/II.
+`test_all.py` verifica: tool registry (527), declarations (527), sync, sin duplicados, core modules, agents, NeuroSpheres, CLI, action imports, data files, knowledge, Python env, compile check, BOM check, GUI window, sesión summaries, rutinas, cerebro, vida interior, relaciones, mundo nuevo I/II.
 
 ### Commands
 
@@ -104,3 +106,158 @@ NeuroSpheres brain, dual Ollama/Gemini chat, Kokoro-82M local Spanish TTS
 - **VrmAvatar** (`ui.py:2441`): ventana 340×480 frameless, transparente, carga `assets/vrm/viewer.html` servido por `core/vrm_server.py`.
 - **BUG ABIERTO**: el avatar carga pero NO se ve en Linux/Wayland. Debug: servir `assets/vrm/` con `python -m http.server`.
 - **GPU**: `core/gpu_config.py` debe correr ANTES de crear QApplication. En Linux fuerza `QSG_RHI_BACKEND=software` + flags Chromium. NO usar `opengl`/d3d11 en Linux.
+
+---
+
+## Nuevas capacidades implementadas (Fases 5-6)
+
+### Permisos granulares (`core/permission_modes.py`)
+- **NORMAL**: cada tool de riesgo medio/alto pregunta al usuario
+- **AUTO**: el sistema decide automáticamente usando reglas predefinidas
+- **YOLO**: permite ejecutar herramientas de riesgo medio/alto sin preguntar, pero respeta guardias de seguridad destructivas
+
+```python
+from core.permission_modes import PermissionMode, PermissionGate
+gate = PermissionGate(mode=PermissionMode.AUTO)
+allowed = gate.check(tool_name="shell_session", parameters={...})
+```
+
+### Model Profiles con fallback automático
+```python
+from core.model_profiles import ModelProfile, ModelProfileManager
+manager = ModelProfileManager()
+manager.register_profile("chat_fast", ["qwen3:8b", "gemini-2.5-flash"])
+best = manager.select_model(capabilities=["tools"], max_cost=0.001, language="es")
+```
+
+### Audio Notifications
+```python
+from core.audio_notifications import AudioNotifier, RedactionMode
+notifier = AudioNotifier()
+notifier.notify("task_completed", "Tarea completada")
+```
+
+### Background Jobs
+```python
+from core.background_jobs import BackgroundJobManager, BackgroundJob
+manager = BackgroundJobManager()
+job_id = manager.start_job("mi_tarea", mi_funcion, arg1, arg2)
+result = manager.get_job_result(job_id)
+```
+
+### Workspace Changes (Gentle Changes)
+```python
+from core.workspace_changes import WorkspaceChangeTracker
+tracker = WorkspaceChangeTracker()
+changes = tracker.get_changes()
+```
+
+### Session Tracker (Gentle Tower)
+```python
+from core.workspace_tracker import SessionTracker
+tracker = SessionTracker()
+tracker.register_session("agente_1", "investigación", "web_search")
+```
+
+---
+
+## Quick Reference
+
+| Command | Description |
+|---------|-------------|
+| `python main.py` | GUI completa (PyQt6) |
+| `.venv\Scripts\python.exe main.py` | Windows |
+| `python test_all.py` | Suite completa (178 PASS / 0 FAIL / 2 WARN) |
+| `python -m pytest tests/test_neurospheres.py -x` | Test unitario |
+| `python -m py_compile <file>.py` | Compile check |
+| `python scripts/ci_seed.py` | Sembrar datos de prueba |
+| `python scripts/metrics_ssot.py` | Métricas SSOT |
+
+---
+
+## Comandos útiles
+
+```bash
+# Linux setup
+./run_linux.sh  # crea .venv-linux, instala deps, arranca
+
+# Windows
+.venv\Scripts\python.exe main.py
+
+# Test suite completa
+python test_all.py
+
+# Tests unitarios
+python -m pytest tests/test_neurospheres.py -x
+
+# Compile check
+python -m py_compile core/tts_engine.py
+
+# Lint
+ruff check .
+ruff check --fix .
+
+# Formatear
+black .
+isort .
+```
+
+---
+
+## Variables de entorno críticas
+
+```bash
+# Windows
+set PYTHONIOENCODING=utf-8
+
+# Linux
+export PYTHONIOENCODING=utf-8
+export PYTHONPATH=/path/to/ERIS-NEW
+
+# Ollama
+export OLLAMA_HOST=http://localhost:11434
+# Models: qwen3:8b (primary), qwen3:14b (slow)
+
+```
+
+---
+
+## Reglas de oro
+
+1. **Tool sync es sagrado**: tras añadir/quitar tools, editar AMBOS `core/tool_registry.py` Y `core/tool_declarations.py`, luego verificar `len(registry) == len(declarations)` y 0 duplicados.
+2. **Gemini limita a 128 function_declarations**: envía subconjunto priorizado ≤120 vía `_gemini_tools()` en `core/gemini_text_chat.py`. No revertir a `TOOL_DECLARATIONS` completo.
+3. **config/api_keys.json**: UTF-8 sin BOM. BOM → crash on load.
+4. **ARRAY type rejected by Gemini**: use `STRING` with JSON-encoded content in declarations.
+5. **Ollama tool_calls**: `arguments` arrives as `dict` (not string) — check `isinstance(raw_args, dict)` before `json.loads`.
+6. **edge-tts `synthesize()` is async**: call with `asyncio.run(...)`.
+7. **Vosk**: `KaldiRecognizer` takes a `Model` object, not a string path.
+8. **pycaw**: use `AudioUtilities.GetSpeakers()` → `.EndpointVolume`.
+9. **weather_report**: requires User-Agent `curl/8.0`.
+10. **Rutas portables, nunca hardcodeadas**: usar `BASE = Path(__file__).resolve().parent.parent`, env vars `ERIS_WORKSPACE` / `ERIS_OBSIDIAN_VAULT`. Guard `ctypes` tras `if os.name == "nt"`.
+
+---
+
+## Tests
+
+```bash
+# Suite completa
+python test_all.py
+# 178 PASS / 0 FAIL / 2 WARN (neuro nodos y GUI window)
+
+# Tests unitarios
+python -m pytest tests/test_neurospheres.py -x
+
+# Compile check
+python -m py_compile core/tts_engine.py
+```
+
+---
+
+## Última actualización
+
+**2026-12-02** — Corrección de conteos (527 tools; main.py 5004, ui.py 3631, prompt.txt 1868, knowledge 81) y limpieza de líneas duplicadas en este archivo. Fix de la colisión `core/telemetry.py` vs `core/telemetry/` que rompía `import core`.
+**2026-11-28** — Fase 6 completada: Seguridad avanzada, Sesiones, Operadores, Skills, STT, System, Templates, Sandbox, Sessions, Analytics, Video Editing.
+
+---
+
+> **Nota**: Este archivo se actualiza automáticamente tras cada implementación significativa. Última actualización: 2026-12-02.

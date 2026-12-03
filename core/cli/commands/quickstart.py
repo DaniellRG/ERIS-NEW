@@ -21,7 +21,7 @@ class QuickstartCommand(Command):
     def run(self, args: Any) -> int:
         print("=== ERIS Quickstart ===\n")
         print("1. Configurar API keys:")
-        print("   eris config --set tts_backend voicebox")
+        print("   eris config --set tts_backend gemini")
         print("   eris config --set tts_voice <profile_id>")
         print("\n2. Probar el chat:")
         print("   eris chat \"Hola Eris\"")

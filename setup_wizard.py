@@ -28,7 +28,6 @@ REQUIRED_FIELDS = [
 
 OPTIONAL_FIELDS = [
     ("fish_api_key", "Fish Audio (voz de Eris)", "https://app.fish.audio/"),
-    ("elevenlabs_api_key", "ElevenLabs (TTS alternativo)", "https://elevenlabs.io/api-keys"),
     ("telegram_bot_token", "Telegram Bot Token (control remoto)", "https://t.me/BotFather"),
     ("spotify_client_id", "Spotify Client ID", "https://developer.spotify.com/dashboard"),
     ("spotify_client_secret", "Spotify Client Secret", ""),

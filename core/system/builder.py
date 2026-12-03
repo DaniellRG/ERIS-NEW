@@ -23,7 +23,7 @@ class SystemBuilder:
 
     Uso típico:
         builder = SystemBuilder()
-        builder.register_component("tts", "voice", {"backend": "voicebox"})
+        builder.register_component("tts", "voice", {"backend": "gemini"})
         builder.register_component("llm", "inference", {"model": "qwen3:8b"})
         builder.apply_bundle("basic_security")
         system = builder.build()

@@ -315,7 +315,14 @@ def resolve_mic() -> int | None:
         except Exception:
             _idx_named = None
         if _idx_named is not None and not _is_virtual(_idx_named):
-            _rate_named = _mic_rate_for(_idx_named, require_energy=False)
+            # Exigir señal real al mic guardado. Un mic físico desconectado o
+            # silenciado a nivel hardware entrega ceros digitales (peak≈1,
+            # 100% cerca de cero), igual que un agregador virtual. Antes se
+            # aceptaba solo porque ABRÍA, y Eris quedaba sorda apuntando a un
+            # mic muerto (el default de Windows sí tenía señal). Si el guardado
+            # no da energía, se cae a Pass 1 (mic vivo) y, como último recurso,
+            # Pass 2 recupera mics físicos dormidos (BT) que despiertan al abrir.
+            _rate_named = _mic_rate_for(_idx_named, require_energy=True)
             if _rate_named is not None:
                 try:
                     if (cfg.get("mic_device") != _idx_named
@@ -336,8 +343,9 @@ def resolve_mic() -> int | None:
             rate = int(cfg_rate)
             full = _device_name(idx)
             if full and not _virtual_name(full) and _can_open_mic(idx, rate):
-                # Verificar que trae audio real (no virtual muerto)
-                if not _is_virtual(idx) or _sample_has_audio(idx, rate):
+                # Igual que arriba: exigir audio real también a mics físicos.
+                # Un físico silencioso (desconectado/muteado) no sirve de nada.
+                if _sample_has_audio(idx, rate):
                     if cfg.get("mic_device") != idx or cfg.get("mic_device_rate") != rate:
                         try:
                             cfg["mic_device"] = idx

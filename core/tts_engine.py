@@ -1,43 +1,45 @@
 """
-core/tts_engine.py — Motor de síntesis de voz (TTS) para ERIS.
+core/tts_engine.py — Text-to-speech engine for ERIS.
 
-Solo backends activos:
-- voicebox: voz clonada local (puerto 17493)
-- edge: Edge TTS de Windows (nativo)
-
-Todo lo demás se eliminó para simplicidad.
+Gemini Live delivers native audio through response.data and does not use this
+module. The local fallback here is Edge TTS. The previous cloned-voice and
+cloud TTS integrations are no longer present.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-import subprocess
-import time
-import urllib.error
-import urllib.request
-from pathlib import Path
-from typing import Any, Optional
+
+SUPPORTED_BACKENDS = (
+    "gemini", "edge", "system", "kokoro", "pykokoro",
+    "fish", "sapi", "piper", "gtts",
+)
+
 
 def get_config() -> dict:
-    """Lee api_keys.json"""
+    """Read api_keys.json."""
     from core.audio_config import get_config as _get_cfg
     return _get_cfg()
 
 
 def get_backend() -> str:
-    cfg = get_config()
-    return cfg.get("tts_backend", "voicebox")
+    return get_config().get("tts_backend", "gemini")
 
 
 def get_voice() -> str:
-    cfg = get_config()
-    return cfg.get("tts_voice", "")
+    return get_config().get("tts_voice", "")
 
 
-def _voicebox_base_url() -> str:
-    cfg = get_config()
-    return (cfg.get("voicebox_api_url") or "http://127.0.0.1:17493").rstrip("/")
+def _rate_from_config() -> str:
+    """Convert tts_speed (0.5-2.0) to an Edge TTS rate string ("+0%")."""
+    try:
+        speed = float(get_config().get("tts_speed", 1.0))
+    except (TypeError, ValueError):
+        speed = 1.0
+    speed = max(0.5, min(2.0, speed))
+    pct = round((speed - 1.0) * 100)
+    return f"{pct:+d}%"
 
 
 # ── Edge TTS ────────────────────────────────────────────────────────────────
@@ -45,11 +47,10 @@ def _voicebox_base_url() -> str:
 async def _synthesize_edge(text: str, voice: str = "", emotion: str | None = None,
                            rate: str | None = None, pitch: str | None = None,
                            volume: float = 1.0) -> bytes:
-    """Synthesize con Edge TTS."""
     try:
         import edge_tts
     except ImportError:
-        print("[TTS] [!] edge-tts no instalado: pip install edge-tts")
+        print("[TTS] edge-tts not installed: pip install edge-tts")
         return b""
 
     if not voice or voice == "bark":
@@ -70,197 +71,105 @@ async def _synthesize_edge(text: str, voice: str = "", emotion: str | None = Non
         return b""
 
 
-# ── VoiceBox ────────────────────────────────────────────────────────────────
-
-async def _synthesize_voicebox(text: str, voice: str = "") -> bytes:
-    """Synthesize con Voicebox (voz clonada local, 127.0.0.1:17493).
-
-    `voice` es el profile_id de la voz clonada (configurado en tts_voice).
-    Flujo: POST /generate -> polling GET /generate/{id}/status ->
-    GET /audio/{id} (WAV) -> PCM 24kHz mono int16.
-    """
-    import asyncio as _asyncio
-    import json as _json
-    import urllib.error
-    import urllib.request
-
-    base = _voicebox_base_url()
-    profile_id = (voice or "").strip()
-    if not profile_id:
-        print("[TTS] [!] voicebox: no se configuró profile_id (tts_voice).")
-        return b""
-
-    def _post_generate():
-        url = f"{base}/generate"
-        payload = _json.dumps({
-            "text": text,
-            "profile_id": profile_id,
-            "language": "es",
-            "engine": "chatterbox_turbo",
-        }).encode("utf-8")
-        req = urllib.request.Request(url, data=payload, headers={
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-        }, method="POST")
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            return _json.loads(resp.read().decode("utf-8"))
-
-    def _get_status(gen_id: str):
-        url = f"{base}/generate/{gen_id}/status"
-        req = urllib.request.Request(url, headers={"Accept": "application/json"})
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return _json.loads(resp.read().decode("utf-8"))
-
-    def _get_audio(gen_id: str) -> bytes:
-        url = f"{base}/audio/{gen_id}"
-        req = urllib.request.Request(url, headers={"Accept": "audio/wav"})
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            return resp.read()
-
-    try:
-        gen = await asyncio.to_thread(_post_generate)
-    except urllib.error.HTTPError as e:
-        body = ""
-        try:
-            body = e.read().decode("utf-8", errors="replace")[:200]
-        except Exception:
-            pass
-        print(f"[TTS] [!] Voicebox generate error {e.code}: {body}")
-        return b""
-    except Exception as e:
-        print(f"[TTS] [!] Voicebox generate error: {e}")
-        return b""
-
-    gen_id = gen.get("id") or gen.get("generation_id")
-    if not gen_id:
-        print(f"[TTS] [!] Voicebox no devolvió id de generación: {gen}")
-        return b""
-
-    status = gen.get("status")
-    if status == "completed":
-        audio_path = gen.get("audio_path")
-        if audio_path:
-            try:
-                wav_data = await asyncio.to_thread(_get_audio, gen_id)
-            except Exception as e:
-                print("[TTS] [!] Voicebox audio fetch error: {e}")
-                return b""
-        else:
-            print("[TTS] [!] Voicebox completó sin audio_path")
-            return b""
-    else:
-        deadline = time.monotonic() + 60.0
-        while status in (None, "generating", "pending", "queued"):
-            if time.monotonic() > deadline:
-                print("[TTS] [!] Voicebox timeout esperando generación")
-                return b""
-            await _asyncio.sleep(1.5)
-            try:
-                st = await asyncio.to_thread(_get_status, gen_id)
-            except Exception as e:
-                print("[TTS] [!] Voicebox status error: {e}")
-                return b""
-            status = st.get("status") or status
-            if status == "completed":
-                break
-            if status in ("failed", "error", "cancelled"):
-                print("[TTS] [!] Voicebox generación falló: {status}")
-                return b""
-
-        if status != "completed":
-            print("[TTS] [!] Voicebox generación no completó (status={status})")
-            return b""
-
-        try:
-            wav_data = await asyncio.to_thread(_get_audio, gen_id)
-        except Exception as e:
-            print("[TTS] [!] Voicebox audio fetch error: {e}")
-            return b""
-
-    if not wav_data or len(wav_data) < 100:
-        return b""
-
-    import io as _io
-    import wave as _wave
-
-    wav_buf = _io.BytesIO(wav_data)
-    try:
-        with _wave.open(wav_buf, "rb") as wf:
-            n_channels = wf.getnchannels()
-            samp_width = wf.getsampwidth()
-            frame_rate = wf.getframerate()
-            n_frames = wf.getnframes()
-            pcm = wf.readframes(n_frames)
-    except Exception as e:
-        print("[TTS] [!] Voicebox WAV read error: {e}")
-        return b""
-
-    if n_channels != 1 or samp_width != 2 or frame_rate != 24000:
-        print(
-            f"[TTS] [!] Voicebox WAV no es 24kHz mono int16 "
-            f"(ch={n_channels}, sw={samp_width}, rate={frame_rate}); "
-            f"devolviendo PCM crudo."
-        )
-    return pcm if pcm else b""
-
-
-# ── Dispatcher principal ───────────────────────────────────────────────────
+# ── Dispatcher ──────────────────────────────────────────────────────────────
 
 async def synthesize(text: str, backend: str | None = None, voice: str = "",
                      emotion: str | None = None,
                      rate: str | None = None, pitch: str | None = None,
                      volume: float = 1.0) -> bytes:
-    """Sintetiza texto a PCM 24kHz mono int16.
+    """Synthesize text with the local Edge TTS fallback.
 
-    `backend`: "voicebox" o "edge". Si es None, usa el configurado en api_keys.json.
-    `voice`: profile_id de VoiceBox o nombre de voz de Edge.
+    Gemini's own voice is played from the Live response audio and never arrives
+    here. Any configured backend other than "edge" falls back to Edge so
+    callers that ask for audio (translator, CLI, local announcements) keep
+    producing sound.
     """
     if backend is None:
         backend = get_backend()
     if voice is None:
         voice = get_voice()
 
-    if backend == "voicebox":
-        return await _synthesize_voicebox(text, voice)
-
     if backend == "edge":
+        if rate is None:
+            rate = _rate_from_config()
         return await _synthesize_edge(text, voice, emotion=emotion,
                                       rate=rate, pitch=pitch, volume=volume)
 
-    # Fallback a voicebox
-    print("[TTS] [!] Backend '{backend}' no soportado, usando voicebox")
-    return await _synthesize_voicebox(text, voice)
+    if backend not in SUPPORTED_BACKENDS:
+        print(f"[TTS] Unsupported backend '{backend}'; using edge fallback")
+    if rate is None:
+        rate = _rate_from_config()
+    return await _synthesize_edge(text, voice, emotion=emotion,
+                                  rate=rate, pitch=pitch, volume=volume)
 
 
 def list_voices() -> list[dict]:
-    """Devuelve las voces disponibles para el Ajustes de Eris."""
-    cfg = get_config()
-    result = []
-
-    # Voicebox
-    if cfg.get("tts_backend") == "voicebox" or cfg.get("voicebox_api_url"):
-        vname = cfg.get("tts_voice", "<profile_id>")
-        result.append({"backend": "voicebox", "name": f"Voicebox: {vname}",
-                       "type": "local", "voice": vname})
-
-    # Edge
+    """Return the voices offered by the Eris settings UI."""
     edge_voices = [
         ("es-AR-ElenaNeural", "Edge: Elena (es-AR)"),
         ("es-AR-TomasNeural", "Edge: Tomas (es-AR)"),
         ("es-ES-ElviraNeural", "Edge: Elvira (es-ES)"),
         ("es-MX-DaliaNeural", "Edge: Dalia (es-MX)"),
     ]
-    for vid, vname in edge_voices:
-        result.append({"backend": "edge", "name": vname, "type": "cloud", "voice": vid})
+    return [{"backend": "edge", "name": name, "type": "cloud", "voice": vid}
+            for vid, name in edge_voices]
 
-    return result
+
+def tts_set_voice(parameters: dict | None = None) -> str:
+    """Configure TTS: list voices, set voice, speed or backend.
+
+    Entry point for the `tts_set_voice` tool (see core/tool_registry.py).
+    Persists changes to api_keys.json.
+    """
+    from memory.config_manager import load_api_keys, save_api_keys
+
+    params = parameters or {}
+    action = str(params.get("action") or "list_voices").lower()
+    cfg = load_api_keys()
+
+    if action == "list_voices":
+        return json.dumps(list_voices(), ensure_ascii=False)
+
+    if action == "set_voice":
+        voice = params.get("voice")
+        if not voice:
+            return f"Current voice: {cfg.get('tts_voice') or '(not set)'}"
+        cfg["tts_voice"] = str(voice)
+        if params.get("backend"):
+            cfg["tts_backend"] = str(params["backend"]).lower()
+        save_api_keys(cfg)
+        current_backend = cfg.get("tts_backend") or get_backend()
+        return f"Voice set to: {voice} (backend: {current_backend})"
+
+    if action == "set_backend":
+        backend = str(params.get("backend") or "").lower()
+        if not backend:
+            return f"Current backend: {cfg.get('tts_backend') or get_backend()}"
+        if backend not in SUPPORTED_BACKENDS:
+            return (f"Unsupported backend: {backend}. "
+                    f"Valid: {', '.join(SUPPORTED_BACKENDS)}")
+        cfg["tts_backend"] = backend
+        save_api_keys(cfg)
+        return f"Backend set to: {backend}"
+
+    if action == "set_speed":
+        raw = params.get("speed", 1.0)
+        try:
+            speed = float(raw)
+        except (TypeError, ValueError):
+            return f"Invalid speed: {raw!r} (expected 0.5 to 2.0)"
+        if not 0.5 <= speed <= 2.0:
+            return f"Speed out of range: {speed} (expected 0.5 to 2.0)"
+        cfg["tts_speed"] = speed
+        save_api_keys(cfg)
+        return f"Speed set to: {speed}"
+
+    return (
+        f"Unknown action: {action}. Valid: list_voices, set_voice, "
+        f"set_speed, set_backend"
+    )
 
 
 async def warmup_kokoro():
-    """Mantenido por compatibilidad, no hace nada."""
+    """Kept for compatibility; no-op."""
     pass
-
-
-async def synthesize_elevenlabs_streaming(text: str, voice: str = "") -> bytes:
-    """Mantenido por compatibilidad, no hace nada (VoiceBox es el backend)."""
-    return b""
