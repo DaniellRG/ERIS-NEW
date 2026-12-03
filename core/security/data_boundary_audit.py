@@ -108,7 +108,7 @@ def build_data_boundary_report(
         provider = getattr(config, "tts_backend", None) or getattr(
             config, "llm_backend", None
         )
-        if provider in ("edge", "elevenlabs", "gemini"):
+        if provider in ("edge", "gemini"):
             findings.append(
                 DataBoundaryFinding(
                     id="cloud-provider",

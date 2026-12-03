@@ -55,7 +55,7 @@ class BundleRegistry:
             name="voice_full",
             description="Configuración completa de voz (STT + TTS)",
             components=[
-                ("tts", "voice", {"backend": "voicebox"}),
+                ("tts", "voice", {"backend": "gemini"}),
                 ("stt", "speech", {"backend": "faster_whisper", "language": "es"}),
             ],
             config={"voice_enabled": True},

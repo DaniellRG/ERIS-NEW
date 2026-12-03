@@ -39,27 +39,6 @@ def discover_tts_backends() -> List[Dict[str, Any]]:
     except ImportError:
         pass
 
-    # Voicebox (local, puerto 17493)
-    try:
-        import urllib.request
-        urllib.request.urlopen("http://127.0.0.1:17493/profiles", timeout=2)
-        backends.append({
-            "name": "voicebox",
-            "type": "local",
-            "available": True,
-            "description": "Voicebox local (voz clonada, puerto 17493)",
-        })
-    except Exception:
-        pass
-
-    # ElevenLabs (requiere API key)
-    if os.environ.get("ELEVENLABS_API_KEY"):
-        backends.append({
-            "name": "elevenlabs",
-            "type": "cloud",
-            "available": True,
-            "description": "ElevenLabs TTS en la nube",
-        })
 
     # Cartesia (requiere API key)
     if os.environ.get("CARTESIA_API_KEY"):

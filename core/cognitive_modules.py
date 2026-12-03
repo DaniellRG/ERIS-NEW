@@ -569,7 +569,7 @@ def self_model(parameters: dict, player=None, speak=None) -> str:
             "**Sistemas de razonamiento:** 24 modulos\n"
             "**Herramientas disponibles:** 401 tools\n"
             "**Memoria:** Obsidian vault + ChromaDB\n"
-            "**Voz:** Gemini Live + Edge TTS + ElevenLabs\n"
+            "**Voz:** Gemini Live + Edge TTS\n"
             "**Conciencia:** Neural Bridge + Emotional RL + NeuroSpheres"
         )
 

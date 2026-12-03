@@ -28,9 +28,7 @@ class VoiceCommand(Command):
             print("=== Backends de Voz ===")
             print("  kokoro - Kokoro-82M local (español)")
             print("  edge - Edge TTS de Windows")
-            print("  voicebox - Voicebox local (voz clonada, puerto 17493)")
             print("  sapi - Windows SAPI")
-            print("  elevenlabs - ElevenLabs API")
             return 0
         if args.action == "test":
             print(f"Sintetizando: {args.texto}")

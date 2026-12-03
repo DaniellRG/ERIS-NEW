@@ -1841,15 +1841,14 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "tts_set_voice",
-        "description": "Configura el motor de texto a voz: selecciona voz, ajusta velocidad, cambia backend. Acciones: list_voices, set_voice, set_speed, set_backend, elevenlabs_voices, elevenlabs_set_voice.",
+        "description": "Configura el motor de texto a voz: lista voces, selecciona voz, ajusta velocidad o cambia backend. Acciones: list_voices, set_voice, set_speed, set_backend.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "list_voices, set_voice, set_speed, set_backend, elevenlabs_voices, elevenlabs_set_voice"},
+                "action": {"type": "STRING", "description": "list_voices, set_voice, set_speed, set_backend"},
                 "voice": {"type": "STRING", "description": "Nombre de la voz (para set_voice)"},
                 "speed": {"type": "NUMBER", "description": "Velocidad: 0.5 a 2.0 (default 1.0)"},
-                "backend": {"type": "STRING", "description": "Backend: edge, gemini, sapi, elevenlabs, kokoro, bark"},
-                "voice_id": {"type": "STRING", "description": "Voice ID de ElevenLabs (para elevenlabs_set_voice)"},
+                "backend": {"type": "STRING", "description": "Backend: gemini, edge, system, kokoro, pykokoro, fish, sapi, piper, gtts"},
             },
             "required": ["action"],
         }

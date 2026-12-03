@@ -7,7 +7,7 @@ Contiene:
   - SettingsDialog: matriz de configuración (API keys, voz, apariencia, general,
     fábrica, mundo, sistema) con persistencia en config/api_keys.json.
 
-Importaciones pesadas (core.audio_config, elevenlabs, pyttsx3, etc.) se hacen de
+Importaciones pesadas (core.audio_config, pyttsx3, etc.) se hacen de
 forma lazy dentro de los métodos que las necesitan.
 """
 from __future__ import annotations
@@ -422,8 +422,8 @@ class SettingsDialog(QDialog):
         lbl_eng.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px;")
         hl.addWidget(lbl_eng)
         self._tts = QComboBox()
-        self._tts.addItems(["voicebox", "edge"])
-        self._tts.setCurrentText(self._cfg.get("tts_backend", "voicebox"))
+        self._tts.addItems(["gemini", "edge"])
+        self._tts.setCurrentText(self._cfg.get("tts_backend", "gemini"))
         hl.addWidget(self._tts)
         hl.addStretch()
         gb_layout.addLayout(hl)
@@ -585,20 +585,6 @@ class SettingsDialog(QDialog):
             ]
             for v_id, v_label in voices:
                 self._voice.addItem(v_label, v_id)
-        elif engine == "voicebox":
-            import urllib.request
-            import json as _json
-            try:
-                req = urllib.request.Request("http://127.0.0.1:17493/profiles")
-                with urllib.request.urlopen(req, timeout=5) as resp:
-                    data = _json.loads(resp.read().decode("utf-8"))
-                for p in data:
-                    pid = p.get("id", "")
-                    pname = p.get("name", pid)
-                    self._voice.addItem(f"{pname}", pid)
-            except Exception:
-                # Fallback: mostrar el perfil "voz Eris" conocido
-                self._voice.addItem("voz Eris (clonada)", "8e88fd71-3700-4d31-a8ce-89e5cf499331")
         else:
             self._voice.addItem("Default", "default")
         # Restore selection

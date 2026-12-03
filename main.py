@@ -779,7 +779,7 @@ class ErisLive:
                 # Voz local: leer backend del config
                 try:
                     _cfg_backend = json.loads(API_CONFIG_PATH.read_text(encoding="utf-8")).get("tts_backend", "sapi")
-                    if _cfg_backend in ("gemini", "elevenlabs"):
+                    if _cfg_backend == "gemini":
                         _cfg_backend = "edge"
                     self._offline_pipeline.set_tts_backend(_cfg_backend)
                     self._offline_pipeline.enable_ptt(True)
@@ -1527,7 +1527,7 @@ class ErisLive:
         try:
             if self._offline_pipeline:
                 new_backend = cfg.get("tts_backend", "sapi")
-                if new_backend in ("gemini", "elevenlabs"):
+                if new_backend == "gemini":
                     new_backend = "edge"
                 self._offline_pipeline.set_tts_backend(new_backend)
                 print(f"[ERIS] ⚙️ TTS backend changed to: {new_backend}")
@@ -1883,8 +1883,18 @@ class ErisLive:
         # Fase 3.1b: el modo del turno viaja como prefijo interno (Live no tiene
         # system por turno). Charla sin señales → texto tal cual.
         _live_text = (self._turn_prefix + text) if self._turn_prefix else text
+        # Texto tipeado: enviarlo como turno de cliente con turn_complete=True.
+        # Con `send_realtime_input(text=...)` el modelo nativo de audio, bajo la
+        # config real de ERIS (VAD automático + system + tools), a veces devuelve
+        # solo pensamiento/texto y no genera voz. `send_client_content` cierra el
+        # turno de forma determinística y sí produce audio.
         asyncio.run_coroutine_threadsafe(
-            self.session.send_realtime_input(text=_live_text),
+            self.session.send_client_content(
+                turns=types.Content(
+                    role="user", parts=[types.Part(text=_live_text)]
+                ),
+                turn_complete=True,
+            ),
             self._loop
         )
 
@@ -2084,12 +2094,15 @@ class ErisLive:
                     _cfg_tts = _get_cfg()
                     _be = _cfg_tts.get("tts_backend", "edge")
                     if _be == "fish":
-                        from core.tts_engine import synthesize as _fish_synth
-                        async def _speak_fish():
-                            pcm = await _fish_synth(response, backend="fish")
+                        from core.tts_engine import synthesize as _be_synth
+                        _be_name = _be
+
+                        async def _speak_be(_txt=response, _bk=_be_name):
+                            pcm = await _be_synth(_txt, backend=_bk)
                             if pcm and len(pcm) > 100:
                                 self.audio_in_queue.put_nowait(pcm)
-                        asyncio.run(_speak_fish())
+
+                        asyncio.run(_speak_be())
                     else:
                         import edge_tts, asyncio as _aio
                         async def _speak():
@@ -2437,7 +2450,7 @@ class ErisLive:
         self.speak(f"I'm afraid {tool_name} ran into a problem, sir. {short}")
 
     def _announce(self, text: str):
-        """Habla un aviso local (edge-tts/elevenlabs) en un hilo daemon, sin depender de Gemini."""
+        """Speak a local announcement via Edge TTS in a daemon thread, without Gemini."""
         def _job():
             try:
                 import asyncio
@@ -2519,7 +2532,7 @@ class ErisLive:
             _cur = str(_all.get("tts_backend", "gemini")).lower()
         except Exception:
             _all = {}
-        if _cur in ("kokoro", "pykokoro", "edge", "voicebox"):
+        if _cur in ("kokoro", "pykokoro", "edge"):
             if getattr(self, "_voice_resilient", False):
                 self.ui.write_log("SYS: Voz ya en modo local (resiliente).")
             return
@@ -3759,10 +3772,6 @@ class ErisLive:
         _mobile_buf = []         # batch para broadcast mobile (flush por frase)
         _first_chunk   = True
         _last_tool     = None   # track which tool was executing when error hit
-        self._el_sentence_buffer = ""  # (unused, kept for compat)
-        self._el_early_fired = False   # ElevenLabs: early synthesis fired this turn
-        self._el_early_buf = ""        # ElevenLabs: early text accumulator
-        self._el_early_synthesized = ""  # ElevenLabs: exact text sent to early synthesis
         self._fi_early_fired = False   # Fish Audio: early synthesis fired this turn
         self._fi_early_buf = ""        # Fish Audio: NOT USED - kept for compat
         self._fi_synced_up_to = 0      # Fish Audio: NOT USED - kept for compat
@@ -3781,7 +3790,7 @@ class ErisLive:
 
                     if response.data:
                         if not self._stop_requested.is_set():
-                            if _cached_tts_backend not in ("elevenlabs", "fish", "kokoro", "pykokoro", "edge", "sapi"):
+                            if _cached_tts_backend not in ("fish", "kokoro", "pykokoro", "edge", "sapi"):
                                 self.audio_in_queue.put_nowait(response.data)
                                 self._last_audio_ts = time.time()
 
@@ -3839,41 +3848,6 @@ class ErisLive:
                                     if not hasattr(self, '_last_emo_time') or (time.time() - getattr(self, '_last_emo_time', 0)) > 2.0:
                                         self.ui.express_emotion(out_full)
                                         self._last_emo_time = time.time()
-# ── ElevenLabs early synthesis ──
-                                    if _cached_tts_backend == "elevenlabs":
-                                        _el_early_buf = getattr(self, '_el_early_buf', '') + frag
-                                        self._el_early_buf = _el_early_buf
-                                        if not getattr(self, '_el_early_fired', False):
-                                            _has_sentence = any(s in _el_early_buf for s in (". ", "! ", "? "))
-                                            _has_length = len(_el_early_buf) >= 60
-                                            if _has_sentence or _has_length:
-                                                self._el_early_fired = True
-                                                # Store the EXACT text we're synthesizing now (for remainder calc)
-                                                self._el_early_synthesized = _el_early_buf.strip()
-                                                _early_text = self._el_early_synthesized
-                                                try:
-                                                    from core.emotional_core import get_face_and_voice as _ef3
-                                                    _early_emo, _early_face = _ef3()
-                                                except Exception:
-                                                    _early_emo, _early_face = "neutral", "neutral"
-                                                def _early_play(_t=_early_text, _e=_early_emo):
-                                                    try:
-                                                        _l4 = asyncio.new_event_loop()
-                                                        try:
-                                                            from core.tts_engine import synthesize_elevenlabs_streaming
-                                                            def _ep(pcm_bytes):
-                                                                if pcm_bytes and len(pcm_bytes) > 100:
-                                                                    try:
-                                                                        self.audio_in_queue.put_nowait(pcm_bytes)
-                                                                    except Exception:
-                                                                        pass
-                                                            _l4.run_until_complete(synthesize_elevenlabs_streaming(_t, emotion=_e, play_audio=_ep))
-                                                        finally:
-                                                            _l4.close()
-                                                    except Exception as _ee:
-                                                        print(f"[ERIS] ⚠️ ElevenLabs early: {_ee}")
-                                                threading.Thread(target=_early_play, daemon=True).start()
-                                                print(f"[ERIS] 🎙️ ElevenLabs early: {_early_text[:60]}...")
                                     # ── Fish Audio: accumulate text for single synthesis at turn_complete ──
                                     # DISABLED sentence streaming: each sentence = separate API call = gaps between sentences
                                     # Instead, accumulate full text and synthesize once at turn_complete for smooth audio
@@ -4019,63 +3993,7 @@ class ErisLive:
                                     record_exchange(full_in, out_full)
                             except Exception:
                                 pass
-                            # ── ElevenLabs: synthesize remainder if early already fired ──
-                            if _cached_tts_backend == "elevenlabs" and out_full.strip():
-                                _early_synthesized = getattr(self, '_el_early_synthesized', '')
-                                if getattr(self, '_el_early_fired', False) and _early_synthesized:
-                                    # Early already played the beginning — synthesize only the remainder
-                                    _remainder = out_full[len(_early_synthesized):].strip()
-                                    if _remainder:
-                                        try:
-                                            from core.emotional_core import get_face_and_voice as _el_face2
-                                            _el_em2, _el_face2_ = _el_face2()
-                                        except Exception:
-                                            _el_em2, _el_face2_ = "neutral", "neutral"
-                                        def _el_play_remainder(_txt=_remainder, _emo=_el_em2):
-                                            try:
-                                                _l3 = asyncio.new_event_loop()
-                                                try:
-                                                    from core.tts_engine import synthesize_elevenlabs_streaming
-                                                    def _ps(pcm_bytes):
-                                                        if pcm_bytes and len(pcm_bytes) > 100:
-                                                            try:
-                                                                self.audio_in_queue.put_nowait(pcm_bytes)
-                                                            except Exception:
-                                                                pass
-                                                    _l3.run_until_complete(synthesize_elevenlabs_streaming(_txt, emotion=_emo, play_audio=_ps))
-                                                finally:
-                                                    _l3.close()
-                                            except Exception as _efr:
-                                                print(f"[ERIS] ⚠️ ElevenLabs remainder: {_efr}")
-                                        threading.Thread(target=_el_play_remainder, daemon=True).start()
-                                        print(f"[ERIS] 🎙️ ElevenLabs remainder: {_remainder[:60]}...")
-                                    else:
-                                        print(f"[ERIS] 🎙️ ElevenLabs: early covered full response")
-                                else:
-                                    # No early — synthesize full response
-                                    try:
-                                        from core.emotional_state import get_face_expression as _el_face2
-                                        _el_em2 = _el_face2()
-                                    except Exception:
-                                        _el_em2 = "neutral"
-                                    def _el_play_full(_txt=out_full, _emo=_el_em2):
-                                        try:
-                                            _l3 = asyncio.new_event_loop()
-                                            try:
-                                                from core.tts_engine import synthesize_elevenlabs_streaming
-                                                def _ps2(pcm_bytes):
-                                                    if pcm_bytes and len(pcm_bytes) > 100:
-                                                        try:
-                                                            self.audio_in_queue.put_nowait(pcm_bytes)
-                                                        except Exception:
-                                                            pass
-                                                _l3.run_until_complete(synthesize_elevenlabs_streaming(_txt, emotion=_emo, play_audio=_ps2))
-                                            finally:
-                                                _l3.close()
-                                        except Exception as _efl:
-                                            print(f"[ERIS] ⚠️ ElevenLabs: {_efl}")
-                                    threading.Thread(target=_el_play_full, daemon=True).start()
-                            # ── Fish Audio: synthesize full response at once (smooth, no gaps) ──
+                                                        # ── Fish Audio: synthesize full response at once (smooth, no gaps) ──
                             if _cached_tts_backend == "fish" and out_full.strip():
                                 def _fish_play(_txt=out_full):
                                     try:
@@ -4113,6 +4031,7 @@ class ErisLive:
                                         _parts = [p for p in _kk_re.split(r'(?<=[.!?\n])', _txt) if p.strip()]
                                         if not _parts:
                                             _parts = [_txt]
+                                        print(f"[ERIS][dbg] kokoro_play start backend={_tb} chunks={len(_parts)} textlen={len(_txt)}", flush=True)
                                         _lf = asyncio.new_event_loop()
                                         try:
                                             from core.tts_engine import synthesize
@@ -4124,22 +4043,26 @@ class ErisLive:
                                                 import asyncio as _k_as
                                                 async def _synth(_s, _tb=_tb):
                                                     try:
-                                                        return await synthesize(_s.strip(), backend=_tb)
+                                                        _r = await synthesize(_s.strip(), backend=_tb)
+                                                        print(f"[ERIS][dbg] synth {_tb} bytes={len(_r) if _r else 0}", flush=True)
+                                                        return _r
                                                     except Exception as _tts_error:
-                                                        print(f"[ERIS] TTS {_tb} falló: {type(_tts_error).__name__}: {_tts_error}")
+                                                        print(f"[ERIS] TTS {_tb} falló: {type(_tts_error).__name__}: {_tts_error}", flush=True)
                                                         return None
                                                 _pend = _k_as.create_task(_synth(_chunks[0]))
                                                 for _j, _s2 in enumerate(_chunks[1:], start=1):
                                                     _nxt = (_k_as.create_task(_synth(_s2))
                                                             if _j < len(_chunks) else None)
                                                     _pcm = await _pend
+                                                    print(f"[ERIS][dbg] chunk {_j} pcm={len(_pcm) if _pcm else 0}", flush=True)
                                                     if _pcm and len(_pcm) > 100:
                                                         try:
                                                             self.audio_in_queue.put_nowait(_pcm)
-                                                        except Exception:
-                                                            pass
+                                                        except Exception as _qe:
+                                                            print(f"[ERIS][dbg] enqueue chunk {_j} failed: {_qe!r}", flush=True)
                                                     _pend = _nxt
                                                 _pcm = await _pend
+                                                print(f"[ERIS][dbg] last chunk pcm={len(_pcm) if _pcm else 0}", flush=True)
                                                 if _pcm and len(_pcm) > 100:
                                                     try:
                                                         self.audio_in_queue.put_nowait(_pcm)
@@ -4147,18 +4070,21 @@ class ErisLive:
                                                         if hasattr(self, '_response_start_ts'):
                                                             print(f"[TIMING] First audio enqueued at {_t.time():.3f} (total latency: {_t.time() - self._response_start_ts:.2f}s)", flush=True)
                                                             del self._response_start_ts
-                                                    except Exception:
-                                                        pass
+                                                    except Exception as _qe2:
+                                                        print(f"[ERIS][dbg] enqueue last failed: {_qe2!r}", flush=True)
                                             _lf.run_until_complete(_do_kokoro())
                                         finally:
                                             _lf.close()
                                     except Exception as _ekk:
-                                        print(f"[ERIS] Kokoro error: {_ekk}")
+                                        import traceback as _kk_tb
+                                        print(f"[ERIS] Kokoro error ({type(_ekk).__name__}: {_ekk})", flush=True)
+                                        _kk_tb.print_exc()
+                                        print(f"[ERIS] Kokoro error traceback end", flush=True)
                                     finally:
                                         if self._turn_done_event:
                                             self._turn_done_event.set()
-                                    threading.Thread(target=_kokoro_play, daemon=True).start()
-                                    print(f"[ERIS] 🎙️ {_cached_tts_backend}: {out_full[:60]}...")
+                                threading.Thread(target=_kokoro_play, daemon=True).start()
+                                print(f"[ERIS] 🎙️ {_cached_tts_backend}: {out_full[:60]}...")
                             # ── SAPI local (Windows, 100% offline): sintetizar con Windows SAPI ──
                             elif _cached_tts_backend == "sapi" and out_full.strip():
                                 def _sapi_play(_txt=out_full):
@@ -4215,9 +4141,6 @@ class ErisLive:
                             out_buf = []
                             out_full = ""
                             _first_chunk = True
-                            self._el_early_fired = False
-                            self._el_early_buf = ""
-                            self._el_early_synthesized = ""
                             self._fi_early_fired = False
                             self._fi_early_buf = ""
                             self._fi_synced_up_to = 0
@@ -4304,9 +4227,9 @@ class ErisLive:
                 traceback.print_exc()
             raise
 
-    print("[ERIS] 🔊 Play iniciado")
-
     async def _play_audio(self):
+        print("[ERIS] 🔊 Play iniciado")
+        _np = np  # alias used by both the Windows and Linux writers
         samples_played = 0
 
         # ── Audio playback: pacat en Linux, sounddevice en Windows ──
@@ -4322,38 +4245,65 @@ class ErisLive:
         if _IS_WIN and _sd is not None:
             # Windows: usar sounddevice RawOutputStream (pacat no existe)
             import numpy as _np  # noqa: E402
-            import json as _json_cfg
             _sd_stream = None
             _sd_device = None
+            # El índice guardado en config se desfasa cuando se conectan o
+            # desconectan dispositivos USB. resolve_speaker() valida que el
+            # dispositivo tenga salida real y sanea el config; si el índice
+            # guardado apunta a un micrófono, la apertura fallaba y Eris
+            # quedaba muda aunque Gemini entregara audio.
             try:
-                _cfg = _json_cfg.loads((Path(__file__).resolve().parent / "config" / "api_keys.json").read_text(encoding="utf-8"))
-                _sd_device = _cfg.get("speaker_device", None)
-                if _sd_device is not None:
-                    _sd_device = int(_sd_device)
-            except Exception:
+                from core.audio_config import resolve_speaker as _resolve_speaker
+                _sd_device = _resolve_speaker()
+            except Exception as _rs_e:
+                print(f"[ERIS] ⚠️ resolve_speaker falló: {_rs_e}")
                 _sd_device = None
-            try:
-                _sd_stream = _sd.RawOutputStream(
-                    device=_sd_device,
-                    samplerate=24000, channels=1, dtype="int16",
-                    blocksize=2400,
-                )
-                _sd_stream.start()
-                print(f"[ERIS] 🎧 Audio: sounddevice RawOutputStream iniciado (Windows, device={_sd_device})")
-            except Exception as _e:
-                print(f"[ERIS] ⚠️ sounddevice no disponible: {_e}")
-                _sd_stream = None
+            _open_errors = []
+            _candidates = ([_sd_device] if _sd_device is not None else []) + [None]
+            for _cand in _candidates:
+                try:
+                    _sd_stream = _sd.RawOutputStream(
+                        device=_cand,
+                        samplerate=24000, channels=1, dtype="int16",
+                        blocksize=2400,
+                    )
+                    _sd_stream.start()
+                    _sd_device = _cand
+                    break
+                except Exception as _e:
+                    _open_errors.append(f"device={_cand}: {_e}")
+                    _sd_stream = None
+            if _sd_stream is not None:
+                if _sd_device is not None:
+                    try:
+                        _sd_name = str(_sd.query_devices(_sd_device)["name"])
+                    except Exception:
+                        _sd_name = str(_sd_device)
+                else:
+                    _sd_name = "default"
+                print(f"[ERIS] 🎧 Audio: sounddevice RawOutputStream iniciado (Windows, device={_sd_device} '{_sd_name}')")
+            else:
+                print("[ERIS] ❌ Sin salida de audio: " + " | ".join(_open_errors))
+                try:
+                    self.ui.write_log("SYS: ❌ No pude abrir la salida de audio. Revisá Ajustes > Voz.")
+                except Exception:
+                    pass
 
             def _write_audio(data):
                 if _sd_stream is not None:
                     try:
                         arr = _np.frombuffer(data, dtype=_np.int16)
                         if arr.size:
-                            _sd_stream.write(arr.tobytes())
                             rms = float(_np.sqrt(_np.mean(arr.astype(_np.float32) ** 2))) / 32768.0
+                            _n = getattr(self, '_dbg_writes', 0) + 1
+                            self._dbg_writes = _n
+                            if _n <= 6:
+                                _peak = int(_np.max(_np.abs(arr)))
+                                print(f"[ERIS][dbg] write_audio #{_n} samples={arr.size} peak={_peak} rms={rms:.4f}", flush=True)
+                            _sd_stream.write(arr.tobytes())
                             self.ui.set_audio_level(min(1.0, rms * 12))
-                    except Exception:
-                        pass
+                    except Exception as _we:
+                        print(f"[ERIS][dbg] write_audio error: {_we!r}", flush=True)
                 else:
                     self.ui.set_audio_level(0)
 
@@ -4430,39 +4380,7 @@ class ErisLive:
                     self.ui.set_audio_level(0)
 
         async def _audio_loop():
-            import collections
-            _max_speech = 30.0
-            try:
-                if not hasattr(self, "_cached_max_speech"):
-                    _cfg = json.loads(
-                        (Path(__file__).resolve().parent / "config" / "api_keys.json").read_text(encoding="utf-8")
-                    )
-                    _ms = float(_cfg.get("max_speech_duration", 30.0) or 30.0)
-                    if 0.1 <= _ms <= 120.0:
-                        _max_speech = _ms
-                    self._cached_max_speech = _max_speech
-            except Exception:
-                pass
-
-            print(f"[ERIS] ⏱ Modo voz: max_speech={_max_speech:.1f}s")
-            _last_ts = time.time()
-            _silence_runs = 0
-            _silence_sec = 0.0
-            _recent_rms = collections.deque([40.0] * 5, maxlen=5)
-            _lastspeak = 0.0
-            _session_ready = asyncio.Event()
-            if hasattr(self, '_session_ready') and self._session_ready is not None:
-                _session_ready = self._session_ready
             _stop_req = getattr(self, '_stop_requested', None)
-
-            print(f"[ERIS] ⏱ Reproduciendo audio desde cola (paplay)...")
-
-            try:
-                _session_ready.set()
-            except Exception:
-                pass
-
-
             while True:
                 if _stop_req and _stop_req.is_set():
                     print("[ERIS] ⏹ Play thread: stop requestado")
@@ -4490,10 +4408,6 @@ class ErisLive:
                 if len(_pcm) < 8:
                     continue
 
-                _now = time.time()
-                if _now - _last_ts > 2.0:
-                    _last_ts = _now
-
                 _write_audio(_pcm)
                 # Broadcast audio to connected WebSocket agents (server mode)
                 if _ws_broadcast_audio is not None:
@@ -4501,55 +4415,6 @@ class ErisLive:
                         _ws_broadcast_audio(_pcm)
                     except Exception:
                         pass
-
-                # Detección de voz: rms del paquete recién jugado
-                try:
-                    _f32 = _np.frombuffer(_pcm, dtype=_np.int16).astype(_np.float32) / 32768.0
-                    if _f32.size:
-                        _rms = float(_np.sqrt(_np.mean(_f32 ** 2)))
-                        _recent_rms.append(_rms)
-                        _lastspeak = _now
-                except Exception:
-                    pass
-
-                _avg = float(_np.mean(_recent_rms))
-                if _avg < 0.001:
-                    _silence_sec += 0.032
-                    if _silence_sec > 0.30:
-                        _silence_runs += 1
-                    else:
-                        _silence_runs = max(0, _silence_runs - 1)
-                else:
-                    _silence_sec = 0.0
-                    _silence_runs = max(0, _silence_runs - 1)
-
-                if _silence_runs >= 10:
-                    print("[ERIS] ⏱ Silencio prolongado — finalizando")
-                    try:
-                        _play_seconds = max(0.0, _now - _lastspeak)
-                        if _play_seconds > 1.5:
-                            _ring = (_np.sin(2.0 * _np.pi * 440.0 * _np.arange(int(0.25 * 24000.0))) * 2000.0).astype(_np.int16)
-                            _write_audio(_ring.tobytes())
-                        self.set_speaking(True)
-                        await self._finalize_and_respond()
-                        self.set_speaking(False)
-                    except Exception as _fx:
-                        print(f"[ERIS] ⚠️ Error al finalizar: {_fx}")
-                    _silence_runs = 0
-                    _silence_sec = 0.0
-                    break
-
-                if _now - _lastspeak > _max_speech + 4.0:
-                    print(f"[ERIS] ⏱ Limite de voz ({_max_speech:.1f}s) alcanzado")
-                    try:
-                        self.set_speaking(True)
-                        await self._finalize_and_respond()
-                        self.set_speaking(False)
-                    except Exception as _fx2:
-                        print(f"[ERIS] ⚠️ Error timeout: {_fx2}")
-                    _silence_runs = 0
-                    _silence_sec = 0.0
-                    break
 
             print("[ERIS] 🔇 Play thread: fin del loop de audio (cleanup)")
             try:
@@ -4798,27 +4663,7 @@ class ErisLive:
                     else:
                         print("[ERIS] 🎤 Mic deshabilitado (voice_mode=disabled)")
                     tg.create_task(self._receive_audio())
-                    # Skip Gemini audio playback when ElevenLabs is the TTS backend
-                    _tts_be = "gemini"
-                    try:
-                        _tts_be = json.loads(API_CONFIG_PATH.read_text(encoding="utf-8")).get("tts_backend", "gemini")
-                    except Exception:
-                        pass
-                    if _tts_be != "elevenlabs":
-                        tg.create_task(self._play_audio())
-                    else:
-                        # ElevenLabs mode: discard Gemini audio, keep queue clean
-                        async def _drain_gemini_audio():
-                            while True:
-                                try:
-                                    chunk = await asyncio.wait_for(self.audio_in_queue.get(), timeout=1.0)
-                                    # Discard Gemini audio — ElevenLabs handles playback
-                                except asyncio.TimeoutError:
-                                    pass
-                                except Exception:
-                                    break
-                        tg.create_task(_drain_gemini_audio())
-                        print("[ERIS] 🎙️ ElevenLabs mode: Gemini audio drain active")
+                    tg.create_task(self._play_audio())
                     tg.create_task(self._watch_reconnect())
                     # ── Resilient: periodic voice health check + stale task cleanup ──
                     tg.create_task(self._resilient_health_loop())

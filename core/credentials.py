@@ -73,7 +73,6 @@ TOOL_CREDENTIALS: dict[str, list[str]] = {
     "ollama": ["OLLAMA_BASE_URL"],
     "gemini": ["GEMINI_API_KEY"],
     "edge_tts": ["EDGE_TTS_REGION"],
-    "voicebox": ["VOICEBOX_URL"],
     "kokoro": ["KOKORO_MODEL_PATH"],
 }
 
