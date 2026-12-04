@@ -1,4 +1,4 @@
-"""
+﻿"""
 core/tts_engine.py — Text-to-speech engine for ERIS.
 
 Gemini Live delivers native audio through response.data and does not use this
@@ -92,16 +92,36 @@ async def synthesize(text: str, backend: str | None = None, voice: str = "",
     if backend == "edge":
         if rate is None:
             rate = _rate_from_config()
-        return await _synthesize_edge(text, voice, emotion=emotion,
-                                      rate=rate, pitch=pitch, volume=volume)
+        mp3 = await _synthesize_edge(text, voice, emotion=emotion,
+                                     rate=rate, pitch=pitch, volume=volume)
+        return mp3_to_pcm_int16(mp3)
 
     if backend not in SUPPORTED_BACKENDS:
         print(f"[TTS] Unsupported backend '{backend}'; using edge fallback")
     if rate is None:
         rate = _rate_from_config()
-    return await _synthesize_edge(text, voice, emotion=emotion,
-                                  rate=rate, pitch=pitch, volume=volume)
+    mp3 = await _synthesize_edge(text, voice, emotion=emotion,
+                                 rate=rate, pitch=pitch, volume=volume)
+    return mp3_to_pcm_int16(mp3)
 
+
+
+
+# -- MP3 to PCM int16 @24kHz --
+
+def mp3_to_pcm_int16(mp3_bytes: bytes, target_rate: int = 24000) -> bytes:
+    if not mp3_bytes:
+        return b""
+    try:
+        import miniaudio
+        decoded = miniaudio.decode(mp3_bytes,
+                                   output_format=miniaudio.SampleFormat.SIGNED16,
+                                   nchannels=1,
+                                   sample_rate=target_rate)
+        return bytes(decoded.samples)
+    except Exception as _e:
+        print(f"[TTS] mp3_to_pcm_int16 error: {_e}")
+        return b""
 
 def list_voices() -> list[dict]:
     """Return the voices offered by the Eris settings UI."""

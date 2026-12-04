@@ -1,4 +1,4 @@
-# ─────────────────────────────────────────────
+﻿# ─────────────────────────────────────────────
 # ERIS - Tool Declarations for Gemini
 # Auto-generated. Do not edit manually.
 # ─────────────────────────────────────────────
@@ -112,6 +112,21 @@ TOOL_DECLARATIONS = [
                 "destination": {"type": "STRING", "description": "Ruta de destino del resultado guardado"},
             },
             "required": ["action", "file_path"],
+        }
+    },
+    {
+        "name": "uia_control",
+        "description": "UI Automation de Windows (pywinauto uia): leer y accionar elementos por nombre/rol/bounds, no por coordenadas. Acciones: list_windows, inspect (arbol con bounds), find (buscar por nombre), click (invocar elemento), type (escribir en elemento), ocr (fallback: captura y lee la pantalla). Cuando UIA no expone elementos/ventanas, cae automaticamente a OCR. Solo Windows; degrada en Linux.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "list_windows, inspect, find, click, type"},
+                "window": {"type": "STRING", "description": "Titulo o parte del titulo de la ventana (alias: title)"},
+                "name": {"type": "STRING", "description": "Nombre del elemento UIA (para find/click/type)"},
+                "control_type": {"type": "STRING", "description": "Rol UIA opcional: Button, Edit, Text, etc. (alias: role)"},
+                "text": {"type": "STRING", "description": "Texto a escribir (accion type)"},
+            },
+            "required": ["action"],
         }
     },
     {
@@ -1509,6 +1524,21 @@ TOOL_DECLARATIONS = [
                 "max_steps": {"type": "INTEGER", "description": "Máximo de pasos a ejecutar (default 15)"},
             },
             "required": ["action", "goal"],
+        }
+    },
+    {
+        "name": "htn_planner",
+        "description": "Planner jerárquico HTN para tareas complejas multi-paso. Descompone el objetivo en sub-tareas con dependencias, las ejecuta en orden y verifica el resultado de cada una. Usa esto para objetivos que requieren varios pasos coordinados. Acciones: plan (solo descomponer, ver el plan), run (descomponer + ejecutar + verificar), status (ver último plan o plan_id dado).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "plan | run | status"},
+                "goal": {"type": "STRING", "description": "Objetivo complejo a descomponer y ejecutar"},
+                "context": {"type": "STRING", "description": "Contexto adicional (opcional)"},
+                "plan_id": {"type": "STRING", "description": "ID de plan para action=status (opcional, sin él muestra el último)"},
+                "timeout": {"type": "INTEGER", "description": "Timeout en segundos (default 180)"},
+            },
+            "required": ["action"],
         }
     },
     {
@@ -6274,6 +6304,24 @@ TOOL_DECLARATIONS = [
         }
     },
     {
+        "name": "browser_cdp",
+        "description": "Navegación web semántica por Accessibility Tree (AX). Lee y acciona elementos por rol y nombre (no por coordenadas ni selectores frágiles). Usá esto cuando browser_auto no es suficiente o para clicks precisos por nombre/rol de elemento.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "navigate, snapshot (ver árbol AX), find (buscar elemento), click_ax (click por rol+nombre), fill_ax (escribir en input por rol+nombre), read (texto visible), evaluate (JS), status, close"},
+                "url": {"type": "STRING", "description": "URL para navigate"},
+                "role": {"type": "STRING", "description": "Rol AX del elemento (ej: link, button, textbox, heading, menuitem)"},
+                "name": {"type": "STRING", "description": "Nombre/texto del elemento a buscar o accionar"},
+                "text": {"type": "STRING", "description": "Texto a escribir (para fill_ax)"},
+                "selector": {"type": "STRING", "description": "Selector CSS fallback (para click_ax si no hay nodo AX)"},
+                "expression": {"type": "STRING", "description": "Expresión JavaScript (para evaluate)"},
+                "limit": {"type": "INTEGER", "description": "Máximo elementos en snapshot (default 100)"},
+            },
+            "required": ["action"],
+        }
+    },
+    {
         "name": "browser_unified",
         "description": "Browser automation completo con Playwright. Navegar, forms, scraping, screenshots, PDFs, multi-tab, cookies persistentes, YouTube. USAR ESTO para TODO lo relacionado con navegador. Acciones: navigate, back, forward, reload, text, html, links, meta, click, fill, type, select, check, scroll, hover, key, wait, screenshot, pdf, js, upload, tabs, save, clear_cookies, play, status.",
         "parameters": {
@@ -8136,6 +8184,24 @@ TOOL_DECLARATIONS.extend([
     {"name": "file_system", "description": "Sistema de archivos: leer/escribir/listar/buscar/copy/move/delete (wrapper tools.file_system.tool_handler).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING", "description": "Acción a ejecutar"}, "path": {"type": "STRING", "description": "Ruta"}, "content": {"type": "STRING", "description": "Contenido"}, "pattern": {"type": "STRING", "description": "Patrón"}, "destination": {"type": "STRING", "description": "Destino"}}, "required": ["action"]}},
     {"name": "network_manager", "description": "Gestor de red: ping, curl, conexiones, info (wrapper tools.network_manager.tool_handler).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING", "description": "Acción"}, "url": {"type": "STRING", "description": "URL"}, "host": {"type": "STRING", "description": "Host"}}, "required": ["action"]}},
     {"name": "terminal_commands", "description": "Comandos de terminal: ejecutar/listar/historial (wrapper tools.terminal_commands.tool_handler).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING", "description": "Acción"}, "command": {"type": "STRING", "description": "Comando a ejecutar"}, "cwd": {"type": "STRING", "description": "Directorio de trabajo"}}, "required": ["action"]}},
+
+    # -- Auto-corrector (T7: auto-correccion + aprendizaje) --
+    {
+        "name": "auto_corrector",
+        "description": "Auto-correccion y aprendizaje de errores. Cuando una tool falla, registra el fallo, aprende reglas nunca-mas y sugiere alternativas. Acciones: record (registrar fallo), learn (crear regla), check (verificar antes de actuar), suggest (alternativa ante fallo), stats (estadisticas).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "record, learn, check, suggest, stats"},
+                "tool": {"type": "STRING", "description": "Nombre de la tool que fallo"},
+                "error": {"type": "STRING", "description": "Mensaje de error"},
+                "solution": {"type": "STRING", "description": "Solucion aplicada"},
+                "alternative": {"type": "STRING", "description": "Tool alternativa sugerida (opcional)"},
+                "description": {"type": "STRING", "description": "Descripcion de la accion a verificar"},
+            },
+            "required": ["action"],
+        }
+    },
 ])
 
 # ── Live subset: native-audio models cap at ~151 tools ──
