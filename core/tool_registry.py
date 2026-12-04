@@ -1,4 +1,4 @@
-"""
+﻿"""
 core/tool_registry.py — Lazy-loading tool registry for ERIS.
 Maps tool names to (module_path, function_name) and imports on first use.
 Eliminates ~116 eager module-level imports from main.py.
@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import importlib
 import threading
-from typing import Any, Callable, Optional
 
 from core.permission_modes import PermissionMode as _PermissionMode
 
@@ -27,6 +26,7 @@ _TOOLS = {
     "computer_settings":     ("actions.computer_settings", "computer_settings"),
     "desktop_control":       ("actions.desktop", "desktop_control"),
     "window_manager":        ("actions.window_manager", "window_manager"),
+    "uia_control":           ("actions.uia_control", "uia_control"),
     "system_monitor":        ("actions.system_monitor", "system_monitor"),
     "action_history":        ("actions.flow_recorder", "flow_recorder"),
     "file_processor":        ("actions.file_processor", "file_processor"),
@@ -175,6 +175,7 @@ _TOOLS = {
     "agi_world_model":       ("core.agi_tools", "agi_world_model"),
     "agi_agent":             ("core.agi_tools", "agi_agent"),
     "agent_loop":            ("core.agent_architecture", "agent_loop"),
+    "htn_planner":           ("core.planner", "htn_planner"),
 
     # ── Updater ──
     "eris_update":           ("core.tool_wrappers", "eris_update"),
@@ -554,6 +555,7 @@ _TOOLS = {
     # ── Level 10: Super Capabilities (Aug 2026) ──
     "web_search":            ("actions.web_search", "web_search"),
     "browser_auto":          ("actions.browser_auto", "browser_auto"),
+    "browser_cdp":           ("actions.browser_cdp", "browser_cdp"),
     "browser_unified":       ("actions.browser_unified", "browser_unified"),
     "pipecat_voice":         ("core.pipecat_pipeline", "ErisPipecatPipeline"),
     "desktop_companion":     ("actions.desktop_companion", "hologram_toggle"),
@@ -659,6 +661,9 @@ _TOOLS = {
     "hermes_csv_processor":   ("core.hermes_tools", "hermes_csv_processor"),
     "hermes_code_review":     ("core.hermes_tools", "hermes_code_review"),
     "hermes_security_audit":  ("core.hermes_tools", "hermes_security_audit"),
+    # ── Auto-corrector (T7) ──
+    "auto_corrector":        ("core.auto_corrector", "auto_corrector_tool"),
+
     # ── Video Editing ──
     "video_edit":              ("actions.video_edit_tool", "video_edit"),
     "video_clip_tool":         ("actions.video_clip_tool", "video_clip_tool"),
@@ -818,8 +823,8 @@ def get_permission_gate_with_mode(
     global _permission_gate_with_mode
     if _permission_gate_with_mode is None:
         # Importación perezosa para evitar ciclo de importación
-        from core.permission_gate import PermissionGate as _PermissionGate
 
         base_gate = _gate_get_permission_gate()
         _permission_gate_with_mode = PermissionGateWithMode(base_gate, mode)
     return _permission_gate_with_mode
+
