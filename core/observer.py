@@ -618,6 +618,13 @@ def record_comment(text: str, voice: bool) -> str:
 
 def should_voice(cooldown_min: int | None = None, max_hour: int | None = None) -> bool | None:
     """None = sin comentario previo con restricción; True/False = permiso."""
+    # Kill-switch: voz proactiva apagada en config -> nunca habla sola.
+    try:
+        from core.audio_config import get_config as _ac
+        if not _ac().get("proactive_voice_enabled", True):
+            return False
+    except Exception:
+        pass
     with _LOCK:
         data = _load()
     vc = data.get("voice", {})
