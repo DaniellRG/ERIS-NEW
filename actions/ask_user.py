@@ -32,6 +32,18 @@ def ask_user(parameters: dict, player=None) -> str:
     elif not isinstance(options, list):
         options = list(options or [])
 
+    # Kill-switch: si ask_user_enabled = false en config -> nunca abre ventana
+    try:
+        from core.audio_config import get_config as _ac
+        if not _ac().get("ask_user_enabled", True):
+            if player:
+                try:
+                    player.write_log("[ASK_USER] desactivado en config, auto-skip")
+                except Exception:
+                    pass
+            return "[SKIP] Pregunta omitida (ask_user desactivado)"
+    except Exception:
+        pass
     if not question:
         q = "Pregunta requerida."
         if options:
