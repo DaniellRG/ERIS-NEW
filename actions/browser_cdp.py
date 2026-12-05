@@ -2,11 +2,14 @@
 """
 actions/browser_cdp.py — Browser CDP + Accessibility Tree para ERIS.
 
-Extiende browser_auto.py con navegación semántica (por rol+nombre vía AX tree)
-usando Playwright + page.accessibility.snapshot() (AX/ARIA).
+Navegación semántica por rol+nombre (AX/ARIA) sobre Playwright.
+El árbol de accesibilidad se obtiene con ``page.aria_snapshot()`` (API vigente
+en Playwright ≥1.4x; ``page.accessibility`` fue eliminado). Si no hay Chromium
+descargado, cae al Edge/Chrome instalado sin bajar binarios.
 No reemplaza browser_auto — lo envuelve como fallback para selectores CSS.
 
 Acciones:
+  attach     — conectarse a un Chrome/Edge ya abierto vía CDP (endpoint)
   navigate   — ir a una URL y esperar carga
   snapshot   — devolver el árbol de accesibilidad aplanado (con índices)
   find       — buscar nodo por role + name (parcial, case-insensitive)
@@ -20,6 +23,8 @@ Acciones:
 from __future__ import annotations
 
 import json
+import re
+import sys
 import threading
 from typing import Optional, Any
 
@@ -33,16 +38,58 @@ _current_page: Optional[Any] = None
 # ── Lifecycle ─────────────────────────────────────────────────────────────────
 
 def _launch_page():
-    """Arranca Playwright + Chromium headless y devuelve la página."""
+    """Arranca Playwright y devuelve la página.
+
+    Orden: Chromium de Playwright → Edge instalado → Chrome instalado. Así
+    funciona sin descargar binarios cuando ya hay un navegador en el sistema.
+    """
     global _playwright_ctx, _browser_obj, _current_page
     try:
         from playwright.sync_api import sync_playwright
+    except Exception as e:
+        print(f"[browser_cdp] No pude importar Playwright: {e}")
+        return None
+    try:
         _playwright_ctx = sync_playwright().start()
-        _browser_obj = _playwright_ctx.chromium.launch(headless=True)
-        _current_page = _browser_obj.new_page()
+    except Exception as e:
+        print(f"[browser_cdp] No pude iniciar Playwright: {e}")
+        return None
+
+    attempts = [dict(headless=True)]
+    if sys.platform == "win32":
+        attempts += [dict(headless=True, channel="msedge"),
+                     dict(headless=True, channel="chrome")]
+    else:
+        attempts += [dict(headless=True, channel="chrome")]
+
+    last_error = None
+    for kwargs in attempts:
+        try:
+            _browser_obj = _playwright_ctx.chromium.launch(**kwargs)
+            _current_page = _browser_obj.new_page()
+            return _current_page
+        except Exception as e:
+            last_error = e
+            continue
+    print(f"[browser_cdp] No pude lanzar un navegador: {last_error}")
+    return None
+
+
+def _attach_cdp(endpoint: str):
+    """Se conecta a un Chrome/Edge ya abierto con --remote-debugging-port."""
+    global _playwright_ctx, _browser_obj, _current_page
+    endpoint = (endpoint or "http://127.0.0.1:9222").strip()
+    try:
+        from playwright.sync_api import sync_playwright
+        _playwright_ctx = sync_playwright().start()
+        _browser_obj = _playwright_ctx.chromium.connect_over_cdp(endpoint)
+        contexts = _browser_obj.contexts
+        ctx = contexts[0] if contexts else _browser_obj.new_context()
+        pages = ctx.pages
+        _current_page = pages[0] if pages else ctx.new_page()
         return _current_page
     except Exception as e:
-        print(f"[browser_cdp] No pude lanzar Playwright: {e}")
+        print(f"[browser_cdp] attach CDP falló: {e}")
         return None
 
 
@@ -115,16 +162,51 @@ def _ax_find(
     return None
 
 
+# Role token: a real ARIA role starts with a letter. Lines like "- /url: /x"
+# or "- text: foo" are properties, not roles, and must be ignored.
+_ARIA_LINE_RE = re.compile(r'^\s*-\s+([A-Za-z][\w-]*)\s*(?:"((?:[^"\\]|\\.)*)")?')
+
+
+def _parse_aria_snapshot(snapshot: str) -> list[dict]:
+    """Convierte el YAML de ``page.aria_snapshot()`` en nodos planos.
+
+    Ejemplo: ``  - button "Enviar" [ref=e2]:`` → ``{idx, role: "button", name: "Enviar"}``.
+    Ignora líneas de propiedades (``- /url: /x``, ``- text: ...``).
+    """
+    nodes: list[dict] = []
+    for line in (snapshot or "").splitlines():
+        m = _ARIA_LINE_RE.match(line)
+        if not m:
+            continue
+        role = m.group(1).strip()
+        name = (m.group(2) or "").replace('\\"', '"').replace("\\\\", "\\")
+        nodes.append({"idx": len(nodes), "role": role, "name": name})
+    return nodes
+
+
 def _ax_snapshot(page) -> list[dict]:
-    """Devuelve el árbol AX aplanado de la página actual."""
+    """Devuelve el árbol AX aplanado de la página actual.
+
+    Usa ``page.accessibility.snapshot()`` si la versión de Playwright todavía
+    lo expone; si no, parsea ``page.aria_snapshot()`` (API vigente).
+    """
+    # 1) API legacy (Playwright < 1.4x) si devuelve un árbol real.
     try:
-        tree = page.accessibility.snapshot()
-        if tree is None:
-            return []
-        return _ax_tree_flat(tree)
+        acc = getattr(page, "accessibility", None)
+        if acc is not None:
+            tree = acc.snapshot()
+            if isinstance(tree, dict) and tree.get("role"):
+                return _ax_tree_flat(tree)
+    except Exception:
+        pass
+    # 2) API vigente: aria_snapshot() -> YAML plano.
+    try:
+        snap = page.aria_snapshot()
+        if isinstance(snap, str) and snap.strip():
+            return _parse_aria_snapshot(snap)
     except Exception as e:
         print(f"[browser_cdp] AX snapshot error: {e}")
-        return []
+    return []
 
 
 # ── Acción: navigate ──────────────────────────────────────────────────────────
@@ -294,10 +376,25 @@ def browser_cdp(parameters: dict = None, player=None) -> str:
         _close()
         return json.dumps({"status": "closed"}, ensure_ascii=False)
 
+    if action == "attach":
+        endpoint = str(params.get("endpoint", "http://127.0.0.1:9222"))
+        page = _attach_cdp(endpoint)
+        if page is None:
+            return json.dumps(
+                {"error": f"No pude conectar por CDP a {endpoint}. "
+                          "Abrí Chrome/Edge con --remote-debugging-port=9222."},
+                ensure_ascii=False,
+            )
+        return json.dumps(
+            {"status": "attached", "endpoint": endpoint, "url": page.url},
+            ensure_ascii=False,
+        )
+
     page = _ensure_page()
     if page is None:
         return json.dumps(
-            {"error": "No se pudo iniciar el browser. Verificá: playwright install chromium"},
+            {"error": "No se pudo iniciar el browser. Instalá Chromium "
+                      "(`playwright install chromium`) o usá Edge/Chrome."},
             ensure_ascii=False,
         )
 

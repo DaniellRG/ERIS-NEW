@@ -13,6 +13,59 @@ from typing import Any, Callable, Optional
 _BASE = Path(__file__).resolve().parent.parent
 _REGISTRY_PATH = _BASE / "core" / "agent_registry.json"
 
+# ── Semantic scoring (embedding-based fallback) ───────────────────────────────
+
+_EMBED_MODEL = None          # cargado lazy (sentence-transformers)
+_EMBED_CACHE: dict = {}      # agent_key → embedding vector del description
+
+
+def _cosine(a, b) -> float:
+    """Similitud coseno entre dos vectores (listas o arrays)."""
+    try:
+        import math
+        dot = sum(x * y for x, y in zip(a, b))
+        na = math.sqrt(sum(x * x for x in a))
+        nb = math.sqrt(sum(y * y for y in b))
+        return dot / (na * nb) if na and nb else 0.0
+    except Exception:
+        return 0.0
+
+
+def _get_embed_model():
+    """Carga sentence-transformers lazy. Devuelve None si no está instalado."""
+    global _EMBED_MODEL
+    if _EMBED_MODEL is not None:
+        return _EMBED_MODEL
+    try:
+        from sentence_transformers import SentenceTransformer
+        _EMBED_MODEL = SentenceTransformer("all-MiniLM-L6-v2")
+        print("[AgentRouter] 🧠 Embedding semántico activo (all-MiniLM-L6-v2)")
+    except Exception:
+        _EMBED_MODEL = None
+    return _EMBED_MODEL
+
+
+def _semantic_score(text: str, agents: dict) -> dict[str, float]:
+    """Calcula similitud semántica entre `text` y cada descripción de agente.
+
+    Devuelve {agent_key: float 0-1}. Vacío si sentence-transformers no está.
+    Los embeddings de agentes se cachean para no recomputarlos.
+    """
+    model = _get_embed_model()
+    if model is None:
+        return {}
+    try:
+        text_emb = model.encode(text, normalize_embeddings=True).tolist()
+        scores: dict[str, float] = {}
+        for key, info in agents.items():
+            if key not in _EMBED_CACHE:
+                desc = info.get("description", key)
+                _EMBED_CACHE[key] = model.encode(desc, normalize_embeddings=True).tolist()
+            scores[key] = _cosine(text_emb, _EMBED_CACHE[key])
+        return scores
+    except Exception:
+        return {}
+
 # ── Agent definitions ─────────────────────────────────────────────────────────
 
 # Each agent has:
@@ -145,6 +198,21 @@ class AgentRouter:
 
         if not scores:
             return None
+
+        # ── Capa semántica: re-rankea con embedding si está disponible ────────
+        # Normaliza los scores de keywords a [0, 1] y los combina con similitud
+        # semántica (peso 40% semántico / 60% keywords para no romper el comportamiento
+        # actual cuando sentence-transformers no está instalado).
+        active_agents = {k: self._registry["agents"][k]
+                         for k in scores if k in self._registry.get("agents", {})}
+        sem_scores = _semantic_score(text, active_agents)
+        if sem_scores:
+            max_kw = max(scores.values()) or 1.0
+            for agent_key in list(scores.keys()):
+                kw_norm_score = scores[agent_key] / max_kw        # 0-1
+                sem = sem_scores.get(agent_key, 0.0)              # 0-1
+                combined = 0.6 * kw_norm_score + 0.4 * sem
+                scores[agent_key] = combined * max_kw             # escalar de nuevo
 
         # Sort by score descending
         ranked = sorted(scores.items(), key=lambda x: x[1], reverse=True)

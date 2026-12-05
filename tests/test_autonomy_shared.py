@@ -119,6 +119,9 @@ def test_autonomia_cooldown_blocks_second_run(ctx, tmp_path, monkeypatch):
 
 def test_observer_voice_uses_shared_cooldown(ctx, monkeypatch):
     now = time.time()
+    # Aislar el kill-switch de voz: no debe leer la config real del usuario.
+    monkeypatch.setattr("core.audio_config.get_config",
+                        lambda *a, **k: {"proactive_voice_enabled": True})
     # Comentario hace 5 min; cooldown compartido por defecto = 4 min → permiso.
     monkeypatch.setattr(observer, "_load", lambda: {
         "voice": {"hour_start": now, "count_hour": 0},

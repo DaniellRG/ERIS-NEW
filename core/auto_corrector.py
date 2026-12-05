@@ -20,7 +20,7 @@ import time
 import re
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 _BASE = Path(__file__).resolve().parent.parent
 _DEFAULT_DATA_DIR = _BASE / "data" / "auto_corrector"
@@ -73,13 +73,24 @@ class CorrectionRule:
 class AutoCorrector:
     """Registra fallos, aprende reglas, consulta antes de actuar."""
 
-    def __init__(self, data_dir: Optional[Path] = None):
+    def __init__(
+        self,
+        data_dir: Optional[Path] = None,
+        persist: bool = False,
+        episodic_writer: Optional[Callable] = None,
+        procedural_writer: Optional[Callable] = None,
+    ):
         self._dir = Path(data_dir) if data_dir else _DEFAULT_DATA_DIR
         self._dir.mkdir(parents=True, exist_ok=True)
         self._failures_path = self._dir / "failures.json"
         self._rules_path = self._dir / "rules.json"
         self._failures: list[FailureEntry] = self._load_failures()
         self._rules: list[CorrectionRule] = self._load_rules()
+        # Persistencia a la memoria unificada (S6). Desactivada por defecto para
+        # que los tests sean herméticos; el singleton de producción la activa.
+        self._persist = bool(persist)
+        self._episodic_writer = episodic_writer
+        self._procedural_writer = procedural_writer
 
     # ── Persistencia ──────────────────────────────────────────────────────────
 
@@ -121,6 +132,61 @@ class AutoCorrector:
         except Exception:
             pass
 
+    # ── Persistencia a memoria unificada (S6) ─────────────────────────────────
+
+    def _write_episodic(
+        self,
+        event: str,
+        category: str = "auto_correction",
+        context: str = "",
+        importance: float = 0.4,
+    ) -> None:
+        """Registra el fallo en memoria episódica (best-effort, nunca lanza)."""
+        if not self._persist or self._episodic_writer is None:
+            return
+        try:
+            self._episodic_writer(
+                event=event,
+                category=category,
+                context=context,
+                importance=importance,
+            )
+        except Exception:
+            pass
+
+    def _write_procedural(
+        self,
+        nombre: str,
+        descripcion: str = "",
+        pasos: list | None = None,
+        intencion: str = "",
+        origen: str = "auto_correction",
+    ) -> None:
+        """Guarda un procedimiento reutilizable (best-effort, nunca lanza)."""
+        if not self._persist or self._procedural_writer is None or not pasos:
+            return
+        try:
+            self._procedural_writer(
+                nombre=nombre,
+                descripcion=descripcion,
+                pasos=pasos,
+                intencion=intencion,
+                origen=origen,
+            )
+        except Exception:
+            pass
+
+    def _emit_correction_procedure(self, tool: str, solution: str, alternative: str) -> None:
+        """Convierte un fallo + alternativa en un procedimiento reutilizable."""
+        if not alternative:
+            return
+        self._write_procedural(
+            nombre=f"correccion_{tool}",
+            descripcion=str(solution)[:300],
+            pasos=[{"tool": alternative, "motivo": str(solution)[:120]}],
+            intencion=f"si falla {tool}",
+        )
+
     # ── API pública ───────────────────────────────────────────────────────────
 
     def record_failure(
@@ -138,6 +204,11 @@ class AutoCorrector:
         )
         self._failures.append(entry)
         self._save_failures()
+        self._write_episodic(
+            event=f"Fallo en {tool}: {str(error)[:180]}",
+            context=str((context or {}).get("desc", ""))[:300],
+            importance=0.4,
+        )
         return entry.to_dict()
 
     def learn_from_failure(
@@ -178,6 +249,7 @@ class AutoCorrector:
                 if alternative:
                     rule.preferred_alternative = alternative
                 self._save_rules()
+                self._emit_correction_procedure(tool, solution, rule.preferred_alternative)
                 return rule.to_dict()
 
         rule = CorrectionRule(
@@ -189,6 +261,7 @@ class AutoCorrector:
         )
         self._rules.append(rule)
         self._save_rules()
+        self._emit_correction_procedure(tool, solution, rule.preferred_alternative)
         return rule.to_dict()
 
     def check_before_act(self, tool: str, description: str) -> list[dict]:
@@ -256,10 +329,33 @@ class AutoCorrector:
 _instance: AutoCorrector | None = None
 
 
+def _default_episodic_writer(**kwargs) -> None:
+    """Escribe en la memoria episódica real (SQLite). Best-effort."""
+    try:
+        from actions import eris_db
+        eris_db.episodic_add(**kwargs)
+    except Exception:
+        pass
+
+
+def _default_procedural_writer(**kwargs) -> None:
+    """Escribe en la memoria procedimental real. Best-effort."""
+    try:
+        from core import procedimientos
+        procedimientos.guardar_procedimiento(**kwargs)
+    except Exception:
+        pass
+
+
 def get_auto_corrector(data_dir: Path | None = None) -> AutoCorrector:
     global _instance
     if _instance is None or data_dir is not None:
-        _instance = AutoCorrector(data_dir=data_dir or _DEFAULT_DATA_DIR)
+        _instance = AutoCorrector(
+            data_dir=data_dir or _DEFAULT_DATA_DIR,
+            persist=True,
+            episodic_writer=_default_episodic_writer,
+            procedural_writer=_default_procedural_writer,
+        )
     return _instance
 
 

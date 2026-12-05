@@ -44,7 +44,8 @@ def _retry_step(action_fn, max_retries=_MAX_RETRIES, base_delay=1.5):
     return None, last_error
 
 
-def _generate_steps(goal: str) -> list[dict]:
+def _generate_steps_keywords(goal: str) -> list[dict]:
+    """Fallback: descompone el goal usando keywords (sin LLM)."""
     g = goal.lower()
     steps = []
 
@@ -88,13 +89,91 @@ def _generate_steps(goal: str) -> list[dict]:
     return steps
 
 
+def _generate_steps_llm(goal: str, llm_chat_fn) -> list[dict]:
+    """Descompone el goal en pasos usando el LLM. Cae en keywords si falla."""
+    import re as _re
+    try:
+        prompt = (
+            "Eres ERIS, una IA agéntica. Descompón esta tarea en pasos concretos y ejecutables.\n"
+            "Responde SOLO con un JSON array de pasos, sin texto extra.\n"
+            "Cada paso: {\"step\": N, \"action\": \"tipo\", \"description\": \"descripcion\", "
+            "\"tool_hint\": \"nombre_tool_o_null\", \"status\": \"pending\"}\n"
+            "Tipos de acción válidos: analyze, search, file_op, code, system, communicate, verify, complete.\n"
+            f"Tarea: {goal}"
+        )
+        response = llm_chat_fn(prompt)
+        # Extraer el array JSON de la respuesta (puede venir con texto extra)
+        match = _re.search(r'\[.*?\]', response, _re.DOTALL)
+        if match:
+            steps = json.loads(match.group())
+            if isinstance(steps, list) and steps:
+                # Asegurar que tiene paso de verificación final
+                has_verify = any(s.get("action") == "verify" for s in steps)
+                if not has_verify:
+                    steps.append({
+                        "step": len(steps) + 1,
+                        "action": "verify",
+                        "description": f"Verificar que '{goal}' se completó correctamente",
+                        "tool_hint": None,
+                        "status": "pending",
+                    })
+                # Normalizar campos
+                for i, s in enumerate(steps):
+                    s.setdefault("step", i + 1)
+                    s.setdefault("status", "pending")
+                    s.setdefault("tool_hint", None)
+                return steps
+    except Exception as e:
+        print(f"[TaskPlanner] LLM planning falló, usando keywords: {e}")
+    return _generate_steps_keywords(goal)
+
+
+def _generate_steps(goal: str, llm_chat_fn=None) -> list[dict]:
+    """Descompone el goal en pasos. Usa LLM si está disponible, keywords como fallback."""
+    if llm_chat_fn is not None:
+        return _generate_steps_llm(goal, llm_chat_fn)
+    return _generate_steps_keywords(goal)
+
+
+class PersistentPlanContext:
+    """Guarda el estado de ejecución de un plan para reanudarlo si ERIS se cierra."""
+
+    def __init__(self):
+        self._file = _PLANS_FILE.parent / "active_plan.json"
+
+    def save_active(self, plan_id: str, step_index: int, partial_results: list):
+        data = {
+            "plan_id": plan_id,
+            "step_index": step_index,
+            "partial_results": partial_results,
+            "saved_at": time.time(),
+        }
+        self._file.parent.mkdir(parents=True, exist_ok=True)
+        self._file.write_text(json.dumps(data, indent=2, ensure_ascii=False), "utf-8")
+
+    def load_active(self) -> dict | None:
+        try:
+            if self._file.exists():
+                return json.loads(self._file.read_text("utf-8"))
+        except Exception:
+            pass
+        return None
+
+    def clear(self):
+        try:
+            self._file.unlink(missing_ok=True)
+        except Exception:
+            pass
+
+
 def plan_task(
     goal: str,
     steps: list[dict] | None = None,
     on_step: Callable[[int, str, str], None] | None = None,
+    llm_chat_fn=None,
 ) -> str:
     if steps is None:
-        steps = _generate_steps(goal)
+        steps = _generate_steps(goal, llm_chat_fn=llm_chat_fn)
 
     plan_id = datetime.now().strftime("%Y%m%d_%H%M%S")
     plan = {

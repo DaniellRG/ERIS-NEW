@@ -126,3 +126,134 @@ def mcp_server_tool(parameters: dict = None, player=None) -> str:
         return f"Tool '{tool_name}' resultado:\n{result[:2000]}"
 
     return f"Acción '{action}' no reconocida. Usa: status, start, tools, call"
+
+
+# ── HTTP Transport (StreamableHTTP / SSE) ─────────────────────────────────────
+
+def run_http_server(host: str = "127.0.0.1", port: int = 8899, token: str = "") -> None:
+    """Corre el MCP server sobre HTTP (StreamableHTTP + SSE).
+
+    Protocolo:
+      POST /mcp      → JSON-RPC 2.0 (request → response)
+      GET  /mcp/sse  → SSE stream para notificaciones (si el cliente lo necesita)
+      GET  /health   → {"status": "ok", "tools": N}
+
+    Auth: Bearer token en header Authorization (igual que el resto de ERIS).
+    Si token == "" no se requiere autenticación (solo para localhost).
+    """
+    import threading as _th
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    _token = token
+
+    class _Handler(BaseHTTPRequestHandler):
+
+        def log_message(self, fmt, *args):  # silenciar logs de acceso
+            pass
+
+        def _send_json(self, data: dict, status: int = 200):
+            body = json.dumps(data, ensure_ascii=False).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _check_auth(self) -> bool:
+            if not _token:
+                return True
+            auth = self.headers.get("Authorization", "")
+            return auth == f"Bearer {_token}"
+
+        def do_OPTIONS(self):
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+            self.end_headers()
+
+        def do_GET(self):
+            if self.path == "/health":
+                tools = _get_tool_list()
+                self._send_json({"status": "ok", "server": _SERVER_INFO["name"],
+                                 "version": _SERVER_INFO["version"], "tools": len(tools)})
+            elif self.path == "/mcp/sse":
+                # SSE stub — devuelve stream vacío para clientes que lo pidan
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                # Enviar un ping inicial y mantener vivo
+                try:
+                    self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+                except Exception:
+                    pass
+            else:
+                self._send_json({"error": "Not found"}, 404)
+
+        def do_POST(self):
+            if self.path not in ("/mcp", "/mcp/"):
+                self._send_json({"error": "Not found"}, 404)
+                return
+            if not self._check_auth():
+                self._send_json({"error": "Unauthorized"}, 401)
+                return
+            length = int(self.headers.get("Content-Length", 0))
+            body = self.rfile.read(length)
+            try:
+                request = json.loads(body)
+            except Exception as e:
+                self._send_json(
+                    {"jsonrpc": "2.0", "id": None,
+                     "error": {"code": -32700, "message": f"Parse error: {e}"}}, 400
+                )
+                return
+            response = handle_jsonrpc(request)
+            if response is None:
+                self._send_json({}, 204)
+            else:
+                self._send_json(response)
+
+    server = HTTPServer((host, port), _Handler)
+    print(f"[MCP-HTTP] 🚀 Servidor MCP HTTP en http://{host}:{port}/mcp", file=sys.stderr)
+    print(f"[MCP-HTTP] 🩺 Health check: http://{host}:{port}/health", file=sys.stderr)
+    if _token:
+        print(f"[MCP-HTTP] 🔒 Auth: Bearer token requerido", file=sys.stderr)
+    else:
+        print(f"[MCP-HTTP] ⚠️  Sin autenticación (solo localhost)", file=sys.stderr)
+
+    t = _th.Thread(target=server.serve_forever, daemon=True, name="eris-mcp-http")
+    t.start()
+    return server
+
+
+def start_mcp_http_background(host: str = "127.0.0.1", port: int = 8899) -> object:
+    """Inicia el servidor MCP HTTP en background. Llama esto desde main.py al arrancar ERIS."""
+    try:
+        from core.audio_config import get_config
+        cfg = get_config()
+        token = cfg.get("ERIS_MOBILE_TOKEN", cfg.get("mcp_token", ""))
+        mcp_port = int(cfg.get("mcp_http_port", port))
+        return run_http_server(host=host, port=mcp_port, token=token)
+    except Exception as e:
+        print(f"[MCP-HTTP] Error iniciando: {e}", file=sys.stderr)
+        return None
+
+
+if __name__ == "__main__":
+    import sys as _sys
+    if "--http" in _sys.argv:
+        idx = _sys.argv.index("--http")
+        _port = int(_sys.argv[idx + 1]) if idx + 1 < len(_sys.argv) else 8899
+        srv = run_http_server(port=_port)
+        try:
+            import time as _t
+            while True:
+                _t.sleep(1)
+        except KeyboardInterrupt:
+            srv.shutdown()
+    else:
+        run_stdio_server()

@@ -107,39 +107,179 @@ _GEMINI_PRIORITY_TOOLS = [
 ]
 
 
-_tools_cache: tuple = None  # (signature, tools)
+_tools_cache: tuple = None  # (signature, user_text_hash, tools)
+
+# ── Mapa de dominios → tools ──────────────────────────────────────────────────
+
+_TOOL_DOMAIN_MAP: dict[str, list[str]] = {
+    "web": [
+        "web_search", "webfetch", "super_search", "web_navigation",
+        "browser_unified", "hermes_web_search", "hermes_web_scraper",
+        "hermes_page_summarizer", "hermes_data_analyzer",
+    ],
+    "archivos": [
+        "file_manager", "file_api", "file_editor", "document_handler",
+        "ocr_tool", "smart_file_organizer",
+    ],
+    "codigo": [
+        "code_engineer", "code_assistant", "git_control", "shell_session",
+        "shell_executor", "terminal_agent", "code_sandbox",
+        "hermes_code_review", "hermes_security_audit",
+    ],
+    "sistema": [
+        "desktop_control", "computer_control", "window_manager",
+        "screen_vision", "system_monitor", "app_discovery", "open_app",
+        "wayland_input",
+    ],
+    "comunicacion": [
+        "whatsapp", "telegram_bot", "send_message", "reminder",
+        "google_calendar", "reminders",
+    ],
+    "memoria": [
+        "memoria", "knowledge_base", "obsidian_note", "curar_memoria",
+        "context_read", "user_profile", "sesiones",
+    ],
+    "media": [
+        "image_analyzer", "voice_translator", "translator",
+        "morning_brief", "hermes_csv_processor",
+    ],
+    "seguridad": ["pentest_lab", "diagnostico", "auto_defensa"],
+    "agentes": [
+        "agente_sub", "todo_yo", "evolucion", "fabrica",
+        "auto_fabrica", "procedimientos", "rea", "opencode_bridge",
+    ],
+    "ia": [
+        "emo_core", "world_model", "auto_mejora", "mcp_bridge",
+        "pro_contexto", "prompt_ab", "ab_automated",
+    ],
+}
+
+# Tools que van siempre, sin importar el intent
+_CORE_TOOLS = [
+    "ask_user", "show_expression", "memoria", "send_message",
+    "desktop_notifications", "token_saver", "edit_journal",
+    "informe_semanal", "sesiones",
+]
+
+# Palabras clave por dominio para detectar el intent
+_DOMAIN_KEYWORDS: dict[str, list[str]] = {
+    "web": ["busca", "buscar", "google", "web", "url", "http", "navega", "abre",
+            "pagina", "website", "fetch", "descarga", "scrape"],
+    "archivos": ["archivo", "carpeta", "file", "documento", "crea", "escribe",
+                 "guarda", "lee", "txt", "pdf", "excel", "word"],
+    "codigo": ["codigo", "code", "python", "git", "commit", "push", "refactoriza",
+               "terminal", "shell", "script", "pr", "pull request", "debug"],
+    "sistema": ["pantalla", "screenshot", "ventana", "app", "abre", "cierra",
+                "escritorio", "volumen", "brillo", "monitor"],
+    "comunicacion": ["whatsapp", "telegram", "mensaje", "email", "correo",
+                     "recordatorio", "calendario", "reunión", "agenda"],
+    "memoria": ["recuerda", "memoria", "guarda", "obsidian", "nota",
+                "historial", "sesion", "contexto"],
+    "media": ["imagen", "foto", "video", "audio", "traduce", "idioma",
+              "resumen", "transcribe"],
+    "seguridad": ["pentest", "seguridad", "ataque", "vulnerabilidad", "hack",
+                  "escanea", "analiza red"],
+    "agentes": ["agente", "fabrica", "crea modulo", "evolucion", "sub-agente",
+                "opencode", "automatiza"],
+    "ia": ["prompt", "modelo", "ia", "inteligencia", "emociones", "mundo",
+           "mejora", "mcp"],
+}
 
 
-def _gemini_tools() -> list:
-    """Devuelve las declaraciones de tools para Gemini (<= _GEMINI_TOOL_CAP),
-    priorizando _GEMINI_PRIORITY_TOOLS y completando con el resto en orden.
-    Cacheado: solo se reconstruye si cambió el conjunto de tool_declarations.
+def _select_tools_for_intent(user_text: str, max_tools: int = 80) -> list:
+    """Selecciona dinámicamente las tools más relevantes para el intent del usuario.
+
+    Siempre incluye _CORE_TOOLS.
+    Detecta dominios presentes en user_text y agrega sus tools.
+    Respeta max_tools como techo.
     """
-    global _tools_cache
-    try:
-        sig = (len(TOOL_DECLARATIONS),
-               TOOL_DECLARATIONS[0]["name"] if TOOL_DECLARATIONS else "",
-               TOOL_DECLARATIONS[-1]["name"] if TOOL_DECLARATIONS else "")
-        if _tools_cache and _tools_cache[0] == sig:
-            return _tools_cache[1]
-    except Exception:
-        sig = None
-    picked = []
-    picked_names = set()
-    for name in _GEMINI_PRIORITY_TOOLS:
-        for decl in TOOL_DECLARATIONS:
-            if decl["name"] == name and name not in picked_names:
-                picked.append(decl)
-                picked_names.add(name)
-                break
+    text_lower = user_text.lower()
+
+    # Detectar dominios presentes en el mensaje
+    detected_domains: list[str] = []
+    for domain, keywords in _DOMAIN_KEYWORDS.items():
+        if any(kw in text_lower for kw in keywords):
+            detected_domains.append(domain)
+
+    # Si no detecta nada específico, incluir dominios generales
+    if not detected_domains:
+        detected_domains = ["web", "archivos", "sistema", "memoria"]
+
+    # Construir lista de names prioritarios: core + dominios detectados
+    priority_names: list[str] = list(_CORE_TOOLS)
+    for domain in detected_domains:
+        for name in _TOOL_DOMAIN_MAP.get(domain, []):
+            if name not in priority_names:
+                priority_names.append(name)
+
+    # Mapear names → declaraciones completas
+    decl_by_name = {d["name"]: d for d in TOOL_DECLARATIONS}
+    picked: list[dict] = []
+    picked_names: set[str] = set()
+
+    # Primero los prioritarios (core + dominios detectados)
+    for name in priority_names:
+        if len(picked) >= max_tools:
+            break
+        if name in decl_by_name and name not in picked_names:
+            picked.append(decl_by_name[name])
+            picked_names.add(name)
+
+    # Completar con el resto hasta max_tools
     for decl in TOOL_DECLARATIONS:
-        if len(picked) >= _GEMINI_TOOL_CAP:
+        if len(picked) >= max_tools:
             break
         if decl["name"] not in picked_names:
             picked.append(decl)
             picked_names.add(decl["name"])
-    _tools_cache = (sig, picked)
+
+    domains_str = ", ".join(detected_domains) if detected_domains else "general"
+    print(f"[DynamicTools] 🎯 Dominios: [{domains_str}] → {len(picked)} tools seleccionadas")
     return picked
+
+
+def _gemini_tools(user_text: str = "") -> list:
+    """Devuelve las declaraciones de tools para Gemini (<= _GEMINI_TOOL_CAP).
+
+    Si user_text está presente: selección dinámica por intent (tu idea).
+    Si está vacío: lista priorizada estática (compatibilidad hacia atrás).
+    Cacheado por firma del registry + hash del texto.
+    """
+    global _tools_cache
+    try:
+        sig = (
+            len(TOOL_DECLARATIONS),
+            TOOL_DECLARATIONS[0]["name"] if TOOL_DECLARATIONS else "",
+            TOOL_DECLARATIONS[-1]["name"] if TOOL_DECLARATIONS else "",
+            hash(user_text),
+        )
+        if _tools_cache and _tools_cache[0] == sig:
+            return _tools_cache[1]
+    except Exception:
+        sig = None
+
+    if user_text:
+        result = _select_tools_for_intent(user_text, _GEMINI_TOOL_CAP)
+    else:
+        # Algoritmo original (fallback estático)
+        picked = []
+        picked_names = set()
+        for name in _GEMINI_PRIORITY_TOOLS:
+            for decl in TOOL_DECLARATIONS:
+                if decl["name"] == name and name not in picked_names:
+                    picked.append(decl)
+                    picked_names.add(name)
+                    break
+        for decl in TOOL_DECLARATIONS:
+            if len(picked) >= _GEMINI_TOOL_CAP:
+                break
+            if decl["name"] not in picked_names:
+                picked.append(decl)
+                picked_names.add(decl["name"])
+        result = picked
+
+    _tools_cache = (sig, result)
+    return result
 
 
 def _get_api_key() -> str:
@@ -651,7 +791,7 @@ class GeminiTextChat:
         # Build tools payload for Ollama (limitado a _GEMINI_TOOL_CAP igual que
         # Gemini: 493 tools + prompt completo exceden el contexto en CPU/VRAM).
         ollama_tools = []
-        for t in _gemini_tools():
+        for t in _gemini_tools(user_text):
             ollama_tools.append({
                 "type": "function",
                 "function": {
@@ -753,7 +893,7 @@ class GeminiTextChat:
             pass
 
         or_tools = []
-        for t in _gemini_tools():
+        for t in _gemini_tools(user_text):
             or_tools.append({
                 "type": "function",
                 "function": {
@@ -890,7 +1030,7 @@ class GeminiTextChat:
                 return "Error de xKiro: no hay API key disponible."
 
             xk_tools = []
-            for t in _gemini_tools():
+            for t in _gemini_tools(user_text):
                 xk_tools.append({
                     "type": "function",
                     "function": {
@@ -1284,7 +1424,7 @@ class GeminiTextChat:
                             contents=self._history,
                             config=types.GenerateContentConfig(
                                 system_instruction=self._system,
-                                tools=[types.Tool(function_declarations=_gemini_tools())],
+                                tools=[types.Tool(function_declarations=_gemini_tools(user_text))],
                                 temperature=0.7,
                             ),
                         ):
@@ -1320,7 +1460,7 @@ class GeminiTextChat:
                             contents=self._history,
                             config=types.GenerateContentConfig(
                                 system_instruction=self._system,
-                                tools=[types.Tool(function_declarations=_gemini_tools())],
+                                tools=[types.Tool(function_declarations=_gemini_tools(user_text))],
                                 temperature=0.7,
                             ),
                         )

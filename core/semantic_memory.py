@@ -36,7 +36,7 @@ _GRAPH_FILE = _MEMORY_DIR / "knowledge_graph.json"
 
 # ── Embedding generation (local, no API) ──────────────────────────────────────
 
-def _get_embedding(text: str, dim: int = 128) -> list[float]:
+def _get_embedding(text: str, dim: int = 768) -> list[float]:
     """
     Generate text embedding using Ollama (nomic-embed-text) if available,
     falling back to deterministic hash-based pseudo-embedding.
@@ -99,49 +99,62 @@ def _save_json(path: Path, data: Any):
 # ── Episodic Memory ───────────────────────────────────────────────────────────
 
 class EpisodicMemory:
-    """Stores events with context: what happened, when, where."""
+    """Stores events with context: what happened, when, where.
 
-    def __init__(self):
-        self.entries = _load_json(_EPISODIC_FILE, [])
+    Persistence and search delegate to the live SQLite brain
+    (``actions.eris_db``): the ``episodic`` table plus its FTS5 index. This is
+    the same store the GUI chat already writes to (``episodic_add``) and reads
+    in ``context_builder`` (``episodic_recent``), so there is a single owner of
+    episodic memory instead of a parallel, empty ``memory/episodic.json``.
+    Retrieval is FTS5 (LIKE fallback), which is deterministic and needs no
+    embeddings, unlike the old in-JSON pseudo-vector scan.
+    """
 
-    def add(self, event: str, context: dict = None, importance: float = 0.5):
-        """Add an episodic memory."""
-        entry = {
-            "id": f"ep_{int(time.time() * 1000)}",
-            "event": event,
-            "context": context or {},
-            "importance": importance,
-            "timestamp": time.time(),
-            "datetime": datetime.now().isoformat(),
-        }
-        self.entries.append(entry)
-        # Keep only last 1000 entries (prevent unbounded growth)
-        if len(self.entries) > 1000:
-            # Keep most important entries
-            self.entries.sort(key=lambda x: x.get("importance", 0), reverse=True)
-            self.entries = self.entries[:1000]
-        _save_json(_EPISODIC_FILE, self.entries)
+    def add(self, event: str, context=None, importance: float = 0.5) -> int:
+        """Add an episodic memory. ``context`` may be a dict or a plain tag."""
+        from actions.eris_db import episodic_add
+
+        category = "general"
+        ctx_str = ""
+        if isinstance(context, dict):
+            category = str(context.get("category", "general"))
+            try:
+                ctx_str = json.dumps(context, ensure_ascii=False)[:500]
+            except Exception:
+                ctx_str = ""
+        elif context:
+            category = str(context)[:60]
+        return episodic_add(str(event), category=category, context=ctx_str,
+                            importance=float(importance))
 
     def search(self, query: str, limit: int = 5) -> list[dict]:
-        """Search episodic memories by semantic similarity."""
-        query_vec = _get_embedding(query)
-        scored = []
-        for entry in self.entries:
-            event_vec = _get_embedding(entry["event"])
-            sim = _cosine_similarity(query_vec, event_vec)
-            # Boost by importance and recency
-            age_days = (time.time() - entry["timestamp"]) / 86400
-            recency_boost = max(0, 1 - age_days / 30)  # Decay over 30 days
-            score = sim * 0.6 + entry.get("importance", 0.5) * 0.3 + recency_boost * 0.1
-            scored.append((score, entry))
-        
-        scored.sort(key=lambda x: x[0], reverse=True)
-        return [entry for score, entry in scored[:limit]]
+        """Search episodic memories (SQLite FTS5, LIKE fallback)."""
+        from actions.eris_db import episodic_search
+
+        return [self._row_to_entry(r) for r in episodic_search(str(query), limit)]
 
     def get_recent(self, limit: int = 10) -> list[dict]:
         """Get most recent memories."""
-        sorted_entries = sorted(self.entries, key=lambda x: x["timestamp"], reverse=True)
-        return sorted_entries[:limit]
+        from actions.eris_db import episodic_recent
+
+        return [self._row_to_entry(r) for r in episodic_recent(limit)]
+
+    def count(self) -> int:
+        """Total number of stored episodic events."""
+        from actions.eris_db import episodic_count
+
+        return episodic_count()
+
+    @staticmethod
+    def _row_to_entry(row: dict) -> dict:
+        return {
+            "id": row.get("id"),
+            "event": row.get("event", ""),
+            "category": row.get("category", "general"),
+            "importance": row.get("importance", 0.5),
+            "timestamp": row.get("time"),
+            "time": row.get("time"),
+        }
 
 # ── Semantic Memory ───────────────────────────────────────────────────────────
 
@@ -436,10 +449,29 @@ class SemanticMemorySystem:
             "graph_neighbors": self.graph.get_neighbors(query),
         }
 
+    def search(self, query: str, limit: int = 5) -> list[dict]:
+        """Flat search over episodic memory.
+
+        Returns dicts with ``content``/``score`` keys so callers that expect a
+        simple evidence shape (e.g. ``core/knowledge_verifier._search_memory``)
+        work without knowing the facade's nested ``recall`` structure.
+        """
+        return [
+            {"content": e.get("event", ""),
+             "score": e.get("importance", 0.5),
+             "source": "episodic",
+             "time": e.get("time")}
+            for e in self.episodic.search(query, limit)
+        ]
+
     def get_status(self) -> dict:
         """Get memory system status."""
+        try:
+            episodic_entries = self.episodic.count()
+        except Exception:
+            episodic_entries = 0
         return {
-            "episodic_entries": len(self.episodic.entries),
+            "episodic_entries": episodic_entries,
             "semantic_facts": len(self.semantic.facts),
             "working_entities": len(self.working.data.get("recent_entities", [])),
             "graph_nodes": len(self.graph.nodes),

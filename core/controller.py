@@ -37,6 +37,119 @@ class Controller:
     def __init__(self, state: Optional[object] = None) -> None:
         self.state = state
         self._is_speaking = False
+        self._agentic_loop = None      # inicializado lazy en run_agentic_task
+        self._tool_dispatcher = None   # inyectado por quien construya el Controller
+        self._llm_chat_fn = None       # inyectado igual
+
+    def set_dispatcher(self, dispatcher) -> None:
+        """Inyecta el ToolDispatcher para que el loop agéntico ejecute tools."""
+        self._tool_dispatcher = dispatcher
+        if self._agentic_loop is not None:
+            self._agentic_loop._dispatcher = dispatcher
+
+    def set_llm_chat_fn(self, fn: Callable) -> None:
+        """Inyecta la función de chat LLM (síncrona) para planning y evaluación."""
+        self._llm_chat_fn = fn
+        if self._agentic_loop is not None:
+            self._agentic_loop._llm = fn
+
+    def _get_agentic_loop(self, log_cb: LogCb):
+        """Retorna (o crea) el loop agéntico, conectando callbacks de log."""
+        from core.agentic_loop import AgenticLoop
+        from core.auto_corrector import get_auto_corrector
+
+        def _on_step(step_num: int, action: str, description: str):
+            self._safe_log(log_cb, f"[LOOP] Paso {step_num} [{action}]: {description}")
+
+        if self._agentic_loop is None:
+            self._agentic_loop = AgenticLoop(
+                tool_dispatcher=self._tool_dispatcher,
+                llm_chat_fn=self._llm_chat_fn,
+                on_step=_on_step,
+                auto_corrector=get_auto_corrector(),
+                persist=True,
+            )
+        else:
+            self._agentic_loop._on_step = _on_step
+        return self._agentic_loop
+
+    def run_agentic_task(
+        self,
+        goal: str,
+        log_cb: LogCb,
+        timeout: float = 180.0,
+        broadcast_cb: Optional[BroadcastCb] = None,
+    ) -> dict:
+        """Ejecuta una tarea compleja con el loop agéntico cerrado.
+
+        observe → plan (LLM) → act (tools) → verify → replan → evaluate
+
+        Devuelve el dict de resultado del loop:
+            {goal, status, steps_completed, steps_total, results, evaluation, duration}
+        """
+        self._safe_log(log_cb, f"[AGENTIC] Iniciando tarea agéntica: {goal[:80]}")
+
+        # Intentar reanudar loop interrumpido
+        loop = self._get_agentic_loop(log_cb)
+        interrupted = loop.resume_if_interrupted()
+        if interrupted:
+            prev_goal = interrupted.get("goal", "")
+            if prev_goal == goal:
+                self._safe_log(
+                    log_cb,
+                    f"[AGENTIC] ⏩ Reanudando loop interrumpido en paso "
+                    f"{interrupted.get('current_step', 0) + 1}",
+                )
+
+        result = loop.run(goal=goal, timeout=timeout)
+
+        status = result.get("status", "unknown")
+        steps_done = result.get("steps_completed", 0)
+        steps_total = result.get("steps_total", 0)
+        duration = result.get("duration", 0.0)
+        evaluation = result.get("evaluation", {})
+
+        icon = {"done": "✅", "partial": "⚠️", "failed": "❌", "timeout": "⏱️"}.get(status, "?")
+        summary = (
+            f"[AGENTIC] {icon} {status.upper()} — "
+            f"{steps_done}/{steps_total} pasos en {duration:.1f}s"
+        )
+        if evaluation.get("reason"):
+            summary += f" — {evaluation['reason']}"
+
+        self._safe_log(log_cb, summary)
+        if broadcast_cb and status in ("done", "partial"):
+            try:
+                broadcast_cb(summary)
+            except Exception:
+                pass
+
+        return result
+
+    def run_agentic_task_async(
+        self,
+        goal: str,
+        log_cb: LogCb,
+        timeout: float = 180.0,
+        broadcast_cb: Optional[BroadcastCb] = None,
+        done_cb: Optional[Callable[[dict], None]] = None,
+    ) -> threading.Thread:
+        """Versión no-bloqueante de run_agentic_task.
+
+        Lanza el loop en un hilo daemon y llama done_cb(result) al terminar.
+        Devuelve el Thread para quien quiera hacer join o monitorear.
+        """
+        def _run():
+            result = self.run_agentic_task(goal, log_cb, timeout, broadcast_cb)
+            if done_cb:
+                try:
+                    done_cb(result)
+                except Exception:
+                    pass
+
+        t = threading.Thread(target=_run, daemon=True, name=f"agentic_{hash(goal) & 0xFFFF:04x}")
+        t.start()
+        return t
 
     # ── Observador: frases naturales para eventos detectados ──────────────
 
