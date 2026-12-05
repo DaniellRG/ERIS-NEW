@@ -22,6 +22,7 @@ from collections import deque
 from pathlib import Path
 
 from PyQt6.QtCore import QObject, pyqtSlot, Qt, QUrl, QTimer, QPointF, QRectF
+from PyQt6.QtWebChannel import QWebChannel
 from PyQt6.QtGui import QColor, QPainter, QBrush, QPen, QRadialGradient, QPolygonF
 from PyQt6.QtWidgets import QWidget
 
