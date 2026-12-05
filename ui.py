@@ -190,6 +190,13 @@ class _OrbBridge(QObject):
     def request_theme(self):
         self.orb.sync_theme()
 
+    @pyqtSlot(str)
+    def wheel_action(self, action: str):
+        """Called from JS when user clicks a wheel slot."""
+        win = self.orb.window()
+        if hasattr(win, "_handle_wheel_action"):
+            win._handle_wheel_action(action)
+
 
 class WebGLOrb(QWidget):
     """Neural particle sphere via Canvas 2D. Communicates via QWebChannel."""
@@ -202,7 +209,7 @@ class WebGLOrb(QWidget):
         from PyQt6.QtWebEngineWidgets import QWebEngineView
         self._view = QWebEngineView(self)
         self._view.setStyleSheet("background: transparent; border: none;")
-        self._view.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        # mouse events enabled so JS canvas receives clicks
 
         # QWebChannel bridge
         self._channel = QWebChannel()
@@ -252,6 +259,34 @@ class WebGLOrb(QWidget):
         colors = {'PRI': C.PRI, 'PRI_DIM': C.PRI_DIM, 'TEXT': C.TEXT, 'BG': C.BG}
         js = f"window.setThemeColors({json.dumps(colors)})"
         self._view.page().runJavaScript(js)
+
+    def mousePressEvent(self, e):
+        # Forward to the web view so JS receives the click
+        from PyQt6.QtCore import QPointF
+        from PyQt6.QtGui import QMouseEvent
+        mapped = self._view.mapFromParent(e.pos())
+        fake = QMouseEvent(e.type(), QPointF(mapped), e.globalPosition(),
+                           e.button(), e.buttons(), e.modifiers())
+        from PyQt6.QtWidgets import QApplication
+        QApplication.sendEvent(self._view, fake)
+
+    def mouseReleaseEvent(self, e):
+        from PyQt6.QtCore import QPointF
+        from PyQt6.QtGui import QMouseEvent
+        mapped = self._view.mapFromParent(e.pos())
+        fake = QMouseEvent(e.type(), QPointF(mapped), e.globalPosition(),
+                           e.button(), e.buttons(), e.modifiers())
+        from PyQt6.QtWidgets import QApplication
+        QApplication.sendEvent(self._view, fake)
+
+    def mouseMoveEvent(self, e):
+        from PyQt6.QtCore import QPointF
+        from PyQt6.QtGui import QMouseEvent
+        mapped = self._view.mapFromParent(e.pos())
+        fake = QMouseEvent(e.type(), QPointF(mapped), e.globalPosition(),
+                           e.button(), e.buttons(), e.modifiers())
+        from PyQt6.QtWidgets import QApplication
+        QApplication.sendEvent(self._view, fake)
 
     def resizeEvent(self, e):
         self._view.setGeometry(0, 0, self.width(), self.height())
@@ -2436,7 +2471,7 @@ class FloatingOrb(QWidget):
         self.setFixedSize(260, 260)
 
         self._orb = ParticleOrb(self)
-        self._orb.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        # orb receives mouse events
         self._orb.setGeometry(0, 0, 260, 260)
 
         self._drag_pos = None
@@ -3048,6 +3083,104 @@ class OptionDialog(QDialog):
             return self._result
         return self._result
 
+class _FloatingChat(QWidget):
+    def __init__(self, on_command=None, parent=None):
+        super().__init__(parent)
+        self._on_command = on_command
+        self.setWindowTitle("Chat - ERIS")
+        self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowCloseButtonHint)
+        self.setFixedSize(360, 480)
+        self.setStyleSheet("background:#0a0a0a;color:#e0e0e0;font-family:'Segoe UI',sans-serif;")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 12, 12, 12)
+        lay.setSpacing(8)
+        hdr = QLabel("CHAT  ERIS")
+        hdr.setStyleSheet("color:#a0c8ff;font-weight:bold;font-size:13px;")
+        lay.addWidget(hdr)
+        self._log = QTextEdit()
+        self._log.setReadOnly(True)
+        self._log.setStyleSheet("background:#111;border:1px solid #222;border-radius:8px;color:#d0d0d0;font-size:12px;padding:6px;")
+        lay.addWidget(self._log, 1)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        self._inp = QLineEdit()
+        self._inp.setPlaceholderText("Escribi tu mensaje...")
+        self._inp.setStyleSheet("background:#181818;color:#e0e0e0;border:1px solid #333;border-radius:8px;padding:6px 10px;font-size:13px;")
+        self._inp.returnPressed.connect(self._send)
+        btn = QPushButton("Enviar")
+        btn.setFixedSize(72, 32)
+        btn.setStyleSheet("background:#3060b0;color:#fff;border:none;border-radius:8px;font-weight:bold;font-size:12px;")
+        btn.clicked.connect(self._send)
+        row.addWidget(self._inp)
+        row.addWidget(btn)
+        lay.addLayout(row)
+        from PyQt6.QtWidgets import QApplication as _QA
+        sg = _QA.primaryScreen().geometry()
+        self.move((sg.width()-self.width())//2, (sg.height()-self.height())//2)
+    def _send(self):
+        text = self._inp.text().strip()
+        if not text: return
+        self._inp.clear()
+        self._log.append("<b style='color:#a0c8ff'>Tu:</b> " + text)
+        if self._on_command: self._on_command(text)
+    def eris_reply(self, text):
+        self._log.append("<b style='color:#80e8a0'>ERIS:</b> " + text)
+
+class _FloatingTerminal(QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Terminal - ERIS")
+        self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowCloseButtonHint)
+        self.setFixedSize(540, 360)
+        self.setStyleSheet("background:#050505;color:#00ff88;font-family:'Consolas','Courier New',monospace;")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(10, 10, 10, 10)
+        lay.setSpacing(6)
+        hdr = QLabel("TERMINAL ERIS")
+        hdr.setStyleSheet("color:#00cc66;font-weight:bold;font-size:12px;letter-spacing:1px;")
+        lay.addWidget(hdr)
+        self._out = QTextEdit()
+        self._out.setReadOnly(True)
+        self._out.setStyleSheet("background:#0a0a0a;border:1px solid #0f4020;border-radius:6px;color:#00ff88;font-size:12px;padding:6px;")
+        self._out.append("<span style='color:#00cc66'>[ERIS terminal ready]</span>")
+        lay.addWidget(self._out, 1)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        self._inp = QLineEdit()
+        self._inp.setPlaceholderText("$ comando...")
+        self._inp.setStyleSheet("background:#0a0a0a;color:#00ff88;border:1px solid #0f4020;border-radius:6px;padding:5px 10px;font-size:12px;")
+        self._inp.returnPressed.connect(self._run)
+        btn = QPushButton("RUN")
+        btn.setFixedSize(44, 30)
+        btn.setStyleSheet("background:#0f4020;color:#00ff88;border:none;border-radius:6px;font-size:12px;font-weight:bold;")
+        btn.clicked.connect(self._run)
+        row.addWidget(self._inp, 1)
+        row.addWidget(btn)
+        lay.addLayout(row)
+        from PyQt6.QtWidgets import QApplication as _QA
+        sg = _QA.primaryScreen().geometry()
+        self.move((sg.width()-self.width())//2+100, (sg.height()-self.height())//2+60)
+    def _run(self):
+        cmd = self._inp.text().strip()
+        if not cmd: return
+        self._inp.clear()
+        self._out.append("<span style='color:#88ffcc'>$ " + cmd + "</span>")
+        import subprocess as _sp
+        try:
+            r = _sp.run(cmd, shell=True, capture_output=True, text=True, timeout=15)
+            out = (r.stdout or "").strip(); err = (r.stderr or "").strip()
+            if out: self._out.append("<span style='color:#00ff88'>" + out + "</span>")
+            if err: self._out.append("<span style='color:#ff6666'>" + err + "</span>")
+            if not out and not err: self._out.append("<span style='color:#666'>sin salida</span>")
+        except Exception as ex:
+            self._out.append("<span style='color:#ff4444'>Error: " + str(ex) + "</span>")
+        sb = self._out.verticalScrollBar()
+        if sb: sb.setValue(sb.maximum())
+    def append_log(self, text):
+        self._out.append("<span style='color:#88ddff'>" + text + "</span>")
+        sb = self._out.verticalScrollBar()
+        if sb: sb.setValue(sb.maximum())
+
 class MainWindow(QMainWindow):
     _log_sig = pyqtSignal(str)
     _state_sig = pyqtSignal(str)
@@ -3081,22 +3214,16 @@ class MainWindow(QMainWindow):
 
     def _setup_window(self):
         self.setWindowTitle("ERIS-AGENT")
-        self.setMinimumSize(500, 400)
-        self.resize(1000, 750)
-        # Center on screen
-        screen = QApplication.primaryScreen().geometry()
-        self.move(max(0, (screen.width() - 1000) // 2), max(0, (screen.height() - 750) // 2))
-        # Dark background via palette (works with normal window)
+        # ?? Nueva interfaz: fullscreen negro sin bordes ???????????????????????
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
         palette = self.palette()
-        palette.setColor(QPalette.ColorRole.Window, QColor(C.BG))
-        palette.setColor(QPalette.ColorRole.WindowText, QColor(C.TEXT))
-        palette.setColor(QPalette.ColorRole.Base, QColor(C.BG2))
-        palette.setColor(QPalette.ColorRole.Text, QColor(C.TEXT))
+        palette.setColor(QPalette.ColorRole.Window, QColor("#000000"))
         self.setPalette(palette)
-        self.setStyleSheet(f"""
-            QMainWindow {{ background-color: {C.BG}; }}
-            QWidget {{ font-family: 'Segoe UI', sans-serif; }}
-        """)
+        self.setStyleSheet("QMainWindow { background-color: #000000; } QWidget { background-color: #000000; }")
         icon_path = str(_base_dir() / "assets" / "ICOERIS.ico")
         if os.path.exists(icon_path):
             self.setWindowIcon(QIcon(icon_path))
@@ -3105,6 +3232,7 @@ class MainWindow(QMainWindow):
             _SHELL32.SetCurrentProcessExplicitAppUserModelID("ERIS.Assistant.v2")
         except Exception:
             pass
+        self.showFullScreen()
 
     def _try_acrylic(self):
         try:
@@ -3129,194 +3257,52 @@ class MainWindow(QMainWindow):
             pass
 
     def _setup_ui(self):
+        """Nueva interfaz: fondo negro s?lido, solo el orbe WebGL centrado."""
         central = QWidget()
-        central.setStyleSheet(f"background: {C.BG};")
+        central.setStyleSheet("background: #000000;")
         self.setCentralWidget(central)
-        root_layout = QVBoxLayout(central)
-        root_layout.setContentsMargins(0, 0, 0, 0)
-        root_layout.setSpacing(0)
 
-        # ── Splitter: main content | terminal panel (toggleable) ──
-        self._splitter = QSplitter(Qt.Orientation.Horizontal)
-        self._splitter.setStyleSheet(f"""
-            QSplitter::handle {{
-                background: {C.BORDER};
-                width: 1px;
-            }}
-            QSplitter::handle:hover {{
-                background: {C.PRI_LIGHT};
-                width: 2px;
-            }}
-        """)
-        self._splitter.setHandleWidth(1)
-
-        # Left side: main content
-        main_widget = QWidget()
-        main_widget.setStyleSheet(f"background: {C.BG};")
-        layout = QVBoxLayout(main_widget)
+        layout = QVBoxLayout(central)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        # ── Terminal panel (right side of splitter) ──
-        self._term_panel = TerminalOverlay()
-        self._term_panel.hide()
-
-        # ── Command Deck panel (cola de intents, toggle Ctrl+D) ──
-        self._deck_panel = CommandDeckWidget()
-        self._deck_panel.hide()
-
-        self._splitter.addWidget(main_widget)
-        self._splitter.addWidget(self._term_panel)
-        self._splitter.addWidget(self._deck_panel)
-        self._splitter.setSizes([700, 0, 0])
-        self._splitter.setStretchFactor(0, 1)
-        self._splitter.setStretchFactor(1, 0)
-        self._splitter.setStretchFactor(2, 0)
-
-        root_layout.addWidget(self._splitter)
-
-        # Top bar with settings gear
-        top_bar = QWidget()
-        top_bar.setStyleSheet("background: transparent;")
-        top_bar.setFixedHeight(40)
-        top_layout = QHBoxLayout(top_bar)
-        top_layout.setContentsMargins(6, 4, 16, 0)
-
-        self._settings_btn = QPushButton("⚙")
-        self._settings_btn.setToolTip("Settings (Ctrl+,)")
-        self._settings_btn.setFixedSize(32, 32)
-        self._settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._settings_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: rgba(255,255,255,0.05); color: {C.TEXT_DIM};
-                border: 1px solid {C.BORDER}; border-radius: 6px;
-                font-size: 16px;
-            }}
-            QPushButton:hover {{
-                background: rgba(255,255,255,0.12); color: {C.PRI};
-            }}
-        """)
-        self._settings_btn.clicked.connect(self._open_settings)
-        top_layout.addStretch()
-        top_layout.addWidget(self._settings_btn)
-
-        layout.addWidget(top_bar)
-
-        self._orb = ParticleOrb()
-        self._orb.set_state("IDLE")
+        # Orbe WebGL centrado, ocupa toda la pantalla
+        self._orb = WebGLOrb()
+        self._orb.setStyleSheet("background: #000000;")
         layout.addWidget(self._orb, 1)
 
-        self._face = FaceWidget("neutral")
-        layout.addWidget(self._face, 1)
-        self._apply_central_visual()
-
-        # Chat area (transcript + input)
-        chat_container = QWidget()
-        chat_container.setStyleSheet(f"background: rgba(10,7,3,160); border-top: 1px solid {C.BORDER};")
-        chat_layout = QVBoxLayout(chat_container)
-        chat_layout.setContentsMargins(20, 8, 20, 12)
-        chat_layout.setSpacing(6)
-
-        # Transcript scroll
-        self._transcript = QTextEdit()
-        self._transcript.setReadOnly(True)
-        self._transcript.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._transcript.setFixedHeight(90)
-        self._transcript.setStyleSheet(f"""
-            QTextEdit {{
-                background: transparent; color: {C.TEXT_DIM};
-                border: none; font-size: 12px; font-family: 'Consolas', monospace;
-                selection-background-color: {C.PRI}; selection-color: {C.BG};
-            }}
-        """)
-
-        # Input row
-        input_row = QHBoxLayout()
-        input_row.setSpacing(8)
-
-        self._img_btn = QPushButton("🖼")
-        self._img_btn.setFixedSize(34, 34)
-        self._img_btn.setToolTip("Subir imagen (también puedes arrastrarla aquí)")
-        self._img_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._img_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: rgba(255,255,255,0.05); color: {C.PRI};
-                border: 1px solid {C.BORDER}; border-radius: 8px; font-size: 15px;
-            }}
-            QPushButton:hover {{ background: rgba(255,255,255,0.12); color: {C.PRI_LIGHT}; }}
-        """)
-        self._img_btn.clicked.connect(self._pick_image)
-
-        self._doc_btn = QPushButton("📄")
-        self._doc_btn.setFixedSize(34, 34)
-        self._doc_btn.setToolTip("Subir documento (PDF, Word, Excel, PowerPoint, txt, código… también puedes arrastrarlo aquí)")
-        self._doc_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._doc_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: rgba(255,255,255,0.05); color: {C.PRI};
-                border: 1px solid {C.BORDER}; border-radius: 8px; font-size: 15px;
-            }}
-            QPushButton:hover {{ background: rgba(255,255,255,0.12); color: {C.PRI_LIGHT}; }}
-        """)
-        self._doc_btn.clicked.connect(self._pick_document)
-
-        self._chat_input = _ChatInput()
-        self._chat_input.setPlaceholderText("Escribele a ERIS...")
-        self._chat_input.image_dropped.connect(self._send_image)
-        self._chat_input.doc_dropped.connect(self._send_document)
-        self._chat_input.setStyleSheet(f"""
-            QLineEdit {{
-                background: {C.BG3}; color: {C.TEXT};
-                border: 1px solid {C.BORDER}; border-radius: 8px;
-                padding: 8px 14px; font-size: 14px; font-family: 'Segoe UI', sans-serif;
-            }}
-            QLineEdit:focus {{ border-color: {C.PRI}; }}
-        """)
-        self._chat_input.returnPressed.connect(self._send_chat)
-        self._chat_input.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
-
-        self._send_btn = QPushButton("Enviar")
-        self._send_btn.setFixedSize(80, 34)
-        self._send_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._send_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: {C.PRI}; color: {C.BG}; font-weight: bold;
-                border: none; border-radius: 8px; font-size: 13px;
-            }}
-            QPushButton:hover {{ background: {C.PRI_LIGHT}; }}
-            QPushButton:pressed {{ background: {C.PRI_DIM}; }}
-        """)
-        self._send_btn.clicked.connect(self._send_chat)
-
-        input_row.addWidget(self._img_btn)
-        input_row.addWidget(self._doc_btn)
-        input_row.addWidget(self._chat_input)
-        input_row.addWidget(self._send_btn)
-
-        chat_layout.addWidget(self._transcript)
-        chat_layout.addLayout(input_row)
-
-        layout.addWidget(chat_container)
-
-        # Minimal caption overlay (kept for backward compat, hidden by default)
+        # Caption oculta (compatibilidad con el resto del c?digo)
         self._caption = QLabel("")
-        self._caption.setStyleSheet(f"""
-            QLabel {{
-                color: {C.TEXT_DIM}; background: transparent;
-                font-size: 14px; font-family: 'Segoe UI', sans-serif;
-                padding: 0px 40px 30px 40px;
-            }}
-        """)
-        self._caption.setAlignment(Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignBottom)
-        self._caption.setWordWrap(True)
         self._caption.hide()
+
+        # Compatibilidad: face widget oculto (el c?digo de ERIS puede llamar a self._face)
+        self._face = FaceWidget("neutral")
+        self._face.hide()
+
+        # Paneles laterales (compatibilidad, ocultos)
+        class _StubPanel(QWidget):
+            def __init__(self, *a, **kw):
+                super().__init__(*a, **kw)
+                self._visible = False
+            def log_info(self, *a): pass
+            def refresh_theme(self): pass
+            def refresh(self): pass
+        self._term_panel = _StubPanel()
+        self._term_panel.hide()
+        self._deck_panel = _StubPanel()
+        self._deck_panel.hide()
+        self._transcript = QTextEdit()
+        self._transcript.hide()
+        self._chat_input = QLineEdit()
+        self._chat_input.hide()
+        self._float_orb_connected = False
 
     def _setup_shortcuts(self):
         QShortcut(QKeySequence("Ctrl+M"), self).activated.connect(self._toggle_mute)
         QShortcut(QKeySequence("Ctrl+,"), self).activated.connect(self._open_settings)
         QShortcut(QKeySequence("Ctrl+T"), self).activated.connect(self._toggle_terminal)
         QShortcut(QKeySequence("Ctrl+D"), self).activated.connect(self._toggle_deck)
-        QShortcut(QKeySequence("Escape"), self).activated.connect(self._go_to_orb)
+        QShortcut(QKeySequence("Escape"), self).activated.connect(self.showMinimized)
         QShortcut(QKeySequence("Ctrl+Alt+A"), self).activated.connect(self._open_anim_studio)
         QShortcut(QKeySequence("Ctrl+Q"), self).activated.connect(self._quit_app)
 
@@ -3445,7 +3431,7 @@ class MainWindow(QMainWindow):
     def _apply_state(self, state: str):
         self._orb.set_state(state)
         face = getattr(self, "_face", None)
-        if face is not None and face.isVisible():
+        if face is not None and getattr(face, "isVisible", lambda: False)() and not face.isHidden():
             expr = {
                 "IDLE": "neutral", "LISTENING": "smiling", "THINKING": "thinking",
                 "SPEAKING": "happy", "INITIATING": "neutral", "MUTED": "neutral",
@@ -3454,6 +3440,37 @@ class MainWindow(QMainWindow):
             if face.music <= 0 and face.expr != expr:
                 face.set_expr(expr)
             face.set_mood(state in ("IDLE", "LISTENING", "MUTED"))
+
+
+    def _handle_wheel_action(self, action):
+        actions = {"files": self._wheel_files, "chat": self._wheel_chat, "settings": self._wheel_settings, "terminal": self._wheel_terminal}
+        fn = actions.get(action)
+        if fn: fn()
+
+    def _wheel_files(self):
+        from PyQt6.QtWidgets import QFileDialog
+        path, _ = QFileDialog.getOpenFileName(self, "Enviar archivo a ERIS", "", "Todos los archivos (*.*)")
+        if not path: return
+        import os as _os
+        ext = _os.path.splitext(path)[1].lower()
+        img_exts = {".png",".jpg",".jpeg",".gif",".webp",".bmp",".tiff",".tif"}
+        cmd = ("[IMAGE_FILE] path=" if ext in img_exts else "[DOC_FILE] path=") + path
+        if self.on_text_command: self.on_text_command(cmd)
+
+    def _wheel_chat(self):
+        if hasattr(self, "_chat_panel") and self._chat_panel and self._chat_panel.isVisible():
+            self._chat_panel.raise_(); return
+        self._chat_panel = _FloatingChat(self.on_text_command, parent=None)
+        self._chat_panel.show()
+
+    def _wheel_settings(self):
+        self._open_settings()
+
+    def _wheel_terminal(self):
+        if hasattr(self, "_term_float") and self._term_float and self._term_float.isVisible():
+            self._term_float.raise_(); return
+        self._term_float = _FloatingTerminal(parent=None)
+        self._term_float.show()
 
     def _send_chat(self):
         text = self._chat_input.text().strip()
