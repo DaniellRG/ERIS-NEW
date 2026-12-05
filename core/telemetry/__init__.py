@@ -28,6 +28,22 @@ from core.telemetry.store import TelemetryStore
 from core.telemetry.vllm_metrics import vLLMMetrics
 from core.telemetry.wrapper import TelemetryWrapper
 
+# ── API simple de métricas (histórico core/telemetry.py) ──
+# Se re-exporta aquí para conservar la superficie pública `from core.telemetry import telemetry, Telemetry, ...`.
+from core.telemetry.legacy import (
+    Counter,
+    Gauge,
+    Histogram,
+    Telemetry,
+    get_telemetry,
+    telemetry,
+    increment,
+    set_gauge,
+    observe,
+    timer,
+    export,
+)
+
 __all__ = [
     "TelemetryAggregator",
     "TelemetryBatch",
@@ -43,4 +59,16 @@ __all__ = [
     "TelemetryStore",
     "vLLMMetrics",
     "TelemetryWrapper",
+    # API simple re-exportada desde legacy.py
+    "Counter",
+    "Gauge",
+    "Histogram",
+    "Telemetry",
+    "get_telemetry",
+    "telemetry",
+    "increment",
+    "set_gauge",
+    "observe",
+    "timer",
+    "export",
 ]
