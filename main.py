@@ -689,6 +689,12 @@ class ErisLive:
         self._shared = get_shared_context()     # Fase 1.2: contexto único (GUI/CLI/subagentes)
         from core.controller import Controller
         self._controller = Controller(state=self._shared)   # Fase 3 T2: lógica de negocio fuera de la UI
+        # Conectar dispatcher y LLM al controller para el loop agéntico
+        try:
+            from core.tool_dispatcher import ToolDispatcher
+            self._controller.set_dispatcher(ToolDispatcher())
+        except Exception as _td_err:
+            print(f"[ErisLive] ToolDispatcher no disponible: {_td_err}")
         from core.events import get_event_bus
         self.bus = get_event_bus()                          # Fase 3 T3: bus de eventos para desacoplar GUI↔núcleo
         self._turn_mode = ""                     # Fase 3.1b: modo del turno (INVESTIGAR/EDITAR/AUTONOMO)
@@ -1087,6 +1093,73 @@ class ErisLive:
                 print("[MAIN] Web dashboard iniciado en http://0.0.0.0:8888")
             except Exception as _de:
                 print(f"[MAIN] Error iniciando web dashboard: {_de}")
+
+        # MCP HTTP server (puerto 8899) — expone 528 tools para Claude Desktop, Cursor, etc.
+        try:
+            from core.mcp_server import start_mcp_http_background
+            start_mcp_http_background(host="127.0.0.1", port=8899)
+        except Exception as _mcp_e:
+            print(f"[MAIN] MCP HTTP server no iniciado: {_mcp_e}")
+
+    # ── Loop agéntico ─────────────────────────────────────────────────────
+
+    def run_agentic_task(self, goal: str, timeout: float = 180.0) -> dict:
+        """Ejecuta una tarea compleja con el loop agéntico cerrado.
+
+        Se llama desde la GUI, CLI o cualquier tool. Bloquea hasta completar
+        (usar run_agentic_task_async para no-bloqueante).
+
+        Returns: {goal, status, steps_completed, steps_total, results, evaluation, duration}
+        """
+        # Inyectar LLM síncrono si aún no está conectado
+        if self._controller._llm_chat_fn is None:
+            try:
+                from core.gemini_text_chat import GeminiTextChat
+                _gc = GeminiTextChat(tool_dispatcher=None)
+
+                def _sync_llm(prompt: str) -> str:
+                    import asyncio as _aio
+                    try:
+                        return _aio.run(_gc.chat(prompt))
+                    except Exception:
+                        return ""
+
+                self._controller.set_llm_chat_fn(_sync_llm)
+            except Exception as _llm_err:
+                print(f"[ErisLive] LLM para agentic loop no disponible: {_llm_err}")
+
+        return self._controller.run_agentic_task(
+            goal=goal,
+            log_cb=self.ui.write_log,
+            timeout=timeout,
+            broadcast_cb=getattr(self, "_broadcast_to_mobile", None),
+        )
+
+    def run_agentic_task_async(self, goal: str, timeout: float = 180.0, done_cb=None):
+        """Versión no-bloqueante. Lanza el loop en un hilo y llama done_cb(result)."""
+        if self._controller._llm_chat_fn is None:
+            try:
+                from core.gemini_text_chat import GeminiTextChat
+                _gc = GeminiTextChat(tool_dispatcher=None)
+
+                def _sync_llm(prompt: str) -> str:
+                    import asyncio as _aio
+                    try:
+                        return _aio.run(_gc.chat(prompt))
+                    except Exception:
+                        return ""
+
+                self._controller.set_llm_chat_fn(_sync_llm)
+            except Exception:
+                pass
+
+        return self._controller.run_agentic_task_async(
+            goal=goal,
+            log_cb=self.ui.write_log,
+            timeout=timeout,
+            broadcast_cb=getattr(self, "_broadcast_to_mobile", None),
+            done_cb=done_cb,
+        )
 
     # ── Online/Offline mode switching ────────────────────────────────────
     def _on_mode_change(self, is_online: bool):
@@ -2607,6 +2680,13 @@ class ErisLive:
             from core import observer
         except Exception:
             return
+        # Kill-switch: si la voz proactiva está apagada, no observa ni habla.
+        try:
+            from core.audio_config import get_config as _acfg
+            if not _acfg().get("proactive_voice_enabled", True):
+                return
+        except Exception:
+            pass
         try:
             events = observer.poll()
         except Exception:
@@ -4901,17 +4981,12 @@ def main():
             print(f"[ERIS] Error en accion contextual: {e}")
         sys.exit(0)
 
-    # ── Single Instance Lock (solo Windows: mutex Win32) ─────────────────────
-    global _single_instance_mutex
-    _single_instance_mutex = None
-    if os.name == "nt":
-        try:
-            _single_instance_mutex = _kernel32.CreateMutexW(None, False, "ERIS_AI_SINGLE_INSTANCE_MUTEX_v2")
-            if _single_instance_mutex and _kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
-                print("[ERIS] Ya hay una instancia en ejecución. Cerrando.")
-                sys.exit(0)
-        except Exception as _lock_e:
-            print(f"[ERIS] single-instance skip: {_lock_e}")
+    # ── Single Instance Lock (atómico en Windows, PID-file en el resto) ──────
+    # Vive dentro de main() para cubrir TODOS los entrypoints: `python main.py`,
+    # `run.py` y `boot.py` llaman main.main() y no pasan por __main__.
+    if not _claim_single_instance():
+        print("[ERIS] Ya hay una instancia en ejecución. Cerrando.")
+        sys.exit(0)
 
     # -- Arranque headless (Fase 3 T5) --
     from core.app import bootstrap
@@ -5144,11 +5219,27 @@ def main():
         pass
     _run_post_session_tasks()
 
+_single_instance_handle = None
+
+
 def _claim_single_instance() -> bool:
-    """Cerrojo: solo una Eris real corriendo (el intérprete, no el shim de
-    venv). Devuelve False si ya hay otra viva."""
-    import os as _os
+    """Cerrojo: solo una Eris real corriendo.
+
+    Windows: mutex Win32 atómico (sin carrera entre arranques simultáneos).
+    Otros SO: lock por PID-file en `memory/instance.lock`.
+    Devuelve False si ya hay otra instancia viva.
+    """
+    global _single_instance_handle
     try:
+        from core.single_instance import acquire_single_instance
+        handle, already_running = acquire_single_instance()
+        if handle is not None:
+            # Mantener el handle referenciado durante toda la vida del proceso,
+            # si no el mutex se libera y otra instancia podría arrancar.
+            _single_instance_handle = handle
+            return not already_running
+        # ── Fallback no-Windows: PID-file lock ───────────────────────────────
+        import os as _os
         lock = Path(__file__).resolve().parent / "memory" / "instance.lock"
         if lock.exists():
             try:
@@ -5169,6 +5260,4 @@ def _claim_single_instance() -> bool:
 
 
 if __name__ == "__main__":
-    if not _claim_single_instance():
-        sys.exit(0)
     main()

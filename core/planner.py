@@ -372,9 +372,16 @@ _planner_instance: Optional[HierarchicalPlanner] = None
 def get_planner(tool_dispatcher=None, llm_fn=None) -> HierarchicalPlanner:
     global _planner_instance
     if _planner_instance is None:
+        auto_corrector = None
+        try:
+            from core.auto_corrector import get_auto_corrector
+            auto_corrector = get_auto_corrector()
+        except Exception:
+            pass
         _planner_instance = HierarchicalPlanner(
             tool_dispatcher=tool_dispatcher,
             llm_fn=llm_fn,
+            auto_corrector=auto_corrector,
         )
     else:
         if tool_dispatcher is not None:

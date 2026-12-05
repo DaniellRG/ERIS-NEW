@@ -168,3 +168,132 @@ def test_browser_cdp_navigate():
     result = json.loads(raw)
     # No debe haber error; página.goto fue llamada
     assert "error" not in result or result.get("status") == "navigated"
+
+
+# ── API vigente: aria_snapshot (page.accessibility ya no existe) ─────────────
+
+class _AriaOnlyPage:
+    """Página con la API real de Playwright ≥1.4x: solo aria_snapshot()."""
+
+    def __init__(self, snapshot, url="https://example.com", title="Example"):
+        self._snapshot = snapshot
+        self.url = url
+        self._title = title
+
+    def aria_snapshot(self):
+        return self._snapshot
+
+    def title(self):
+        return self._title
+
+
+def test_parse_aria_snapshot_flattens_lines():
+    m = _import_module()
+    snap = (
+        '- generic [ref=e1]:\n'
+        '  - button "Enviar" [ref=e2]:\n'
+        '  - textbox "Mensaje" [ref=e3]\n'
+        '  - link "Más información" [ref=e4]\n'
+    )
+    flat = m._parse_aria_snapshot(snap)
+    assert [n["role"] for n in flat] == ["generic", "button", "textbox", "link"]
+    assert flat[1]["name"] == "Enviar"
+    assert flat[2]["name"] == "Mensaje"
+    assert flat[3]["name"] == "Más información"
+    assert [n["idx"] for n in flat] == [0, 1, 2, 3]
+
+
+def test_ax_snapshot_uses_aria_when_accessibility_missing():
+    m = _import_module()
+    page = _AriaOnlyPage('- button "Enviar"\n- textbox "Mensaje"')
+    assert not hasattr(page, "accessibility")
+
+    flat = m._ax_snapshot(page)
+
+    assert [n["role"] for n in flat] == ["button", "textbox"]
+    assert flat[0]["name"] == "Enviar"
+
+
+def test_ax_snapshot_prefers_legacy_tree_when_present():
+    m = _import_module()
+    page = _make_page_mock()  # sets page.accessibility.snapshot -> dict tree
+    flat = m._ax_snapshot(page)
+    assert any(n["role"] == "button" for n in flat)
+
+
+def test_launch_page_falls_back_to_edge_channel():
+    m = _import_module()
+    calls = []
+
+    class _Browser:
+        def new_page(self):
+            return "PAGE"
+
+    class _Chromium:
+        def launch(self, **kwargs):
+            calls.append(kwargs)
+            if kwargs.get("channel") == "msedge":
+                return _Browser()
+            raise RuntimeError("chromium binaries missing")
+
+    class _PW:
+        chromium = _Chromium()
+
+        def start(self):
+            return self
+
+        def stop(self):
+            pass
+
+    with patch("playwright.sync_api.sync_playwright", return_value=_PW()):
+        page = m._launch_page()
+
+    assert page == "PAGE"
+    assert calls[0] == {"headless": True}
+    assert any(c.get("channel") == "msedge" for c in calls)
+    m._close()
+
+
+def test_attach_cdp_uses_connect_over_cdp():
+    m = _import_module()
+    seen = {}
+
+    class _Ctx:
+        pages = ["ATTACHED_PAGE", "OTHER"]
+
+    class _Browser:
+        contexts = [_Ctx()]
+
+    class _Chromium:
+        def connect_over_cdp(self, endpoint):
+            seen["endpoint"] = endpoint
+            return _Browser()
+
+    class _PW:
+        chromium = _Chromium()
+
+        def start(self):
+            return self
+
+        def stop(self):
+            pass
+
+    with patch("playwright.sync_api.sync_playwright", return_value=_PW()):
+        page = m._attach_cdp("http://127.0.0.1:9333")
+
+    assert page == "ATTACHED_PAGE"
+    assert seen["endpoint"] == "http://127.0.0.1:9333"
+    m._close()
+
+
+def test_browser_cdp_attach_action(monkeypatch):
+    m = _import_module()
+    page = _AriaOnlyPage("- button \"Enviar\"", url="https://x.test")
+
+    monkeypatch.setattr(m, "_attach_cdp", lambda endpoint: page)
+
+    raw = m.browser_cdp({"action": "attach", "endpoint": "http://127.0.0.1:9222"})
+    result = json.loads(raw)
+
+    assert result["status"] == "attached"
+    assert result["url"] == "https://x.test"

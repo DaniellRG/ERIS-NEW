@@ -6305,11 +6305,12 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "browser_cdp",
-        "description": "Navegación web semántica por Accessibility Tree (AX). Lee y acciona elementos por rol y nombre (no por coordenadas ni selectores frágiles). Usá esto cuando browser_auto no es suficiente o para clicks precisos por nombre/rol de elemento.",
+        "description": "Navegación web semántica por Accessibility Tree (AX). Lee y acciona elementos por rol y nombre (no por coordenadas ni selectores frágiles). Puede conectarse a un Chrome/Edge ya abierto por CDP (action=attach). Usá esto cuando browser_auto no es suficiente o para clicks precisos por nombre/rol de elemento.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "navigate, snapshot (ver árbol AX), find (buscar elemento), click_ax (click por rol+nombre), fill_ax (escribir en input por rol+nombre), read (texto visible), evaluate (JS), status, close"},
+                "action": {"type": "STRING", "description": "attach (conectar por CDP), navigate, snapshot (ver árbol AX), find (buscar elemento), click_ax (click por rol+nombre), fill_ax (escribir en input por rol+nombre), read (texto visible), evaluate (JS), status, close"},
+                "endpoint": {"type": "STRING", "description": "Endpoint CDP para attach (default http://127.0.0.1:9222)"},
                 "url": {"type": "STRING", "description": "URL para navigate"},
                 "role": {"type": "STRING", "description": "Rol AX del elemento (ej: link, button, textbox, heading, menuitem)"},
                 "name": {"type": "STRING", "description": "Nombre/texto del elemento a buscar o accionar"},
