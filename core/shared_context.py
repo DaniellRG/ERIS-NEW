@@ -80,6 +80,8 @@ class SharedContext:
         self.last_activity_ts: float = time.time()
         self.autonomy: dict = dict(_DEFAULT_AUTONOMY)
         self.updated_at: float = time.time()
+        # Tarea activa: si está seteada, el observer sabe que hay trabajo en curso.
+        self.active_task: Optional[str] = None
 
     # ── conversación reciente ──────────────────────────────────────────────
 
@@ -178,6 +180,17 @@ class SharedContext:
 
     # ── configuración de autonomía (un solo lugar) ─────────────────────────
 
+    def set_active_task(self, task: Optional[str]) -> None:
+        """Marca una tarea activa (debugging, iteración de código, testing).
+        Mientras haya tarea activa, el filtro anti-repetición del observer se omite."""
+        with self._lock:
+            self.active_task = str(task) if task else None
+            self.updated_at = time.time()
+
+    def has_active_task(self) -> bool:
+        with self._lock:
+            return bool(self.active_task)
+
     def set_autonomy(self, **fields) -> None:
         """Ajusta umbrales/cooldowns de autonomía (p. ej. en runtime)."""
         with self._lock:
@@ -250,6 +263,7 @@ class SharedContext:
             self.read_only = False
             self.last_activity_ts = time.time()
             self.autonomy = dict(_DEFAULT_AUTONOMY)
+            self.active_task = None
             self.updated_at = time.time()
 
 

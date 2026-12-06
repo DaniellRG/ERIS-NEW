@@ -741,6 +741,12 @@ class ErisLive:
             start_runner(player=ui, speak=None)
         if start_rules_runner:
             start_rules_runner(player=ui, speak=None)
+        # ── Calendar daemon: avisos persistentes 10min ──
+        try:
+            from actions.calendar_manager import start_calendar_daemon
+            start_calendar_daemon(player=ui)
+        except Exception as _cal_e:
+            print(f"[ERIS] Calendar daemon start: {_cal_e}")
         # ── Telegram bot: responder mensajes del dueño en background ──
         try:
             from actions.telegram_bot import ensure_bot_started

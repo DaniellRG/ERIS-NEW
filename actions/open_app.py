@@ -285,6 +285,29 @@ def open_app(parameters: dict, response=None, player=None) -> str:
 
         if player:
             player.write_log(f"🚀 Abriendo aplicación: '{app_name}'.")
+
+        # Esperar a que el proceso esté listo (ventana interactuable)
+        process_name = os.path.basename(executable or app_name)
+        if process_name and not process_name.startswith("http"):
+            try:
+                from actions.app_launch_wait import wait_for_app
+                wait_result = wait_for_app(
+                    {"process_name": process_name, "timeout_seconds": 30},
+                    player=player,
+                )
+                if wait_result.get("ready"):
+                    return (
+                        f"Programa abierto y listo: {wait_result['title']}"
+                        f" (esperé {wait_result['waited_seconds']}s)."
+                    )
+                else:
+                    return (
+                        "Programa abriendo, tardó más de lo esperado. "
+                        "Puede que aún esté cargando."
+                    )
+            except Exception:
+                pass  # Si falla la espera, retornar el mensaje original
+
         return f"Aplicación '{app_name}' iniciada correctamente (Ruta: {executable})."
 
     except Exception as e:

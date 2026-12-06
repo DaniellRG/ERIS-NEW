@@ -42,7 +42,8 @@ def test_gui_computes_prefix_in_text_command():
 def test_live_send_uses_turn_prefix():
     src = _src()
     assert "_live_text = (self._turn_prefix + text) if self._turn_prefix else text" in src
-    assert "self.session.send_realtime_input(text=_live_text)" in src
+    # El envío al Live usa send_client_content con _live_text como texto del turno.
+    assert "types.Part(text=_live_text)" in src
 
 
 def test_text_chat_fallback_uses_mode_system():

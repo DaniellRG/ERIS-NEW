@@ -347,3 +347,279 @@ def _parse_date(date_str):
             return datetime.strptime(date_str[:19], "%Y-%m-%dT%H:%M:%S")
         except Exception:
             return datetime(2099, 1, 1)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Sistema de recordatorios persistentes con avisos previos
+# Las funciones de abajo son las herramientas expuestas al LLM.
+# Los eventos se guardan en data/calendar_events.json y sobreviven reinicios.
+# ERIS avisa: 1 día antes y el mismo día (< 2 horas antes).
+# ─────────────────────────────────────────────────────────────────────────────
+
+import threading as _threading
+import uuid as _uuid
+import time as _time
+
+_REMINDERS_FILE = _BASE / "data" / "calendar_events.json"
+
+# Días y meses en español para el parser natural
+_DAYS_ES = {
+    "lunes": 0, "martes": 1, "miércoles": 2, "miercoles": 2,
+    "jueves": 3, "viernes": 4, "sábado": 5, "sabado": 5, "domingo": 6,
+}
+_MONTHS_ES = {
+    "enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6,
+    "julio": 7, "agosto": 8, "septiembre": 9, "octubre": 10,
+    "noviembre": 11, "diciembre": 12,
+}
+
+
+def _load_reminders() -> list:
+    if _REMINDERS_FILE.exists():
+        try:
+            return json.loads(_REMINDERS_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return []
+
+
+def _save_reminders(events: list) -> None:
+    _REMINDERS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    _REMINDERS_FILE.write_text(
+        json.dumps(events, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+
+
+def _parse_datetime_natural(text: str) -> datetime:
+    """Parsea strings como 'mañana a las 10', 'martes 10:00', '2026-12-10 15:30', 'el 15 a las 3pm'."""
+    from datetime import datetime, timedelta
+    import re
+
+    now = datetime.now()
+    text = text.strip().lower()
+
+    # Intentar dateutil primero (maneja la mayoría de formatos)
+    try:
+        from dateutil import parser as _dparser
+        from dateutil.relativedelta import relativedelta  # noqa: F401
+        # parserinfo español básico: reemplazar palabras antes del parse
+        normalized = text
+        for es, num in _MONTHS_ES.items():
+            normalized = normalized.replace(es, str(num))
+        # "mañana" → fecha de mañana
+        if "mañana" in normalized or "manana" in normalized:
+            base_date = now + timedelta(days=1)
+            # extraer hora si hay
+            m = re.search(r"(\d{1,2})(?::(\d{2}))?\s*(?:hs?|horas?|am|pm)?", normalized)
+            hour, minute = 9, 0
+            if m:
+                hour = int(m.group(1))
+                minute = int(m.group(2)) if m.group(2) else 0
+                if "pm" in normalized and hour < 12:
+                    hour += 12
+            return base_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        # "hoy" → hoy
+        if normalized.startswith("hoy"):
+            base_date = now
+            m = re.search(r"(\d{1,2})(?::(\d{2}))?\s*(?:hs?|horas?|am|pm)?", normalized)
+            hour, minute = 9, 0
+            if m:
+                hour = int(m.group(1))
+                minute = int(m.group(2)) if m.group(2) else 0
+                if "pm" in normalized and hour < 12:
+                    hour += 12
+            return base_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        # "el 15 a las 3pm" → día del mes actual (o próximo)
+        m_day = re.match(r"(?:el\s+)?(\d{1,2})\s+a?\s*las?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", normalized)
+        if m_day:
+            day = int(m_day.group(1))
+            hour = int(m_day.group(2))
+            minute = int(m_day.group(3)) if m_day.group(3) else 0
+            if m_day.group(4) == "pm" and hour < 12:
+                hour += 12
+            dt = now.replace(day=day, hour=hour, minute=minute, second=0, microsecond=0)
+            if dt < now:
+                # siguiente mes
+                if now.month == 12:
+                    dt = dt.replace(year=now.year + 1, month=1)
+                else:
+                    dt = dt.replace(month=now.month + 1)
+            return dt
+        # día de la semana ("martes 10:00")
+        for day_name, day_num in _DAYS_ES.items():
+            if normalized.startswith(day_name):
+                days_ahead = (day_num - now.weekday()) % 7
+                if days_ahead == 0:
+                    days_ahead = 7
+                base = now + timedelta(days=days_ahead)
+                m = re.search(r"(\d{1,2})(?::(\d{2}))?", normalized[len(day_name):])
+                hour, minute = 9, 0
+                if m:
+                    hour = int(m.group(1))
+                    minute = int(m.group(2)) if m.group(2) else 0
+                return base.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        # fallback a dateutil con parserinfo default
+        # Para formato ISO (YYYY-MM-DD) usar dayfirst=False, sino True (español)
+        import re as _re
+        _iso_like = bool(_re.match(r"\d{4}-\d{2}-\d{2}", text))
+        return _dparser.parse(text, dayfirst=not _iso_like, default=now.replace(hour=9, minute=0, second=0))
+    except Exception:
+        pass
+
+    # fallback: si no se pudo parsear, usar mañana a las 9
+    return now + timedelta(days=1)
+
+
+def calendar_add(parameters: dict, player=None) -> str:
+    """Agrega un evento/recordatorio persistente al calendario de ERIS."""
+    title = (parameters.get("title") or "").strip()
+    if not title:
+        return "Error: falta el título del evento."
+
+    dt_str = (parameters.get("datetime") or parameters.get("date") or "").strip()
+    notes = (parameters.get("notes") or "").strip()
+
+    if dt_str:
+        dt = _parse_datetime_natural(dt_str)
+    else:
+        from datetime import datetime, timedelta
+        dt = datetime.now() + timedelta(days=1)
+        dt = dt.replace(hour=9, minute=0, second=0, microsecond=0)
+
+    events = _load_reminders()
+    event = {
+        "id": str(_uuid.uuid4())[:8],
+        "title": title,
+        "datetime_iso": dt.isoformat(),
+        "notes": notes,
+        "notified_day_before": False,
+        "notified_day_of": False,
+    }
+    events.append(event)
+    _save_reminders(events)
+
+    fecha_legible = dt.strftime("%d/%m/%Y a las %H:%M")
+    return f"Listo, agendé '{title}' para {fecha_legible}. Te aviso el día anterior y el mismo día."
+
+
+def calendar_list(parameters: dict = None, player=None) -> str:
+    """Lista los eventos futuros del calendario de ERIS."""
+    from datetime import datetime
+    events = _load_reminders()
+    now = datetime.now()
+    futures = [
+        e for e in events
+        if datetime.fromisoformat(e["datetime_iso"]) >= now
+    ]
+    futures.sort(key=lambda e: e["datetime_iso"])
+
+    if not futures:
+        return "No tenés eventos agendados."
+
+    lines = []
+    for i, e in enumerate(futures, 1):
+        dt = datetime.fromisoformat(e["datetime_iso"])
+        fecha = dt.strftime("%d/%m/%Y %H:%M")
+        notes_part = f" — {e['notes']}" if e.get("notes") else ""
+        lines.append(f"{i}. {fecha} - {e['title']}{notes_part}")
+    return "\n".join(lines)
+
+
+def calendar_delete(parameters: dict, player=None) -> str:
+    """Elimina un evento del calendario por id, índice o título (match parcial)."""
+    event_id = (parameters.get("id") or "").strip()
+    index = parameters.get("index")
+    title_q = (parameters.get("title") or "").strip().lower()
+
+    events = _load_reminders()
+    original_len = len(events)
+
+    if event_id:
+        events = [e for e in events if e.get("id") != event_id]
+    elif index is not None:
+        try:
+            idx = int(index) - 1  # 1-based
+            if 0 <= idx < len(events):
+                removed = events.pop(idx)
+                _save_reminders(events)
+                return f"Eliminé '{removed['title']}'."
+            else:
+                return "Índice fuera de rango."
+        except (ValueError, TypeError):
+            return "Índice inválido."
+    elif title_q:
+        events = [e for e in events if title_q not in e.get("title", "").lower()]
+    else:
+        return "Necesito un 'id', 'index' o 'title' para saber qué borrar."
+
+    if len(events) == original_len:
+        return "No encontré ningún evento con esos datos."
+
+    _save_reminders(events)
+    deleted = original_len - len(events)
+    return f"Eliminé {deleted} evento(s)."
+
+
+def calendar_check(player=None) -> None:
+    """Función interna: revisa eventos y avisa con anticipación. Llama al player si corresponde."""
+    from datetime import datetime, timedelta
+    events = _load_reminders()
+    now = datetime.now()
+    changed = False
+
+    for e in events:
+        try:
+            dt = datetime.fromisoformat(e["datetime_iso"])
+        except Exception:
+            continue
+
+        diff_hours = (dt - now).total_seconds() / 3600
+
+        # Aviso día anterior: entre 23 y 25 horas antes
+        if 23 <= diff_hours <= 25 and not e.get("notified_day_before"):
+            hora = dt.strftime("%H:%M")
+            msg = f"Mañana tenés '{e['title']}' a las {hora}."
+            if player:
+                try:
+                    player.speak(msg)
+                except Exception:
+                    pass
+                try:
+                    player.write_log(f"📅 {msg}")
+                except Exception:
+                    pass
+            e["notified_day_before"] = True
+            changed = True
+
+        # Aviso mismo día: menos de 2 horas y más de 0 (no pasado)
+        elif 0 < diff_hours < 2 and not e.get("notified_day_of"):
+            hora = dt.strftime("%H:%M")
+            msg = f"Hoy a las {hora} tenés '{e['title']}'."
+            if player:
+                try:
+                    player.speak(msg)
+                except Exception:
+                    pass
+                try:
+                    player.write_log(f"📅 {msg}")
+                except Exception:
+                    pass
+            e["notified_day_of"] = True
+            changed = True
+
+    if changed:
+        _save_reminders(events)
+
+
+def start_calendar_daemon(player=None) -> None:
+    """Inicia un daemon thread que llama a calendar_check cada 10 minutos."""
+    def _daemon_loop():
+        while True:
+            try:
+                calendar_check(player=player)
+            except Exception:
+                pass
+            _time.sleep(600)  # 10 minutos
+
+    t = _threading.Thread(target=_daemon_loop, daemon=True, name="calendar-daemon")
+    t.start()
