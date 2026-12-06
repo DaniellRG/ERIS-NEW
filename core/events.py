@@ -237,16 +237,22 @@ class EventBus:
         self.unsubscribe(event, handler)
 
     def emit(self, event: str, *args, **kwargs) -> None:
-        """Emite *event* a todos los handlers registrados (alias de publish).
+        """Emite *event* a todos los handlers registrados con los args/kwargs originales.
 
-        Los argumentos posicionales y de palabra clave se empaquetan en
-        ``data`` del evento.
+        Los handlers reciben exactamente los mismos argumentos pasados a emit().
         """
-        payload: Dict[str, Any] = {}
-        if args:
-            payload["args"] = args
-        payload.update(kwargs)
-        self.publish(event, payload)
+        with self._lock:
+            listeners = list(self._subscribers.get(event, []))
+
+        for callback in listeners:
+            try:
+                callback(*args, **kwargs)
+            except Exception:
+                logger.exception(
+                    "Event handler %r falló manejando %s",
+                    callback,
+                    event,
+                )
 
 
 # ---------------------------------------------------------------------------

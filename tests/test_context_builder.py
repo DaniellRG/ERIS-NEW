@@ -141,6 +141,33 @@ def test_output_is_bounded(quiet):
     assert len(out) <= 30001  # MAX_SYSTEM_CHARS + "[CONTEXTO TRUNCADO]"
 
 
+def test_injects_stored_facts(quiet):
+    """Facts persisted by the memory tool (facts.json) must reach the prompt.
+
+    Regression: context_builder used to read semantic.json (never written), so
+    facts saved through ``memory_unified.fact_add`` (tool_wrappers) never
+    appeared in the system prompt.
+    """
+    import core.memory_unified as mu
+
+    quiet.setattr(mu, "facts_summary",
+                  lambda: "• el usuario se llama Daniel\n• prefiere café negro")
+    out = cb.build_system_prompt(None)
+
+    assert "[HECHOS SEMANTICOS]" in out
+    assert "el usuario se llama Daniel" in out
+    assert "prefiere café negro" in out
+
+
+def test_no_facts_section_when_store_empty(quiet):
+    import core.memory_unified as mu
+
+    quiet.setattr(mu, "facts_summary", lambda: "No hay hechos registrados.")
+    out = cb.build_system_prompt(None)
+
+    assert "[HECHOS SEMANTICOS]" not in out
+
+
 def test_main_build_config_delegates():
     src = (BASE / "main.py").read_text(encoding="utf-8")
     assert "from core.context_builder import build_system_prompt" in src

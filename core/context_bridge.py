@@ -228,3 +228,27 @@ def format_bridge() -> str:
         lines.append("  No hay nada pendiente")
 
     return "\n".join(lines)
+
+
+def resume_session_context() -> dict:
+    """
+    Llamada al arrancar ERIS. Devuelve contexto de la sesión anterior.
+    Si hay tareas pendientes, incluye pending_notice — ERIS lo usa para
+    avisar al usuario sin ejecutar nada automáticamente.
+    """
+    context = get_resume_context()
+
+    # Contar pendientes del sistema de pendientes inteligente
+    try:
+        from actions.pending_manager import _load, _pending_only
+        pending_count = len(_pending_only(_load()))
+    except Exception:
+        pending_count = 0
+
+    if pending_count > 0:
+        context["pending_notice"] = (
+            f"Tenés {pending_count} tarea(s) pendiente(s). "
+            "Podés pedirme que te las liste o retomemos cuando quieras."
+        )
+
+    return context

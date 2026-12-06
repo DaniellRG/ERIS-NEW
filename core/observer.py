@@ -42,6 +42,7 @@ silencio (acompaña, no espía).
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import random
 import threading
@@ -78,6 +79,10 @@ _DEFAULTS = {
 }
 
 _GLIMPSE_MAX = 8
+
+# Filtro anti-repetición: guarda el último contexto hash comentado en esta sesión.
+# {context_hash: timestamp} — se reinicia con el proceso (en memoria solamente).
+_said_about: dict[str, float] = {}
 
 # Programas de programación / terminal (mayúsculas/minúsculas normalizadas).
 # Incluye las clases típicas de Hyprland/Linux además de los .exe de Windows.
@@ -600,6 +605,12 @@ def user_active():
 # ── Comentarios y "tiempo de ella" ────────────────────────────────────────
 def record_comment(text: str, voice: bool) -> str:
     """Anota el último comentario espontáneo de Eris (para continuidad)."""
+    # Registra el hash del contexto actual para no repetirlo en la sesión.
+    try:
+        ctx_hash = _context_hash()
+        _said_about[ctx_hash] = time.time()
+    except Exception:
+        pass
     with _LOCK:
         data = _load()
         data["comment"] = {"last": time.time(), "text": text, "voice": voice,
@@ -616,6 +627,16 @@ def record_comment(text: str, voice: bool) -> str:
         return data["comment"]["id"]
 
 
+def _context_hash() -> str:
+    """Hash corto del contexto actual (app + título de ventana).
+    Usado por el filtro anti-repetición para detectar si el contexto cambió."""
+    fg = get_foreground()
+    proc = _normalize_proc(fg.get("proc", ""))
+    title = (fg.get("title") or "").strip()[:120]
+    raw = f"{proc}|{title}"
+    return hashlib.md5(raw.encode("utf-8", errors="replace")).hexdigest()[:16]
+
+
 def should_voice(cooldown_min: int | None = None, max_hour: int | None = None) -> bool | None:
     """None = sin comentario previo con restricción; True/False = permiso."""
     # Kill-switch: voz proactiva apagada en config -> nunca habla sola.
@@ -625,6 +646,22 @@ def should_voice(cooldown_min: int | None = None, max_hour: int | None = None) -
             return False
     except Exception:
         pass
+
+    # Filtro anti-repetición: si ya comentó este contexto exacto antes, no repite.
+    # Excepción: si hay una tarea activa (debugging, iteración de código) se omite
+    # el filtro porque repetir es parte del proceso de trabajo activo.
+    _in_active_work = False
+    try:
+        from core.shared_context import get_shared_context as _gsc
+        _in_active_work = _gsc().has_active_task()
+    except Exception:
+        pass
+
+    if not _in_active_work:
+        ctx_hash = _context_hash()
+        if ctx_hash in _said_about:
+            return False  # mismo contexto ya comentado en esta sesión
+
     with _LOCK:
         data = _load()
     vc = data.get("voice", {})

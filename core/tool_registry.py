@@ -667,6 +667,18 @@ _TOOLS = {
     # ── Video Editing ──
     "video_edit":              ("actions.video_edit_tool", "video_edit"),
     "video_clip_tool":         ("actions.video_clip_tool", "video_clip_tool"),
+
+    # ── Pendientes inteligentes ──
+    "pending_add":             ("actions.pending_manager", "pending_add"),
+    "pending_list":            ("actions.pending_manager", "pending_list"),
+    "pending_get":             ("actions.pending_manager", "pending_get"),
+    "pending_delete":          ("actions.pending_manager", "pending_delete"),
+    "pending_resume":          ("actions.pending_manager", "pending_resume"),
+
+    # ── Calendar: recordatorios persistentes (M3) ──
+    "calendar_add":            ("actions.calendar_manager", "calendar_add"),
+    "calendar_list":           ("actions.calendar_manager", "calendar_list"),
+    "calendar_delete":         ("actions.calendar_manager", "calendar_delete"),
     }
 
 

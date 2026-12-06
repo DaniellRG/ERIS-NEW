@@ -31,6 +31,8 @@ import time
 from datetime import datetime  # noqa: F401  (compat: el original lo importaba)
 from pathlib import Path
 
+import core.prompt_loader as _prompt_loader
+
 _BASE = Path(__file__).resolve().parent.parent      # raíz del proyecto
 _MEM_DIR = _BASE / "memory"
 
@@ -83,12 +85,11 @@ def build_system_prompt(host=None) -> str:
     """
 
     from core.time_utils import get_time_context
-    from core.prompt_loader import load_system_prompt
     from memory.memory_manager import load_memory, format_memory_for_prompt
 
     memory     = load_memory()
     mem_str    = format_memory_for_prompt(memory)
-    sys_prompt = load_system_prompt()
+    sys_prompt = _prompt_loader.load_system_prompt()
 
     # ── Inject real memory context (partes aparte, ANTES del sys_prompt
     #    para que sobrevivan al truncado) ──
@@ -112,50 +113,25 @@ def build_system_prompt(host=None) -> str:
     except Exception:
         pass
 
-    # ── Memoria semántica (semantic.json / episodic.json): lectura directa,
-    #    barata, sin embeddings — la memoria semántica se usa en el prompt ──
+    # ── Hechos guardados (facts.json, dueño: core.memory_unified) ──
+    #    Son los hechos que la tool de memoria persiste en vivo
+    #    (tool_wrappers → memory_unified.fact_add). Antes el prompt leía
+    #    semantic.json (nunca escrito), así que los hechos que el usuario pedía
+    #    recordar no aparecían. La episódica ya se inyecta desde SQLite en
+    #    [EVENTOS RECIENTES]; no se vuelve a leer episodic.json (muerto y vacío).
     semantic_context = ""
     try:
-        _sem_file = _MEM_DIR / "semantic.json"
-        _epi_file = _MEM_DIR / "episodic.json"
-        if _sem_file.exists():
-            _facts = json.loads(_sem_file.read_text(encoding="utf-8"))
-            if isinstance(_facts, list) and _facts:
-                _clean_facts = []
-                for f in _facts:
-                    _subj = str(f.get("subject", ""))
-                    _obj  = str(f.get("object", ""))
-                    _low  = (_subj + " " + _obj).lower()
-                    if "aprendi sobre" in _low or "no encontre" in _low or "no se encontraron" in _low:
-                        continue
-                    if float(f.get("confidence", 0) or 0) < 0.45:
-                        continue
-                    _clean_facts.append(f)
-                if _clean_facts:
-                    semantic_context += "[HECHOS SEMANTICOS]\n"
-                    for f in _clean_facts[-4:]:
-                        semantic_context += "- {} {} {} (conf {:.0f}%)\n".format(
-                            str(f.get("subject", ""))[:60],
-                            str(f.get("predicate", ""))[:30],
-                            str(f.get("object", ""))[:80],
-                            float(f.get("confidence", 0) or 0),
-                        )
-        if _epi_file.exists():
-            _epi = json.loads(_epi_file.read_text(encoding="utf-8"))
-            if isinstance(_epi, list) and _epi:
-                _clean_epi = []
-                for e in _epi:
-                    _evt = str(e.get("event", ""))
-                    if "no encontre" in _evt.lower() or "no se encontraron" in _evt.lower():
-                        continue
-                    _clean_epi.append(e)
-                if _clean_epi:
-                    semantic_context += "\n[EPISODIOS SEMANTICOS]\n"
-                    for e in _clean_epi[-3:]:
-                        semantic_context += "- {} (imp {:.1f})\n".format(
-                            str(e.get("event", ""))[:120],
-                            float(e.get("importance", 0) or 0),
-                        )
+        from core.memory_unified import facts_summary as _facts_summary
+        _facts_txt = (_facts_summary() or "").strip()
+        if _facts_txt and _facts_txt != "No hay hechos registrados.":
+            _fact_lines = [
+                ln for ln in _facts_txt.splitlines()
+                if ln.strip()
+                and "no encontre" not in ln.lower()
+                and "no se encontraron" not in ln.lower()
+            ]
+            if _fact_lines:
+                semantic_context += "[HECHOS SEMANTICOS]\n" + "\n".join(_fact_lines) + "\n"
     except Exception:
         pass
 
@@ -640,6 +616,7 @@ def build_system_prompt(host=None) -> str:
     #    secciones críticas (identidad, motores 3D) están al inicio y
     #    sobreviven. ──
     MAX_SYSTEM_CHARS = 30000
+    parts.append(sys_prompt)
     system_text = "\n".join(parts)
     if len(system_text) > MAX_SYSTEM_CHARS:
         _essential = "\n".join(parts[:-1])

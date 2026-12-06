@@ -8203,7 +8203,103 @@ TOOL_DECLARATIONS.extend([
             "required": ["action"],
         }
     },
-])
+,
+    # ── Pendientes inteligentes ──
+    {
+        "name": "pending_add",
+        "description": "Guarda una tarea pendiente para retomar despues. Usá cuando el usuario quiera recordar algo que quedó a medias o que quiere hacer más tarde.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "task": {"type": "STRING", "description": "Descripcion de la tarea pendiente"},
+                "context": {"type": "STRING", "description": "Contexto o detalle de por donde iban (opcional)"},
+                "date": {"type": "STRING", "description": "Fecha ISO (opcional, default: ahora)"},
+            },
+            "required": ["task"],
+        }
+    },
+    {
+        "name": "pending_list",
+        "description": "Lista todas las tareas pendientes del usuario. Usá cuando el usuario pregunte qué tiene pendiente o quiera ver sus tareas guardadas.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {},
+            "required": [],
+        }
+    },
+    {
+        "name": "pending_get",
+        "description": "Obtiene el detalle completo de una tarea pendiente: qué era, fecha, y contexto guardado.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "id": {"type": "STRING", "description": "ID de la tarea (opcional si se usa index)"},
+                "index": {"type": "INTEGER", "description": "Número de la tarea en la lista (1-based)"},
+            },
+            "required": [],
+        }
+    },
+    {
+        "name": "pending_delete",
+        "description": "Marca una tarea pendiente como completada o eliminada. Usá cuando el usuario diga que ya terminó una tarea o quiera quitarla de la lista.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "id": {"type": "STRING", "description": "ID de la tarea (opcional)"},
+                "index": {"type": "INTEGER", "description": "Número de la tarea en la lista (1-based, opcional)"},
+                "date": {"type": "STRING", "description": "Fecha como 'hoy', 'ayer', o ISO (opcional)"},
+            },
+            "required": [],
+        }
+    },
+    {
+        "name": "pending_resume",
+        "description": "Retoma una tarea pendiente: devuelve el contexto completo como briefing y la marca como activa. Usá cuando el usuario quiera continuar algo que quedó a medias.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "id": {"type": "STRING", "description": "ID de la tarea (opcional si se usa index)"},
+                "index": {"type": "INTEGER", "description": "Número de la tarea en la lista (1-based)"},
+            },
+            "required": [],
+        }
+    },
+    # ── Recordatorios persistentes (M3) ──
+    {
+        "name": "calendar_add",
+        "description": "Agrega un recordatorio/evento persistente al calendario de ERIS. Los eventos se guardan en disco y sobreviven reinicios. ERIS avisa el día anterior y el mismo día.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "title": {"type": "STRING", "description": "Descripción del evento (ej: 'cita con el médico', 'pagar factura')"},
+                "datetime": {"type": "STRING", "description": "Fecha y hora flexible: 'mañana a las 10', 'martes 10:00', '2026-12-10 15:30', 'el 15 a las 3pm'"},
+                "notes": {"type": "STRING", "description": "Notas adicionales (opcional)"},
+            },
+            "required": ["title"],
+        }
+    },
+    {
+        "name": "calendar_list",
+        "description": "Lista los eventos futuros del calendario de ERIS en orden cronológico.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {},
+            "required": [],
+        }
+    },
+    {
+        "name": "calendar_delete",
+        "description": "Elimina un evento del calendario de ERIS. Se puede indicar por id, índice (número en la lista) o título parcial.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "id": {"type": "STRING", "description": "ID del evento (opcional)"},
+                "index": {"type": "INTEGER", "description": "Número en la lista (1-based, opcional)"},
+                "title": {"type": "STRING", "description": "Título parcial del evento (opcional)"},
+            },
+            "required": [],
+        }
+    }])
 
 # ── Live subset: native-audio models cap at ~151 tools ──
 _LIVE_NAMES = {

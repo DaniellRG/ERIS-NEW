@@ -182,10 +182,22 @@ class Controller:
 
     # ── Voz resiliente ────────────────────────────────────────────────────
 
+    # Backends válidos reconocidos por tts_engine.synthesize
+    _KNOWN_TTS_BACKENDS = frozenset({
+        "gemini", "edge", "kokoro", "pykokoro", "piper", "sapi",
+        "gtts", "voicebox", "elevenlabs", "openai", "azure",
+    })
+
     def tts_backend_works(self, backend: str) -> bool:
         """True solo si el backend local sintetiza de verdad (no alcanza con
         que importe: edge puede dar 403 y quedar mudo). Corre en un hilo
-        propio para ser seguro desde un contexto async."""
+        propio para ser seguro desde un contexto async.
+
+        Retorna False directamente si el nombre del backend no es reconocido.
+        """
+        if backend not in self._KNOWN_TTS_BACKENDS:
+            return False
+
         import threading as _th
 
         _res = {"ok": False}
