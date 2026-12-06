@@ -37,7 +37,7 @@ import psutil
 os.environ.setdefault("QT_OPENGL", "desktop")
 
 from PyQt6.QtCore import (
-    Qt, QTimer, pyqtSignal, pyqtSlot, QRect, QRectF, QUrl, QObject, QPointF,
+    Qt, QEvent, QTimer, pyqtSignal, pyqtSlot, QRect, QRectF, QUrl, QObject, QPointF,
 )
 from PyQt6.QtWebChannel import QWebChannel
 from PyQt6.QtGui import (
@@ -83,6 +83,108 @@ def _user_cfg_dir() -> Path:
     p = Path(os.environ.get("APPDATA", Path.home())) / "ERIS"
     p.mkdir(parents=True, exist_ok=True)
     return p
+
+
+def _ui_config_path() -> Path:
+    """Path to the config file shared with the rest of the app."""
+    try:
+        from core.logging_setup import API_CONFIG_PATH
+        return Path(API_CONFIG_PATH)
+    except Exception:
+        return _base_dir() / "config" / "api_keys.json"
+
+
+def _read_ui_config() -> dict:
+    """Read config/api_keys.json. Returns {} when missing or unreadable."""
+    try:
+        path = _ui_config_path()
+        if path.exists():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+    return {}
+
+
+def _patch_ui_config(patch: dict) -> bool:
+    """Merge keys into config/api_keys.json atomically (UTF-8, no BOM).
+
+    Returns False (and writes nothing) when the current file exists but
+    cannot be parsed, so a transient read failure can never clobber the
+    user's configuration.
+    """
+    path = _ui_config_path()
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return False
+        if not isinstance(data, dict):
+            return False
+    else:
+        data = {}
+    data.update(patch)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+        return True
+    except Exception:
+        return False
+
+
+def _default_window_geometry(avail: QRect) -> QRect:
+    """Window rect sized for the given screen: 80% (90% wide if portrait)."""
+    aw, ah = avail.width(), avail.height()
+    portrait = ah > aw
+    tw = int(aw * (0.90 if portrait else 0.80))
+    th = int(ah * 0.80)
+    tw = max(min(480, aw), min(tw, aw))
+    th = max(min(360, ah), min(th, ah))
+    x = avail.x() + (aw - tw) // 2
+    y = avail.y() + (ah - th) // 2
+    return QRect(x, y, tw, th)
+
+
+def _clamp_window_geometry(rect: QRect, avail: QRect) -> QRect:
+    """Shrink/move a window rect so it fits inside the usable screen area."""
+    w = min(rect.width(), avail.width())
+    h = min(rect.height(), avail.height())
+    x = min(max(rect.x(), avail.x()), avail.right() - w + 1)
+    y = min(max(rect.y(), avail.y()), avail.bottom() - h + 1)
+    return QRect(x, y, w, h)
+
+
+def _snap_target_for_rect(rect: QRect, avail: QRect, threshold: int = 24):
+    """Aero-Snap-like tiling target for a dragged window, or None.
+
+    Pushing the window against the top edge maximizes it to the usable area,
+    the left/right edges tile it to half of the screen, and the two top
+    corners tile it to a quarter. Nothing happens near the bottom edge.
+    """
+    if avail.width() <= 0 or avail.height() <= 0:
+        return None
+    near_left = rect.left() <= avail.left() + threshold
+    near_right = rect.right() >= avail.right() - threshold
+    near_top = rect.top() <= avail.top() + threshold
+    both_sides = near_left and near_right
+    half_w = avail.width() // 2
+    half_h = avail.height() // 2
+    left = avail.left()
+    top = avail.top()
+    if near_top and near_left and not both_sides:
+        return QRect(left, top, half_w, half_h)
+    if near_top and near_right and not both_sides:
+        return QRect(left + half_w, top, avail.width() - half_w, half_h)
+    if near_top or both_sides:
+        return QRect(left, top, avail.width(), avail.height())
+    if near_left:
+        return QRect(left, top, half_w, avail.height())
+    if near_right:
+        return QRect(left + half_w, top, avail.width() - half_w, avail.height())
+    return None
 
 
 # ── Theme System (6 themes, gold default) ──────────────────────────────────────
@@ -3181,6 +3283,178 @@ class _FloatingTerminal(QWidget):
         sb = self._out.verticalScrollBar()
         if sb: sb.setValue(sb.maximum())
 
+class _SnapHint(QWidget):
+    """Translucent preview of the snap target shown while dragging.
+
+    It is a frameless, input-transparent, always-on-top overlay so it never
+    steals focus or the mouse from the window being dragged.
+    """
+
+    def __init__(self):
+        super().__init__(
+            None,
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+            | Qt.WindowType.WindowDoesNotAcceptFocus
+            | Qt.WindowType.WindowTransparentForInput,
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._fill = QColor(C.PRI_LIGHT)
+        self._fill.setAlpha(55)
+        self._border = QColor(C.PRI_LIGHT)
+        self._border.setAlpha(200)
+
+    def show_at(self, rect: QRect):
+        self.setGeometry(rect)
+        self.show()
+        self.raise_()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        r = self.rect().adjusted(2, 2, -2, -2)
+        p.setBrush(QBrush(self._fill))
+        pen = QPen(self._border)
+        pen.setWidth(2)
+        p.setPen(pen)
+        p.drawRoundedRect(r, 10, 10)
+
+
+class _WindowTitleBar(QWidget):
+    """Thin drag bar for the frameless main window.
+
+    Drag anywhere on the bar to move the window (snapping to screen edges
+    like a normal window), double click to toggle fullscreen, and use the
+    two buttons to minimize or quit. It dims out of the way (transparent)
+    until the pointer enters it.
+    """
+
+    def __init__(self, host):
+        super().__init__(host)
+        self._host = host
+        self._drag_offset = None
+        self._drag_moved = False
+        self.setObjectName("erisTitleBar")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setFixedHeight(30)
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(10, 0, 6, 0)
+        lay.setSpacing(4)
+
+        self._title = QLabel("ERIS")
+        self._title.setObjectName("erisTitle")
+        self._title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        lay.addWidget(self._title)
+        lay.addStretch(1)
+
+        self._btn_min = self._make_button("\u2013", False)  # en dash
+        self._btn_min.setToolTip("Minimizar")
+        self._btn_min.clicked.connect(host.showMinimized)
+        lay.addWidget(self._btn_min)
+
+        self._btn_close = self._make_button("\u2715", True)  # multiplication x
+        self._btn_close.setToolTip("Cerrar ERIS")
+        self._btn_close.clicked.connect(host._quit_app)
+        lay.addWidget(self._btn_close)
+
+        self.setStyleSheet(
+            f"""
+            #erisTitleBar {{ background: transparent; border: none; }}
+            #erisTitleBar[hovered="true"] {{
+                background-color: rgba(10, 10, 14, 0.68);
+                border-bottom: 1px solid {C.GLOW};
+            }}
+            #erisTitle {{
+                color: {C.PRI_LIGHT}; background: transparent;
+                font-size: 11px; font-weight: 700; letter-spacing: 3px;
+            }}
+            QPushButton#erisTbBtn {{
+                color: {C.TEXT_DIM}; background: transparent;
+                border: none; border-radius: 5px; font-size: 13px;
+            }}
+            QPushButton#erisTbBtn:hover {{
+                color: #ffffff; background: rgba(255, 255, 255, 0.16);
+            }}
+            QPushButton#erisTbClose {{
+                color: {C.TEXT_DIM}; background: transparent;
+                border: none; border-radius: 5px; font-size: 13px;
+            }}
+            QPushButton#erisTbClose:hover {{
+                color: #ffffff; background: rgba(220, 60, 60, 0.88);
+            }}
+            """
+        )
+
+    def _make_button(self, text: str, is_close: bool) -> QPushButton:
+        btn = QPushButton(text)
+        btn.setObjectName("erisTbClose" if is_close else "erisTbBtn")
+        btn.setFixedSize(28, 22)
+        btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        return btn
+
+    def _repolish(self):
+        style = self.style()
+        if style is not None:
+            style.unpolish(self)
+            style.polish(self)
+
+    def enterEvent(self, e):
+        self.setProperty("hovered", True)
+        self._repolish()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self.setProperty("hovered", False)
+        self._repolish()
+        super().leaveEvent(e)
+
+    def mousePressEvent(self, e):
+        if e.button() != Qt.MouseButton.LeftButton:
+            return super().mousePressEvent(e)
+        self._drag_offset = (
+            e.globalPosition().toPoint() - self._host.frameGeometry().topLeft()
+        )
+        self._drag_moved = False
+        self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        e.accept()
+
+    def mouseMoveEvent(self, e):
+        if self._drag_offset is not None and (e.buttons() & Qt.MouseButton.LeftButton):
+            self._host.move(e.globalPosition().toPoint() - self._drag_offset)
+            self._drag_moved = True
+            self._host._update_snap_hint(e.globalPosition().toPoint())
+            e.accept()
+            return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton and self._drag_offset is not None:
+            self._drag_offset = None
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+            moved = self._drag_moved
+            self._drag_moved = False
+            self._host._hide_snap_hint()
+            if moved:
+                self._host._maybe_snap(e.globalPosition().toPoint())
+            e.accept()
+            return
+        super().mouseReleaseEvent(e)
+
+    def mouseDoubleClickEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._host._hide_snap_hint()
+            self._host._toggle_fullscreen()
+            e.accept()
+            return
+        super().mouseDoubleClickEvent(e)
+
+
 class MainWindow(QMainWindow):
     _log_sig = pyqtSignal(str)
     _state_sig = pyqtSignal(str)
@@ -3214,12 +3488,14 @@ class MainWindow(QMainWindow):
 
     def _setup_window(self):
         self.setWindowTitle("ERIS-AGENT")
-        # ?? Nueva interfaz: fullscreen negro sin bordes ???????????????????????
+        # Frameless window that can be dragged, resized and adapted to any
+        # screen (see _WindowTitleBar and the geometry helpers below).
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
+        self.setMinimumSize(480, 360)
         palette = self.palette()
         palette.setColor(QPalette.ColorRole.Window, QColor("#000000"))
         self.setPalette(palette)
@@ -3232,7 +3508,294 @@ class MainWindow(QMainWindow):
             _SHELL32.SetCurrentProcessExplicitAppUserModelID("ERIS.Assistant.v2")
         except Exception:
             pass
-        self.showFullScreen()
+        self._setup_window_tracking()
+        self._setup_geometry()
+
+    def _setup_window_tracking(self):
+        """Wire screen-change notifications and the geometry save debounce."""
+        if getattr(self, "_screen_tracking_ready", False):
+            return
+        self._screen_tracking_ready = True
+        self._watched_screen = None
+        if not hasattr(self, "_windowed_geometry"):
+            self._windowed_geometry = None
+        app = QApplication.instance()
+        if app is not None:
+            for name in ("primaryScreenChanged", "screenAdded", "screenRemoved"):
+                signal = getattr(app, name, None)
+                if signal is None:
+                    continue
+                try:
+                    signal.connect(self._on_screen_changed)
+                except Exception:
+                    pass
+        self._geom_timer = QTimer(self)
+        self._geom_timer.setSingleShot(True)
+        self._geom_timer.setInterval(700)
+        self._geom_timer.timeout.connect(self._save_geometry)
+        self._bind_current_screen()
+
+    def _setup_geometry(self):
+        """Restore the saved window rect (validated) or pick a screen fit."""
+        if getattr(self, "_geometry_applied", False):
+            return
+        self._geometry_applied = True
+        screen = QApplication.primaryScreen()
+        avail = screen.availableGeometry() if screen is not None else QRect(0, 0, 1920, 1080)
+        rect = None
+        saved = _read_ui_config().get("window_geometry")
+        if isinstance(saved, dict):
+            try:
+                rect = QRect(
+                    int(saved["x"]), int(saved["y"]),
+                    int(saved["w"]), int(saved["h"]),
+                )
+            except Exception:
+                rect = None
+        if rect is None or rect.width() < 480 or rect.height() < 360:
+            target = QApplication.screenAt(QCursor.pos()) or screen
+            rect = _default_window_geometry(
+                target.availableGeometry() if target is not None else avail
+            )
+        else:
+            target = QApplication.screenAt(rect.center()) or screen
+            rect = _clamp_window_geometry(
+                rect, target.availableGeometry() if target is not None else avail
+            )
+        self._windowed_geometry = QRect(rect)
+        self.setGeometry(rect)
+
+    def _bind_current_screen(self):
+        scr = self.screen()
+        if scr is None or scr is self._watched_screen:
+            return
+        old = self._watched_screen
+        if old is not None:
+            try:
+                old.geometryChanged.disconnect(self._on_screen_changed)
+            except Exception:
+                pass
+        try:
+            scr.geometryChanged.connect(self._on_screen_changed)
+        except Exception:
+            pass
+        self._watched_screen = scr
+
+    def _on_screen_changed(self, *_):
+        self._bind_current_screen()
+        # Defer: Qt is still reconfiguring geometry when the signal fires.
+        QTimer.singleShot(150, self._ensure_on_screen)
+
+    def _ensure_on_screen(self):
+        """Keep the window inside the usable area after a monitor/rotation change."""
+        if self.isFullScreen() or self.isMinimized() or not self.isVisible():
+            return
+        scr = self.screen() or QApplication.primaryScreen()
+        if scr is None:
+            return
+        avail = scr.availableGeometry()
+        rect = self.geometry()
+        if avail.contains(rect):
+            return
+        w = min(rect.width(), avail.width())
+        h = min(rect.height(), avail.height())
+        if not avail.intersects(rect) or rect.width() > avail.width() or rect.height() > avail.height():
+            x = avail.x() + (avail.width() - w) // 2
+            y = avail.y() + (avail.height() - h) // 2
+        else:
+            x = min(max(rect.x(), avail.x()), avail.right() - w + 1)
+            y = min(max(rect.y(), avail.y()), avail.bottom() - h + 1)
+        self.setGeometry(QRect(x, y, w, h))
+
+    def _queue_geometry_save(self):
+        timer = getattr(self, "_geom_timer", None)
+        if (
+            timer is not None
+            and getattr(self, "_geometry_applied", False)
+            and self.isVisible()
+            and not self.isFullScreen()
+            and not self.isMinimized()
+        ):
+            timer.start()
+
+    def _save_geometry(self, force: bool = False):
+        if not getattr(self, "_geometry_applied", False):
+            return
+        if self.isFullScreen() or self.isMinimized():
+            return
+        if not force and not self.isVisible():
+            return
+        rect = self.geometry()
+        if rect.width() < 200 or rect.height() < 200:
+            return
+        new_geom = {
+            "x": rect.x(), "y": rect.y(),
+            "w": rect.width(), "h": rect.height(),
+        }
+        saved = _read_ui_config().get("window_geometry")
+        if isinstance(saved, dict) and all(
+            saved.get(k) == v for k, v in new_geom.items()
+        ):
+            return
+        _patch_ui_config({"window_geometry": new_geom})
+
+    def _toggle_fullscreen(self):
+        self._hide_snap_hint()
+        if self.isFullScreen():
+            self.showNormal()
+            if self._windowed_geometry is not None:
+                self.setGeometry(self._windowed_geometry)
+            if getattr(self, "_title_bar", None) is not None:
+                self._title_bar.setVisible(True)
+            self._queue_geometry_save()
+        else:
+            self._windowed_geometry = QRect(self.geometry())
+            self.showFullScreen()
+            if getattr(self, "_title_bar", None) is not None:
+                self._title_bar.setVisible(False)
+
+    _SNAP_THRESHOLD = 24
+
+    def _snap_hint_widget(self):
+        hint = getattr(self, "_snap_hint", None)
+        if hint is None:
+            try:
+                hint = _SnapHint()
+            except Exception:
+                hint = None
+            self._snap_hint = hint
+        return hint
+
+    def _snap_target(self, global_pos):
+        """Return the snap QRect for the current window position, or None."""
+        if self.isFullScreen() or self.isMinimized():
+            return None
+        scr = (
+            QApplication.screenAt(global_pos)
+            or self.screen()
+            or QApplication.primaryScreen()
+        )
+        if scr is None:
+            return None
+        return _snap_target_for_rect(
+            self.geometry(), scr.availableGeometry(), self._SNAP_THRESHOLD
+        )
+
+    def _update_snap_hint(self, global_pos):
+        """Show/move the translucent snap preview while dragging."""
+        try:
+            target = self._snap_target(global_pos)
+            hint = self._snap_hint_widget()
+            if hint is None:
+                return
+            if target is None:
+                if hint.isVisible():
+                    hint.hide()
+            else:
+                hint.show_at(target)
+        except Exception:
+            self._hide_snap_hint()
+
+    def _hide_snap_hint(self):
+        hint = getattr(self, "_snap_hint", None)
+        if hint is not None and hint.isVisible():
+            hint.hide()
+
+    def _maybe_snap(self, global_pos):
+        """Tile the window when it was dropped against a screen edge."""
+        try:
+            target = self._snap_target(global_pos)
+        except Exception:
+            target = None
+        if target is None:
+            return
+        self._windowed_geometry = QRect(target)
+        self.setGeometry(target)
+        self._queue_geometry_save()
+
+    _RESIZE_MARGIN = 6
+
+    def _edges_at(self, pos) -> Qt.Edge:
+        edges = Qt.Edge(0)
+        if pos.x() <= self._RESIZE_MARGIN:
+            edges |= Qt.Edge.LeftEdge
+        if pos.x() >= self.width() - self._RESIZE_MARGIN:
+            edges |= Qt.Edge.RightEdge
+        if pos.y() <= self._RESIZE_MARGIN:
+            edges |= Qt.Edge.TopEdge
+        if pos.y() >= self.height() - self._RESIZE_MARGIN:
+            edges |= Qt.Edge.BottomEdge
+        return edges
+
+    def _update_edge_cursor(self, global_pos):
+        central = self.centralWidget()
+        if central is None:
+            return
+        edges = self._edges_at(self.mapFromGlobal(global_pos))
+        left = bool(edges & Qt.Edge.LeftEdge)
+        right = bool(edges & Qt.Edge.RightEdge)
+        top = bool(edges & Qt.Edge.TopEdge)
+        bottom = bool(edges & Qt.Edge.BottomEdge)
+        if (left and top) or (right and bottom):
+            shape = Qt.CursorShape.SizeFDiagCursor
+        elif (right and top) or (left and bottom):
+            shape = Qt.CursorShape.SizeBDiagCursor
+        elif left or right:
+            shape = Qt.CursorShape.SizeHorCursor
+        elif top or bottom:
+            shape = Qt.CursorShape.SizeVerCursor
+        else:
+            shape = Qt.CursorShape.ArrowCursor
+        if central.cursor().shape() != shape:
+            central.setCursor(shape)
+
+    def eventFilter(self, obj, ev):
+        try:
+            if obj is self.centralWidget() and not self.isFullScreen():
+                etype = ev.type()
+                if etype == QEvent.Type.MouseMove:
+                    self._update_edge_cursor(ev.globalPosition().toPoint())
+                elif (
+                    etype == QEvent.Type.MouseButtonPress
+                    and ev.button() == Qt.MouseButton.LeftButton
+                ):
+                    edges = self._edges_at(
+                        self.mapFromGlobal(ev.globalPosition().toPoint())
+                    )
+                    if edges:
+                        wh = self.windowHandle()
+                        if wh is not None and wh.startSystemResize(edges):
+                            return True
+        except Exception:
+            pass
+        return super().eventFilter(obj, ev)
+
+    def moveEvent(self, e):
+        super().moveEvent(e)
+        self._bind_current_screen()
+        self._queue_geometry_save()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._queue_geometry_save()
+
+    def hideEvent(self, e):
+        try:
+            self._hide_snap_hint()
+        except Exception:
+            pass
+        try:
+            self._save_geometry(force=True)
+        except Exception:
+            pass
+        super().hideEvent(e)
+
+    def closeEvent(self, e):
+        try:
+            self._save_geometry(force=True)
+        except Exception:
+            pass
+        super().closeEvent(e)
 
     def _try_acrylic(self):
         try:
@@ -3260,13 +3823,22 @@ class MainWindow(QMainWindow):
         """Nueva interfaz: fondo negro s?lido, solo el orbe WebGL centrado."""
         central = QWidget()
         central.setStyleSheet("background: #000000;")
+        central.setMouseTracking(True)
+        central.installEventFilter(self)
         self.setCentralWidget(central)
 
         layout = QVBoxLayout(central)
-        layout.setContentsMargins(0, 0, 0, 0)
+        # A thin border band lets the frameless window be resized from the
+        # edges (the WebGL orb consumes the rest of the mouse events).
+        layout.setContentsMargins(6, 6, 6, 6)
         layout.setSpacing(0)
 
-        # Orbe WebGL centrado, ocupa toda la pantalla
+        # Barra de arrastre (reserva 30px arriba; transparente en reposo)
+        self._title_bar = _WindowTitleBar(self)
+        self._title_bar.setVisible(not self.isFullScreen())
+        layout.addWidget(self._title_bar)
+
+        # Orbe WebGL centrado, ocupa el resto de la ventana
         self._orb = WebGLOrb()
         self._orb.setStyleSheet("background: #000000;")
         layout.addWidget(self._orb, 1)
@@ -3303,11 +3875,16 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+T"), self).activated.connect(self._toggle_terminal)
         QShortcut(QKeySequence("Ctrl+D"), self).activated.connect(self._toggle_deck)
         QShortcut(QKeySequence("Escape"), self).activated.connect(self.showMinimized)
+        QShortcut(QKeySequence("F11"), self).activated.connect(self._toggle_fullscreen)
         QShortcut(QKeySequence("Ctrl+Alt+A"), self).activated.connect(self._open_anim_studio)
         QShortcut(QKeySequence("Ctrl+Q"), self).activated.connect(self._quit_app)
 
     def _go_to_orb(self):
         """Oculta la ventana principal, muestra orbe flotante o avatar 3D."""
+        try:
+            self._save_geometry(force=True)
+        except Exception:
+            pass
         floating = self._central_visual_cfg("floating_visual", "orb") == "vrm"
         use_vrm = floating and self._vrm_avatar is not None
         if use_vrm:
@@ -3565,6 +4142,10 @@ class MainWindow(QMainWindow):
         self._update_eris_line(self._eris_accum)
 
     def _quit_app(self):
+        try:
+            self._save_geometry(force=True)
+        except Exception:
+            pass
         self._shutdown_sig.emit()
         QApplication.quit()
 
