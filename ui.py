@@ -2573,6 +2573,7 @@ class FloatingOrb(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setFixedSize(260, 260)
+        self.setCursor(Qt.CursorShape.ArrowCursor)
 
         self._orb = ParticleOrb(self)
         # orb receives mouse events
@@ -3484,7 +3485,6 @@ class MainWindow(QMainWindow):
         self._setup_shortcuts()
         self.show()
         # _try_acrylic deshabilitado: causa transparencia no deseada
-
     def _setup_window(self):
         self.setWindowTitle("ERIS-AGENT")
         # Frameless window that can be dragged, resized and adapted to any
@@ -3498,8 +3498,7 @@ class MainWindow(QMainWindow):
         palette = self.palette()
         palette.setColor(QPalette.ColorRole.Window, QColor("#000000"))
         self.setPalette(palette)
-        self.setStyleSheet("QMainWindow { background-color: #000000; } QWidget { background-color: #000000; }")
-        icon_path = str(_base_dir() / "assets" / "ICOERIS.ico")
+        self.setStyleSheet("QMainWindow { background-color: #000000; } QWidget { background-color: #000000; }")        icon_path = str(_base_dir() / "assets" / "ICOERIS.ico")
         if os.path.exists(icon_path):
             self.setWindowIcon(QIcon(icon_path))
         try:
