@@ -1,4 +1,4 @@
-import json
+﻿import json
 import time
 
 from core.logging_setup import API_CONFIG_PATH
@@ -203,7 +203,7 @@ _VIRTUAL_HINT = ("virtual", "sonar", "monitor", "stereo mix", "what u hear",
                  "loopback", "mapper", "primario", "primary", "asignador",
                  "wave out", "wave in", "pipewire", "pulse", "default", "jack",
                  "equalizer", "easyeffects", "easy effects", "omarchy", "spectrum", "meter",
-                 "ryzen", "hd audio controller")
+                 "ryzen", "hd audio controller", "fxsound")
 _OUTPUT_BAD = _VIRTUAL_HINT + ("spdif", "digital", "hdmi", "nvidia", "microphone")
 _INPUT_HINT = ("mic", "micro", "micrófono", "headset", "headphone", "auricular",
                "handsfree", "hands-free", "earbud", "buds", "capture", "entrada")
@@ -323,6 +323,14 @@ def resolve_mic() -> int | None:
             # no da energía, se cae a Pass 1 (mic vivo) y, como último recurso,
             # Pass 2 recupera mics físicos dormidos (BT) que despiertan al abrir.
             _rate_named = _mic_rate_for(_idx_named, require_energy=True)
+            if _rate_named is None:
+                # Un mic con noise-gate (p. ej. YU8) entrega CERO DIGITAL en
+                # reposo: no tiene energía al arrancar aunque funcione. Si el
+                # mic guardado ABRE, se confía en él (require_energy=False) en
+                # lugar de saltar a otro mic con ruido eléctrico pero muerto
+                # (bug: ERIS elegía AB13X y quedaba sorda). Solo se descarta si
+                # de verdad no abre (desconectado/silenciado a nivel hardware).
+                _rate_named = _mic_rate_for(_idx_named, require_energy=False)
             if _rate_named is not None:
                 try:
                     if (cfg.get("mic_device") != _idx_named

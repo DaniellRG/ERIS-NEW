@@ -1,4 +1,4 @@
-"""
+﻿"""
 ERIS UI v7.0 — Gold Glassmorphism
 JARVIS-IA inspired: WebGL orb, bento-grid dashboard, gold/amber glassmorphism.
 """
@@ -322,6 +322,8 @@ class WebGLOrb(QWidget):
         from PyQt6.QtWebEngineCore import QWebEngineSettings
         s = self._view.settings()
         s.setAttribute(QWebEngineSettings.WebAttribute.WebGLEnabled, True)
+        s.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, True)
+        s.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, True)
 
         self._loaded = False
         self._pending_state = None
@@ -2739,10 +2741,11 @@ class VrmAvatar(QWidget):
     def _js(self, script: str):
         if not self._loaded:
             return
-        try:
-            self._view.page().runJavaScript(script)
-        except Exception:
-            pass
+        # runJavaScript DEBE correr en el hilo principal de Qt.
+        # QTimer.singleShot(0) encola en el event loop principal desde cualquier hilo.
+        from PyQt6.QtCore import QTimer
+        page = self._view.page()
+        QTimer.singleShot(0, lambda: page.runJavaScript(script))
 
     # ── API pública (misma firma que FloatingOrb/WebGLOrb) ──
     def set_state(self, state: str):
@@ -3480,11 +3483,7 @@ class MainWindow(QMainWindow):
         self._setup_signals()
         self._setup_shortcuts()
         self.show()
-        # Try acrylic only if frameless was enabled
-        try:
-            self._try_acrylic()
-        except Exception:
-            pass
+        # _try_acrylic deshabilitado: causa transparencia no deseada
 
     def _setup_window(self):
         self.setWindowTitle("ERIS-AGENT")

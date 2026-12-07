@@ -1,4 +1,4 @@
-import os
+﻿import os
 import json
 import sys
 import time
@@ -692,7 +692,7 @@ class ErisLive:
         # Conectar dispatcher y LLM al controller para el loop agéntico
         try:
             from core.tool_dispatcher import ToolDispatcher
-            self._controller.set_dispatcher(ToolDispatcher())
+            self._controller.set_dispatcher(ToolDispatcher(self))
         except Exception as _td_err:
             print(f"[ErisLive] ToolDispatcher no disponible: {_td_err}")
         from core.events import get_event_bus
@@ -747,6 +747,15 @@ class ErisLive:
             start_calendar_daemon(player=ui)
         except Exception as _cal_e:
             print(f"[ERIS] Calendar daemon start: {_cal_e}")
+        # ── Training: cargar dominio de tools al contexto (P4) ──
+        try:
+            from actions.training_loop import mastery_summary
+            _mastery = mastery_summary()
+            if _mastery.get("tools_mastered"):
+                get_shared_context().set_training_mastery(_mastery)
+                print(f"[ERIS] Training: {_mastery['tools_mastered']}/{_mastery['tools_total']} tools dominadas (nivel {_mastery['level']})")
+        except Exception as _tr_e:
+            print(f"[ERIS] Training mastery load: {_tr_e}")
         # ── Telegram bot: responder mensajes del dueño en background ──
         try:
             from actions.telegram_bot import ensure_bot_started
@@ -792,7 +801,7 @@ class ErisLive:
                 try:
                     _cfg_backend = json.loads(API_CONFIG_PATH.read_text(encoding="utf-8")).get("tts_backend", "sapi")
                     if _cfg_backend == "gemini":
-                        _cfg_backend = "edge"
+                        _cfg_backend = "none"  # gemini=Live; offline pipeline no habla
                     self._offline_pipeline.set_tts_backend(_cfg_backend)
                     self._offline_pipeline.enable_ptt(True)
                 except Exception as _ptt:
@@ -1207,8 +1216,17 @@ class ErisLive:
             import vosk
             import os
             cfg_dir = BASE_DIR / "config"
-            model_path = str(cfg_dir / "vosk_model")
-            if not os.path.isdir(model_path):
+            model_big = str(cfg_dir / "vosk_model_big")
+            model_small = str(cfg_dir / "vosk_model")
+            # Preferir el modelo grande: reconoce "Eris" de forma fiable. El
+            # chico (small-es) colapsa a "hola hola" y deja el gate de
+            # wake-word cerrado, por lo que ERIS queda sorda. Fallback al chico.
+            if os.path.isdir(model_big):
+                model_path = model_big
+            elif os.path.isdir(model_small):
+                model_path = model_small
+            else:
+                model_path = model_small
                 self.ui.write_log("SYS: Descargando modelo Vosk local (39MB)...")
                 import urllib.request
                 import zipfile
@@ -1224,9 +1242,10 @@ class ErisLive:
                 os.remove(zip_path)
                 self.ui.write_log("SYS: Modelo Vosk local descargado.")
 
+            print(f"[ERIS] Cargando modelo Vosk: {os.path.basename(model_path)} (el grande tarda ~25s)...")
             model = vosk.Model(model_path)
             self.vosk_recognizer = vosk.KaldiRecognizer(model, 16000)
-            print("[ERIS] Modelo Vosk cargado para Modo Suspensión.")
+            print(f"[ERIS] Modelo Vosk cargado para Modo Suspensión: {os.path.basename(model_path)}")
         except Exception as e:
             print(f"[ERIS] Error con Vosk IA local: {e}")
             # Safety net: sin Vosk no hay activación por nombre → modo escucha
@@ -4346,18 +4365,36 @@ class ErisLive:
                 _sd_device = None
             _open_errors = []
             _candidates = ([_sd_device] if _sd_device is not None else []) + [None]
+            # Tasa ORIGEN del audio en la cola: Gemini Live nativo y
+            # core.tts_engine (mp3_to_pcm_int16) entregan SIEMPRE 24 kHz.
+            _SRC_RATE = 24000
+            _out_rate = None
             for _cand in _candidates:
+                # Abrir a una tasa que el dispositivo REALMENTE reproduzca. Un
+                # endpoint virtual (FxSound) acepta abrir a 24 kHz pero entrega
+                # SILENCIO; su tasa por defecto (44100/48000) sí suena. Si la
+                # tasa por defecto difiere de 24 kHz, se abre a esa y se
+                # remuestrea cada bloque en _write_audio.
+                _try_rate = _SRC_RATE
+                try:
+                    _dev_for_rate = _cand if _cand is not None else _sd.default.device[1]
+                    _def_rate = int(_sd.query_devices(_dev_for_rate)["default_samplerate"])
+                    if _def_rate and _def_rate != _SRC_RATE:
+                        _try_rate = _def_rate
+                except Exception:
+                    _try_rate = _SRC_RATE
                 try:
                     _sd_stream = _sd.RawOutputStream(
                         device=_cand,
-                        samplerate=24000, channels=1, dtype="int16",
-                        blocksize=2400,
+                        samplerate=_try_rate, channels=1, dtype="int16",
+                        blocksize=max(240, _try_rate // 10),
                     )
                     _sd_stream.start()
                     _sd_device = _cand
+                    _out_rate = _try_rate
                     break
                 except Exception as _e:
-                    _open_errors.append(f"device={_cand}: {_e}")
+                    _open_errors.append(f"device={_cand}@{_try_rate}: {_e}")
                     _sd_stream = None
             if _sd_stream is not None:
                 if _sd_device is not None:
@@ -4380,12 +4417,16 @@ class ErisLive:
                     try:
                         arr = _np.frombuffer(data, dtype=_np.int16)
                         if arr.size:
+                            # Remuestrear 24 kHz -> tasa del stream (p. ej. 44100)
+                            # para que el endpoint la reproduzca (24 kHz = silencio).
+                            if _out_rate and _out_rate != _SRC_RATE:
+                                arr = resample_int16(arr, _SRC_RATE, _out_rate)
                             rms = float(_np.sqrt(_np.mean(arr.astype(_np.float32) ** 2))) / 32768.0
                             _n = getattr(self, '_dbg_writes', 0) + 1
                             self._dbg_writes = _n
                             if _n <= 6:
                                 _peak = int(_np.max(_np.abs(arr)))
-                                print(f"[ERIS][dbg] write_audio #{_n} samples={arr.size} peak={_peak} rms={rms:.4f}", flush=True)
+                                print(f"[ERIS][dbg] write_audio #{_n} samples={arr.size} peak={_peak} rms={rms:.4f} rate={_out_rate}", flush=True)
                             _sd_stream.write(arr.tobytes())
                             self.ui.set_audio_level(min(1.0, rms * 12))
                     except Exception as _we:
