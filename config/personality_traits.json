@@ -1,0 +1,13 @@
+{
+  "_comment": "Rasgos de carácter de ERIS. Cada valor es 0.0 a 1.0 (0% a 100%). Editá libremente.",
+  "sarcasmo": 0.65,
+  "humor": 0.60,
+  "ternura": 0.80,
+  "chiste": 0.55,
+  "ironia": 0.50,
+  "calidez": 0.85,
+  "seriedad": 0.25,
+  "espontaneidad": 0.65,
+  "empatia": 0.80,
+  "curiosidad_expresiva": 0.70
+}
