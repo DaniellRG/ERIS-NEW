@@ -1,0 +1,182 @@
+[
+  {
+    "id": "fail_1796431630047",
+    "tool": "web_search",
+    "error": "ConnectionError",
+    "context": {},
+    "resolved": false,
+    "solution": "",
+    "created_at": 1796431630.0477295
+  },
+  {
+    "id": "fail_1796431654543",
+    "tool": "web_search",
+    "error": "ConnectionError",
+    "context": {},
+    "resolved": false,
+    "solution": "",
+    "created_at": 1796431654.5432782
+  },
+  {
+    "id": "fail_1796432276167",
+    "tool": "web_search",
+    "error": "ConnectionError",
+    "context": {},
+    "resolved": false,
+    "solution": "",
+    "created_at": 1796432276.1675465
+  },
+  {
+    "id": "fail_1796518514566",
+    "tool": "web_search",
+    "error": "ConnectionError",
+    "context": {},
+    "resolved": false,
+    "solution": "",
+    "created_at": 1796518514.5677028
+  },
+  {
+    "id": "fail_1796603705790",
+    "tool": "web_search",
+    "error": "ConnectionError",
+    "context": {},
+    "resolved": false,
+    "solution": "",
+    "created_at": 1796603705.7900813
+  },
+  {
+    "id": "fail_1796604160985",
+    "tool": "web_search",
+    "error": "ConnectionError",
+    "context": {},
+    "resolved": false,
+    "solution": "",
+    "created_at": 1796604160.9851077
+  },
+  {
+    "id": "fail_1797049862247",
+    "tool": "web_search",
+    "error": "ConnectionError",
+    "context": {},
+    "resolved": false,
+    "solution": "",
+    "created_at": 1797049862.2470498
+  },
+  {
+    "id": "fail_1797049947014",
+    "tool": "web_search",
+    "error": "ConnectionError",
+    "context": {},
+    "resolved": false,
+    "solution": "",
+    "created_at": 1797049947.0144236
+  },
+  {
+    "id": "fail_1797050045596",
+    "tool": "web_search",
+    "error": "ConnectionError",
+    "context": {},
+    "resolved": false,
+    "solution": "",
+    "created_at": 1797050045.5960603
+  },
+  {
+    "id": "fail_1797051778114",
+    "tool": "web_search",
+    "error": "ConnectionError",
+    "context": {},
+    "resolved": false,
+    "solution": "",
+    "created_at": 1797051778.114646
+  },
+  {
+    "id": "fail_1797053026343",
+    "tool": "web_search",
+    "error": "ConnectionError",
+    "context": {},
+    "resolved": false,
+    "solution": "",
+    "created_at": 1797053026.3432775
+  },
+  {
+    "id": "fail_1797053553297",
+    "tool": "web_search",
+    "error": "ConnectionError",
+    "context": {},
+    "resolved": false,
+    "solution": "",
+    "created_at": 1797053553.2970853
+  },
+  {
+    "id": "fail_1797089135280",
+    "tool": "web_search",
+    "error": "ConnectionError",
+    "context": {},
+    "resolved": false,
+    "solution": "",
+    "created_at": 1797089135.280651
+  },
+  {
+    "id": "fail_1797089344860",
+    "tool": "web_search",
+    "error": "ConnectionError",
+    "context": {},
+    "resolved": false,
+    "solution": "",
+    "created_at": 1797089344.8600125
+  },
+  {
+    "id": "fail_1797090160198",
+    "tool": "web_search",
+    "error": "ConnectionError",
+    "context": {},
+    "resolved": false,
+    "solution": "",
+    "created_at": 1797090160.1988575
+  },
+  {
+    "id": "fail_1797090404230",
+    "tool": "web_search",
+    "error": "ConnectionError",
+    "context": {},
+    "resolved": false,
+    "solution": "",
+    "created_at": 1797090404.2307587
+  },
+  {
+    "id": "fail_1797090637107",
+    "tool": "web_search",
+    "error": "ConnectionError",
+    "context": {},
+    "resolved": false,
+    "solution": "",
+    "created_at": 1797090637.1072345
+  },
+  {
+    "id": "fail_1797091362525",
+    "tool": "web_search",
+    "error": "ConnectionError",
+    "context": {},
+    "resolved": false,
+    "solution": "",
+    "created_at": 1797091362.5252311
+  },
+  {
+    "id": "fail_1797091588727",
+    "tool": "web_search",
+    "error": "ConnectionError",
+    "context": {},
+    "resolved": false,
+    "solution": "",
+    "created_at": 1797091588.727638
+  },
+  {
+    "id": "fail_1797091815588",
+    "tool": "web_search",
+    "error": "ConnectionError",
+    "context": {},
+    "resolved": false,
+    "solution": "",
+    "created_at": 1797091815.588386
+  }
+]

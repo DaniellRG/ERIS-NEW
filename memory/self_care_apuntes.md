@@ -780,3 +780,213 @@
 
 ## 2026-11-18 14:04:17 · config
 - no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-02 13:04:50 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-02 13:15:13 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-02 13:23:50 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-02 13:28:29 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-02 13:37:22 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-02 13:47:01 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-02 13:49:24 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-02 14:01:41 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-02 14:09:42 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-03 13:11:19 · config
+- no puedo inventar estas claves: ['fish_api_key', 'tts_voice']
+
+## 2026-12-03 13:20:11 · config
+- no puedo inventar estas claves: ['fish_api_key', 'tts_voice']
+
+## 2026-12-04 13:08:02 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 13:16:03 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 13:23:22 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 13:33:06 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 13:41:07 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 13:47:30 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 13:55:31 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 14:12:30 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 14:20:31 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 14:26:38 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 20:13:42 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 20:21:43 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 20:24:03 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 20:32:04 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 20:48:11 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 20:54:53 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 21:02:53 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 21:10:42 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 21:18:43 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 21:48:43 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 22:18:44 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 22:48:45 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 23:18:46 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 23:41:18 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-04 23:49:18 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-05 00:10:04 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-05 00:15:38 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-05 21:48:27 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-05 21:56:28 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-05 22:06:15 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-05 22:14:16 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-05 22:24:21 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-05 22:32:22 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-05 22:40:35 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-05 22:56:20 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-05 23:04:21 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-05 23:12:52 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-05 23:31:43 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-05 23:39:43 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-06 00:09:44 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-06 20:04:40 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-06 20:12:41 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-06 20:42:42 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-06 21:12:42 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-06 21:36:27 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-06 21:44:28 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-06 22:14:18 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-06 22:21:56 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-06 22:24:42 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-06 22:32:43 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-06 23:02:43 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-11 23:42:56 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-11 23:50:56 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-12 00:06:02 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-12 00:14:03 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-12 00:26:50 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-12 00:35:09 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-12 10:28:30 · config
+- no puedo inventar estas claves: ['fish_api_key']
+
+## 2026-12-12 10:36:31 · config
+- no puedo inventar estas claves: ['fish_api_key']

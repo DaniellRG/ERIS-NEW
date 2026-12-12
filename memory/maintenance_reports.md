@@ -66,3 +66,13 @@ Tareas de mantenimiento: 4 activas
 Disco: 123G usados de 510G (24%), libre 387G
 CPU: 16 núcleos
 Tareas de mantenimiento: 4 activas
+
+## 2026-12-02 13:08
+Disco: 231G usados de 510G (45%), libre 279G
+CPU: 16 núcleos
+Tareas de mantenimiento: 4 activas
+
+## 2026-12-11 23:45
+Disco: 393G usados de 510G (76%), libre 117G
+CPU: 16 núcleos
+Tareas de mantenimiento: 4 activas
