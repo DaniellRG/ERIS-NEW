@@ -151,3 +151,38 @@ def test_dispatcher_with_autonomy_denies_high_risk_and_trusts_nothing(cfg, monke
     assert "denegado" in str(resp.response["result"]).lower()
     assert not ran
     assert not gate.is_trusted("default")
+
+
+# ── the model cannot loosen its own permissions ──────────────────────────────
+
+@pytest.mark.parametrize("params", [
+    {"action": "trust", "minutes": 99999},
+    {"action": "allow", "tool": "delete"},
+    {"action": "reset"},
+])
+def test_autonomy_denies_self_escalation_through_permission_policy(cfg, params):
+    cfg["ask_user_enabled"] = False
+    r = _gate(_never_ask).check("permission_policy", params)
+    assert not r.allowed
+
+
+@pytest.mark.parametrize("params", [
+    {"action": "trust", "minutes": 99999},
+    {"action": "allow", "tool": "delete"},
+    {"action": "reset"},
+])
+def test_asking_mode_asks_before_loosening_permissions(cfg, params):
+    asked = []
+    r = _gate(lambda q: asked.append(q) or False).check("permission_policy", params)
+    assert asked and not r.allowed
+
+
+@pytest.mark.parametrize("params", [
+    {"action": "view"},
+    {"action": "deny", "tool": "delete"},
+    {"action": "ask", "tool": "write"},
+    {"action": "untrust"},
+])
+def test_reading_or_tightening_policy_stays_free(cfg, params):
+    cfg["ask_user_enabled"] = False
+    assert _gate(_never_ask).check("permission_policy", params).allowed
