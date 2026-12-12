@@ -727,8 +727,13 @@ def _delegate(agent: str, request: str, timeout: float) -> dict:
     def work():
         _DELEGATION.active = True
         try:
-            from core.sub_agent_crew import dispatch_to_sub_agent
-            box["result"] = str(dispatch_to_sub_agent(agent, {"request": request}))
+            from core import sub_agent_crew as crew
+            registry = crew.get_sub_agent_registry()
+            if agent not in registry.get_all_agents():
+                # A fresh process has an empty registry until the crew is built.
+                registry = crew.register_all_sub_agents()
+            box["result"] = str(crew.dispatch_to_sub_agent(agent, {"request": request},
+                                                           registry=registry))
         except Exception as e:
             box["error"] = f"{type(e).__name__}: {e}"
         finally:

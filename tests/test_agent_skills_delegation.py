@@ -159,6 +159,12 @@ def crew(monkeypatch):
             return ans()
         return ans
 
+    class _Registry:
+        def get_all_agents(self):
+            return {k: object() for k in aa.DELEGATE_AGENTS}
+
+    monkeypatch.setattr(sc, "get_sub_agent_registry", lambda: _Registry())
+    monkeypatch.setattr(sc, "register_all_sub_agents", lambda: pytest.fail("crew already registered"))
     monkeypatch.setattr(sc, "dispatch_to_sub_agent", dispatch)
     return calls, answers
 
@@ -271,3 +277,34 @@ def test_delegated_task_cannot_start_agent_loop(loop_env, monkeypatch, no_skill,
 
     assert "delegada" in nested["out"]
     assert len(json.loads(loop_env.read_text("utf-8"))) == 1  # no nested run record
+
+
+def test_delegation_registers_the_crew_in_a_fresh_process(monkeypatch):
+    """Live bug: an empty registry made every delegation answer 'No existe el sub-agente'."""
+    import core.sub_agent_crew as sc
+    state = {"registered": False}
+
+    class _Registry:
+        def get_all_agents(self):
+            return {"QualityCritic": object()} if state["registered"] else {}
+
+    reg = _Registry()
+
+    def register():
+        state["registered"] = True
+        return reg
+
+    seen = {}
+
+    def dispatch(agent_key, task_params, registry=None, shared_context=None):
+        seen["registry"] = registry
+        return "Sin problemas de calidad."
+
+    monkeypatch.setattr(sc, "get_sub_agent_registry", lambda: reg)
+    monkeypatch.setattr(sc, "register_all_sub_agents", register)
+    monkeypatch.setattr(sc, "dispatch_to_sub_agent", dispatch)
+
+    out = aa._delegate("QualityCritic", "revisar", 5)
+
+    assert state["registered"] and seen["registry"] is reg
+    assert out["status"] == "ok"
