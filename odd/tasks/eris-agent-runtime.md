@@ -17,13 +17,13 @@ Objective: close the verified P1 security/CI gaps and make the text/Ollama agent
 
 | ID | Spec | Task | Route | Risk | Status | Commit |
 |---|---|---|---|---|---|---|
-| T1 | S1 | Dashboard: localhost bind, token, JSON/Origin check, dispatcher path + tests | inline | item 2 (security) | pending | |
-| T2 | S2 | `scripts/validate_tools.py` + CI python 3.12 + test | inline | item 5 (CI) | pending | |
-| T3 | S3 | Ollama history/tool-trace/num_ctx/temperature + tests | inline | none | pending | |
-| T4 | S4 | Shared text system-prompt helper used by CLI + GUI + context block + tests | inline | none | pending | |
-| T5 | S5 | Lexical relevance ranking for tool fill + tests | inline | none | pending | |
-| T6 | S6 | Planner tool in core tools + declaration guidance + test | inline | none | pending | |
-| T7 | S1–S6 | Full suite, independent verifier for T1/T2, close + docs (AGENTS.md) | inline + verifier | — | pending | |
+| T1 | S1 | Dashboard: localhost bind, token, JSON/Origin/Host check, gate on /api/tool + tests | inline | item 2 (security) | done (RED 4F+8E → GREEN 12) | ec774000 |
+| T2 | S2 | `scripts/validate_tools.py` + CI python 3.12 + stray-comma fix in committed declarations + test | inline | item 5 (CI) | done (6 passed) | aa686eff |
+| T3 | S3 | Ollama history/tool-trace/num_ctx/temperature + tests | inline | none | done (RED 6F → GREEN 8) | 49d9e281 |
+| T4 | S4 | `refresh_system_prompt` used by CLI + GUI + tests | inline | none | done (RED 5F → GREEN 5) | f157c15a |
+| T5 | S5 | Lexical relevance ranking + `ollama_max_tools` + tests | inline | none | done (RED 2F+5E → GREEN 7) | 330ff5f1 |
+| T6 | S6 | Gate `_run_tool` + `LocalBrain._run_tool`; `agent_loop` in core tools + tests | inline | item 2 (security) | done (RED 5F → GREEN 6) | cade7253 |
+| T7 | S1–S6 | Full suite, independent verifier, native review, docs (AGENTS.md) | inline + verifier | — | in progress | |
 | T8 | S7 | Follow-up phases (loop unification, permission modes, consolidation) | — | — | deferred | |
 
 Route evidence: each unit is an understood change < ~150 lines with no parallel writer reason → inline (Writer trigger not fired).
@@ -34,3 +34,4 @@ Route evidence: each unit is an understood change < ~150 lines with no parallel 
 - **L2** (2026-12-11) — User: "este proyecto es una IA Agentica, y quiero que sea una IA Agentica como tal que pueda hacer todo y ayudarme en cualquier trabajo ... quiero que sea una IA Agentica  como un jarvis de Airoman que peuda ayudarme a realizar todo"
 - **L3** (2026-12-11) — User: "ok dale dejo todo en tus manos a Eris, antes realiza un plan detallado de cada cosas que vas a realizar y despues continua con el proyecto lo dejo en tus manos". Authorizes plan + implementation; push/PR not authorized.
 - **L4** (2026-12-11) — Evidence: audit P1s verified in code (`actions/dashboard_web.py:350` 0.0.0.0, no auth in `do_POST:304`, `/api/tool` → `core/agent_architecture._run_tool` direct registry call; `ci.yml:44` missing script). Extra: browser CSRF possible (body parsed without content-type/origin check). Two explorers mapped the agent core and capabilities (551 tools; 5+ disconnected loops; planner from `eris-jarvis-roadmap` T6/T7 built but not wired). Previous roadmap `odd/tasks/eris-jarvis-roadmap.md` is done; this feature continues it without duplicating (`core/planner.py`, `core/agentic_loop.py` reused).
+- **L5** (2026-12-11) — T1–T6 implemented test-first, one commit each on `feature/eris-agent-runtime`; the user's uncommitted work was never staged (comma fix staged alone via `git apply --cached`). Findings during work: (a) committed `core/tool_declarations.py` at HEAD had a stray `,` (SyntaxError) that only the user's local edits hid — fixed in aa686eff; committed tree is 539/539 in sync, working tree 551/551. (b) The Ollama loop never stored plain replies in history. (c) `agent_loop` and `LocalBrain` executed tools without the permission gate, so S6 required gating `_run_tool` before offering `agent_loop` always (Risk item 2). (d) `agent_loop` existing description already explains multi-step use; `tool_declarations.py` left untouched (user's uncommitted edits). (e) local_brain gate test was written after its 4-line fix (no observed RED for that single test). Full suite: 508 passed, 1 skipped, 0 failed (previous baseline had 4 failures). Lexical ranking limit: verb inflections ("abrí"/"abre") still miss; embeddings deferred to T8.

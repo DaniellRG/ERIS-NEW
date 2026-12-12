@@ -53,6 +53,9 @@ Feature work is tracked in `odd/tasks/<feature>.md`: `Specs` (numbered `S#`), `T
 - **UIA (Windows)**: tool `uia_control` (`actions/uia_control.py`) usa `pywinauto` con `Desktop(backend="uia")` — **no instalar `uiautomation`**. Lazy import + guard Windows; en Linux degrada a mensaje limpio. Acciones: `list_windows`, `inspect` (name/rol/bounds), `find`, `click`, `type`. Sync sagrado al añadir tools: actualizar AMBOS `core/tool_registry.py` y `core/tool_declarations.py` (conteo actual 531).
 - **Single-instance (Windows)**: `_claim_single_instance()` en `main.py` usa un mutex Win32 atómico vía `core/single_instance.py` (el handle se retiene a nivel de módulo para no liberar el mutex); en no-Windows cae a PID-file `memory/instance.lock`. El guard vive **dentro de `main()`** para cubrir `main.py`, `run.py` y `boot.py` (estos dos hacen `main.main()` y no pasan por `__main__`). Si no arranca, revisá `memory/instance.lock` y matá por `CommandLine -like '*main.py*'`.
 - **config/api_keys.json**: must be UTF-8 **without BOM**. BOM → crash on load. Write with `Path.write_text(json, encoding="utf-8")`.
+- **Web dashboard (8888) is local + token**: binds `127.0.0.1` unless `dashboard_host` is set; every POST needs the per-process token (`X-ERIS-Token` or `Authorization: Bearer`, embedded in the served page), `application/json`, a same-origin `Origin` and an allowed `Host` (`dashboard_allowed_hosts` adds names). `/api/tool` asks the permission gate.
+- **Agent tool calls are gated**: `core.agent_architecture._run_tool` (agent_loop, orchestrator, parallel agents, routines) and `LocalBrain._run_tool` ask the permission gate, fail-closed. Pass `gated=False` only when the caller already checked the gate for that call.
+- **CI validator**: `python scripts/validate_tools.py` exits 1 on registry/declaration desync or duplicates.
 - **Tool sync is sacred**: after adding/removing tools, edit BOTH `core/tool_registry.py` AND `core/tool_declarations.py`, then verify `len(registry) == len(declarations)` and 0 duplicates. Restart Eris.
 - **Gemini limita a 128 function_declarations**: envía subconjunto priorizado ≤120 vía `_gemini_tools()` en `core/gemini_text_chat.py`. No revertir a `TOOL_DECLARATIONS` completo.
 - **ARRAY type rejected by Gemini**: use `STRING` with JSON-encoded content in declarations.
@@ -72,8 +75,10 @@ Feature work is tracked in `odd/tasks/<feature>.md`: `Specs` (numbered `S#`), `T
 
 ## Model routing
 
-- **Default**: Ollama local (`qwen3:8b`) — no rate limits
-- **Fallback**: Gemini API (`gemini-3.1-flash-lite`) — low free-tier quota
+- **Text chat failover** (`core/gemini_text_chat.py::chat`): Gemini (`gemini-3.1-flash-lite`) → OpenRouter → xKiro → Groq → Ollama (`qwen3:8b`, last resort, only if the server answers).
+- **Ollama options** (`config/api_keys.json`): `ollama_num_ctx` (default 16384), `ollama_temperature` (default 0.3), `ollama_max_tools` (default 40 tools per request).
+- **Text system prompt**: `GeminiTextChat.refresh_system_prompt()` reuses `core/context_builder.build_system_prompt` (same as Live). GUI refreshes it every 5 min; Ollama/Groq get `prompt_compact.txt` + the context head.
+- **Tool offering**: core tools (incl. `agent_loop`) + lexical relevance ranking (`_rank_tools`) + keyword domains, cap 120 (cloud) / `ollama_max_tools` (Ollama).
 - **TTS**: audio nativo de Gemini Live (`tts_backend: "gemini"`). Fallback local: `edge` (`es-AR-TomasNeural`).
 - **Config**: `config/api_keys.json`
 
