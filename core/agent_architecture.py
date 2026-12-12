@@ -22,7 +22,10 @@ invocarlo, igual que cualquier otra herramienta de ERIS.
 from __future__ import annotations
 
 import json
+import os
 import re
+import tempfile
+import threading
 import time
 import urllib.request
 from datetime import datetime
@@ -63,6 +66,12 @@ AGENT_TOOL_NAMES = [
 
 # ── Helpers de persistencia ───────────────────────────────────────────────────
 
+# Serializes read-modify-write of LOOPS_FILE (runs can overlap: the
+# dispatcher times out at 60 s while the worker thread keeps going).
+_LOOPS_LOCK = threading.RLock()
+MAX_LOOP_RECORDS = 50
+
+
 def _load_loops() -> dict:
     try:
         if LOOPS_FILE.exists():
@@ -73,11 +82,36 @@ def _load_loops() -> dict:
 
 
 def _save_loops(loops: dict):
-    try:
-        LOOPS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        LOOPS_FILE.write_text(json.dumps(loops, indent=2, ensure_ascii=False), "utf-8")
-    except Exception:
-        pass
+    """Write the loops file atomically (temp file in the same dir + replace)."""
+    with _LOOPS_LOCK:
+        tmp = None
+        try:
+            LOOPS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(prefix=LOOPS_FILE.name + ".", suffix=".tmp",
+                                       dir=str(LOOPS_FILE.parent))
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(loops, fh, indent=2, ensure_ascii=False)
+            os.replace(tmp, LOOPS_FILE)
+            tmp = None
+        except Exception:
+            pass
+        finally:
+            if tmp:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+
+
+def _store_loop_record(record: dict):
+    """Insert or update one task record (keyed by task_id), keeping the newest."""
+    with _LOOPS_LOCK:
+        loops = _load_loops()
+        loops.pop(record["task_id"], None)
+        loops[record["task_id"]] = record
+        if len(loops) > MAX_LOOP_RECORDS:
+            loops = dict(list(loops.items())[-MAX_LOOP_RECORDS:])
+        _save_loops(json.loads(json.dumps(loops, ensure_ascii=False, default=str)))
 
 
 # ── Config / proveedores ──────────────────────────────────────────────────────
@@ -415,6 +449,40 @@ def _run_tool(name: str, args: dict, player=None, *, gated: bool = True) -> str:
         return f"[ERROR] {name}: {e}"
 
 
+# ── Task record: outcome of each tool call and files it changed ──────────────
+
+_WRITE_ACTIONS = {"write", "create", "edit", "append", "save", "move", "copy",
+                  "rename", "delete", "remove", "patch", "replace", "generate",
+                  "mkdir", "new"}
+_PATH_KEYS = ("path", "file_path", "filepath", "save_path", "output_path",
+              "destination", "dest", "filename")
+
+
+def _tool_outcome(result: str) -> str:
+    """ok | error | denied, from the result contract of `_run_tool`."""
+    text = str(result or "")
+    if text.startswith("[PERMISO DENEGADO]"):
+        return "denied"
+    if text.startswith("[ERROR]"):
+        return "error"
+    return "ok"
+
+
+def _changed_paths(name: str, args) -> list[str]:
+    """Paths a successful call wrote: write-like action or mutation tool + path params."""
+    if not isinstance(args, dict):
+        return []
+    action = str(args.get("action") or "").lower()
+    try:
+        from core.truth_audit import _MUTATION_TOOLS
+    except Exception:
+        _MUTATION_TOOLS = ()
+    mutating = action in _WRITE_ACTIONS or any(m in name.lower() for m in _MUTATION_TOOLS)
+    if not mutating:
+        return []
+    return [str(args[k]) for k in _PATH_KEYS if isinstance(args.get(k), str) and args[k].strip()]
+
+
 # ── Token saver: compresión de resultados de herramientas ─────────────────────
 # Inspirado en RTK/Caveman de OmniRoute: comprimir resultados largos antes
 # de enviarlos al LLM para reducir consumo de tokens.
@@ -563,9 +631,11 @@ _EXEC_SYS = (
 
 def _execute_step(goal: str, step: dict, plan_summary: str, messages: list,
                   player=None, max_attempts: int = DEFAULT_MAX_ATTEMPTS,
-                  step_history: str = "") -> dict:
+                  step_history: str = "", on_tool_call=None) -> dict:
     """Ejecuta un paso con tool-calling hasta que el LLM lo da por terminado.
-    Devuelve {"status": "completed"|"failed", "result": str, "log": [..]}."""
+    Devuelve {"status": "completed"|"failed", "result": str, "log": [..],
+    "calls": [{tool, args, outcome, result}, ..]}; `on_tool_call(call)` se
+    invoca tras cada llamada."""
     tools = _agent_tools()
     user = (
         f"Objetivo global: {goal}\n\nPlan actual:\n{plan_summary}\n\n"
@@ -581,11 +651,12 @@ def _execute_step(goal: str, step: dict, plan_summary: str, messages: list,
     attempts = 0
     final_text = ""
     log = []
+    calls = []
 
     while attempts < max_attempts:
         resp = _chat(loop_messages, tools=tools, max_tokens=2048)
         if resp.get("error"):
-            return {"status": "failed", "result": resp["error"], "log": log}
+            return {"status": "failed", "result": resp["error"], "log": log, "calls": calls}
         content = resp.get("content") or ""
         tcs = resp.get("tool_calls") or []
         if not tcs:
@@ -615,6 +686,10 @@ def _execute_step(goal: str, step: dict, plan_summary: str, messages: list,
                     result = recovered
                     success = True
             result = _verify_tool_output(result, tc["name"])
+            calls.append({"tool": tc["name"], "args": tc["arguments"],
+                          "outcome": _tool_outcome(result), "result": result})
+            if on_tool_call:
+                on_tool_call(calls[-1])
             compressed = _compress(result, tc["name"])
             log.append(f"→ {tc['name']}({json.dumps(tc['arguments'], ensure_ascii=False)[:120]}): {compress_for_log(result)}")
             loop_messages.append({"role": "tool", "tool_call_id": tc["id"],
@@ -648,7 +723,8 @@ def _execute_step(goal: str, step: dict, plan_summary: str, messages: list,
     if not completed and final_text:
         completed = "error" not in final_text.lower()
     return {"status": "completed" if completed else "failed",
-            "result": final_text or "Sin resultado del paso.", "log": log}
+            "result": final_text or "Sin resultado del paso.", "log": log,
+            "calls": calls}
 
 
 # ── Verificación final ────────────────────────────────────────────────────────
@@ -708,7 +784,8 @@ def agent_loop(parameters: dict = None, player=None) -> str:
             return "No hay ejecuciones del agente todavía."
         lines = ["Ejecuciones recientes del agente:"]
         for lid, lp in list(loops.items())[-5:]:
-            lines.append(f"  [{lid}] {lp.get('goal', '')[:60]} -> {lp.get('status', '')} "
+            state = lp.get("state") or lp.get("status", "")
+            lines.append(f"  [{lid}] {lp.get('goal', '')[:60]} -> {state} "
                          f"({lp.get('completed_steps', 0)}/{lp.get('total_steps', 0)})")
         return "\n".join(lines)
 
@@ -716,10 +793,40 @@ def agent_loop(parameters: dict = None, player=None) -> str:
     steps = _build_plan(goal, context, player)
     loop_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     record = {
-        "id": loop_id, "goal": goal, "created": datetime.now().isoformat(),
-        "status": "running", "steps": steps, "completed_steps": 0,
-        "total_steps": len(steps), "log": [], "result": "",
+        "task_id": loop_id, "id": loop_id, "goal": goal,
+        "created": datetime.now().isoformat(), "updated": "",
+        "state": "queued", "status": "queued",
+        "plan": steps, "steps": steps, "current_step": None,
+        "tools_called": [], "permission_decisions": [],
+        "artifacts_changed": [], "checks": [],
+        "completed_steps": 0, "total_steps": len(steps), "log": [], "result": "",
     }
+
+    def save(state: str | None = None):
+        if state:
+            record["state"] = record["status"] = state
+        record["updated"] = datetime.now().isoformat()
+        _store_loop_record(record)
+
+    def on_tool_call(call: dict):
+        step_no = record["current_step"]
+        record["tools_called"].append({
+            "step": step_no, "tool": call["tool"],
+            "params": json.dumps(call["args"], ensure_ascii=False, default=str)[:200],
+            "outcome": call["outcome"], "result": compress_for_log(call["result"])[:300],
+        })
+        if call["outcome"] == "denied":
+            record["permission_decisions"].append({
+                "step": step_no, "tool": call["tool"], "decision": "denied",
+                "reason": str(call["result"])[:300],
+            })
+        elif call["outcome"] == "ok":
+            for path in _changed_paths(call["tool"], call["args"]):
+                if path not in record["artifacts_changed"]:
+                    record["artifacts_changed"].append(path)
+        save()
+
+    save()
 
     show_plan = getattr(player, "show_plan", None)
     if show_plan:
@@ -739,6 +846,8 @@ def agent_loop(parameters: dict = None, player=None) -> str:
             break
         log_lines.append(f"\n--- Paso {step['step']}: {step['description']} ---")
         step["status"] = "running"
+        record["current_step"] = step["step"]
+        save("running")
         if player:
             try:
                 player.write_log(f"[Agente] Paso {step['step']}: {step['description'][:80]}")
@@ -749,7 +858,8 @@ def agent_loop(parameters: dict = None, player=None) -> str:
             f"  {s['step']}. [{s['status']}] {s['description']}" for s in steps
         )
         result = _execute_step(goal, step, plan_summary, [], player, DEFAULT_MAX_ATTEMPTS,
-                               step_history="\n".join(step_history_parts))
+                               step_history="\n".join(step_history_parts),
+                               on_tool_call=on_tool_call)
         step["status"] = result["status"]
         step["result"] = result["result"]
         record["log"].extend(result["log"])
@@ -769,6 +879,7 @@ def agent_loop(parameters: dict = None, player=None) -> str:
             log_lines.append(f"FALLÓ: {result['result'][:300]}")
             step_history_parts.append(f"Paso {step['step']} ({step['description']}): FALLÓ - {result['result'][:200]}")
         record["completed_steps"] = completed_steps
+        save()
 
         if player:
             try:
@@ -777,9 +888,12 @@ def agent_loop(parameters: dict = None, player=None) -> str:
                 pass
 
     # Verificación
+    save("verifying")
     execution_log = "\n".join(log_lines)
     verified, verdict = _verify(goal, execution_log)
-    record["status"] = "completed" if (verified and not failures) else "partial"
+    record["checks"].append({"check": "llm_verdict", "passed": bool(verified),
+                             "detail": verdict[:300]})
+    final_state = "completed" if (verified and not failures) else "failed"
     record["result"] = verdict
 
     summary = "\n".join(log_lines)
@@ -787,13 +901,9 @@ def agent_loop(parameters: dict = None, player=None) -> str:
     summary += f" — {verdict}"
     if failures:
         summary += f"\nPasos fallidos: {failures}"
-    summary += f"\nAgente {record['status'].upper()} ({completed_steps}/{len(steps)} pasos)."
+    summary += f"\nAgente {final_state.upper()} ({completed_steps}/{len(steps)} pasos)."
 
-    loops = _load_loops()
-    loops[loop_id] = record
-    if len(loops) > 50:
-        loops = dict(list(loops.items())[-50:])
-    _save_loops(loops)
+    save(final_state)
 
     _learn(record)
 
