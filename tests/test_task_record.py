@@ -198,3 +198,103 @@ def test_concurrent_record_updates_are_not_lost(loop_env):
 
     loops = json.loads(loop_env.read_text("utf-8"))
     assert sorted(loops) == [f"t{i:02d}" for i in range(30)]
+
+
+# ── S2: completion needs evidence ─────────────────────────────────────────────
+
+def _run(monkeypatch, plan, chat, tool_results, verdict=True, **params):
+    monkeypatch.setattr(aa, "_build_plan", lambda *a, **k: _plan(*plan))
+    _script_chat(monkeypatch, chat)
+    monkeypatch.setattr(aa, "_run_tool",
+                        lambda name, args, player=None: tool_results[name])
+    monkeypatch.setattr(aa, "_verify", lambda goal, log: (verdict, "SI" if verdict else "NO"))
+    return aa.agent_loop({"action": "run", "goal": "objetivo", **params})
+
+
+def test_model_text_alone_is_not_completion(loop_env, monkeypatch):
+    out = _run(monkeypatch, ["responder"], [_done("Hecho. FINALIZADO")], {})
+
+    rec = _only_record(loop_env)
+    assert rec["state"] == "failed"
+    assert "FAILED" in out and "Sin verificar" in out
+
+
+def test_successful_tool_and_yes_verdict_completes(loop_env, monkeypatch):
+    out = _run(monkeypatch, ["leer cpu"], [_tc("system_reader", {}), _done()],
+               {"system_reader": "CPU 10%"})
+
+    rec = _only_record(loop_env)
+    assert rec["state"] == "completed"
+    assert "COMPLETED" in out and "system_reader" in out
+    assert {c["check"]: c["passed"] for c in rec["checks"]}["llm_verdict"] is True
+
+
+def test_no_verdict_downgrades_but_yes_never_promotes(loop_env, monkeypatch):
+    _run(monkeypatch, ["leer cpu"], [_tc("system_reader", {}), _done()],
+         {"system_reader": "CPU 10%"}, verdict=False)
+    assert _only_record(loop_env)["state"] == "failed"
+
+
+def test_denial_that_stopped_a_step_is_blocked(loop_env, monkeypatch):
+    out = _run(monkeypatch, ["push"],
+               [_tc("git_control", {"action": "push"}), _done("No pude hacer push: error de permiso.")],
+               {"git_control": "[PERMISO DENEGADO] git_control: riesgo alto"})
+
+    rec = _only_record(loop_env)
+    assert rec["state"] == "blocked"
+    assert "BLOCKED" in out and "riesgo alto" in out
+
+
+def test_failed_step_without_denial_is_failed(loop_env, monkeypatch):
+    _run(monkeypatch, ["buscar"],
+         [_tc("web_search", {"query": "x"}), _done("Hubo un error en la búsqueda.")],
+         {"web_search": "[ERROR] web_search: timeout"})
+    assert _only_record(loop_env)["state"] == "failed"
+
+
+def test_written_file_that_exists_completes(loop_env, monkeypatch, tmp_path):
+    target = tmp_path / "nota.txt"
+    target.write_text("x", "utf-8")
+    _run(monkeypatch, ["escribir"],
+         [_tc("file_controller", {"action": "write", "path": str(target)}), _done()],
+         {"file_controller": "Archivo escrito."})
+
+    rec = _only_record(loop_env)
+    assert rec["state"] == "completed"
+    assert {c["check"]: c["passed"] for c in rec["checks"]}["artifacts_verified"] is True
+
+
+def test_claimed_file_that_does_not_exist_fails(loop_env, monkeypatch, tmp_path):
+    missing = tmp_path / "nunca.txt"
+    out = _run(monkeypatch, ["escribir"],
+               [_tc("file_controller", {"action": "write", "path": str(missing)}), _done()],
+               {"file_controller": "Archivo escrito."})
+
+    rec = _only_record(loop_env)
+    assert rec["state"] == "failed"
+    assert {c["check"]: c["passed"] for c in rec["checks"]}["artifacts_verified"] is False
+    assert "nunca.txt" in out.split("Sin verificar", 1)[1]
+
+
+def test_verification_tool_covers_changed_artifacts(loop_env, monkeypatch, tmp_path):
+    gone = tmp_path / "temporal.txt"
+    _run(monkeypatch, ["escribir y revisar"],
+         [{"content": "", "tool_calls": [
+             {"id": "a", "name": "file_controller", "arguments": {"action": "write", "path": str(gone)}},
+             {"id": "b", "name": "code_analyzer", "arguments": {"action": "verify", "path": str(gone)}},
+         ]}, _done()],
+         {"file_controller": "Archivo escrito.", "code_analyzer": "Sin problemas."})
+    assert _only_record(loop_env)["state"] == "completed"
+
+
+def test_deleted_file_is_not_expected_to_exist(loop_env, monkeypatch, tmp_path):
+    _run(monkeypatch, ["borrar"],
+         [_tc("file_controller", {"action": "delete", "path": str(tmp_path / "viejo.txt")}), _done()],
+         {"file_controller": "Borrado."})
+    assert _only_record(loop_env)["state"] == "completed"
+
+
+def test_steps_left_unrun_are_not_completion(loop_env, monkeypatch):
+    _run(monkeypatch, ["uno", "dos"], [_tc("system_reader", {}), _done()],
+         {"system_reader": "ok"}, max_steps=1)
+    assert _only_record(loop_env)["state"] == "failed"
