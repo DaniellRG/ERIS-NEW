@@ -483,6 +483,78 @@ def _changed_paths(name: str, args) -> list[str]:
     return [str(args[k]) for k in _PATH_KEYS if isinstance(args.get(k), str) and args[k].strip()]
 
 
+_CHECK_ACTIONS = {"verify", "test", "check", "validate", "read", "exists", "stat", "lint"}
+_REMOVE_ACTIONS = {"delete", "remove"}
+
+
+def _is_check_call(name: str, args) -> bool:
+    """A call that inspects results: verification tool name or a read/verify action."""
+    action = str(args.get("action") or "").lower() if isinstance(args, dict) else ""
+    if action in _CHECK_ACTIONS:
+        return True
+    try:
+        from core.truth_audit import _VERIFY_TOOLS
+    except Exception:
+        _VERIFY_TOOLS = ()
+    return any(v in name.lower() for v in _VERIFY_TOOLS) and action not in _WRITE_ACTIONS
+
+
+def _final_state(record: dict, steps: list, removed: set, verified: bool) -> tuple[str, list[str]]:
+    """Evidence-based final state (S2) and the list of what was not verified.
+
+    The model's verdict can only downgrade: `completed` needs every step
+    finished, a successful tool call, no failed step and, when files
+    changed, a check call or the files present after the run.
+    """
+    calls = record["tools_called"]
+    unverified = []
+    unfinished = [s["step"] for s in steps if s.get("status") != "completed"]
+    steps_ok = not unfinished
+    if not steps_ok:
+        unverified.append(f"pasos sin completar: {unfinished}")
+    tool_ok = any(c["outcome"] == "ok" for c in calls)
+    if not tool_ok:
+        unverified.append("ninguna herramienta se ejecutó con éxito (solo texto del modelo)")
+    artifacts = record["artifacts_changed"]
+    if not artifacts:
+        artifacts_ok = True
+    elif any(c["outcome"] == "ok" and c.get("check") for c in calls):
+        artifacts_ok = True
+    else:
+        missing = [a for a in artifacts if a not in removed and not Path(a).exists()]
+        artifacts_ok = not missing
+        if missing:
+            unverified.append("archivos no encontrados tras la ejecución: " + ", ".join(missing))
+    if not verified:
+        unverified.append("el verificador del modelo no confirmó el objetivo")
+    record["checks"].extend([
+        {"check": "steps_finished", "passed": steps_ok},
+        {"check": "tool_succeeded", "passed": tool_ok},
+        {"check": "artifacts_verified", "passed": artifacts_ok},
+    ])
+    if steps_ok and tool_ok and artifacts_ok and verified:
+        return "completed", unverified
+    failed_steps = {s["step"] for s in steps if s.get("status") == "failed"}
+    if any(d["step"] in failed_steps for d in record["permission_decisions"]):
+        return "blocked", unverified
+    return "failed", unverified
+
+
+def _evidence_summary(record: dict, state: str, unverified: list[str]) -> str:
+    ok_tools = sorted({c["tool"] for c in record["tools_called"] if c["outcome"] == "ok"})
+    lines = [f"Estado final: {state.upper()}", "Evidencia:"]
+    lines.append("  herramientas con éxito: " + (", ".join(ok_tools) or "ninguna"))
+    if record["artifacts_changed"]:
+        lines.append("  archivos cambiados: " + ", ".join(record["artifacts_changed"]))
+    checks = [c for c in record["tools_called"] if c.get("check")]
+    if checks:
+        lines.append("  comprobaciones: " + ", ".join(f"{c['tool']}={c['outcome']}" for c in checks))
+    for d in record["permission_decisions"]:
+        lines.append(f"  permiso denegado (paso {d['step']}): {d['reason']}")
+    lines.append("Sin verificar: " + ("; ".join(unverified) if unverified else "nada"))
+    return "\n".join(lines)
+
+
 # ── Token saver: compresión de resultados de herramientas ─────────────────────
 # Inspirado en RTK/Caveman de OmniRoute: comprimir resultados largos antes
 # de enviarlos al LLM para reducir consumo de tokens.
@@ -808,12 +880,15 @@ def agent_loop(parameters: dict = None, player=None) -> str:
         record["updated"] = datetime.now().isoformat()
         _store_loop_record(record)
 
+    removed: set = set()
+
     def on_tool_call(call: dict):
         step_no = record["current_step"]
         record["tools_called"].append({
             "step": step_no, "tool": call["tool"],
             "params": json.dumps(call["args"], ensure_ascii=False, default=str)[:200],
             "outcome": call["outcome"], "result": compress_for_log(call["result"])[:300],
+            "check": _is_check_call(call["tool"], call["args"]),
         })
         if call["outcome"] == "denied":
             record["permission_decisions"].append({
@@ -821,9 +896,13 @@ def agent_loop(parameters: dict = None, player=None) -> str:
                 "reason": str(call["result"])[:300],
             })
         elif call["outcome"] == "ok":
+            action = str((call["args"] or {}).get("action") or "").lower() \
+                if isinstance(call["args"], dict) else ""
             for path in _changed_paths(call["tool"], call["args"]):
                 if path not in record["artifacts_changed"]:
                     record["artifacts_changed"].append(path)
+                if action in _REMOVE_ACTIONS:
+                    removed.add(path)
         save()
 
     save()
@@ -893,15 +972,16 @@ def agent_loop(parameters: dict = None, player=None) -> str:
     verified, verdict = _verify(goal, execution_log)
     record["checks"].append({"check": "llm_verdict", "passed": bool(verified),
                              "detail": verdict[:300]})
-    final_state = "completed" if (verified and not failures) else "failed"
+    final_state, unverified = _final_state(record, steps, removed, bool(verified))
     record["result"] = verdict
 
     summary = "\n".join(log_lines)
-    summary += f"\n\nVerificación: {'CUMPLIDO' if verified else 'PARCIAL/NO CUMPLIDO'}"
+    summary += f"\n\nVeredicto del modelo: {'CUMPLIDO' if verified else 'NO CUMPLIDO'}"
     summary += f" — {verdict}"
     if failures:
         summary += f"\nPasos fallidos: {failures}"
     summary += f"\nAgente {final_state.upper()} ({completed_steps}/{len(steps)} pasos)."
+    summary += "\n\n" + _evidence_summary(record, final_state, unverified)
 
     save(final_state)
 
