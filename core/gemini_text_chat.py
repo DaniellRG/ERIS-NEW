@@ -1657,7 +1657,16 @@ class GeminiTextChat:
                 response = await self._dispatcher.execute(fc)
                 return str(getattr(response, "response", {}))
             except Exception as e:
+                # Never fall back to ungated execution: the dispatcher is
+                # where the gate, undo snapshots and hooks live.
                 print(f"[GeminiText] Dispatcher error: {e}")
+                return f"Error ejecutando {name}: dispatcher no disponible ({type(e).__name__})"
+
+        # No dispatcher (e.g. the agentic controller's chat): ask the gate.
+        from core.agent_architecture import _permission_denied
+        denied = _permission_denied(name, args or {})
+        if denied:
+            return denied
 
         # Fallback: tool_registry (cubre acciones core, custom/fábrica y plugins)
         try:
