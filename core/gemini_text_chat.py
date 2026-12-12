@@ -300,6 +300,8 @@ def _get_ollama_config() -> dict:
         "base_url": cfg.get("ollama_base_url", "http://localhost:11434"),
         "model": cfg.get("ollama_model", "qwen3:8b"),
         "enabled": cfg.get("ollama_enabled", False),
+        "num_ctx": int(cfg.get("ollama_num_ctx", 16384) or 16384),
+        "temperature": float(cfg.get("ollama_temperature", 0.3)),
     }
 
 
@@ -784,9 +786,22 @@ class GeminiTextChat:
         for msg in self._history:
             role = "assistant" if msg.role == "model" else msg.role
             text = " ".join(p.text for p in msg.parts if p.text) if hasattr(msg, 'parts') else str(msg)
+            trace = getattr(msg, "tool_trace", "")
+            if trace:
+                text = f"{trace}\n{text}" if text else trace
             if text:
                 messages.append({"role": role, "content": text})
         messages.append({"role": "user", "content": user_text})
+        _cfg = _get_ollama_config()
+        _options = {"temperature": _cfg.get("temperature", 0.3), "num_ctx": _cfg.get("num_ctx", 16384)}
+        _trace: list[str] = []
+
+        def _remember(role: str, text: str, trace: str = ""):
+            self._history.append(type('Msg', (), {
+                'role': role,
+                'parts': [type('Part', (), {'text': text})()],
+                'tool_trace': trace,
+            })())
 
         # Build tools payload for Ollama (limitado a _GEMINI_TOOL_CAP igual que
         # Gemini: 493 tools + prompt completo exceden el contexto en CPU/VRAM).
@@ -808,7 +823,7 @@ class GeminiTextChat:
                 "messages": _messages,
                 "tools": ollama_tools if ollama_tools else None,
                 "stream": bool(on_token),
-                "options": {"temperature": 0.7},
+                "options": _options,
             }
             content, tool_calls = "", []
             if on_token:
@@ -839,19 +854,18 @@ class GeminiTextChat:
             msg = data.get("message", {})
             return msg.get("content", ""), msg.get("tool_calls", [])
 
+        content = ""
         for _round in range(6):
             try:
                 content, tool_calls = _round_response(messages)
             except Exception as e:
                 return f"Error de Ollama: {e}"
 
-            # Save to history
-            self._history.append(type('Msg', (), {
-                'role': 'user' if _round == 0 else 'model',
-                'parts': [type('Part', (), {'text': user_text if _round == 0 else content})()]
-            })())
+            if _round == 0:
+                _remember("user", user_text)
 
             if not tool_calls:
+                _remember("model", content or "Listo.", "; ".join(_trace))
                 return content or "Listo."
 
             # Execute tool calls
@@ -868,12 +882,15 @@ class GeminiTextChat:
                 # Silenciar logs de tools en CLI para mantener salida limpia
                 pass
                 result = await self._execute_tool(name, args)
-                tool_results.append({"role": "tool", "content": str(result)})
+                tool_results.append({"role": "tool", "content": str(result), "tool_name": name})
+                _args_txt = json.dumps(args, ensure_ascii=False)[:120]
+                _trace.append(f"[tool {name}({_args_txt}) -> {str(result)[:200]}]")
 
             # Add tool results to messages for next round
             messages.append({"role": "assistant", "content": content, "tool_calls": tool_calls})
             messages.extend(tool_results)
 
+        _remember("model", content or "Listo.", "; ".join(_trace))
         return content or "Listo."
 
     # ── OpenRouter backend (fallback cuando Gemini esta saturado/sin cuota) ──
