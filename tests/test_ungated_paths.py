@@ -86,3 +86,35 @@ def test_text_chat_with_dispatcher_uses_it(ran):
     out = asyncio.run(_chat(_Disp())._execute_tool("calculator", {}))
     assert seen == ["calculator"] and "via dispatcher" in out
     assert ran == []
+
+
+# ── P6: batch_executor inner tasks ───────────────────────────────────────────
+
+@pytest.fixture
+def batch(monkeypatch, ran):
+    import core.batch_executor as be
+    import core.tool_registry as tr
+    monkeypatch.setattr(be, "get_tool", tr.get_tool)
+    monkeypatch.setattr(be, "get_tool_cache", lambda: None)
+    return be
+
+
+def test_batch_inner_task_is_denied_by_the_gate(batch, gate, ran):
+    out = batch.execute_batch([{"name": "shell", "arguments": {"command": "rm -rf /"}}])
+    assert ran == []
+    assert gate.calls == [("shell", {"command": "rm -rf /"})]
+    assert out["results"][0]["status"] == "denied"
+
+
+def test_batch_tool_string_tasks_are_gated_too(gate, ran, batch):
+    from core.superinteligencia import batch_executor
+    batch_executor({"tasks": '["del C:\\\\important"]'})
+    assert ran == []
+    assert gate.calls and gate.calls[0][0] == "shell"
+
+
+def test_batch_runs_allowed_tasks(batch, gate, ran):
+    gate.allowed = True
+    out = batch.execute_batch([{"name": "calculator", "arguments": {"e": "1"}}])
+    assert ran == [{"e": "1"}]
+    assert out["results"][0]["status"] != "denied"

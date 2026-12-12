@@ -16,7 +16,7 @@ Objective: delivery 1 of `docs/plan_evolucion_agentica_eris.md` — replace the 
 | P2 | S2 | MCP `_call_tool` via gated `_run_tool`; no-token HTTP refuses `tools/call`; tests | inline | item 2 (auth) | done (RED 6F → GREEN 9) | see git log |
 | P3 | S1–S2 | Independent verifier, suite, live check, docs (AGENTS.md) | inline + verifier | — | done | see git log |
 | P5 | S3 | Text chat `_execute_tool`: gate when no dispatcher; no fallback after dispatcher error | inline | item 2 | done (RED 3F → GREEN 5) | see git log |
-| P6 | S3 | `batch_executor` inner tasks via gated `_run_tool` | inline | item 2 | pending | |
+| P6 | S3 | `batch_executor` inner tasks ask the gate | inline | item 2 | done (RED 2F → GREEN 3) | see git log |
 | P7 | S3 | `error_recovery` retries/alternatives ask the gate | inline | item 2 | pending | |
 | P8 | S3 | `agents/tool_executor` uses `gate.check` | inline | item 2 | pending | |
 | P9 | S3 | `barrier_engine` installs/spec tools gated; remaining direct calls listed as justified | inline | item 2 | pending | |
