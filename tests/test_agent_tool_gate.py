@@ -96,7 +96,15 @@ def test_run_tool_refuses_falsy_non_dict_params(monkeypatch, bad):
     """Falsy non-dict params must not be gated as {} while the tool gets the original."""
     import core.agent_architecture as aa
     import core.tool_registry as tr
+    import core.permission_gate as pg
     ran = []
+
+    class _AllowAll:
+        def check(self, name, args):
+            return type("P", (), {"allowed": True, "reason": ""})()
+
+    # A permissive gate: the refusal must come from the non-dict check itself.
+    monkeypatch.setattr(pg, "get_permission_gate", lambda: _AllowAll())
     monkeypatch.setattr(tr, "get_tool", lambda n: (lambda parameters=None: ran.append(parameters) or "ran"))
 
     out = aa._run_tool("zz_probe", bad)
