@@ -132,3 +132,142 @@ def test_plan_action_shows_selected_skill(monkeypatch, one_skill):
     _capture_plan(monkeypatch, ["reproducir"])
     out = aa.agent_loop({"action": "plan", "goal": "arreglá el bug"})
     assert "Skills: systematic-debugging" in out
+
+
+# ── S2: delegation ────────────────────────────────────────────────────────────
+
+def _delegated_plan(monkeypatch, agent, extra_steps=()):
+    steps = [{"step": 1, "description": "investigar precios", "tools": [],
+              "status": "pending", "delegar": agent}]
+    for i, d in enumerate(extra_steps, 2):
+        steps.append({"step": i, "description": d, "tools": [], "status": "pending"})
+    monkeypatch.setattr(aa, "_build_plan", lambda *a, **k: [dict(s) for s in steps])
+
+
+@pytest.fixture
+def crew(monkeypatch):
+    """Fake dispatch_to_sub_agent: records calls, answers per agent."""
+    import core.sub_agent_crew as sc
+    calls, answers = [], {}
+
+    def dispatch(agent_key, task_params, registry=None, shared_context=None):
+        calls.append((agent_key, task_params))
+        ans = answers.get(agent_key, "Precio medio 800 USD (fuente: tienda.example)")
+        if isinstance(ans, Exception):
+            raise ans
+        if callable(ans):
+            return ans()
+        return ans
+
+    monkeypatch.setattr(sc, "dispatch_to_sub_agent", dispatch)
+    return calls, answers
+
+
+def test_parse_plan_keeps_the_delegation_marker():
+    steps = aa._parse_plan('[{"descripcion": "investigar", "herramientas": [], "delegar": "ResearchAnalyst"}]')
+    assert steps[0]["delegar"] == "ResearchAnalyst"
+
+
+def test_planner_is_told_which_agents_it_may_delegate_to():
+    assert "ResearchAnalyst" in aa._PLAN_SYS and "delegar" in aa._PLAN_SYS
+
+
+def test_delegated_step_runs_the_sub_agent_and_is_recorded(loop_env, monkeypatch, no_skill, crew):
+    calls, _ = crew
+    _delegated_plan(monkeypatch, "ResearchAnalyst")
+    monkeypatch.setattr(aa, "_chat", lambda *a, **k: pytest.fail("a delegated step must not run the LLM step loop"))
+    monkeypatch.setattr(aa, "_verify", lambda goal, log: (True, "SI"))
+
+    out = aa.agent_loop({"action": "run", "goal": "comparar laptops"})
+
+    agent, params = calls[0]
+    assert agent == "ResearchAnalyst"
+    assert "investigar precios" in params["request"] and "comparar laptops" in params["request"]
+    rec = _only_record(loop_env)
+    d = rec["delegations"][0]
+    assert d["step"] == 1 and d["agent"] == "ResearchAnalyst" and d["status"] == "ok"
+    assert "800 USD" in d["result"] and d["elapsed"] >= 0
+    assert rec["tools_called"][0]["tool"] == "delegate:ResearchAnalyst"
+    assert rec["tools_called"][0]["outcome"] == "ok"
+    assert rec["plan"][0]["status"] == "completed"
+    assert "ResearchAnalyst" in out and "no verificado" in out
+
+
+def test_delegated_answer_reaches_later_steps_marked_unverified(loop_env, monkeypatch, no_skill, crew):
+    _delegated_plan(monkeypatch, "ResearchAnalyst", extra_steps=["armar informe"])
+    sent = _capture_chat(monkeypatch, [_tc("system_reader", {}), _done()])
+    monkeypatch.setattr(aa, "_run_tool", lambda name, args, player=None: "ok")
+    monkeypatch.setattr(aa, "_verify", lambda goal, log: (True, "SI"))
+
+    aa.agent_loop({"action": "run", "goal": "comparar laptops"})
+
+    assert "800 USD" in sent[0] and "no verificado" in sent[0]
+
+
+def test_non_allowlisted_agent_is_refused(loop_env, monkeypatch, no_skill, crew):
+    calls, _ = crew
+    _delegated_plan(monkeypatch, "EvolutionEngine")
+    monkeypatch.setattr(aa, "_verify", lambda goal, log: (True, "SI"))
+
+    aa.agent_loop({"action": "run", "goal": "evolucionar"})
+
+    rec = _only_record(loop_env)
+    assert calls == []
+    assert rec["delegations"][0]["status"] == "refused"
+    assert rec["plan"][0]["status"] == "failed" and rec["state"] == "failed"
+
+
+def test_sub_agent_error_is_explicit(loop_env, monkeypatch, no_skill, crew):
+    _, answers = crew
+    answers["CodeEngineer"] = RuntimeError("model offline")
+    _delegated_plan(monkeypatch, "CodeEngineer")
+    monkeypatch.setattr(aa, "_verify", lambda goal, log: (True, "SI"))
+
+    out = aa.agent_loop({"action": "run", "goal": "refactor"})
+
+    d = _only_record(loop_env)["delegations"][0]
+    assert d["status"] == "error" and "model offline" in d["result"]
+    assert "error" in out
+
+
+def test_sub_agent_error_text_is_an_error(loop_env, monkeypatch, no_skill, crew):
+    _, answers = crew
+    answers["CodeEngineer"] = "[CodeEngineer] Error: no pude"
+    _delegated_plan(monkeypatch, "CodeEngineer")
+    monkeypatch.setattr(aa, "_verify", lambda goal, log: (True, "SI"))
+
+    aa.agent_loop({"action": "run", "goal": "refactor"})
+
+    assert _only_record(loop_env)["delegations"][0]["status"] == "error"
+
+
+def test_sub_agent_timeout_is_explicit(loop_env, monkeypatch, no_skill, crew):
+    import threading
+    _, answers = crew
+    release = threading.Event()
+    answers["WebExtractor"] = lambda: release.wait(5) or "tarde"
+    _delegated_plan(monkeypatch, "WebExtractor")
+    monkeypatch.setattr(aa, "_verify", lambda goal, log: (True, "SI"))
+
+    try:
+        out = aa.agent_loop({"action": "run", "goal": "scrapear", "delegate_timeout": 0.2})
+    finally:
+        release.set()
+
+    d = _only_record(loop_env)["delegations"][0]
+    assert d["status"] == "timeout"
+    assert "timeout" in out
+
+
+def test_delegated_task_cannot_start_agent_loop(loop_env, monkeypatch, no_skill, crew):
+    _, answers = crew
+    nested = {}
+    answers["CodeEngineer"] = lambda: nested.setdefault(
+        "out", aa.agent_loop({"action": "run", "goal": "anidado"}))
+    _delegated_plan(monkeypatch, "CodeEngineer")
+    monkeypatch.setattr(aa, "_verify", lambda goal, log: (True, "SI"))
+
+    aa.agent_loop({"action": "run", "goal": "externo"})
+
+    assert "delegada" in nested["out"]
+    assert len(json.loads(loop_env.read_text("utf-8"))) == 1  # no nested run record
