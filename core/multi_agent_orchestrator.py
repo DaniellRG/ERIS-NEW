@@ -20,6 +20,10 @@ try:
 except ImportError:
     _chat = None
     _run_tool = None
+    print(
+        "[MultiAgentOrchestrator] ⚠️  core.agent_architecture no disponible — "
+        "los agentes correrán sin LLM real (modo simulado)."
+    )
 
 
 # Roles predefinidos con sus capacidades
@@ -107,6 +111,9 @@ class AgentOrchestrator:
 
     def execute_parallel(self, agent_ids: list[str] = None) -> list[dict]:
         """Ejecuta agentes en paralelo."""
+        # Guard: avisar si no hay LLM disponible
+        if _chat is None:
+            print("[AgentOrchestrator] ⚠️  Sin LLM: los agentes producirán resultados simulados.")
         targets = agent_ids or list(self.agents.keys())
         threads = []
         for aid in targets:

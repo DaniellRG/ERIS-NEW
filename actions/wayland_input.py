@@ -38,8 +38,9 @@ _is_win = os.name == "nt"
 
 # ydotoold corre como SERVICIO DE USUARIO (systemctl --user ydotool), no en el
 # systemctl del sistema. Su socket queda en $XDG_RUNTIME_DIR/.ydotool_socket.
+_uid = getattr(os, "getuid", lambda: "0")()
 _SOCKET = os.path.join(os.environ.get("XDG_RUNTIME_DIR",
-                                      f"/run/user/{os.getuid()}"), ".ydotool_socket")
+                                      f"/run/user/{_uid}"), ".ydotool_socket")
 
 
 def _daemon_active() -> str:

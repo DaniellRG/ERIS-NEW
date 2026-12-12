@@ -70,7 +70,7 @@ _cache = {"mtime": 0.0, "data": None}
 # ── Pesos / umbrales por defecto (ajustables con observer action=config) ──
 _DEFAULTS = {
     "cooldown_voice_min": 7,    # mínimo entre comentarios en voz
-    "max_voice_hour": 6,        # tope de comentarios en voz por hora
+    "max_voice_hour": 8,        # tope de comentarios en voz por hora
     "long_coding_min": 12,      # minutos seguidos programando para comentar
     "comment_trim_sec": 240,    # si no te contesta en 4 min, hace el mimo de
     "browsing_title_noise": True,  # títulos de navegador no disparan eventos
@@ -677,7 +677,12 @@ def should_voice(cooldown_min: int | None = None, max_hour: int | None = None) -
         except Exception:
             cm = None
     if cm is None:
-        cm = cfg.get("cooldown_voice_min", 15)
+        try:
+            from core.personality_traits import get as _pt_get
+            _esp = _pt_get("espontaneidad", 0.65)
+            cm = max(5, int(60 - _esp * 55))
+        except Exception:
+            cm = cfg.get("cooldown_voice_min", 15)
     if time.time() - hour_start > 3600:
         return True
     if vc.get("count_hour", 0) >= (max_hour if max_hour is not None

@@ -351,3 +351,26 @@ def setup_logging():
             print("[ERIS] subprocess.Popen patched: CREATE_NO_WINDOW active")
         except Exception as _e:
             print(f"[ERIS] Could not patch subprocess: {_e}")
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Función safe_print para impresión segura de caracteres especiales
+# ════════════════════════════════════════════════════════════════════════════
+
+def safe_print(*args, **kwargs):
+    """
+    Imprime texto de forma segura, manejando errores de codificación.
+    Reemplaza caracteres no imprimibles con '?' para evitar errores de codificación
+    en consolas Windows (cp1252).
+    """
+    try:
+        print(*args, **kwargs)
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        # Reemplazar caracteres problemáticos
+        safe_args = []
+        for arg in args:
+            if isinstance(arg, str):
+                safe_args.append(arg.encode("ascii", errors="replace").decode("ascii"))
+            else:
+                safe_args.append(arg)
+        print(*safe_args, **kwargs)

@@ -1,5 +1,7 @@
 """Data analyst module for CSV/Excel data analysis."""
 
+from __future__ import annotations
+
 import csv
 import json
 import os

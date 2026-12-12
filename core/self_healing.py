@@ -512,3 +512,73 @@ def self_healing_tool(parameters: dict = None, player=None) -> str:
             "resilient (ver cola de tareas pendientes)"
         )
         return "Acciones: status, health, fix_syntax, learn, errors, learning"
+
+
+# ── Auto-corrección básica de archivos ───────────────────────────────────────
+
+def attempt_basic_fix(
+    file_path: str,
+    error_type: str,
+    error_msg: str,
+) -> bool:
+    """Intenta una corrección básica en un archivo Python.
+
+    - ImportError: comenta la línea del import fallido y hace backup.
+    - SyntaxError: hace backup y registra para revisión manual.
+    - Otros: solo registra.
+    Devuelve True si realizó alguna acción.
+    """
+    path = Path(file_path)
+    if not path.exists() or path.suffix != ".py":
+        return False
+
+    backup_path = path.with_suffix(f".py.bak_{int(time.time())}")
+
+    try:
+        source = path.read_text(encoding="utf-8")
+
+        if error_type == "ImportError":
+            import re as _re
+            match = _re.search(r"No module named '([^']+)'", error_msg)
+            if match:
+                bad_module = match.group(1).split(".")[0]
+                lines = source.splitlines()
+                new_lines = []
+                modified = False
+                for line in lines:
+                    stripped = line.strip()
+                    if (
+                        (stripped.startswith("import ") or stripped.startswith("from "))
+                        and bad_module in line
+                    ):
+                        if not backup_path.exists():
+                            import shutil as _shutil
+                            _shutil.copy2(str(path), str(backup_path))
+                        new_lines.append(
+                            f"# [ERIS auto-heal] {line}  # ImportError: {bad_module}"
+                        )
+                        modified = True
+                    else:
+                        new_lines.append(line)
+                if modified:
+                    path.write_text("\n".join(new_lines), encoding="utf-8")
+                    print(
+                        f"[SelfHealing] 🔧 ImportError corregido en {path.name}: "
+                        f"import '{bad_module}' comentado. Backup: {backup_path.name}"
+                    )
+                    return True
+
+        elif error_type == "SyntaxError":
+            if not backup_path.exists():
+                import shutil as _shutil
+                _shutil.copy2(str(path), str(backup_path))
+            print(
+                f"[SelfHealing] 🔧 SyntaxError en {path.name}: "
+                f"backup creado en {backup_path.name}. Requiere corrección manual."
+            )
+            return True
+
+    except Exception as e:
+        print(f"[SelfHealing] attempt_basic_fix error: {e}")
+
+    return False

@@ -22,8 +22,8 @@ if not _IS_WIN:
     _WINMM = _Noop()
 else:
     import ctypes as _ctypes
-    _WIN32 = __WIN32
-    _KERNEL32 = __KERNEL32
+    _WIN32 = _ctypes.windll.user32
+    _KERNEL32 = _ctypes.windll.kernel32
     _SHELL32 = _ctypes.windll.shell32
     _WINMM = _ctypes.windll.winmm
 

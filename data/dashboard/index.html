@@ -108,6 +108,7 @@ body{font-family:'Segoe UI',sans-serif;background:var(--bg);color:var(--text);mi
 </div>
 <div class="footer">ERIS v2.0 — Powered by big-pickle | Dashboard v1.0</div>
 <script>
+const ERIS_TOKEN='__ERIS_TOKEN__';
 function updateTime(){document.getElementById('time').textContent=new Date().toLocaleString('es-CO')}
 setInterval(updateTime,1000);updateTime();
 
@@ -125,7 +126,7 @@ function sendChat(){
   const text=input.value.trim();if(!text)return;
   addMsg(text,true);input.value='';
   addMsg('⏳ Pensando...',false);
-  fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text})})
+  fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json','X-ERIS-Token':ERIS_TOKEN},body:JSON.stringify({message:text})})
     .then(r=>r.json())
     .then(d=>{
       const box=document.getElementById('chatBox');
@@ -137,7 +138,7 @@ function sendChat(){
 function quickAction(tool,action){
   addMsg('▶ '+tool+' ('+action+')',true);
   addMsg('⏳ Ejecutando...',false);
-  fetch('/api/tool',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tool,action})})
+  fetch('/api/tool',{method:'POST',headers:{'Content-Type':'application/json','X-ERIS-Token':ERIS_TOKEN},body:JSON.stringify({tool,action})})
     .then(r=>r.json())
     .then(d=>{
       const box=document.getElementById('chatBox');
