@@ -308,3 +308,43 @@ def test_delegation_registers_the_crew_in_a_fresh_process(monkeypatch):
 
     assert state["registered"] and seen["registry"] is reg
     assert out["status"] == "ok"
+
+
+# ── Verifier blockers (B1, B2) ────────────────────────────────────────────────
+
+@pytest.mark.parametrize("answer", ["Error: boom", "error al conectar", "No se pudo hacer",
+                                    "Traceback (most recent call last):\n  File x"])
+def test_sub_agent_failure_text_is_an_error(loop_env, monkeypatch, crew, answer):
+    _, answers = crew
+    answers["ResearchAnalyst"] = answer
+
+    assert aa._delegate("ResearchAnalyst", "x", 5)["status"] == "error"
+
+
+def test_ordinary_answers_mentioning_errors_stay_ok(crew):
+    _, answers = crew
+    answers["ResearchAnalyst"] = "El informe cubre los errores comunes de configuración."
+
+    assert aa._delegate("ResearchAnalyst", "x", 5)["status"] == "ok"
+
+
+def test_delegation_alone_is_not_completion_evidence(loop_env, monkeypatch, no_skill, crew):
+    _delegated_plan(monkeypatch, "ResearchAnalyst")
+    monkeypatch.setattr(aa, "_verify", lambda goal, log: (True, "SI"))
+
+    out = aa.agent_loop({"action": "run", "goal": "comparar laptops"})
+
+    assert _only_record(loop_env)["state"] == "failed"
+    assert "ResearchAnalyst" in out.split("Sin verificar:", 1)[1]
+
+
+def test_delegated_answer_is_listed_as_unverified_even_when_completed(loop_env, monkeypatch, no_skill, crew):
+    _delegated_plan(monkeypatch, "ResearchAnalyst", extra_steps=["armar informe"])
+    _capture_chat(monkeypatch, [_tc("system_reader", {}), _done()])
+    monkeypatch.setattr(aa, "_run_tool", lambda name, args, player=None: "ok")
+    monkeypatch.setattr(aa, "_verify", lambda goal, log: (True, "SI"))
+
+    out = aa.agent_loop({"action": "run", "goal": "comparar laptops"})
+
+    assert _only_record(loop_env)["state"] == "completed"
+    assert "ResearchAnalyst" in out.split("Sin verificar:", 1)[1]
