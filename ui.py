@@ -3326,6 +3326,45 @@ class _SnapHint(QWidget):
         p.drawRoundedRect(r, 10, 10)
 
 
+class _SubtitleLabel(QLabel):
+    """Subtle subtitle under the orb with ERIS's latest words; fades when idle."""
+
+    MAX_CHARS = 180
+    IDLE_MS = 7000
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("erisSubtitle")
+        self.setWordWrap(True)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setStyleSheet(
+            "#erisSubtitle { color: #d4d4d8; background: transparent;"
+            " font-size: 15px; padding: 4px 48px 18px 48px; }"
+        )
+        self.setMaximumHeight(90)
+        self._hide_timer = QTimer(self)
+        self._hide_timer.setSingleShot(True)
+        self._hide_timer.setInterval(self.IDLE_MS)
+        self._hide_timer.timeout.connect(self.clear_text)
+        self.hide()
+
+    def show_text(self, text: str):
+        text = " ".join(str(text or "").split())
+        if not text:
+            return
+        if len(text) > self.MAX_CHARS:
+            text = "…" + text[-self.MAX_CHARS:].lstrip()
+        self.setText(text)
+        self.show()
+        self._hide_timer.start()
+
+    def clear_text(self):
+        self._hide_timer.stop()
+        self.setText("")
+        self.hide()
+
+
 class _WindowTitleBar(QWidget):
     """Thin drag bar for the frameless main window.
 
@@ -3342,61 +3381,123 @@ class _WindowTitleBar(QWidget):
         self._drag_moved = False
         self.setObjectName("erisTitleBar")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setFixedHeight(30)
+        self.setFixedHeight(36)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
 
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(10, 0, 6, 0)
-        lay.setSpacing(4)
+        lay.setContentsMargins(14, 0, 8, 0)
+        lay.setSpacing(6)
 
         self._title = QLabel("ERIS")
         self._title.setObjectName("erisTitle")
         self._title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         lay.addWidget(self._title)
+
+        # Live status pill: colored dot + state label
+        self._status = QWidget()
+        self._status.setObjectName("erisStatus")
+        self._status.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self._status.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        s_lay = QHBoxLayout(self._status)
+        s_lay.setContentsMargins(10, 3, 12, 3)
+        s_lay.setSpacing(7)
+        self._status_dot = QLabel()
+        self._status_dot.setFixedSize(8, 8)
+        self._status_text = QLabel()
+        self._status_text.setObjectName("erisStatusText")
+        s_lay.addWidget(self._status_dot)
+        s_lay.addWidget(self._status_text)
+        lay.addSpacing(6)
+        lay.addWidget(self._status)
         lay.addStretch(1)
 
-        self._btn_min = self._make_button("\u2013", False)  # en dash
+        self._btn_mute = self._make_button(self._ICONS["mic"], False)
+        self._btn_mute.setCheckable(True)
+        self._btn_mute.clicked.connect(lambda _=False: host._toggle_mute())
+        lay.addWidget(self._btn_mute)
+
+        self._btn_settings = self._make_button(self._ICONS["settings"], False)
+        self._btn_settings.setToolTip("Configuraci\u00f3n")
+        self._btn_settings.clicked.connect(lambda _=False: host._open_settings())
+        lay.addWidget(self._btn_settings)
+
+        self._btn_full = self._make_button(self._ICONS["full"], False)
+        self._btn_full.setToolTip("Pantalla completa (F11)")
+        self._btn_full.clicked.connect(lambda _=False: host._toggle_fullscreen())
+        lay.addWidget(self._btn_full)
+
+        lay.addSpacing(4)
+        self._btn_min = self._make_button(self._ICONS["min"], False)
         self._btn_min.setToolTip("Minimizar")
-        self._btn_min.clicked.connect(host.showMinimized)
+        self._btn_min.clicked.connect(lambda _=False: host.showMinimized())
         lay.addWidget(self._btn_min)
 
-        self._btn_close = self._make_button("\u2715", True)  # multiplication x
+        self._btn_close = self._make_button(self._ICONS["close"], True)
         self._btn_close.setToolTip("Cerrar ERIS")
-        self._btn_close.clicked.connect(host._quit_app)
+        self._btn_close.clicked.connect(lambda _=False: host._quit_app())
         lay.addWidget(self._btn_close)
 
         self.setStyleSheet(
             f"""
-            #erisTitleBar {{ background: transparent; border: none; }}
+            #erisTitleBar {{ background: #000000; border: none; }}
             #erisTitleBar[hovered="true"] {{
-                background-color: rgba(10, 10, 14, 0.68);
-                border-bottom: 1px solid {C.GLOW};
+                background-color: #0b0b0f;
+                border-bottom: 1px solid #1c1c24;
             }}
             #erisTitle {{
-                color: {C.PRI_LIGHT}; background: transparent;
-                font-size: 11px; font-weight: 700; letter-spacing: 3px;
+                color: #f4f4f5; background: transparent;
+                font-size: 12px; font-weight: 700; letter-spacing: 4px;
             }}
-            QPushButton#erisTbBtn {{
-                color: {C.TEXT_DIM}; background: transparent;
-                border: none; border-radius: 5px; font-size: 13px;
+            #erisStatus {{
+                background: #111116; border: 1px solid #22222b; border-radius: 11px;
             }}
-            QPushButton#erisTbBtn:hover {{
-                color: #ffffff; background: rgba(255, 255, 255, 0.16);
+            #erisStatusText {{
+                color: #a1a1aa; background: transparent; font-size: 11px; font-weight: 600;
             }}
-            QPushButton#erisTbClose {{
-                color: {C.TEXT_DIM}; background: transparent;
-                border: none; border-radius: 5px; font-size: 13px;
+            QPushButton#erisTbBtn, QPushButton#erisTbClose {{
+                color: #a1a1aa; background: transparent; border: none;
+                border-radius: 8px; font-family: {self._ICON_FONT}; font-size: 13px;
             }}
-            QPushButton#erisTbClose:hover {{
-                color: #ffffff; background: rgba(220, 60, 60, 0.88);
-            }}
+            QPushButton#erisTbBtn:hover {{ color: #ffffff; background: #1d1d24; }}
+            QPushButton#erisTbBtn:checked {{ color: #f87171; background: #2a1215; }}
+            QPushButton#erisTbClose:hover {{ color: #ffffff; background: #c42b1c; }}
             """
         )
+        self.set_status("IDLE")
+
+    # Segoe Fluent/MDL2 icon glyphs on Windows; plain symbols elsewhere.
+    _WIN_ICONS = {"mic": "\ue720", "settings": "\ue713", "full": "\ue740",
+                  "min": "\ue921", "close": "\ue8bb"}
+    _TEXT_ICONS = {"mic": "\u25cf", "settings": "\u2699", "full": "\u2922",
+                   "min": "\u2013", "close": "\u2715"}
+    _ICONS = _WIN_ICONS if os.name == "nt" else _TEXT_ICONS
+    _ICON_FONT = "'Segoe Fluent Icons', 'Segoe MDL2 Assets'" if os.name == "nt" else "sans-serif"
+
+    _STATUS = {
+        "IDLE": ("En espera", "#71717a"),
+        "INITIATING": ("Iniciando", "#a1a1aa"),
+        "LISTENING": ("Escuchando", "#4ade80"),
+        "THINKING": ("Pensando", "#fbbf24"),
+        "SPEAKING": ("Hablando", "#60a5fa"),
+        "MUTED": ("Silenciada", "#f87171"),
+        "ERROR": ("Error", "#ef4444"),
+    }
+
+    def set_status(self, state: str):
+        """Update the status pill and the mute button from an ERIS state."""
+        key = str(state).upper()
+        label, color = self._STATUS.get(key, self._STATUS["IDLE"])
+        self._status_text.setText(label)
+        self._status_dot.setStyleSheet(f"background: {color}; border-radius: 4px;")
+        muted = key == "MUTED"
+        self._btn_mute.setChecked(muted)
+        self._btn_mute.setToolTip(
+            "Activar micr\u00f3fono (Ctrl+M)" if muted else "Silenciar micr\u00f3fono (Ctrl+M)")
 
     def _make_button(self, text: str, is_close: bool) -> QPushButton:
         btn = QPushButton(text)
         btn.setObjectName("erisTbClose" if is_close else "erisTbBtn")
-        btn.setFixedSize(28, 22)
+        btn.setFixedSize(34, 26)
         btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         return btn
@@ -3842,9 +3943,9 @@ class MainWindow(QMainWindow):
         self._orb.setStyleSheet("background: #000000;")
         layout.addWidget(self._orb, 1)
 
-        # Caption oculta (compatibilidad con el resto del c?digo)
-        self._caption = QLabel("")
-        self._caption.hide()
+        # Subtitles with ERIS's latest words (fade when idle)
+        self._caption = _SubtitleLabel()
+        layout.addWidget(self._caption)
 
         # Compatibilidad: face widget oculto (el c?digo de ERIS puede llamar a self._face)
         self._face = FaceWidget("neutral")
@@ -3905,9 +4006,12 @@ class MainWindow(QMainWindow):
         self._tray = QSystemTrayIcon(icon, self)
         self._tray.setToolTip("ERIS-AGENT")
         menu = QMenu()
-        show_a = menu.addAction("Show")
+        show_a = menu.addAction("Mostrar ERIS")
         show_a.triggered.connect(lambda: (self.show(), self.raise_(), self.activateWindow()))
-        quit_a = menu.addAction("Quit")
+        settings_a = menu.addAction("Configuración")
+        settings_a.triggered.connect(self._open_settings)
+        menu.addSeparator()
+        quit_a = menu.addAction("Salir")
         quit_a.triggered.connect(self._quit_app)
         self._tray.setContextMenu(menu)
         self._tray.show()
@@ -4006,6 +4110,9 @@ class MainWindow(QMainWindow):
 
     def _apply_state(self, state: str):
         self._orb.set_state(state)
+        bar = getattr(self, "_title_bar", None)
+        if bar is not None:
+            bar.set_status(state)
         face = getattr(self, "_face", None)
         if face is not None and getattr(face, "isVisible", lambda: False)() and not face.isHidden():
             expr = {
@@ -4128,14 +4235,11 @@ class MainWindow(QMainWindow):
 
     def _on_chunk(self, chunk: str):
         if chunk == "__clear__":
-            self._caption.setText("")
+            self._caption.clear_text()
             self._transcript.clear()
             self._eris_accum = ""
             return
-        text = self._caption.text() + chunk
-        if len(text) > 200:
-            text = text[-200:]
-        self._caption.setText(text)
+        self._caption.show_text(self._eris_accum + chunk)
         # Accumulate and show in transcript
         self._eris_accum = self._eris_accum + chunk
         self._update_eris_line(self._eris_accum)
@@ -4162,13 +4266,8 @@ class MainWindow(QMainWindow):
         if text.startswith("__"):
             return
         clean = text.replace("SYS: ", "").replace("ERIS: ", "").replace("⚡ ", "")
-        if clean != text:
-            clean = "\n" + clean
-        current = self._caption.text()
-        if len(current) + len(clean) > 300:
-            current = current[-200:]
-        self._caption.setText(current + clean)
-        # Also show in transcript
+        # The visible subtitle only shows ERIS's spoken words (_on_chunk);
+        # system log lines go to the (hidden) transcript and terminal panel.
         parts = text.split(":", 1)
         if len(parts) >= 2:
             label = parts[0].strip()

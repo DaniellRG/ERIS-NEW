@@ -1246,7 +1246,7 @@ class ErisLive:
                 os.remove(zip_path)
                 self.ui.write_log("SYS: Modelo Vosk local descargado.")
 
-            print(f"[ERIS] Cargando modelo Vosk: {os.path.basename(model_path)} (el grande tarda ~25s)...")
+            print(f"[ERIS] Cargando modelo Vosk: {os.path.basename(model_path)}...")
             model = vosk.Model(model_path)
             if _use_grammar:
                 self.vosk_recognizer = vosk.KaldiRecognizer(
@@ -5165,8 +5165,8 @@ def main():
     # --- UI COSMETICS PATCH ---
     try:
         if hasattr(ui, "_win"):
-            # Aumentar transparencia (Glassmorphism)
-            ui._win.setWindowOpacity(0.85)
+            # Solid window: the 0.85 'glassmorphism' opacity made it see-through.
+            ui._win.setWindowOpacity(1.0)
             # Reemplazar textos "Beta" y "Gratuito"
             from PyQt6.QtWidgets import QLabel
             for label in ui._win.findChildren(QLabel):
