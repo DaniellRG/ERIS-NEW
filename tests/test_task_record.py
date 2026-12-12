@@ -25,6 +25,8 @@ def loop_env(tmp_path, monkeypatch):
     monkeypatch.setattr(aa, "_get_evolved_rules", lambda: "")
     monkeypatch.setattr(aa, "_learn", lambda record: None)
     monkeypatch.setattr(aa, "_try_error_recovery", lambda *a, **k: None)
+    import core.skill_recommender as sr
+    monkeypatch.setattr(sr, "recommend_skills", lambda *a, **k: [])
     for mod in ("core.metrics_dashboard", "core.capability_self_assessment",
                 "core.self_evolving_prompts", "core.proactive_suggestions"):
         monkeypatch.setitem(sys.modules, mod, types.ModuleType(mod))
