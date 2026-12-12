@@ -137,6 +137,7 @@ DANGEROUS_TOOLS = {
     "shutdown_eris": "Apagar ERIS",
     "vm_snapshot_restore": "Restaurar el snapshot de la VM (descarta su estado)",
     "training_start": "Entrenamiento autónomo en background (ejecuta comandos en la VM)",
+    "run_checks": "Ejecutar tests, lint o compilación del workspace (corre código del proyecto)",
 }
 
 # Tools (other than terminal_agent/shell_session) that run a raw shell command

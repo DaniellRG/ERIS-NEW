@@ -87,3 +87,114 @@ def test_denial_is_not_sent_to_error_recovery(loop_env, monkeypatch):
          [_tc("git_control", {"action": "push"}), _done("No pude.")],
          {"git_control": "[PERMISO DENEGADO] git_control: riesgo alto"})
     assert seen == []
+
+
+# ── S2: run_checks runs bounded checks and reports the real result ─────────────
+
+def _ws(tmp_path, test_body="def test_ok():\n    assert 1 == 1\n"):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "test_sample.py").write_text(test_body, "utf-8")
+    return ws
+
+
+def _header(text):
+    from actions.run_checks import parse_check_result
+    parsed = parse_check_result(text)
+    assert parsed is not None, text[:300]
+    return parsed
+
+
+def test_run_checks_passing_tests(tmp_path):
+    from actions.run_checks import run_checks
+    out = run_checks({"kind": "test", "workspace": str(_ws(tmp_path))})
+    h = _header(out)
+    assert h["passed"] is True and h["returncode"] == 0 and h["timed_out"] is False
+    assert "pytest" in h["command"]
+    assert "1 passed" in out
+    assert aa._tool_outcome(out) == "ok"
+
+
+def test_run_checks_failing_tests_is_an_error(tmp_path):
+    from actions.run_checks import run_checks
+    out = run_checks({"kind": "test", "workspace": str(_ws(tmp_path, "def test_bad():\n    assert 1 == 2\n"))})
+    h = _header(out)
+    assert h["passed"] is False and h["returncode"] == 1
+    assert "1 failed" in out
+    assert aa._tool_outcome(out) == "error"
+
+
+def test_run_checks_compile_reports_syntax_error(tmp_path):
+    from actions.run_checks import run_checks
+    ws = _ws(tmp_path)
+    (ws / "broken.py").write_text("def f(:\n", "utf-8")
+    h = _header(run_checks({"kind": "compile", "workspace": str(ws), "paths": "broken.py"}))
+    assert h["passed"] is False and h["kind"] == "compile"
+
+
+def test_run_checks_timeout_is_reported(tmp_path, monkeypatch):
+    import subprocess
+    import actions.run_checks as rc
+
+    def slow(argv, **kw):
+        raise subprocess.TimeoutExpired(argv, kw.get("timeout"), output=b"partial")
+
+    monkeypatch.setattr(rc.subprocess, "run", slow)
+    h = _header(rc.run_checks({"kind": "test", "workspace": str(_ws(tmp_path)), "timeout": 7}))
+    assert h["timed_out"] is True and h["passed"] is False
+
+
+def test_run_checks_uses_argv_without_shell_and_bounded_timeout(tmp_path, monkeypatch):
+    import types
+    import actions.run_checks as rc
+    seen = {}
+
+    def fake(argv, **kw):
+        seen.update(kw, argv=argv)
+        return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
+
+    monkeypatch.setattr(rc.subprocess, "run", fake)
+    rc.run_checks({"kind": "lint", "workspace": str(_ws(tmp_path)), "timeout": 99999})
+    assert isinstance(seen["argv"], list) and not seen.get("shell")
+    assert "ruff" in seen["argv"]
+    assert seen["timeout"] == rc.TIMEOUT_MAX
+
+
+@pytest.mark.parametrize("paths", ["../outside.py", "-k evil", "C:/Windows/win.ini"])
+def test_run_checks_rejects_paths_outside_workspace_or_options(tmp_path, paths):
+    from actions.run_checks import run_checks
+    out = run_checks({"kind": "test", "workspace": str(_ws(tmp_path)), "paths": paths})
+    assert out.startswith("[ERROR]")
+
+
+def test_run_checks_rejects_unknown_kind_and_missing_workspace(tmp_path):
+    from actions.run_checks import run_checks
+    assert run_checks({"kind": "deploy", "workspace": str(_ws(tmp_path))}).startswith("[ERROR]")
+    assert run_checks({"kind": "test", "workspace": str(tmp_path / "nope")}).startswith("[ERROR]")
+
+
+def test_run_checks_is_registered_declared_and_offered_to_the_agent():
+    from core.tool_declarations import TOOL_DECLARATIONS
+    from core.tool_registry import get_all_tool_names
+    assert "run_checks" in get_all_tool_names()
+    assert "run_checks" in {d["name"] for d in TOOL_DECLARATIONS}
+    assert "run_checks" in aa.AGENT_TOOL_NAMES and "file_api" in aa.AGENT_TOOL_NAMES
+
+
+def test_run_checks_runs_project_code_so_it_is_medium_risk():
+    from core.permission_gate import PermissionGate
+    needs, risk, _ = PermissionGate().assess_risk("run_checks", {"kind": "test"})
+    assert needs and risk == "medium"
+
+
+def test_agent_loop_records_each_check(loop_env, monkeypatch):
+    from actions.run_checks import format_check_result
+    failed = format_check_result("test", ["python", "-m", "pytest"], 1, False, "1 failed")
+    _run(monkeypatch, ["tests"],
+         [_tc("run_checks", {"kind": "test"}), _done("FINALIZADO")],
+         {"run_checks": failed})
+    rec = _only_record(loop_env)
+    runs = [c for c in rec["checks"] if c.get("kind")]
+    assert runs == [{"check": "run_checks", "kind": "test", "step": 1,
+                     "command": "python -m pytest", "returncode": 1,
+                     "passed": False, "timed_out": False}]
