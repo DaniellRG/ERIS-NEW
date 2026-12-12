@@ -1593,6 +1593,20 @@ TOOL_DECLARATIONS = [
         }
     },
     {
+        "name": "run_checks",
+        "description": "Runs a bounded check in a workspace and reports its real result: kind=test (pytest), lint (ruff check) or compile (compileall). Uses the workspace's Python, no shell, kills the process on timeout. The answer starts with '[CHECK] kind=... passed=true|false returncode=N timed_out=...'.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "kind": {"type": "STRING", "description": "test | lint | compile (default test)"},
+                "workspace": {"type": "STRING", "description": "Project directory (default ERIS_WORKSPACE or the current directory)"},
+                "paths": {"type": "STRING", "description": "Optional files or folders inside the workspace, comma-separated or a JSON list"},
+                "timeout": {"type": "INTEGER", "description": "Seconds, 5-900 (default 300)"},
+            },
+            "required": ["kind"],
+        }
+    },
+    {
         "name": "parallel_agents",
         "description": "Ejecuta varias tareas en paralelo con subagentes independientes (threads). Params: tasks (lista de tareas o texto con una por línea), max_workers (default 3), max_iter (iteraciones por subagente, default 6).",
         "parameters": {

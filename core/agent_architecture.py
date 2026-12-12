@@ -53,7 +53,7 @@ AGENT_TOOL_NAMES = [
     "document_generator", "text_summarizer", "save_everywhere",
     # Código / dev
     "code_helper", "code_analyzer", "codebase", "git_control", "sandbox_execution",
-    "code_generator", "dev_agent",
+    "code_generator", "dev_agent", "file_api", "run_checks",
     # Productividad
     "task_planner", "task_queue", "reminder", "notifications", "db_tasks",
     # Comunicación
@@ -485,9 +485,18 @@ _PATH_KEYS = ("path", "file_path", "filepath", "save_path", "output_path",
 # file_controller). Anchored at the start of the result, except the compile
 # warning that file editors append after a successful write.
 _TOOL_FAILURE_START = re.compile(
-    r"^(?:tests fallaron\b|fall[oó] \(exit code|fallo persistente\b|error git:|"
+    r"^(?:\[check\] kind=\w+ passed=false\b|tests fallaron\b|fall[oó] \(exit code|fallo persistente\b|error git:|"
     r"python error \(code|timeout:|comando denegado\b|error: )", re.IGNORECASE)
 _TOOL_FAILURE_ANYWHERE = re.compile(r"\[PY_COMPILE\][^\n]*ERROR DE SINTAXIS")
+
+
+def _parse_check_result(result) -> dict | None:
+    """Header of a `run_checks` result (kind, command, returncode, passed, timed_out)."""
+    try:
+        from actions.run_checks import parse_check_result
+    except Exception:
+        return None
+    return parse_check_result(result)
 
 
 def _tool_outcome(result: str) -> str:
@@ -1139,6 +1148,10 @@ def agent_loop(parameters: dict = None, player=None) -> str:
             "check": _is_check_call(call["tool"], call["args"]),
             "delegated": bool(call.get("delegated")),
         })
+        if call["tool"] == "run_checks" and not call.get("delegated"):
+            parsed = _parse_check_result(call["result"])
+            if parsed:
+                record["checks"].append({"check": "run_checks", "step": step_no, **parsed})
         if call["outcome"] == "denied":
             record["permission_decisions"].append({
                 "step": step_no, "tool": call["tool"], "decision": "denied",
