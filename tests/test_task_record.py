@@ -298,3 +298,62 @@ def test_steps_left_unrun_are_not_completion(loop_env, monkeypatch):
     _run(monkeypatch, ["uno", "dos"], [_tc("system_reader", {}), _done()],
          {"system_reader": "ok"}, max_steps=1)
     assert _only_record(loop_env)["state"] == "failed"
+
+
+# ── S3: one execution path ────────────────────────────────────────────────────
+
+class _RealShapedDispatcher:
+    """Same shape as ToolDispatcher.execute: async, one FunctionCall."""
+    calls = 0
+
+    async def execute(self, fc):
+        type(self).calls += 1
+        return {"result": "should not be used"}
+
+
+def test_agentic_loop_runs_tools_through_gated_run_tool(monkeypatch):
+    from core.agentic_loop import AgenticLoop
+    seen = []
+    monkeypatch.setattr(aa, "_run_tool",
+                        lambda name, args, player=None: seen.append((name, args)) or "CPU 10%")
+    loop = AgenticLoop(tool_dispatcher=_RealShapedDispatcher())
+
+    out = loop._call_tool("system_reader", {"q": 1})
+
+    assert seen == [("system_reader", {"q": 1})]
+    assert out["error"] is None and out["result"] == "CPU 10%"
+    assert _RealShapedDispatcher.calls == 0
+
+
+def test_agentic_loop_reports_denials_and_errors(monkeypatch):
+    from core.agentic_loop import AgenticLoop
+    results = {"git_control": "[PERMISO DENEGADO] git_control: riesgo alto",
+               "web_search": "[ERROR] web_search: timeout"}
+    monkeypatch.setattr(aa, "_run_tool", lambda name, args, player=None: results[name])
+    loop = AgenticLoop(tool_dispatcher=_RealShapedDispatcher())
+
+    assert "PERMISO DENEGADO" in loop._call_tool("git_control", {})["error"]
+    assert "timeout" in loop._call_tool("web_search", {})["error"]
+
+
+def test_agentic_loop_injected_runner_replaces_run_tool(monkeypatch):
+    from core.agentic_loop import AgenticLoop
+    monkeypatch.setattr(aa, "_run_tool", lambda *a, **k: pytest.fail("must not run"))
+    loop = AgenticLoop(tool_runner=lambda name, params: f"fake {name}")
+
+    assert loop._call_tool("x", {})["result"] == "fake x"
+
+
+def test_verification_hook_uses_real_signature():
+    tb = ("Traceback (most recent call last):\n  File \"x.py\", line 1\n"
+          "ValueError: bad value")
+    assert aa._verify_tool_output(tb, "code_helper") == "ValueError: bad value"
+
+
+def test_long_error_stays_an_error_after_the_verification_hook(loop_env, monkeypatch):
+    long_error = "[ERROR] web_search: the remote host closed the connection unexpectedly"
+    _run(monkeypatch, ["buscar"], [_tc("web_search", {"query": "x"}), _done()],
+         {"web_search": long_error})
+
+    call = _only_record(loop_env)["tools_called"][0]
+    assert call["outcome"] == "error"

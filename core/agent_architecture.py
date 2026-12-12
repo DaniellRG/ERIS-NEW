@@ -566,10 +566,13 @@ def _compress(result: str, source_tool: str = "") -> str:
 
 
 def _verify_tool_output(result: str, tool_name: str = "") -> str:
-    """Verifica y corrige outputs de tools usando verification_layer."""
+    """Verifica y corrige outputs de tools usando verification_layer.
+
+    Can strip the `[ERROR]` marker: classify the outcome before calling it.
+    """
     try:
-        from core.verification_layer import maybe_fix_output
-        return maybe_fix_output(result, tool_name)
+        from core.verification_layer import maybe_fix_output, verify_tool_output
+        return maybe_fix_output(tool_name, result, verify_tool_output(tool_name, result))
     except Exception:
         return result
 
@@ -757,9 +760,10 @@ def _execute_step(goal: str, step: dict, plan_summary: str, messages: list,
                 if recovered:
                     result = recovered
                     success = True
-            result = _verify_tool_output(result, tc["name"])
+            outcome = _tool_outcome(result)
             calls.append({"tool": tc["name"], "args": tc["arguments"],
-                          "outcome": _tool_outcome(result), "result": result})
+                          "outcome": outcome, "result": result})
+            result = _verify_tool_output(result, tc["name"])
             if on_tool_call:
                 on_tool_call(calls[-1])
             compressed = _compress(result, tc["name"])
