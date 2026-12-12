@@ -367,8 +367,28 @@ def _chat_gemini(messages: list, max_tokens: int) -> dict | None:
 
 # ── Ejecución de herramientas ─────────────────────────────────────────────────
 
-def _run_tool(name: str, args: dict, player=None) -> str:
-    """Ejecuta una herramienta registrada (mismo contrato que el dispatcher)."""
+def _permission_denied(name: str, args: dict) -> str | None:
+    """Ask the permission gate (same policy as ToolDispatcher); fail-closed."""
+    try:
+        from core.permission_gate import get_permission_gate
+        perm = get_permission_gate().check(name, args)
+    except Exception as e:
+        return f"[PERMISO DENEGADO] {name}: permission gate no disponible ({type(e).__name__})"
+    if not perm.allowed:
+        return f"[PERMISO DENEGADO] {name}: {perm.reason}"
+    return None
+
+
+def _run_tool(name: str, args: dict, player=None, *, gated: bool = True) -> str:
+    """Ejecuta una herramienta registrada (mismo contrato que el dispatcher).
+
+    Pasa por el permission gate salvo `gated=False`, reservado a llamadores
+    que ya consultaron el gate para esta misma llamada.
+    """
+    if gated:
+        denied = _permission_denied(name, args or {})
+        if denied:
+            return denied
     try:
         from core.tool_registry import get_tool
         func = get_tool(name)

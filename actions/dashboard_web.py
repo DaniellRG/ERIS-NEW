@@ -305,7 +305,7 @@ def _call_tool(name: str, action: str) -> str:
         return f"[Dashboard] Permiso denegado para '{name}': {perm.reason}"
     try:
         from core.agent_architecture import _run_tool
-        return str(_run_tool(name, params))[:1500]
+        return str(_run_tool(name, params, gated=False))[:1500]
     except Exception as e:
         return f"[Dashboard] Error tool {name}: {e}"
 
