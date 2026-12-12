@@ -424,3 +424,69 @@ def test_file_api_write_runs_through_the_agent_runner(tmp_path, monkeypatch):
                                     "content": "x = 1\n", "backup": False}, gated=False)
     assert aa._tool_outcome(out) == "ok", out
     assert target.read_text("utf-8") == "x = 1\n"
+
+
+# ── Verifier findings: guard bypasses and file_api failures ────────────────────
+
+@pytest.mark.parametrize("text", [
+    "Texto no encontrado en el archivo",
+    "Archivo no existe: C:/x.py",
+    "Directorio no existe: C:/x",
+    "Backup no existe: a.bak",
+    "Error editando: boom",
+    "Error en edit: boom",
+    "Error renombrando: boom",
+    "El edit genera syntax error: invalid syntax",
+    "Los edits generan syntax error: invalid syntax",
+    "Edit 2: texto no encontrado",
+    "El texto aparece 3 veces — no puedo hacer edit seguro",
+    "Patrón 'after' no encontrado: x",
+    "Acción desconocida: foo. Disponibles: read",
+    "No pude deshacer: nada",
+])
+def test_file_api_failures_are_errors(text):
+    assert aa._tool_outcome(text) == "error"
+
+
+def test_relative_write_lands_inside_the_workspace(loop_env, monkeypatch, ws, tmp_path):
+    other = tmp_path / "cwd"
+    other.mkdir()
+    monkeypatch.chdir(other)
+    ran, run_tool = _recorder()
+    _loop(monkeypatch, [("file_api", {"action": "write", "path": "rel.py"})], run_tool,
+          workspace=str(ws))
+    assert ran[0][1]["path"] == str(ws.resolve() / "rel.py")
+
+
+@pytest.mark.parametrize("args", [
+    {"action": "write", "file": "OUT"},
+    {"action": "copy", "path": "a.py", "dst": "OUT"},
+    {"action": "move", "path": "a.py", "target": "OUT"},
+    {"action": "rename", "path": "a.py", "new_name": "..\\..\\escapado.py"},
+])
+def test_other_path_keys_cannot_escape(ws, tmp_path, args):
+    args = {k: (str(tmp_path / "x.py") if v == "OUT" else v) for k, v in args.items()}
+    assert aa._outside_workspace("file_api", args, str(ws.resolve()))
+
+
+def test_undo_is_denied_inside_a_workspace(ws):
+    assert aa._outside_workspace("file_api", {"action": "deshacer"}, str(ws.resolve()))
+
+
+def test_reads_are_not_writes(ws, tmp_path):
+    root = str(ws.resolve())
+    assert aa._outside_workspace("file_api", {"action": "read", "path": str(tmp_path / "x.py")}, root) == []
+    assert aa._changed_paths("file_api", {"action": "read", "path": "x.py"}) == []
+
+
+def test_run_checks_cannot_target_another_workspace(ws, tmp_path):
+    assert aa._outside_workspace("run_checks", {"kind": "test", "workspace": str(tmp_path)},
+                                 str(ws.resolve()))
+    assert aa._outside_workspace("run_checks", {"kind": "test", "workspace": str(ws)},
+                                 str(ws.resolve())) == []
+
+
+def test_run_checks_rejects_dash_paths_after_normalizing(tmp_path):
+    from actions.run_checks import run_checks
+    out = run_checks({"kind": "test", "workspace": str(_ws(tmp_path)), "paths": "./-x"})
+    assert out.startswith("[ERROR]")
