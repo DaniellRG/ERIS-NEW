@@ -283,3 +283,115 @@ def test_non_code_change_needs_no_check(loop_env, monkeypatch, tmp_path):
     out = _run_calls(monkeypatch, [_write(note)])
     assert _only_record(loop_env)["state"] == "completed"
     assert "verificaciones:" not in out
+
+
+# ── S4: workspace boundary and final diff ──────────────────────────────────────
+
+@pytest.fixture
+def ws(tmp_path):
+    root = tmp_path / "ws"
+    root.mkdir()
+    return root
+
+
+def _loop(monkeypatch, calls, run_tool, **params):
+    monkeypatch.setattr(aa, "_build_plan", lambda *a, **k: _plan("programar"))
+    turn = {"content": "", "tool_calls": [{"id": f"c{i}", "name": name, "arguments": args}
+                                          for i, (name, args) in enumerate(calls)]}
+    _script_chat(monkeypatch, [turn, _done()])
+    monkeypatch.setattr(aa, "_run_tool", run_tool)
+    monkeypatch.setattr(aa, "_verify", lambda goal, log: (True, "SI"))
+    return aa.agent_loop({"action": "run", "goal": "objetivo", **params})
+
+
+def _recorder(results=None):
+    ran = []
+
+    def run_tool(name, args, player=None):
+        ran.append((name, dict(args)))
+        return (results or {}).get(name, "Archivo escrito.")
+    return ran, run_tool
+
+
+@pytest.mark.parametrize("target", ["outside", "escape"])
+def test_write_outside_the_workspace_is_denied_before_running(loop_env, monkeypatch, ws, tmp_path, target):
+    path = str(tmp_path / "otro.py") if target == "outside" else "..\\escape.py"
+    ran, run_tool = _recorder()
+    out = _loop(monkeypatch, [("file_api", {"action": "write", "path": path})], run_tool,
+                workspace=str(ws))
+    rec = _only_record(loop_env)
+    assert ran == []
+    assert rec["tools_called"][0]["outcome"] == "denied"
+    assert rec["permission_decisions"][0]["tool"] == "file_api"
+    assert "fuera del workspace" in out
+
+
+def test_write_inside_the_workspace_runs(loop_env, monkeypatch, ws):
+    (ws / "mod.md").write_text("x", "utf-8")
+    ran, run_tool = _recorder()
+    _loop(monkeypatch, [("file_api", {"action": "write", "path": "mod.md"}),
+                        ("file_api", {"action": "write", "path": str(ws / "sub" / "a.md")})],
+          run_tool, workspace=str(ws))
+    assert [n for n, _ in ran] == ["file_api", "file_api"]
+    assert _only_record(loop_env)["permission_decisions"] == []
+
+
+def test_without_workspace_writes_are_not_restricted(loop_env, monkeypatch, tmp_path):
+    ran, run_tool = _recorder()
+    _loop(monkeypatch, [("file_api", {"action": "write", "path": str(tmp_path / "x.md")})], run_tool)
+    assert len(ran) == 1
+    assert _only_record(loop_env)["workspace"] is None
+
+
+def test_eris_workspace_is_the_default(loop_env, monkeypatch, ws, tmp_path):
+    monkeypatch.setenv("ERIS_WORKSPACE", str(ws))
+    ran, run_tool = _recorder()
+    _loop(monkeypatch, [("file_api", {"action": "write", "path": str(tmp_path / "x.md")})], run_tool)
+    assert ran == []
+    assert _only_record(loop_env)["workspace"] == str(ws.resolve())
+
+
+def test_missing_workspace_is_refused(loop_env, tmp_path):
+    out = aa.agent_loop({"action": "run", "goal": "g", "workspace": str(tmp_path / "nope")})
+    assert out.startswith("Error") and "workspace" in out
+    assert not loop_env.exists()
+
+
+def test_run_checks_defaults_to_the_loop_workspace(loop_env, monkeypatch, ws):
+    ran, run_tool = _recorder({"run_checks": _check(True)})
+    _loop(monkeypatch, [("run_checks", {"kind": "test"})], run_tool, workspace=str(ws))
+    assert ran[0][1]["workspace"] == str(ws.resolve())
+
+
+def _git(cwd, *args):
+    import subprocess
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+
+def test_final_diff_is_recorded_and_shown(loop_env, monkeypatch, ws):
+    _git(ws, "init", "-q")
+    _git(ws, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base")
+    (ws / "mod.md").write_text("old\n", "utf-8")
+    _git(ws, "add", "mod.md")
+    _git(ws, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "add mod")
+
+    def run_tool(name, args, player=None):
+        (ws / "mod.md").write_text("new\n", "utf-8")
+        (ws / "nuevo.md").write_text("n\n", "utf-8")
+        return "Archivo escrito."
+
+    out = _loop(monkeypatch, [("file_api", {"action": "write", "path": "mod.md"})], run_tool,
+                workspace=str(ws))
+    diff = _only_record(loop_env)["diff"]
+    assert diff["head_before"] == diff["head_after"] and len(diff["head_before"]) == 40
+    assert "mod.md" in diff["status"] and "nuevo.md" in diff["status"]
+    assert "mod.md" in diff["stat"]
+    assert "diff del workspace" in out and "nuevo.md" in out
+
+
+def test_workspace_without_git_has_no_diff(loop_env, monkeypatch, ws):
+    ran, run_tool = _recorder()
+    out = _loop(monkeypatch, [("file_api", {"action": "write", "path": "a.md"})], run_tool,
+                workspace=str(ws))
+    assert _only_record(loop_env)["diff"] is None
+    assert "diff del workspace" not in out

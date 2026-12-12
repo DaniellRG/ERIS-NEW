@@ -26,6 +26,7 @@ import logging
 import math
 import os
 import re
+import subprocess
 import tempfile
 import threading
 import time
@@ -527,6 +528,54 @@ def _changed_paths(name: str, args) -> list[str]:
     return [str(args[k]) for k in _PATH_KEYS if isinstance(args.get(k), str) and args[k].strip()]
 
 
+def _outside_workspace(name: str, args, workspace: str) -> list[str]:
+    """Paths a write-like call names that resolve outside `workspace`.
+
+    Relative paths are read against the workspace. Only calls that
+    `_changed_paths` sees as writes are checked: a shell command that writes
+    a file is not covered here (the permission gate still judges it).
+    """
+    if not workspace:
+        return []
+    root = Path(workspace)
+    outside = []
+    for raw in _changed_paths(name, args):
+        target = Path(raw).expanduser()
+        if not target.is_absolute():
+            target = root / target
+        try:
+            target.resolve().relative_to(root)
+        except (OSError, ValueError):
+            outside.append(raw)
+    return outside
+
+
+def _git_out(workspace: str, *args) -> str | None:
+    """stdout of a read-only git command in `workspace`, or None."""
+    try:
+        proc = subprocess.run(["git", *args], cwd=workspace, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return proc.stdout.rstrip() if proc.returncode == 0 else None
+
+
+def _workspace_head(workspace: str) -> str | None:
+    return _git_out(workspace, "rev-parse", "HEAD") if workspace else None
+
+
+def _workspace_diff(workspace: str, head_before: str | None) -> dict | None:
+    """Final state of a git workspace: HEAD before/after, status and diff stat
+    against the HEAD the run started from."""
+    if not workspace or _git_out(workspace, "rev-parse", "--is-inside-work-tree") != "true":
+        return None
+    stat = _git_out(workspace, "diff", "--stat", head_before) if head_before \
+        else _git_out(workspace, "diff", "--stat")
+    return {"head_before": head_before, "head_after": _workspace_head(workspace),
+            "status": (_git_out(workspace, "status", "--short") or "")[:4000],
+            "stat": (stat or "")[:4000]}
+
+
 _CHECK_ACTIONS = {"verify", "test", "check", "validate", "read", "exists", "stat", "lint"}
 _REMOVE_ACTIONS = {"delete", "remove"}
 
@@ -672,6 +721,19 @@ def _evidence_summary(record: dict, state: str, unverified: list[str]) -> str:
                      f"en {d['elapsed']} s — resultado no verificado por ERIS: {d['result'][:160]}")
     for d in record["permission_decisions"]:
         lines.append(f"  permiso denegado (paso {d['step']}): {d['reason']}")
+    diff = record.get("diff")
+    if diff:
+        before = (diff["head_before"] or "-")[:8]
+        after = (diff["head_after"] or "-")[:8]
+        status = diff["status"].splitlines()
+        lines.append(f"  diff del workspace ({record['workspace']}): HEAD {before} -> {after}, "
+                     f"{len(status)} entradas en git status")
+        lines.extend(f"    {line}" for line in status[:20])
+        if len(status) > 20:
+            lines.append(f"    ... y {len(status) - 20} más")
+        stat = diff["stat"].splitlines()
+        if stat:
+            lines.append(f"    {stat[-1].strip()}")
     lines.append("Sin verificar: " + ("; ".join(unverified) if unverified else "nada"))
     return "\n".join(lines)
 
@@ -992,7 +1054,8 @@ _EXEC_SYS = (
 
 def _execute_step(goal: str, step: dict, plan_summary: str, messages: list,
                   player=None, max_attempts: int = DEFAULT_MAX_ATTEMPTS,
-                  step_history: str = "", on_tool_call=None, skill_guidance: str = "") -> dict:
+                  step_history: str = "", on_tool_call=None, skill_guidance: str = "",
+                  workspace: str = "") -> dict:
     """Ejecuta un paso con tool-calling hasta que el LLM lo da por terminado.
     Devuelve {"status": "completed"|"failed", "result": str, "log": [..],
     "calls": [{tool, args, outcome, result}, ..]}; `on_tool_call(call)` se
@@ -1040,7 +1103,15 @@ def _execute_step(goal: str, step: dict, plan_summary: str, messages: list,
         })
         for tc in tcs:
             tool_start = time.time()
-            result = _run_tool(tc["name"], tc["arguments"], player)
+            if workspace and tc["name"] == "run_checks" and isinstance(tc["arguments"], dict) \
+                    and not tc["arguments"].get("workspace"):
+                tc["arguments"]["workspace"] = workspace
+            outside = _outside_workspace(tc["name"], tc["arguments"], workspace)
+            if outside:
+                result = (f"[PERMISO DENEGADO] {tc['name']}: escritura fuera del workspace "
+                          f"autorizado ({workspace}): {', '.join(outside)}")
+            else:
+                result = _run_tool(tc["name"], tc["arguments"], player)
             tool_duration = time.time() - tool_start
             success = _tool_outcome(result) != "error"
             if not success and attempts < max_attempts - 1:
@@ -1164,6 +1235,14 @@ def agent_loop(parameters: dict = None, player=None) -> str:
         return "\n".join(lines)
 
     # ── run ──
+    raw_workspace = str(params.get("workspace") or os.environ.get("ERIS_WORKSPACE") or "").strip()
+    workspace = ""
+    if raw_workspace:
+        resolved = Path(raw_workspace).expanduser().resolve()
+        if not resolved.is_dir():
+            return f"Error: el workspace no existe: {raw_workspace}"
+        workspace = str(resolved)
+    head_before = _workspace_head(workspace)
     steps = _build_plan(goal, plan_context, player)
     loop_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     record = {
@@ -1174,6 +1253,7 @@ def agent_loop(parameters: dict = None, player=None) -> str:
         "tools_called": [], "permission_decisions": [],
         "artifacts_changed": [], "checks": [],
         "delegations": [],
+        "workspace": workspace or None, "diff": None,
         "skills_used": [{"name": s["name"], "source": s["source"], "score": s["score"]}
                         for s in skills],
         "completed_steps": 0, "total_steps": len(steps), "log": [], "result": "",
@@ -1265,7 +1345,8 @@ def agent_loop(parameters: dict = None, player=None) -> str:
         else:
             result = _execute_step(goal, step, plan_summary, [], player, DEFAULT_MAX_ATTEMPTS,
                                    step_history="\n".join(step_history_parts),
-                                   on_tool_call=on_tool_call, skill_guidance=skill_guidance)
+                                   on_tool_call=on_tool_call, skill_guidance=skill_guidance,
+                                   workspace=workspace)
         step["status"] = result["status"]
         step["result"] = result["result"]
         record["log"].extend(result["log"])
@@ -1302,6 +1383,7 @@ def agent_loop(parameters: dict = None, player=None) -> str:
     verified, verdict = _verify(goal, execution_log)
     record["checks"].append({"check": "llm_verdict", "passed": bool(verified),
                              "detail": verdict[:300]})
+    record["diff"] = _workspace_diff(workspace, head_before)
     final_state, unverified = _final_state(record, steps, removed, bool(verified), checked,
                                            code_write["last"])
     record["result"] = verdict
