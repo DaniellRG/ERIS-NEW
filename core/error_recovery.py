@@ -213,6 +213,15 @@ class ErrorRecovery:
 
         return None
 
+    @staticmethod
+    def _gated_tool(name: str, args: dict):
+        """Resolve a tool only if the permission gate allows this exact call
+        (fail-closed). A retry or an alternative is a new tool execution."""
+        from core.agent_architecture import _permission_denied
+        if _permission_denied(name, args if isinstance(args, dict) else {}):
+            return None
+        return get_tool(name) if get_tool else None
+
     def try_recovery(
         self,
         error: str,
@@ -232,7 +241,7 @@ class ErrorRecovery:
         # 0. Apply auto-fix if available
         fix_applied = self._apply_fix(diagnosis, args)
         if fix_applied and get_tool:
-            func = get_tool(tool_name)
+            func = self._gated_tool(tool_name, args)
             if func:
                 try:
                     import inspect
@@ -259,7 +268,7 @@ class ErrorRecovery:
             for alt_name in diagnosis["alternatives"][:2]:
                 if get_tool is None:
                     continue
-                func = get_tool(alt_name)
+                func = self._gated_tool(alt_name, args)
                 if func is None:
                     continue
                 try:
@@ -291,7 +300,7 @@ class ErrorRecovery:
                 backoff = (2 ** attempt) * 0.5
                 time.sleep(backoff)
                 if get_tool:
-                    func = get_tool(tool_name)
+                    func = self._gated_tool(tool_name, args)
                     if func:
                         try:
                             import inspect

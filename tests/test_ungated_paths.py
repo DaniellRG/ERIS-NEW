@@ -118,3 +118,53 @@ def test_batch_runs_allowed_tasks(batch, gate, ran):
     out = batch.execute_batch([{"name": "calculator", "arguments": {"e": "1"}}])
     assert ran == [{"e": "1"}]
     assert out["results"][0]["status"] != "denied"
+
+
+# ── P7: error_recovery retries and alternatives ──────────────────────────────
+
+@pytest.fixture
+def recovery(monkeypatch, ran):
+    import core.error_recovery as er
+    import core.tool_registry as tr
+    monkeypatch.setattr(er, "get_tool", tr.get_tool)
+    monkeypatch.setattr(er.time, "sleep", lambda s: None)
+    rec = er.ErrorRecovery()
+    return rec
+
+
+def _diag(monkeypatch, rec, action, alternatives=(), fix=None):
+    monkeypatch.setattr(rec, "diagnose", lambda e, t, a: {
+        "suggested_action": action, "alternatives": list(alternatives)})
+    monkeypatch.setattr(rec, "_apply_fix", lambda d, a: fix)
+
+
+def test_recovery_alternative_asks_the_gate(monkeypatch, recovery, gate, ran):
+    _diag(monkeypatch, recovery, "try_alternative", ["exec_python"])
+    out = recovery.try_recovery("boom", "shell", {"command": "rm -rf /"})
+    assert ran == [] and out is None
+    assert ("exec_python", {"command": "rm -rf /"}) in gate.calls
+
+
+def test_recovery_retry_asks_the_gate(monkeypatch, recovery, gate, ran):
+    _diag(monkeypatch, recovery, "retry")
+    recovery.try_recovery("timeout", "shell", {"command": "x"})
+    assert ran == []
+    assert gate.calls and all(c[0] == "shell" for c in gate.calls)
+
+
+def test_recovery_auto_fix_rerun_asks_the_gate(monkeypatch, recovery, gate, ran):
+    _diag(monkeypatch, recovery, "none", fix="path fixed")
+    recovery.try_recovery("not found", "write", {"path": "x"})
+    assert ran == [] and gate.calls == [("write", {"path": "x"})]
+
+
+def test_recovery_still_works_when_allowed(monkeypatch, recovery, gate, ran):
+    gate.allowed = True
+    _diag(monkeypatch, recovery, "try_alternative", ["web_search"])
+    monkeypatch.setattr("core.tool_registry.get_tool",
+                        lambda n: (lambda parameters=None: ran.append(n) or "a long enough result"))
+    import core.error_recovery as er
+    import core.tool_registry as tr
+    monkeypatch.setattr(er, "get_tool", tr.get_tool)
+    out = recovery.try_recovery("boom", "webfetch", {"q": "x"})
+    assert out and out["recovered"] and out["tool_used"] == "web_search"
