@@ -121,6 +121,7 @@ body{font-family:'Segoe UI',sans-serif;background:var(--bg);color:var(--text);mi
 </div>
 <div class="footer">ERIS v2.0 — Powered by big-pickle | Dashboard v1.0</div>
 <script>
+const ERIS_TOKEN='__ERIS_TOKEN__';
 function updateTime(){document.getElementById('time').textContent=new Date().toLocaleString('es-CO')}
 setInterval(updateTime,1000);updateTime();
 
@@ -138,7 +139,7 @@ function sendChat(){
   const text=input.value.trim();if(!text)return;
   addMsg(text,true);input.value='';
   addMsg('⏳ Pensando...',false);
-  fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text})})
+  fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json','X-ERIS-Token':ERIS_TOKEN},body:JSON.stringify({message:text})})
     .then(r=>r.json())
     .then(d=>{
       const box=document.getElementById('chatBox');
@@ -150,7 +151,7 @@ function sendChat(){
 function quickAction(tool,action){
   addMsg('▶ '+tool+' ('+action+')',true);
   addMsg('⏳ Ejecutando...',false);
-  fetch('/api/tool',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tool,action})})
+  fetch('/api/tool',{method:'POST',headers:{'Content-Type':'application/json','X-ERIS-Token':ERIS_TOKEN},body:JSON.stringify({tool,action})})
     .then(r=>r.json())
     .then(d=>{
       const box=document.getElementById('chatBox');
@@ -241,122 +242,208 @@ def dashboard_web(parameters: dict = None, player=None) -> str:
     return "Actions: status, start, stop, get_html, save_html, chat, config"
 
 
-def _start_dashboard(port):
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+_TOKEN: str | None = None
+_SERVER = None
+
+
+def get_dashboard_token() -> str:
+    """Per-process secret required by every POST endpoint."""
+    global _TOKEN
+    if _TOKEN is None:
+        import secrets
+        _TOKEN = secrets.token_urlsafe(32)
+    return _TOKEN
+
+
+def _load_config() -> dict:
     try:
-        from http.server import BaseHTTPRequestHandler
-        from urllib.parse import urlparse
-        import functools
+        from memory.config_manager import load_api_keys
+        return load_api_keys() or {}
+    except Exception:
+        return {}
+
+
+def _bind_host(cfg: dict) -> str:
+    """Loopback unless the owner explicitly opens the dashboard (dashboard_host)."""
+    return str(cfg.get("dashboard_host") or "127.0.0.1")
+
+
+def _allowed_hosts(cfg: dict) -> set:
+    extra = cfg.get("dashboard_allowed_hosts") or []
+    if isinstance(extra, str):
+        extra = [h.strip() for h in extra.split(",")]
+    return _LOOPBACK_HOSTS | {str(h).lower() for h in extra if h}
+
+
+def _host_name(host_header: str) -> str:
+    host = (host_header or "").strip().lower()
+    if host.startswith("["):
+        return host[1:].split("]", 1)[0]
+    return host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+
+
+def _call_agent(message: str) -> str:
+    """Send the message to ERIS's real agent engine."""
+    try:
+        from core.agent_architecture import agent_loop
+        result = agent_loop({"action": "run", "goal": message, "max_steps": 4})
+        return str(result)[:3000]
+    except Exception as e:
+        return f"[Dashboard] Error del agente: {e}"
+
+
+def _call_tool(name: str, action: str) -> str:
+    """Run a tool only if the permission gate allows it (fail-closed)."""
+    params = {"action": action}
+    try:
+        from core.permission_gate import get_permission_gate
+        perm = get_permission_gate().check(name, params)
+    except Exception as e:
+        return f"[Dashboard] Permiso denegado para '{name}': gate no disponible ({e})"
+    if not perm.allowed:
+        return f"[Dashboard] Permiso denegado para '{name}': {perm.reason}"
+    try:
+        from core.agent_architecture import _run_tool
+        return str(_run_tool(name, params))[:1500]
+    except Exception as e:
+        return f"[Dashboard] Error tool {name}: {e}"
+
+
+def _build_server(port: int, host: str, dashboard_dir: Path, cfg: dict | None = None):
+    """Create (bind) the dashboard HTTP server without starting it."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import urlparse
+    import secrets
+
+    cfg = cfg if cfg is not None else {}
+    allowed_hosts = _allowed_hosts(cfg)
+    token = get_dashboard_token()
+
+    class DashboardHandler(BaseHTTPRequestHandler):
+        def _json(self, data: dict, code: int = 200):
+            body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _host_ok(self) -> bool:
+            return _host_name(self.headers.get("Host", "")) in allowed_hosts
+
+        def _reject_post(self) -> tuple[int, str] | None:
+            """Return (status, error) when the POST must be refused."""
+            if not self._host_ok():
+                return 403, "forbidden host"
+            origin = self.headers.get("Origin")
+            if origin and origin.rstrip("/").lower() != f"http://{self.headers.get('Host', '')}".lower():
+                return 403, "forbidden origin"
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if ctype != "application/json":
+                return 415, "application/json required"
+            supplied = self.headers.get("X-ERIS-Token") or ""
+            auth = self.headers.get("Authorization") or ""
+            if not supplied and auth.lower().startswith("bearer "):
+                supplied = auth[7:].strip()
+            if not secrets.compare_digest(supplied.encode(), token.encode()):
+                return 401, "unauthorized"
+            return None
+
+        def do_GET(self):
+            parsed = urlparse(self.path)
+            if parsed.path in ("/api/health", "/health"):
+                self._json({"status": "ok"})
+                return
+            if not self._host_ok():
+                self._json({"error": "forbidden host"}, 403)
+                return
+            if parsed.path in ("/api/status", "/status"):
+                self._json({"status": "ok", "time": datetime.now().isoformat()})
+                return
+            page = dashboard_dir / "index.html"
+            html = page.read_text(encoding="utf-8") if page.exists() else DASHBOARD_HTML
+            body = html.replace("__ERIS_TOKEN__", token).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            parsed = urlparse(self.path)
+            rejected = self._reject_post()
+            if rejected:
+                self._json({"error": rejected[1]}, rejected[0])
+                return
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                raw = self.rfile.read(min(length, 1_000_000)).decode("utf-8", errors="replace")
+                data = json.loads(raw) if raw.strip() else {}
+                if not isinstance(data, dict):
+                    raise ValueError("object expected")
+            except Exception:
+                self._json({"error": "invalid json"}, 400)
+                return
+
+            if parsed.path == "/api/chat":
+                message = str(data.get("message", ""))
+                if not message:
+                    self._json({"error": "message required"}, 400)
+                    return
+                state = _load_state()
+                state.setdefault("chat_history", []).append({
+                    "user": message, "timestamp": datetime.now().isoformat(),
+                })
+                state["chat_history"] = state["chat_history"][-50:]
+                _save_state(state)
+                response = _call_agent(message)
+                self._json({"response": response, "timestamp": datetime.now().isoformat()})
+                return
+
+            if parsed.path == "/api/tool":
+                name = str(data.get("tool", ""))
+                action = str(data.get("action", "status"))
+                if not name:
+                    self._json({"error": "tool required"}, 400)
+                    return
+                self._json({"response": _call_tool(name, action)})
+                return
+
+            self._json({"error": "not found"}, 404)
+
+        def log_message(self, format, *args):
+            pass
+
+    return ThreadingHTTPServer((host, port), DashboardHandler)
+
+
+def _start_dashboard(port):
+    global _SERVER
+    try:
+        if _SERVER is not None:
+            return f"Dashboard already running at http://127.0.0.1:{_SERVER.server_address[1]}"
+        cfg = _load_config()
+        host = _bind_host(cfg)
+
+        dashboard_dir = Path(_BASE) / "data" / "dashboard"
+        dashboard_dir.mkdir(parents=True, exist_ok=True)
+        (dashboard_dir / "index.html").write_text(DASHBOARD_HTML, encoding="utf-8")
+
+        server = _build_server(port, host, dashboard_dir, cfg)
+        _SERVER = server
+        threading.Thread(target=server.serve_forever, daemon=True).start()
 
         state = _load_state()
         state["server_running"] = True
         state["port"] = port
         _save_state(state)
 
-        dashboard_dir = Path(_BASE) / "data" / "dashboard"
-        dashboard_dir.mkdir(parents=True, exist_ok=True)
-        (dashboard_dir / "index.html").write_text(DASHBOARD_HTML, encoding="utf-8")
-
-        def _call_agent(message: str) -> str:
-            """Envia el mensaje al motor de agente real de ERIS."""
-            try:
-                from core.agent_architecture import agent_loop
-                result = agent_loop({
-                    "action": "run",
-                    "goal": message,
-                    "max_steps": 4,
-                })
-                return str(result)[:3000]
-            except Exception as e:
-                return f"[Dashboard] Error del agente: {e}"
-
-        def _call_tool(name: str, action: str) -> str:
-            try:
-                from core.agent_architecture import _run_tool
-                return str(_run_tool(name, {"action": action}))[:1500]
-            except Exception as e:
-                return f"[Dashboard] Error tool {name}: {e}"
-
-        class DashboardHandler(BaseHTTPRequestHandler):
-            def _json(self, data: dict, code: int = 200):
-                body = json.dumps(data, ensure_ascii=False).encode("utf-8")
-                self.send_response(code)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-
-            def do_GET(self):
-                parsed = urlparse(self.path)
-                if parsed.path in ("/api/status", "/status"):
-                    self._json({"status": "ok", "time": datetime.now().isoformat()})
-                    return
-                if parsed.path in ("/api/health", "/health"):
-                    self._json({"status": "ok"})
-                    return
-                # Servir el dashboard HTML
-                html = (dashboard_dir / "index.html").read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(html)))
-                self.end_headers()
-                self.wfile.write(html)
-
-            def do_POST(self):
-                parsed = urlparse(self.path)
-                try:
-                    length = int(self.headers.get("Content-Length", 0))
-                    raw = self.rfile.read(length).decode("utf-8", errors="replace")
-                    data = json.loads(raw) if raw.strip() else {}
-                except Exception:
-                    data = {}
-
-                if parsed.path == "/api/chat":
-                    message = data.get("message", "")
-                    if not message:
-                        self._json({"error": "message required"}, 400)
-                        return
-                    state = _load_state()
-                    state.setdefault("chat_history", []).append({
-                        "user": message, "timestamp": datetime.now().isoformat(),
-                    })
-                    state["chat_history"] = state["chat_history"][-50:]
-                    _save_state(state)
-                    response = _call_agent(message)
-                    self._json({"response": response, "timestamp": datetime.now().isoformat()})
-                    return
-
-                if parsed.path == "/api/tool":
-                    name = data.get("tool", "")
-                    action = data.get("action", "status")
-                    if not name:
-                        self._json({"error": "tool required"}, 400)
-                        return
-                    response = _call_tool(name, action)
-                    self._json({"response": response})
-                    return
-
-                if parsed.path == "/api/health":
-                    self._json({"status": "ok"})
-                    return
-
-                self._json({"error": "not found"}, 404)
-
-            def log_message(self, format, *args):
-                pass
-
-        def _run():
-            try:
-                from http.server import HTTPServer
-                server = HTTPServer(("0.0.0.0", port), DashboardHandler)
-                server.serve_forever()
-            except Exception:
-                pass
-
-        thread = threading.Thread(target=_run, daemon=True)
-        thread.start()
-
+        exposure = "local only" if host in _LOOPBACK_HOSTS else f"bound to {host} (token required)"
         return (
-            f"Dashboard started at http://localhost:{port}\n"
+            f"Dashboard started at http://127.0.0.1:{port} ({exposure})\n"
             f"Chat y quick actions conectados al agente real de ERIS."
         )
     except Exception as e:

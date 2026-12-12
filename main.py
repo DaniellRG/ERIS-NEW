@@ -1104,8 +1104,8 @@ class ErisLive:
         # Web dashboard (puerto 8888) — frontend con chat y quick actions
         if _dashboard_web:
             try:
-                _dashboard_web({"action": "start", "port": 8888})
-                print("[MAIN] Web dashboard iniciado en http://0.0.0.0:8888")
+                _dash_msg = _dashboard_web({"action": "start", "port": 8888})
+                print(f"[MAIN] {str(_dash_msg).splitlines()[0]}")
             except Exception as _de:
                 print(f"[MAIN] Error iniciando web dashboard: {_de}")
 
