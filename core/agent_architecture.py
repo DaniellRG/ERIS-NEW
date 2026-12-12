@@ -554,8 +554,30 @@ def _arg_strings(value) -> list[str]:
     return []
 
 
+CHECK_KINDS = ("test", "lint", "compile")
+_CODE_SUFFIXES = {".py", ".pyw", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".java",
+                  ".go", ".rs", ".c", ".h", ".cpp", ".hpp", ".cs", ".rb", ".php", ".sh",
+                  ".ps1", ".kt", ".swift"}
+
+
+def _is_code_path(path: str) -> bool:
+    return Path(str(path)).suffix.lower() in _CODE_SUFFIXES
+
+
+def _check_runs(record: dict) -> list[dict]:
+    return [c for c in record["checks"] if c.get("check") == "run_checks"]
+
+
+def _last_runs(record: dict) -> dict:
+    """Last `run_checks` result per kind."""
+    last = {}
+    for run in _check_runs(record):
+        last[run["kind"]] = run
+    return last
+
+
 def _final_state(record: dict, steps: list, removed: set, verified: bool,
-                 checked: set = frozenset()) -> tuple[str, list[str]]:
+                 checked: set = frozenset(), last_code_write: int = -1) -> tuple[str, list[str]]:
     """Evidence-based final state (S2) and the list of what was not verified.
 
     The model's verdict can only downgrade: `completed` needs every step
@@ -589,15 +611,27 @@ def _final_state(record: dict, steps: list, removed: set, verified: bool,
         artifacts_ok = not missing
         if missing:
             unverified.append("archivos no encontrados tras la ejecución: " + ", ".join(missing))
+    failed_checks = [r for r in _last_runs(record).values() if not r["passed"]]
+    for run in failed_checks:
+        why = "timeout" if run["timed_out"] else f"returncode {run['returncode']}"
+        unverified.append(f"verificación {run['kind']} falló ({why})")
+    checks_ok = not failed_checks
+    if last_code_write >= 0 and not any(r.get("call", -1) > last_code_write
+                                        for r in _check_runs(record)):
+        checks_ok = False
+        unverified.append("código cambiado sin pruebas posteriores: verificaciones no ejecutadas")
     if not verified:
         unverified.append("el verificador del modelo no confirmó el objetivo")
     record["checks"].extend([
         {"check": "steps_finished", "passed": steps_ok},
         {"check": "tool_succeeded", "passed": tool_ok},
         {"check": "artifacts_verified", "passed": artifacts_ok},
+        {"check": "checks_passed", "passed": checks_ok},
     ])
-    if steps_ok and tool_ok and artifacts_ok and verified:
+    if steps_ok and tool_ok and artifacts_ok and checks_ok and verified:
         return "completed", unverified
+    if failed_checks:
+        return "failed", unverified
     failed_steps = {s["step"] for s in steps if s.get("status") == "failed"}
     if any(d["step"] in failed_steps for d in record["permission_decisions"]):
         return "blocked", unverified
@@ -615,6 +649,21 @@ def _evidence_summary(record: dict, state: str, unverified: list[str]) -> str:
     lines.append("  herramientas con éxito: " + (", ".join(ok_tools) or "ninguna"))
     if record["artifacts_changed"]:
         lines.append("  archivos cambiados: " + ", ".join(record["artifacts_changed"]))
+    last = _last_runs(record)
+    code_changed = any(_is_code_path(a) for a in record["artifacts_changed"])
+    if last or code_changed:
+        parts = []
+        for kind in CHECK_KINDS:
+            run = last.get(kind)
+            if run is None:
+                parts.append(f"{kind}: no ejecutado")
+            elif run["passed"]:
+                parts.append(f"{kind}: pasó")
+            elif run["timed_out"]:
+                parts.append(f"{kind}: falló (timeout)")
+            else:
+                parts.append(f"{kind}: falló (returncode {run['returncode']})")
+        lines.append("  verificaciones: " + "; ".join(parts))
     checks = [c for c in record["tools_called"] if c.get("check")]
     if checks:
         lines.append("  comprobaciones: " + ", ".join(f"{c['tool']}={c['outcome']}" for c in checks))
@@ -1138,6 +1187,7 @@ def agent_loop(parameters: dict = None, player=None) -> str:
 
     removed: set = set()
     checked: set = set()
+    code_write = {"last": -1}  # index in tools_called of the last code write
 
     def on_tool_call(call: dict):
         step_no = record["current_step"]
@@ -1151,7 +1201,8 @@ def agent_loop(parameters: dict = None, player=None) -> str:
         if call["tool"] == "run_checks" and not call.get("delegated"):
             parsed = _parse_check_result(call["result"])
             if parsed:
-                record["checks"].append({"check": "run_checks", "step": step_no, **parsed})
+                record["checks"].append({"check": "run_checks", "step": step_no,
+                                         "call": len(record["tools_called"]) - 1, **parsed})
         if call["outcome"] == "denied":
             record["permission_decisions"].append({
                 "step": step_no, "tool": call["tool"], "decision": "denied",
@@ -1170,6 +1221,8 @@ def agent_loop(parameters: dict = None, player=None) -> str:
                 if path not in record["artifacts_changed"]:
                     record["artifacts_changed"].append(path)
                 checked.discard(path)  # a new write needs a new check
+                if _is_code_path(path):
+                    code_write["last"] = len(record["tools_called"]) - 1
                 if action in _REMOVE_ACTIONS:
                     removed.add(path)
         save()
@@ -1249,7 +1302,8 @@ def agent_loop(parameters: dict = None, player=None) -> str:
     verified, verdict = _verify(goal, execution_log)
     record["checks"].append({"check": "llm_verdict", "passed": bool(verified),
                              "detail": verdict[:300]})
-    final_state, unverified = _final_state(record, steps, removed, bool(verified), checked)
+    final_state, unverified = _final_state(record, steps, removed, bool(verified), checked,
+                                           code_write["last"])
     record["result"] = verdict
 
     summary = "\n".join(log_lines)

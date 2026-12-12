@@ -195,6 +195,91 @@ def test_agent_loop_records_each_check(loop_env, monkeypatch):
          {"run_checks": failed})
     rec = _only_record(loop_env)
     runs = [c for c in rec["checks"] if c.get("kind")]
-    assert runs == [{"check": "run_checks", "kind": "test", "step": 1,
+    assert runs == [{"check": "run_checks", "kind": "test", "step": 1, "call": 0,
                      "command": "python -m pytest", "returncode": 1,
                      "passed": False, "timed_out": False}]
+
+
+# ── S3: completion follows the checks ──────────────────────────────────────────
+
+def _check(passed, kind="test"):
+    from actions.run_checks import format_check_result
+    return format_check_result(kind, ["python", "-m", "pytest"], 0 if passed else 1, False,
+                               "1 passed" if passed else "1 failed")
+
+
+def _run_calls(monkeypatch, calls, verdict=True):
+    """One step that makes `calls` [(tool, args, result), ...] in order, then finishes."""
+    monkeypatch.setattr(aa, "_build_plan", lambda *a, **k: _plan("programar"))
+    turn = {"content": "", "tool_calls": [{"id": f"c{i}", "name": name, "arguments": args}
+                                          for i, (name, args, _) in enumerate(calls)]}
+    _script_chat(monkeypatch, [turn, _done()])
+    results = iter([r for _, _, r in calls])
+    monkeypatch.setattr(aa, "_run_tool", lambda name, args, player=None: next(results))
+    monkeypatch.setattr(aa, "_verify", lambda goal, log: (verdict, "SI" if verdict else "NO"))
+    return aa.agent_loop({"action": "run", "goal": "objetivo"})
+
+
+@pytest.fixture
+def code_file(tmp_path):
+    path = tmp_path / "mod.py"
+    path.write_text("x = 1\n", "utf-8")
+    return path
+
+
+def _write(path):
+    return ("file_api", {"action": "write", "path": str(path)}, "Archivo escrito.")
+
+
+def _test(passed, kind="test"):
+    return ("run_checks", {"kind": kind}, _check(passed, kind))
+
+
+def test_code_change_with_passing_check_completes(loop_env, monkeypatch, code_file):
+    out = _run_calls(monkeypatch, [_write(code_file), _test(True)])
+    assert _only_record(loop_env)["state"] == "completed"
+    assert "test: pasó" in out
+
+
+def test_code_change_without_checks_is_not_completed(loop_env, monkeypatch, code_file):
+    out = _run_calls(monkeypatch, [_write(code_file)])
+    assert _only_record(loop_env)["state"] == "failed"
+    assert "verificaciones no ejecutadas" in out.split("Sin verificar", 1)[1]
+    assert "test: no ejecutado" in out
+
+
+def test_failed_check_fails_the_run(loop_env, monkeypatch, code_file):
+    out = _run_calls(monkeypatch, [_write(code_file), _test(False)])
+    assert _only_record(loop_env)["state"] == "failed"
+    assert "test: falló (returncode 1)" in out
+
+
+def test_fixed_after_a_failure_completes(loop_env, monkeypatch, code_file):
+    out = _run_calls(monkeypatch, [_write(code_file), _test(False), _write(code_file), _test(True)])
+    assert _only_record(loop_env)["state"] == "completed"
+    assert "test: pasó" in out
+
+
+def test_check_before_the_last_code_write_does_not_count(loop_env, monkeypatch, code_file):
+    out = _run_calls(monkeypatch, [_write(code_file), _test(True), _write(code_file)])
+    assert _only_record(loop_env)["state"] == "failed"
+    assert "verificaciones no ejecutadas" in out
+
+
+def test_each_kind_is_judged_by_its_last_run(loop_env, monkeypatch, code_file):
+    out = _run_calls(monkeypatch, [_write(code_file), _test(True), _test(False, "lint")])
+    assert _only_record(loop_env)["state"] == "failed"
+    assert "test: pasó" in out and "lint: falló" in out and "compile: no ejecutado" in out
+
+
+def test_failed_check_without_code_change_still_fails(loop_env, monkeypatch):
+    _run_calls(monkeypatch, [("system_reader", {}, "CPU 10%"), _test(False)])
+    assert _only_record(loop_env)["state"] == "failed"
+
+
+def test_non_code_change_needs_no_check(loop_env, monkeypatch, tmp_path):
+    note = tmp_path / "nota.md"
+    note.write_text("x", "utf-8")
+    out = _run_calls(monkeypatch, [_write(note)])
+    assert _only_record(loop_env)["state"] == "completed"
+    assert "verificaciones:" not in out
