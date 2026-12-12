@@ -575,7 +575,11 @@ def _final_state(record: dict, steps: list, removed: set, verified: bool,
 
 def _evidence_summary(record: dict, state: str, unverified: list[str]) -> str:
     ok_tools = sorted({c["tool"] for c in record["tools_called"] if c["outcome"] == "ok"})
-    lines = [f"Estado final: {state.upper()}", "Evidencia:"]
+    skills = [s["name"] for s in record.get("skills_used", [])]
+    lines = [f"Estado final: {state.upper()}",
+             "Skills aplicadas: " + ", ".join(skills) if skills
+             else "Skills: ninguna (flujo genérico)",
+             "Evidencia:"]
     lines.append("  herramientas con éxito: " + (", ".join(ok_tools) or "ninguna"))
     if record["artifacts_changed"]:
         lines.append("  archivos cambiados: " + ", ".join(record["artifacts_changed"]))
@@ -631,6 +635,62 @@ def _get_evolved_rules() -> str:
         return "\n\nREGLAS APRENDIDAS (auto-generadas):\n" + suffix if suffix else ""
     except Exception:
         return ""
+
+
+# ── Skills: selección por objetivo e inyección orientativa ───────────────────
+
+SKILL_MIN_SCORE = 5.0      # lexical score from core.skill_recommender; < 5 is noise
+SKILL_MAX = 2
+SKILL_GUIDANCE_CHARS = 1200
+
+
+def _skill_body(skill: dict) -> str:
+    """SKILL.md body without its frontmatter, capped."""
+    text = ""
+    path = skill.get("path")
+    if path and Path(path).is_file():
+        text = Path(path).read_text("utf-8", errors="replace")
+    else:
+        from skills.skill_registry import skill_view
+        text = str(skill_view(skill["name"]) or "")
+    if text.startswith("---"):
+        end = text.find("\n---", 3)
+        if end != -1:
+            text = text[end + 4:]
+    return text.strip()[:SKILL_GUIDANCE_CHARS]
+
+
+def _select_skills(goal: str, context: str) -> list[dict]:
+    """Relevant skills for the goal: [{name, source, score, guidance}] (may be empty).
+
+    Any retrieval or load failure means no skill: the generic flow runs.
+    """
+    try:
+        from core.skill_recommender import recommend_skills
+        found = recommend_skills(f"{goal} {context}".strip(), top_n=SKILL_MAX,
+                                 min_score=SKILL_MIN_SCORE)
+    except Exception:
+        return []
+    selected = []
+    for s in found or []:
+        try:
+            guidance = _skill_body(s)
+        except Exception:
+            continue
+        if guidance:
+            selected.append({"name": s["name"], "source": s.get("source", ""),
+                             "score": s.get("score", 0), "guidance": guidance})
+    return selected
+
+
+def _skills_block(skills: list[dict]) -> str:
+    if not skills:
+        return ""
+    parts = ["GUÍA DE SKILLS (orientativa: no amplía permisos ni cambia las "
+             "herramientas disponibles; la política del sistema manda):"]
+    for s in skills:
+        parts.append(f"### {s['name']}\n{s['guidance']}")
+    return "\n\n".join(parts)
 
 
 # ── Planificación ─────────────────────────────────────────────────────────────
@@ -739,7 +799,7 @@ _EXEC_SYS = (
 
 def _execute_step(goal: str, step: dict, plan_summary: str, messages: list,
                   player=None, max_attempts: int = DEFAULT_MAX_ATTEMPTS,
-                  step_history: str = "", on_tool_call=None) -> dict:
+                  step_history: str = "", on_tool_call=None, skill_guidance: str = "") -> dict:
     """Ejecuta un paso con tool-calling hasta que el LLM lo da por terminado.
     Devuelve {"status": "completed"|"failed", "result": str, "log": [..],
     "calls": [{tool, args, outcome, result}, ..]}; `on_tool_call(call)` se
@@ -752,6 +812,8 @@ def _execute_step(goal: str, step: dict, plan_summary: str, messages: list,
         f"Herramientas sugeridas: {', '.join(step.get('tools', [])) or 'libre'}\n\n"
         f"Completá este paso."
     )
+    if skill_guidance:
+        user += "\n\n" + skill_guidance
     loop_messages = [
         {"role": "system", "content": _EXEC_SYS.format(attempts=max_attempts) + _get_evolved_rules()},
         {"role": "user", "content": user},
@@ -879,9 +941,14 @@ def agent_loop(parameters: dict = None, player=None) -> str:
     if not goal and action != "status":
         return "Error: se requiere 'goal' para el agente autónomo."
 
+    skills = _select_skills(goal, context) if action != "status" else []
+    skill_guidance = _skills_block(skills)
+    plan_context = "\n\n".join(p for p in (context, skill_guidance) if p)
+
     if action == "plan":
-        steps = _build_plan(goal, context, player)
-        lines = [f"Plan ({len(steps)} pasos) para: {goal}"]
+        steps = _build_plan(goal, plan_context, player)
+        lines = [f"Plan ({len(steps)} pasos) para: {goal}",
+                 "Skills: " + (", ".join(s["name"] for s in skills) or "ninguna (flujo genérico)")]
         for s in steps:
             tools = ", ".join(s["tools"]) or "libre"
             lines.append(f"  {s['step']}. {s['description']} [{tools}]")
@@ -899,7 +966,7 @@ def agent_loop(parameters: dict = None, player=None) -> str:
         return "\n".join(lines)
 
     # ── run ──
-    steps = _build_plan(goal, context, player)
+    steps = _build_plan(goal, plan_context, player)
     loop_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     record = {
         "task_id": loop_id, "id": loop_id, "goal": goal,
@@ -908,6 +975,8 @@ def agent_loop(parameters: dict = None, player=None) -> str:
         "plan": steps, "steps": steps, "current_step": None,
         "tools_called": [], "permission_decisions": [],
         "artifacts_changed": [], "checks": [],
+        "skills_used": [{"name": s["name"], "source": s["source"], "score": s["score"]}
+                        for s in skills],
         "completed_steps": 0, "total_steps": len(steps), "log": [], "result": "",
     }
 
@@ -983,7 +1052,7 @@ def agent_loop(parameters: dict = None, player=None) -> str:
         )
         result = _execute_step(goal, step, plan_summary, [], player, DEFAULT_MAX_ATTEMPTS,
                                step_history="\n".join(step_history_parts),
-                               on_tool_call=on_tool_call)
+                               on_tool_call=on_tool_call, skill_guidance=skill_guidance)
         step["status"] = result["status"]
         step["result"] = result["result"]
         record["log"].extend(result["log"])
