@@ -718,11 +718,12 @@ DELEGATE_AGENTS = (
 DELEGATE_TIMEOUT = 120.0
 DELEGATE_TIMEOUT_MIN = 5.0
 DELEGATE_TIMEOUT_MAX = 600.0
-# How a failed answer starts. Findings such as "Errores encontrados: …" or
-# "No pude verificar X; …" are answers, not failures.
+# How a failed answer starts. Biased toward failure: reading a failure as
+# success is worse than the reverse. "Errores encontrados: …" and
+# "No pude verificar X; …" (which the request asks for) stay answers.
 _DELEGATE_FAILURE = re.compile(
-    r"^(?:(?:error|exception)\s*[:\-]|error al\b|\[error\]|"
-    r"traceback \(most recent call last\)|no existe el sub-agente|no se pudo\b)",
+    r"^(?:(?:error|exception)\b|\[error\]|traceback \(most recent call last\)|"
+    r"no existe\b|no se pudo\b|no pude\b(?!\s+verificar))",
     re.IGNORECASE)
 _AGENT_BY_KEY = {a.lower(): a for a in DELEGATE_AGENTS}
 
@@ -765,7 +766,7 @@ def _delegate(agent: str, request: str, timeout: float) -> dict:
     denied = _permission_denied("agente_sub", {"action": "ejecutar", "agent": agent,
                                                "request": request})
     if denied:
-        return {"status": "denied", "elapsed": 0.0, "result": denied}
+        return {"status": "denied", "elapsed": 0.0, "agent": agent, "result": denied}
     box: dict = {}
 
     def work():
@@ -789,15 +790,16 @@ def _delegate(agent: str, request: str, timeout: float) -> dict:
     worker.join(timeout)
     elapsed = round(time.time() - start, 2)
     if worker.is_alive():
-        return {"status": "timeout", "elapsed": elapsed,
+        return {"status": "timeout", "elapsed": elapsed, "agent": agent,
                 "result": f"Sin respuesta de {agent} en {timeout:g} s (sigue corriendo en segundo plano)."}
     if "error" in box:
-        return {"status": "error", "elapsed": elapsed, "result": box["error"]}
+        return {"status": "error", "elapsed": elapsed, "agent": agent, "result": box["error"]}
     text = box.get("result", "")
     head = text.strip()
     failed = (not head or bool(_DELEGATE_FAILURE.match(head))
               or head.lower().startswith(f"[{agent.lower()}] error"))
-    return {"status": "error" if failed else "ok", "elapsed": elapsed, "result": text}
+    return {"status": "error" if failed else "ok", "elapsed": elapsed, "agent": agent,
+            "result": text}
 
 
 def _delegation_request(goal: str, step: dict) -> str:
@@ -1180,6 +1182,7 @@ def agent_loop(parameters: dict = None, player=None) -> str:
         agent = step.get("delegar")
         if agent:
             result = _run_delegated_step(goal, step, agent, delegate_timeout, record, on_tool_call)
+            agent = record["delegations"][-1]["agent"]
         else:
             result = _execute_step(goal, step, plan_summary, [], player, DEFAULT_MAX_ATTEMPTS,
                                    step_history="\n".join(step_history_parts),
@@ -1252,6 +1255,7 @@ def _run_delegated_step(goal: str, step: dict, agent: str, timeout: float,
     """Run a plan step on a sub-agent and record it like a tool call."""
     request = _delegation_request(goal, step)
     outcome = _delegate(agent, request, timeout)
+    agent = outcome.get("agent", agent)  # allowlisted name that actually ran
     record["delegations"].append({
         "step": step["step"], "agent": agent, "request": request[:300],
         "status": outcome["status"], "result": compress_for_log(outcome["result"])[:500],
