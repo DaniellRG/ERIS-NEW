@@ -243,6 +243,7 @@ def dashboard_web(parameters: dict = None, player=None) -> str:
 
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+_REQUEST_TIMEOUT = 10  # seconds a client may stall while sending a request
 _TOKEN: str | None = None
 _SERVER = None
 
@@ -321,6 +322,8 @@ def _build_server(port: int, host: str, dashboard_dir: Path, cfg: dict | None = 
     token = get_dashboard_token()
 
     class DashboardHandler(BaseHTTPRequestHandler):
+        timeout = _REQUEST_TIMEOUT  # socket timeout: a stalled body cannot pin a thread
+
         def _json(self, data: dict, code: int = 200):
             body = json.dumps(data, ensure_ascii=False).encode("utf-8")
             self.send_response(code)
@@ -384,6 +387,9 @@ def _build_server(port: int, host: str, dashboard_dir: Path, cfg: dict | None = 
                 data = json.loads(raw) if raw.strip() else {}
                 if not isinstance(data, dict):
                     raise ValueError("object expected")
+            except (TimeoutError, OSError):
+                self.close_connection = True
+                return
             except Exception:
                 self._json({"error": "invalid json"}, 400)
                 return

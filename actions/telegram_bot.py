@@ -157,6 +157,11 @@ def _run_tool(name, args):
     try:
         if name.startswith("default_api:"):
             name = name[len("default_api:"):]
+        # Tool names come from a remote LLM: same permission gate as the dispatcher.
+        from core.agent_architecture import _permission_denied
+        denied = _permission_denied(name, dict(args or {}))
+        if denied:
+            return denied
         from core.tool_registry import get_tool
         func = get_tool(name)
         if func is None:
