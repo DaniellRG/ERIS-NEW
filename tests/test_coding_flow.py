@@ -395,3 +395,32 @@ def test_workspace_without_git_has_no_diff(loop_env, monkeypatch, ws):
                 workspace=str(ws))
     assert _only_record(loop_env)["diff"] is None
     assert "diff del workspace" not in out
+
+
+# ── Tools whose first parameter is not named `parameters` (file_api, mission) ──
+
+def test_run_tool_passes_args_to_a_params_signature(monkeypatch):
+    import core.tool_registry as reg
+    seen = {}
+
+    def params_tool(params: dict) -> str:
+        seen.update(params)
+        return "ok"
+
+    def parameters_tool(parameters=None, player=None) -> str:
+        return f"got {parameters['x']} player={player}"
+
+    tools = {"params_tool": params_tool, "parameters_tool": parameters_tool}
+    monkeypatch.setattr(reg, "get_tool", lambda name: tools.get(name))
+    assert aa._run_tool("params_tool", {"x": 1}, gated=False) == "ok" and seen == {"x": 1}
+    assert aa._run_tool("parameters_tool", {"x": 2}, "P", gated=False) == "got 2 player=P"
+
+
+def test_file_api_write_runs_through_the_agent_runner(tmp_path, monkeypatch):
+    from tests.test_file_api_changes import _isolate
+    _isolate(tmp_path, monkeypatch)
+    target = tmp_path / "calc.py"
+    out = aa._run_tool("file_api", {"action": "write", "path": str(target),
+                                    "content": "x = 1\n", "backup": False}, gated=False)
+    assert aa._tool_outcome(out) == "ok", out
+    assert target.read_text("utf-8") == "x = 1\n"

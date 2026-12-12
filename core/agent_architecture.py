@@ -463,7 +463,14 @@ def _run_tool(name: str, args: dict, player=None, *, gated: bool = True) -> str:
             except Exception:
                 pass
         sig = __import__("inspect").signature(func)
-        kwargs = {"parameters": args}
+        # Same rule as ToolDispatcher._build_kwargs: most tools take
+        # `parameters`, some (file_api, mission, ...) name their dict `params`
+        # or another first argument.
+        names = [n for n in sig.parameters if n != "player"]
+        if "parameters" in sig.parameters or not names:
+            kwargs = {"parameters": args} if "parameters" in sig.parameters else {}
+        else:
+            kwargs = {names[0]: args}
         if "player" in sig.parameters:
             kwargs["player"] = player
         result = func(**kwargs)
