@@ -104,6 +104,8 @@ eris_workspace/stderr.txt
 eris_workspace/error_log.txt
 data/self_extend_backups/
 config/vosk_model/
+config/vosk_model_big/
+config/.vosk_big_ready
 android_eris/assets/eris_config.json
 
 # ===== Venv local (esta PC) =====
@@ -131,3 +133,10 @@ __pycache__/
 memory/undo_backups/
 data/eris_server.pid
 _quarantine_*/
+
+# ===== Runtime artifacts (never commit) =====
+venv/
+data/eris.pid
+data/_test_*.mp3
+/.*_done
+.atl/.skill-registry.cache.json
