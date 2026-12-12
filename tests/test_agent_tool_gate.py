@@ -81,3 +81,11 @@ def test_local_brain_tools_go_through_gate(monkeypatch, tool):
     out = brain._run_tool("terminal_agent", {"command": "dir"})
     assert tool == []
     assert out["ok"] is False and "PERMISO DENEGADO" in out["error"]
+
+
+def test_telegram_bot_tools_go_through_gate(monkeypatch, tool):
+    import actions.telegram_bot as tg
+    _use_gate(monkeypatch, _Gate(allowed=False))
+    out = tg._run_tool("default_api:terminal_agent", {"command": "dir"})
+    assert tool == []
+    assert "PERMISO DENEGADO" in out

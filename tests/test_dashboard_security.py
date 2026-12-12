@@ -145,3 +145,23 @@ def test_call_tool_runs_when_gate_allows(monkeypatch):
     monkeypatch.setattr(aa, "_run_tool", lambda name, args, **kw: f"ran:{name}:{args['action']}:{kw}")
     # gated=False: the dashboard already asked the gate, no second prompt
     assert dw._call_tool("system_monitor", "status") == "ran:system_monitor:status:{'gated': False}"
+
+
+def test_stalled_body_times_out_instead_of_hanging(server):
+    """Authenticated POST announcing a huge body must not pin the handler forever."""
+    import socket
+    import time
+    port = server.server_address[1]
+    token = dw.get_dashboard_token()
+    raw = (f"POST /api/chat HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+           f"Content-Type: application/json\r\nX-ERIS-Token: {token}\r\n"
+           f"Content-Length: 99999999999\r\n\r\n{{")
+    sock = socket.create_connection(("127.0.0.1", port), timeout=30)
+    sock.sendall(raw.encode())
+    start = time.monotonic()
+    try:
+        sock.recv(1024)  # server closes or answers once its read times out
+    except OSError:
+        pass
+    sock.close()
+    assert time.monotonic() - start < dw._REQUEST_TIMEOUT + 5
