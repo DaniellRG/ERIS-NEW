@@ -2147,6 +2147,13 @@ class ErisLive:
             self.ui.write_log(f"Tú: {text}")
             loop = asyncio.new_event_loop()
             try:
+                # Real system prompt (memory/RAG/personality), refreshed at most
+                # every 5 minutes; before this the GUI text path ran on a
+                # 6-line default persona.
+                try:
+                    self._gemini_text_chat.refresh_system_prompt(host=self, max_age=300)
+                except Exception as _sp_e:
+                    print(f"[ERIS] Text system prompt: {_sp_e}")
                 # Fase 3.1b (GUI): inyecta el modo del turno en el system del
                 # chat de texto SOLO durante el turno y lo restaura siempre.
                 _cm = None
