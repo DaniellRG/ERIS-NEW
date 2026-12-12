@@ -19,3 +19,4 @@ Objective: delivery 1 of `docs/plan_evolucion_agentica_eris.md` — replace the 
 
 - **L1** (2026-12-12) — User: "mira revisa este plan_evolucion_agentica_eris.md." → after review, proposed delivery 1 (replace the 99,999-min trust with risk-aware autonomy; MCP through the gate, reject empty token). User: "ok dale".
 - **L2** (2026-12-12) — Live config check (values not read): MCP token configured: False; `ask_user_enabled`: False. Both holes are open in the running setup.
+- **L3** (2026-12-12) — Suite 572 passed, 1 skipped (excl. pre-existing `tests/test_ide_full.py` Linux-path error). Live ERIS on 8899 with no token: `/health` ok, `tools/list` 200, `tools/call` (application/json and text/plain) 401. AGENTS.md documents both rules. Independent verifier launched (S1, S2; baseline `569e27e9`).
