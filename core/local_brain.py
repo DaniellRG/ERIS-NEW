@@ -278,6 +278,10 @@ class LocalBrain:
         # Herramientas nativas (sin depender del registro)
         if name == "eris_time_now":
             return {"ok": True, "hora": datetime.now().strftime("%H:%M"), "fecha": datetime.now().strftime("%A %d de %B de %Y")}
+        from core.agent_architecture import _permission_denied
+        denied = _permission_denied(name, args or {})
+        if denied:
+            return {"ok": False, "error": denied}
         try:
             from core.tool_registry import get_tool
             tool = get_tool(name)

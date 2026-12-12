@@ -159,6 +159,8 @@ _CORE_TOOLS = [
     "ask_user", "show_expression", "memoria", "send_message",
     "desktop_notifications", "token_saver", "edit_journal",
     "informe_semanal", "sesiones",
+    # Multi-step planner/executor (plan -> act with tools -> verify).
+    "agent_loop",
 ]
 
 # Palabras clave por dominio para detectar el intent

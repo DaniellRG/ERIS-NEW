@@ -131,7 +131,7 @@ def test_call_tool_is_denied_by_permission_gate(monkeypatch):
     gate = _Gate(False)
     ran = []
     monkeypatch.setattr(pg, "get_permission_gate", lambda: gate)
-    monkeypatch.setattr(aa, "_run_tool", lambda name, args: ran.append(name) or "ran")
+    monkeypatch.setattr(aa, "_run_tool", lambda name, args, **kw: ran.append(name) or "ran")
     out = dw._call_tool("terminal_agent", "run")
     assert gate.calls == [("terminal_agent", {"action": "run"})]
     assert ran == []
@@ -142,5 +142,6 @@ def test_call_tool_runs_when_gate_allows(monkeypatch):
     import core.permission_gate as pg
     import core.agent_architecture as aa
     monkeypatch.setattr(pg, "get_permission_gate", lambda: _Gate(True))
-    monkeypatch.setattr(aa, "_run_tool", lambda name, args: f"ran:{name}:{args['action']}")
-    assert dw._call_tool("system_monitor", "status") == "ran:system_monitor:status"
+    monkeypatch.setattr(aa, "_run_tool", lambda name, args, **kw: f"ran:{name}:{args['action']}:{kw}")
+    # gated=False: the dashboard already asked the gate, no second prompt
+    assert dw._call_tool("system_monitor", "status") == "ran:system_monitor:status:{'gated': False}"
