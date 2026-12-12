@@ -1,0 +1,11 @@
+[
+  {
+    "rule_id": "rule_1796431630049",
+    "trigger_tool": "file_manager",
+    "pattern_fragment": "PermissionError",
+    "solution": "usar sudo",
+    "preferred_alternative": "sudo",
+    "times_applied": 0,
+    "created_at": 1796431630.0497282
+  }
+]
