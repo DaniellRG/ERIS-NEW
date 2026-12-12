@@ -332,6 +332,14 @@ class PermissionGate:
         if risk_rule in ("safe", "allow"):
             return False, "safe", ""
 
+        # Loosening the policy itself (trust a session, allow a tool, reset
+        # owner denials) is high risk: the model must not grant itself
+        # permissions. Reading or tightening the policy stays free.
+        if tool_name == "permission_policy":
+            p_action = str(params.get("action") or "view").strip().lower()
+            if p_action in ("trust", "allow", "reset"):
+                return True, "high", f"Ampliar permisos de ERIS: permission_policy {p_action}"
+
         if tool_name in self._auto_approve:
             return False, "safe", ""
 
