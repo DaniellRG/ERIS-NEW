@@ -27,6 +27,10 @@ BASE = Path(__file__).resolve().parent.parent
 
 def _tool(name: str, params: dict) -> str:
     """Invoca una tool de Eris por nombre y devuelve su resultado."""
+    from core.agent_architecture import _permission_denied
+    denied = _permission_denied(name, params if isinstance(params, dict) else {})
+    if denied:
+        return denied
     from core.tool_registry import get_tool
     try:
         return str(get_tool(name)(params) or "(ok)")

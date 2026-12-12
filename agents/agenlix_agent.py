@@ -81,6 +81,10 @@ def _run_shell(command: str) -> str:
     """Ejecuta un comando en la sesión bash persistente (con sudo askpass)."""
     from core.shell_session import run_shell_tool
     action = "cd" if command.strip().startswith("cd ") else "run"
+    from core.agent_architecture import _permission_denied
+    denied = _permission_denied("shell_session", {"action": action, "command": command})
+    if denied:
+        return denied
     try:
         return run_shell_tool({"action": action, "command": command}) or "(ok)"
     except Exception as e:
@@ -89,6 +93,10 @@ def _run_shell(command: str) -> str:
 
 def _tool(name: str, params: dict) -> str:
     """Invoca una tool de Eris por nombre y devuelve su resultado."""
+    from core.agent_architecture import _permission_denied
+    denied = _permission_denied(name, params if isinstance(params, dict) else {})
+    if denied:
+        return denied
     from core.tool_registry import get_tool
     try:
         return str(get_tool(name)(params) or "(ok)")
