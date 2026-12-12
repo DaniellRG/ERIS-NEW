@@ -546,9 +546,14 @@ def _final_state(record: dict, steps: list, removed: set, verified: bool,
     steps_ok = not unfinished
     if not steps_ok:
         unverified.append(f"pasos sin completar: {unfinished}")
-    tool_ok = any(c["outcome"] == "ok" for c in calls)
+    # A sub-agent's answer is a claim, not ERIS's own evidence.
+    tool_ok = any(c["outcome"] == "ok" and not c.get("delegated") for c in calls)
     if not tool_ok:
-        unverified.append("ninguna herramienta se ejecutó con éxito (solo texto del modelo)")
+        unverified.append("ninguna herramienta propia se ejecutó con éxito "
+                          "(solo texto del modelo o respuestas delegadas)")
+    for d in record.get("delegations", []):
+        if d["status"] == "ok":
+            unverified.append(f"respuesta de {d['agent']} (paso {d['step']}) no verificada por ERIS")
     artifacts = record["artifacts_changed"]
     if not artifacts:
         artifacts_ok = True
@@ -706,6 +711,9 @@ DELEGATE_AGENTS = (
     "SecurityAuditor", "WebExtractor", "QualityCritic", "FactVerifier",
 )
 DELEGATE_TIMEOUT = 120.0
+# Answers that start like this are failures, whatever the sub-agent's wording.
+_DELEGATE_FAILURE_PREFIXES = ("error", "[error]", "no existe", "no se pudo", "no pude",
+                              "traceback (most recent call last)", "exception")
 
 # Set in the worker thread that runs a delegated task: agent_loop refuses to
 # start there, so a sub-agent cannot recurse into the main loop.
@@ -750,8 +758,9 @@ def _delegate(agent: str, request: str, timeout: float) -> dict:
     if "error" in box:
         return {"status": "error", "elapsed": elapsed, "result": box["error"]}
     text = box.get("result", "")
-    failed = (not text.strip() or text.startswith(f"[{agent}] Error")
-              or text.startswith("No existe") or text.startswith("[ERROR]"))
+    head = text.strip().lower()
+    failed = (not head or head.startswith(_DELEGATE_FAILURE_PREFIXES)
+              or head.startswith(f"[{agent.lower()}] error"))
     return {"status": "error" if failed else "ok", "elapsed": elapsed, "result": text}
 
 
@@ -1080,6 +1089,7 @@ def agent_loop(parameters: dict = None, player=None) -> str:
             "params": json.dumps(call["args"], ensure_ascii=False, default=str)[:200],
             "outcome": call["outcome"], "result": compress_for_log(call["result"])[:300],
             "check": _is_check_call(call["tool"], call["args"]),
+            "delegated": bool(call.get("delegated")),
         })
         if call["outcome"] == "denied":
             record["permission_decisions"].append({
@@ -1216,7 +1226,7 @@ def _run_delegated_step(goal: str, step: dict, agent: str, timeout: float,
     })
     on_tool_call({"tool": f"delegate:{agent}", "args": {"agent": agent, "request": request},
                   "outcome": "ok" if outcome["status"] == "ok" else "error",
-                  "result": outcome["result"]})
+                  "result": outcome["result"], "delegated": True})
     status = "completed" if outcome["status"] == "ok" else "failed"
     return {"status": status, "log": [f"→ delegate:{agent} [{outcome['status']}]: "
                                       f"{compress_for_log(outcome['result'])}"],
