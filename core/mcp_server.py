@@ -32,13 +32,12 @@ def _get_tool_list() -> list:
 
 
 def _call_tool(name: str, arguments: dict) -> str:
-    """Call a tool by name."""
+    """Call a tool by name through the central permission gate (fail-closed)."""
     try:
-        from core.tool_registry import get_tool_fn
-        fn = get_tool_fn(name)
-        if fn is None:
-            return json.dumps({"error": f"Tool '{name}' not found"})
-        return fn(parameters=arguments)
+        from core.agent_architecture import _run_tool
+        if not isinstance(arguments, dict):
+            arguments = {}
+        return str(_run_tool(name, arguments))
     except Exception as e:
         return json.dumps({"error": str(e)[:500]})
 
@@ -139,7 +138,9 @@ def run_http_server(host: str = "127.0.0.1", port: int = 8899, token: str = "") 
       GET  /health   → {"status": "ok", "tools": N}
 
     Auth: Bearer token en header Authorization (igual que el resto de ERIS).
-    Si token == "" no se requiere autenticación (solo para localhost).
+    Si token == "" solo responde initialize/tools/list/ping: `tools/call`
+    devuelve 401 (ninguna tool se ejecuta sin autenticación). Toda llamada
+    autenticada pasa además por el permission gate central.
     """
     import threading as _th
     from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -211,6 +212,10 @@ def run_http_server(host: str = "127.0.0.1", port: int = 8899, token: str = "") 
                      "error": {"code": -32700, "message": f"Parse error: {e}"}}, 400
                 )
                 return
+            if not _token and (not isinstance(request, dict)
+                               or request.get("method") == "tools/call"):
+                self._send_json({"error": "Unauthorized: tools/call requires a configured token"}, 401)
+                return
             response = handle_jsonrpc(request)
             if response is None:
                 self._send_json({}, 204)
@@ -223,7 +228,7 @@ def run_http_server(host: str = "127.0.0.1", port: int = 8899, token: str = "") 
     if _token:
         print(f"[MCP-HTTP] 🔒 Auth: Bearer token requerido", file=sys.stderr)
     else:
-        print(f"[MCP-HTTP] ⚠️  Sin autenticación (solo localhost)", file=sys.stderr)
+        print("[MCP-HTTP] ⚠️  Sin token: tools/call deshabilitado (configurá mcp_token)", file=sys.stderr)
 
     t = _th.Thread(target=server.serve_forever, daemon=True, name="eris-mcp-http")
     t.start()
