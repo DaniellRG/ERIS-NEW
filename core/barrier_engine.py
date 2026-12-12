@@ -951,7 +951,7 @@ def usar(barrier_id: str, invocacion: dict = None) -> dict:
                 return {"ok": False, "error": f"La tool '{nombre}' no está registrada."}
             t_params = inv.get("params") or inv or {"action": "status"}
             from core.agent_architecture import _permission_denied
-            denied = _permission_denied(nombre, t_params if isinstance(t_params, dict) else {})
+            denied = _permission_denied(nombre, t_params)
             if denied:
                 return {"ok": False, "error": denied}
             crudo = str(t(t_params))

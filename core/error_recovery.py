@@ -218,7 +218,7 @@ class ErrorRecovery:
         """Resolve a tool only if the permission gate allows this exact call
         (fail-closed). A retry or an alternative is a new tool execution."""
         from core.agent_architecture import _permission_denied
-        if _permission_denied(name, args if isinstance(args, dict) else {}):
+        if _permission_denied(name, args):
             return None
         return get_tool(name) if get_tool else None
 

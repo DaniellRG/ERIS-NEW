@@ -75,7 +75,7 @@ def _execute_single(name: str, args: dict, player=None) -> dict:
     # Every inner task asks the permission gate (fail-closed): the outer
     # `batch_executor` call being allowed says nothing about what it runs.
     from core.agent_architecture import _permission_denied
-    denied = _permission_denied(name, args if isinstance(args, dict) else {})
+    denied = _permission_denied(name, args)
     if denied:
         return {"name": name, "status": "denied", "result": denied,
                 "elapsed": time.time() - t0}

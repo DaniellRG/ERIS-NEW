@@ -264,3 +264,28 @@ def test_agenlix_shell_asks_the_gate(monkeypatch, gate):
     out = a._run_shell("sudo rm -rf /")
     assert ran_cmds == [] and "DENEGADO" in out
     assert gate.calls == [("shell_session", {"action": "run", "command": "sudo rm -rf /"})]
+
+
+# ── non-dict params are refused, never assessed as an empty call ─────────────
+
+def test_permission_denied_refuses_non_dict_params(monkeypatch):
+    import core.agent_architecture as aa
+    g = _Gate(allowed=True)
+    import core.permission_gate as pg
+    monkeypatch.setattr(pg, "get_permission_gate", lambda: g)
+    assert "DENEGADO" in (aa._permission_denied("shell_session", "rm -rf /") or "")
+    assert g.calls == []
+
+
+@pytest.mark.parametrize("module", ["agenlix_agent", "memoria_agent", "mentora_agent", "guardiana_agent"])
+def test_agent_helper_refuses_raw_string_params(module, gate, ran):
+    import importlib
+    gate.allowed = True
+    out = importlib.import_module(f"agents.{module}")._tool("shell_session", "rm -rf /")
+    assert ran == [] and "DENEGADO" in out
+
+
+def test_batch_refuses_raw_string_args(batch, gate, ran):
+    gate.allowed = True
+    out = batch.execute_batch([{"name": "shell_session", "arguments": "rm -rf /"}])
+    assert ran == [] and out["results"][0]["status"] == "denied"
