@@ -340,6 +340,12 @@ class PermissionGate:
             if p_action in ("trust", "allow", "reset"):
                 return True, "high", f"Ampliar permisos de ERIS: permission_policy {p_action}"
 
+        # Installing packages changes the environment (pip into the venv).
+        if tool_name == "autonomy":
+            a_action = str(params.get("action") or "status").strip().lower()
+            if a_action in ("install", "auto_repair"):
+                return True, "high", f"Instalar paquetes: autonomy {a_action} {params.get('package', '')}".strip()
+
         if tool_name in self._auto_approve:
             return False, "safe", ""
 

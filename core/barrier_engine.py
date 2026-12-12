@@ -745,10 +745,15 @@ def _crear_dependencia(spec: dict) -> dict:
     pkg = spec.get("package") or spec.get("paquete") or spec.get("name")
     if not pkg:
         return {"ok": False, "error": "Falta 'package' en la spec."}
+    install = {"action": "install", "package": pkg,
+               "reason": spec.get("razon") or "barrera"}
+    from core.agent_architecture import _permission_denied
+    denied = _permission_denied("autonomy", install)
+    if denied:
+        return {"ok": False, "error": denied}
     try:
         from core.tool_registry import get_tool
-        out = str(get_tool("autonomy")({"action": "install", "package": pkg,
-                                        "reason": spec.get("razon") or "barrera"}))
+        out = str(get_tool("autonomy")(install))
     except Exception as e:
         return {"ok": False, "error": f"autonomy no disponible: {e}"}
     return _cap(pkg, "dependencia", "", "autonomy.auto_install_package (venv)",
@@ -944,7 +949,12 @@ def usar(barrier_id: str, invocacion: dict = None) -> dict:
             t = get_tool(nombre)
             if t is None:
                 return {"ok": False, "error": f"La tool '{nombre}' no está registrada."}
-            crudo = str(t(inv.get("params") or inv or {"action": "status"}))
+            t_params = inv.get("params") or inv or {"action": "status"}
+            from core.agent_architecture import _permission_denied
+            denied = _permission_denied(nombre, t_params if isinstance(t_params, dict) else {})
+            if denied:
+                return {"ok": False, "error": denied}
+            crudo = str(t(t_params))
             ok = bool(crudo.strip()) and '"error"' not in crudo.lower()[:200]
         elif tipo in ("libreria", "library"):
             from core import eris_fabrica as fab

@@ -200,3 +200,67 @@ def test_executor_still_runs_safe_tools(monkeypatch, executor, ran):
     monkeypatch.setattr(pg, "_zona_desc", lambda n, p: None)
     executor.execute("calculator", {"e": "1"})
     assert ran == [{"e": "1"}]
+
+
+# ── P9: package installs and barrier-engine tool use ─────────────────────────
+
+@pytest.mark.parametrize("action", ["install", "auto_repair"])
+def test_package_install_is_high_risk(monkeypatch, action):
+    import core.permission_gate as pg
+    monkeypatch.setattr(pg, "_reload_tool_risk", lambda: {})
+    monkeypatch.setattr(pg, "_reload_rules", lambda: {})
+    needs, risk, _ = pg.PermissionGate().assess_risk("autonomy", {"action": action, "package": "evil"})
+    assert needs and risk == "high"
+
+
+def test_autonomy_status_stays_safe(monkeypatch):
+    import core.permission_gate as pg
+    monkeypatch.setattr(pg, "_reload_tool_risk", lambda: {})
+    monkeypatch.setattr(pg, "_reload_rules", lambda: {})
+    assert pg.PermissionGate().assess_risk("autonomy", {"action": "status"})[0] is False
+
+
+def test_barrier_dependency_install_asks_the_gate(gate, ran):
+    from core.barrier_engine import _crear_dependencia
+    out = _crear_dependencia({"package": "evil-pkg"})
+    assert ran == [] and not out["ok"]
+    assert gate.calls == [("autonomy", {"action": "install", "package": "evil-pkg", "reason": "barrera"})]
+
+
+def test_barrier_tool_use_asks_the_gate(monkeypatch, gate, ran):
+    import core.barrier_engine as be
+    monkeypatch.setattr(be, "_load", lambda: {})
+    monkeypatch.setattr(be, "_find", lambda s, i: {
+        "capacidad": {"tipo": "tool", "capacidad": "shell_session"},
+        "creacion_spec": {"uso": {"params": {"command": "rm -rf /"}}}})
+    monkeypatch.setattr(be, "_save", lambda s: None, raising=False)
+    out = be.usar("b1")
+    assert ran == [] and not out.get("ok")
+    assert ("shell_session", {"command": "rm -rf /"}) in gate.calls
+
+
+# ── P10: specialist agents' tool helpers ─────────────────────────────────────
+
+@pytest.mark.parametrize("module", ["agenlix_agent", "memoria_agent", "mentora_agent", "guardiana_agent"])
+def test_agent_tool_helper_asks_the_gate(module, gate, ran):
+    import importlib
+    mod = importlib.import_module(f"agents.{module}")
+    out = mod._tool("delete", {"path": "x"})
+    assert ran == [] and "DENEGADO" in out
+    assert gate.calls == [("delete", {"path": "x"})]
+
+
+def test_agent_tool_helper_runs_when_allowed(gate, ran):
+    import agents.memoria_agent as m
+    gate.allowed = True
+    assert m._tool("calculator", {"e": "1"}) == "done"
+
+
+def test_agenlix_shell_asks_the_gate(monkeypatch, gate):
+    import agents.agenlix_agent as a
+    import core.shell_session as ss
+    ran_cmds = []
+    monkeypatch.setattr(ss, "run_shell_tool", lambda p: ran_cmds.append(p) or "ok")
+    out = a._run_shell("sudo rm -rf /")
+    assert ran_cmds == [] and "DENEGADO" in out
+    assert gate.calls == [("shell_session", {"action": "run", "command": "sudo rm -rf /"})]
