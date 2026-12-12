@@ -9,6 +9,7 @@ Objective: remove the glass look, make settings reachable, modernize the window 
 - **S3 — Settings reachable.** User: "colcarle donde pueda tener la configuracion". Evidence: `SettingsDialog` exists but only opens with `Ctrl+,`; tray menu has Show/Quit only. Acceptance: a settings (gear) button in the title bar and a "Configuración" tray entry open the existing settings dialog.
 - **S4 — More modern UI.** User: "mejorar la interfaz mas moderno". Acceptance (assumption, scoped): title bar shows a live status pill (Escuchando / Pensando / Hablando / Silenciada) and a mic mute toggle next to settings/minimize/close; ERIS's spoken reply is shown as a subtle subtitle line under the orb that fades out. No new heavy dependencies; orb unchanged.
 - **S5 — Modern settings dialog.** User: "rediseñar que sea conforme al diseño de Eris de la neuva Eris ese diseño de configuracion  es feo redisañar a uno nuevo a uno moderno". Evidence: the live dialog is `gui/widgets/settings.py` (re-exported by `ui.py`; the `ui.py` copy is dead code), gold "NEXUS Configuration Matrix" look, native frame, fixed 900x620 that overflows the 768 px-wide second monitor. Acceptance: frameless dialog with the title bar's neutral black palette (accent only from the theme), header "Configuración" + section subtitle, Spanish sidebar with Fluent icons, footer "Cancelar" / "Guardar cambios", sized to fit the screen, group titles without emoji; settings load/save unchanged.
+- **S6 — Resize cursor must not stick.** User: "si ves el maus el puntero del maus sale asi en toda parte osea no sale normal el puntoero del maus normal". Evidence: `MainWindow._update_edge_cursor` (`ui.py`) only runs on MouseMove of the central widget; moving from an edge onto a child sends it no event, so the ↕ cursor stays and children inherit it. Acceptance: leaving the edge always restores the normal arrow; edge resize still works.
 
 ## Tasks
 
@@ -18,6 +19,7 @@ Objective: remove the glass look, make settings reachable, modernize the window 
 | U2 | S1 | Remove glass opacity patch (verified live by screenshot) | inline | none | done | f64f1776 |
 | U3 | S3, S4 | Title bar: status pill, mute, settings; tray entry; subtitles; tests | inline | none | done (RED 12F → GREEN 13) | f64f1776 |
 | U4 | S1–S4 | Run ERIS, measure RAM, screenshot, suite | inline | — | done | |
+| U6 | S6 | Poll while a resize cursor is shown; pointer outside is not an edge; `tests/test_edge_cursor.py` | inline | none | done (RED 5E → GREEN 5) | see git log |
 | U5 | S5 | Restyle `gui/widgets/settings.py` + `tests/test_settings_dialog.py` | inline | none | done (RED 8F → GREEN 10) | see git log |
 
 ## Log
@@ -29,3 +31,5 @@ Objective: remove the glass look, make settings reachable, modernize the window 
 - **L5** (2026-12-12) — RDD assess over `b874ff4d..HEAD` (committed-only, user untracked excluded): risk **medium**, `review_due=false`, reason `under_budget` (7 paths, 511 lines; trigger `executable_change core/wake_model.py`). Not auto-reviewed; boundary stays pending at `b874ff4d`. Not pushed.
 - **L6** (2026-12-12) — User (with screenshot of the old dialog): "rediseñar que sea conforme al diseño de Eris de la neuva Eris ese diseño de configuracion  es feo redisañar a uno nuevo a uno moderno"
 - **L7** (2026-12-12) — U5: RED 8 failed / 2 passed → GREEN 10. Rendered with the Windows platform (sections API, voz, apariencia, sistema) and inspected: neutral cards, rounded inputs, chevron SVG `assets/ui/chevron_down.svg`. Suite (excluding pre-existing Linux-path collection error in `tests/test_ide_full.py`) 541 passed, 1 skipped, 0 failed. Shared `_SidebarBtn`/`_NeonField` untouched (new `_NavButton`/`_Field` are local).
+- **L8** (2026-12-12) — User (phone photos of ↕ cursor over the orb): "mira voe un problema hay si ves el maus el puntero del maus sale asi en toda parte osea no sale normal el puntoero del maus normal no s epor que sale asi ?"
+- **L9** (2026-12-12) — U6: RED 5 errors → GREEN 5; suite 546 passed, 1 skipped (excl. `tests/test_ide_full.py`). Live probe on ERIS (SetCursorPos + GetCursorInfo): top edge → SIZE_NS, center 0.4 s later → ARROW.
