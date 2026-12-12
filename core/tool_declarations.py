@@ -8298,7 +8298,144 @@ TOOL_DECLARATIONS.extend([
             },
             "required": [],
         }
-    }])
+    },
+    # ── VM Lab: control de VirtualBox (P1) ──
+    {
+        "name": "vm_snapshot_restore",
+        "description": "Restaura la VM de laboratorio 'WINDOWS 11' al snapshot 'baseline_limpio' y la arranca. Usá para resetear el entorno antes de un experimento o pentest.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {},
+            "required": [],
+        }
+    },
+    {
+        "name": "vm_exec",
+        "description": "Ejecuta un comando de Windows dentro de la VM de laboratorio vía guestcontrol. Retorna stdout, stderr y exit_code.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "cmd": {"type": "STRING", "description": "Comando a ejecutar (ej: 'dir C:\\\\', 'ipconfig', 'whoami')"},
+                "timeout": {"type": "INTEGER", "description": "Segundos de espera máxima (default 30)"},
+            },
+            "required": ["cmd"],
+        }
+    },
+    {
+        "name": "vm_screenshot",
+        "description": "Toma una captura de pantalla de la VM de laboratorio y la guarda como PNG en data/training/screenshots/.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {},
+            "required": [],
+        }
+    },
+    {
+        "name": "vm_file_exists",
+        "description": "Verifica si un archivo o directorio existe dentro de la VM de laboratorio.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "path": {"type": "STRING", "description": "Ruta dentro de la VM (ej: 'C:\\\\test\\\\archivo.txt')"},
+            },
+            "required": ["path"],
+        }
+    },
+    {
+        "name": "vm_process_running",
+        "description": "Verifica si un proceso está corriendo en la VM de laboratorio. Retorna running y pid.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "process_name": {"type": "STRING", "description": "Nombre del ejecutable (ej: 'notepad.exe', 'chrome.exe')"},
+            },
+            "required": ["process_name"],
+        }
+    },
+    {
+        "name": "vm_status",
+        "description": "Retorna el estado actual de la VM de laboratorio: running, paused u off, junto con el puerto VRDE y el snapshot activo.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {},
+            "required": [],
+        }
+    },
+    {
+        "name": "arbiter_verify",
+        "description": "Arbitro de entrenamiento: verifica si ERIS completo un ejercicio del curriculum, chequeando los hechos en la VM (no la palabra de ERIS).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "exercise": {"type": "OBJECT", "description": "Ejercicio del curriculum (dict con verify_method, verify_params, xp_base)"},
+                "eris_report": {"type": "STRING", "description": "Lo que ERIS dice que hizo"},
+                "attempt_number": {"type": "INTEGER", "description": "Numero de intento actual (default 1)"},
+            },
+            "required": ["exercise"],
+        }
+    },
+    {
+        "name": "arbiter_feedback",
+        "description": "Arbitro de entrenamiento: genera feedback para que ERIS cambie de estrategia segun el numero de intento.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "tool_name": {"type": "STRING", "description": "Nombre de la tool usada"},
+                "attempt_number": {"type": "INTEGER", "description": "Numero de intento"},
+                "error": {"type": "STRING", "description": "Error del ultimo intento"},
+            },
+            "required": ["tool_name", "attempt_number"],
+        }
+    },
+    # ── Motor de entrenamiento (P3b) ──
+    {
+        "name": "training_start",
+        "description": "Arranca el loop de entrenamiento autonomo de ERIS en un hilo en background. Practica cada ejercicio del grupo, reintenta hasta que el arbitro apruebe, y otorga XP por cada tool dominada. Retorna de inmediato con 'started': true; el progreso se reporta al log (eris.training) y se consulta con training_status. Sin group_id arranca el primer grupo con ejercicios pendientes.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "group_id": {"type": "STRING", "description": "Grupo a practicar (ej: 'g01'). Default: siguiente sin dominar"},
+            },
+            "required": [],
+        }
+    },
+    {
+        "name": "training_status",
+        "description": "Retorna el estado del entrenamiento de ERIS: grupo actual, tools dominadas vs total, XP total, nivel y logros desbloqueados.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {},
+            "required": [],
+        }
+    },
+    {
+        "name": "training_next_exercise",
+        "description": "Devuelve el siguiente ejercicio del curriculum sin dominar, con su descripcion y metodo de verificacion. Usar para practicar una tool puntual.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {},
+            "required": [],
+        }
+    },
+])
+
+# ── Personalidad configurable ──
+TOOL_DECLARATIONS.extend([
+    {
+        "name": "personality_traits",
+        "description": "Ver o consultar los rasgos de carácter configurables de ERIS (sarcasmo, humor, ternura, etc.)",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "description": "status = ver rasgos con barra; injection = ver bloque de prompt",
+                    "enum": ["status", "injection"]
+                }
+            }
+        }
+    },
+])
 
 # ── Live subset: native-audio models cap at ~151 tools ──
 _LIVE_NAMES = {
