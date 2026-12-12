@@ -137,6 +137,23 @@ DANGEROUS_TOOLS = {
     "shutdown_eris": "Apagar ERIS",
 }
 
+# Tools (other than terminal_agent/shell_session) that run a raw shell command
+# from `command`/`cmd`/`script`: tool -> (actions that run it or None = any,
+# persistent = the command is stored and runs later unattended).
+_SHELL_COMMAND_TOOLS = {
+    "shell_executor": (None, False),
+    "terminal_commands": (None, False),
+    "ssh_remote": (None, False),
+    "vm_exec": (None, False),
+    "pentest_lab": (None, False),
+    "auto_agent": (None, False),
+    "docker_deploy": (None, False),
+    "devops_pipeline": ({"run_command", "run_tests", "test_loop"}, False),
+    "maintenance": (None, True),
+    "task_scheduler": (None, True),
+    "cron_scheduler": (None, True),
+}
+
 # Tools that always need confirmation (riesgo alto intrínseco, sin importar args)
 ALWAYS_CONFIRM = {"elevated", "shell_execute", "shutdown_eris"}
 
@@ -377,6 +394,24 @@ class PermissionGate:
             if _is_safe_command(cmd):
                 return False, "safe", ""
             return True, "medium", f"Comando shell a confirmar: {cmd[:80]}"
+
+        # ── Other tools that run a raw shell command: same per-command rule.
+        #    Scheduling a command (it runs later, unattended) is always high.
+        if tool_name in _SHELL_COMMAND_TOOLS:
+            actions, persistent = _SHELL_COMMAND_TOOLS[tool_name]
+            action = str(params.get("action", "")).strip().lower()
+            cmd = params.get("command") or params.get("cmd") or params.get("script") or ""
+            if tool_name == "devops_pipeline" and action in ("git_reset", "git_merge"):
+                return True, "medium", f"devops_pipeline {action}"
+            if isinstance(cmd, str) and cmd.strip() and (actions is None or action in actions):
+                if persistent:
+                    return True, "high", f"Programar comando shell ({tool_name}): {cmd[:80]}"
+                for pattern, desc in DANGEROUS_COMMANDS:
+                    if pattern.search(cmd):
+                        return True, "high", f"{desc} ({tool_name}): {cmd[:80]}"
+                if _is_safe_command(cmd):
+                    return False, "safe", ""
+                return True, "medium", f"Comando shell ({tool_name}): {cmd[:80]}"
 
         # ── pc_control: solo energía/sesión es crítico ──
         if tool_name == "pc_control":
