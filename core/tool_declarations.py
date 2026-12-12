@@ -8203,7 +8203,6 @@ TOOL_DECLARATIONS.extend([
             "required": ["action"],
         }
     },
-,
     # ── Pendientes inteligentes ──
     {
         "name": "pending_add",
