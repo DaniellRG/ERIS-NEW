@@ -13,7 +13,7 @@ Objective: delivery 3 of `docs/plan_evolucion_agentica_eris.md` ("Integrar skill
 |---|---|---|---|---|---|---|
 | T1 | S1 | Skill selection + advisory injection + `skills_used` + summary | inline | none | done — RED 6/6 → GREEN; suite 674 passed | 010ed52f |
 | T2 | S2 | Delegation steps: allowlist, timeout thread, recursion guard, record + summary | inline | item 4 (thread + timeout) | done — RED 9/9 → GREEN 15/15; suite 683 passed | 6a0c20b3 |
-| T3 | S1–S2 | Suite, live run, docs, verifier, review | inline | — | done — verifier fixes 3bc9d183; review approved; follow-ups below | 29c8d384, dc30da46, 3bc9d183, follow-up commit |
+| T3 | S1–S2 | Suite, live run, docs, verifier, review | inline | — | done — verifier fixes 3bc9d183; review approved; follow-ups below | 29c8d384, dc30da46, 3bc9d183, 14022ffb |
 
 ## Log
 
