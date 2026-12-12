@@ -1,0 +1,153 @@
+"""`ask_user_enabled=false` is risk-aware autonomy, not blanket trust
+(S1 of odd/tasks/eris-permission-boundary.md)."""
+import asyncio
+import types as _pytypes
+
+import pytest
+
+import core.permission_gate as pg
+
+
+@pytest.fixture
+def cfg(monkeypatch):
+    """Isolated gate: no owner overrides, no zone hits, no log writes."""
+    state = {"ask_user_enabled": True}
+    import memory.config_manager as cm
+    monkeypatch.setattr(cm, "load_api_keys", lambda: dict(state))
+    monkeypatch.setattr(pg, "_reload_tool_risk", lambda: {})
+    monkeypatch.setattr(pg, "_reload_rules", lambda: {})
+    monkeypatch.setattr(pg, "_zona_desc", lambda name, params: None)
+    monkeypatch.setattr(pg.PermissionGate, "_log_decision", lambda *a, **k: None)
+    return state
+
+
+def _gate(ui=None):
+    g = pg.PermissionGate()
+    if ui is not None:
+        g.set_ui_callback(ui)
+    return g
+
+
+def _never_ask(question):
+    raise AssertionError(f"autonomy must not ask the user: {question}")
+
+
+# ── autonomy on (ask_user_enabled = false) ───────────────────────────────────
+
+@pytest.mark.parametrize("value", [False, "false", "0", "no"])
+def test_autonomy_runs_medium_risk_without_asking(cfg, value):
+    cfg["ask_user_enabled"] = value
+    r = _gate(_never_ask).check("write", {"path": "x.txt"})
+    assert r.allowed
+
+
+def test_autonomy_denies_high_risk_without_asking(cfg):
+    cfg["ask_user_enabled"] = False
+    r = _gate(_never_ask).check("delete", {"path": "x.txt"})
+    assert not r.allowed
+    assert "autonom" in r.reason
+
+
+def test_autonomy_denies_always_confirm_tools(cfg):
+    cfg["ask_user_enabled"] = False
+    assert not _gate(_never_ask).check("elevated", {}).allowed
+
+
+def test_autonomy_denies_dangerous_shell_command(cfg):
+    cfg["ask_user_enabled"] = False
+    r = _gate(_never_ask).check("shell_session", {"command": "rm -rf /"})
+    assert not r.allowed
+
+
+def test_autonomy_still_runs_safe_tools(cfg):
+    cfg["ask_user_enabled"] = False
+    assert _gate(_never_ask).check("calculator", {"expr": "1+1"}).allowed
+
+
+def test_autonomy_denies_protected_zone_without_asking(cfg, monkeypatch):
+    cfg["ask_user_enabled"] = False
+    monkeypatch.setattr(pg, "_zona_desc", lambda name, params: "datos personales")
+    r = _gate(_never_ask).check("file_controller", {"action": "read"})
+    assert not r.allowed
+
+
+def test_autonomy_keeps_policy_denials(cfg, monkeypatch):
+    cfg["ask_user_enabled"] = False
+    g = _gate(_never_ask)
+    g.set_auto_deny({"write"})
+    assert not g.check("write", {"path": "x.txt"}).allowed
+
+
+def test_autonomy_creates_no_trusted_session(cfg):
+    cfg["ask_user_enabled"] = False
+    g = _gate(_never_ask)
+    g.check("write", {"path": "x.txt"})
+    g.check("delete", {"path": "x.txt"})
+    assert not g.is_trusted("default")
+
+
+def test_explicit_trusted_session_still_works(cfg):
+    """A session the user grants through permission_policy keeps its meaning."""
+    cfg["ask_user_enabled"] = True
+    g = _gate()
+    g.trust_session("default", minutes=5)
+    assert g.check("delete", {"path": "x.txt"}).allowed
+
+
+# ── autonomy off: previous behaviour unchanged ───────────────────────────────
+
+@pytest.mark.parametrize("value", [True, None])
+def test_asking_mode_still_asks_for_medium_risk(cfg, value):
+    if value is None:
+        cfg.pop("ask_user_enabled")
+    else:
+        cfg["ask_user_enabled"] = value
+    asked = []
+    r = _gate(lambda q: asked.append(q) or True).check("write", {"path": "x.txt"})
+    assert r.allowed and asked
+
+
+def test_no_ui_and_no_autonomy_denies_medium_risk(cfg):
+    assert not _gate().check("write", {"path": "x.txt"}).allowed
+
+
+def test_unreadable_config_is_not_autonomy(cfg, monkeypatch):
+    import memory.config_manager as cm
+
+    def boom():
+        raise OSError("disk")
+    monkeypatch.setattr(cm, "load_api_keys", boom)
+    asked = []
+    _gate(lambda q: asked.append(q) or False).check("write", {"path": "x.txt"})
+    assert asked
+
+
+# ── dispatcher no longer grants a 99,999-minute trust ────────────────────────
+
+def test_dispatcher_with_autonomy_denies_high_risk_and_trusts_nothing(cfg, monkeypatch):
+    cfg["ask_user_enabled"] = False
+    import core.tool_dispatcher as td
+
+    gate = pg.PermissionGate()
+    monkeypatch.setattr(pg, "get_permission_gate", lambda: gate)
+
+    class _Res:
+        def register_task(self, *a, **k): pass
+        def task_completed(self, *a, **k): pass
+    monkeypatch.setattr(td, "get_manager", lambda: _Res())
+    ran = []
+    monkeypatch.setattr(td, "get_tool", lambda name: (lambda **kw: ran.append(kw) or "done"))
+
+    class _UI:
+        def set_state(self, *a): pass
+        def write_log(self, *a): pass
+        muted = True
+
+        def ask(self, q): raise AssertionError("must not ask")
+
+    disp = td.ToolDispatcher(_pytypes.SimpleNamespace(ui=_UI()))
+    fc = _pytypes.SimpleNamespace(name="delete", args={"path": "x.txt"}, id="1")
+    resp = asyncio.run(disp.execute(fc))
+    assert "denegado" in str(resp.response["result"]).lower()
+    assert not ran
+    assert not gate.is_trusted("default")

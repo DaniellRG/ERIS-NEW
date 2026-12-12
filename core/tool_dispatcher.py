@@ -263,6 +263,8 @@ class ToolDispatcher:
         try:
             from core.permission_gate import get_permission_gate
             gate = get_permission_gate()
+            # ask_user_enabled=false is handled inside gate.check (risk-aware
+            # autonomy for every entry point), never as a blanket trust.
             if hasattr(self.ui, 'ask'):
                 gate.set_ui_callback(self.ui.ask)
             perm = await loop.run_in_executor(

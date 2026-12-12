@@ -209,6 +209,23 @@ def _zona_desc(tool_name: str, params: dict) -> str | None:
 ALWAYS_SAFE = {"read", "info", "list", "list_history", "session_info", "status", "text", "html", "links", "meta", "screenshot"}
 
 
+def _autonomy_enabled() -> bool:
+    """True when the owner turned questions off (`ask_user_enabled=false`).
+
+    Autonomy means "never ask": safe and medium risk run, high/critical,
+    policy denials and protected zones are refused. An unreadable config is
+    NOT autonomy (the stricter asking policy applies).
+    """
+    try:
+        from memory.config_manager import load_api_keys
+        value = load_api_keys().get("ask_user_enabled", True)
+    except Exception:
+        return False
+    if value is False:
+        return True
+    return str(value).strip().lower() in ("false", "0", "no")
+
+
 class PermissionResult:
     def __init__(self, allowed: bool, reason: str = "", by_user: bool = True):
         self.allowed = allowed
@@ -402,8 +419,12 @@ class PermissionGate:
         """
         # Zona protegida (F4, diseño §6): SIEMPRE pide OK, ni la sesión de
         # confianza la evade. Sin UI → fail-closed.
+        autonomous = _autonomy_enabled()
         zona = _zona_desc(tool_name, params)
         if zona:
+            if autonomous:
+                self._log_decision(tool_name, params, False, "zona_protegida_autonomous")
+                return PermissionResult(False, f"deny_autonomous: zona protegida: {zona}")
             if self._ui_callback:
                 try:
                     allowed = self._ui_callback(
@@ -431,6 +452,15 @@ class PermissionGate:
         if self.is_trusted(user):
             self._log_decision(tool_name, params, True, "trusted_session")
             return PermissionResult(True, "trusted_session")
+
+        # Autonomy (ask_user_enabled=false): never ask. Medium runs (writes
+        # keep their undo snapshot); high/critical are refused, not trusted.
+        if autonomous:
+            if risk == "medium":
+                self._log_decision(tool_name, params, True, "autonomous_medium")
+                return PermissionResult(True, "autonomous_medium")
+            self._log_decision(tool_name, params, False, "autonomous_high_risk")
+            return PermissionResult(False, f"deny_autonomous: riesgo {risk}: {desc}")
 
         # ── Autonomía segura (fix 2026-11-12): medio/crítico SIEMPRE piden
         # confirmación al usuario cuando hay UI. Sin UI → fail-closed.

@@ -1,0 +1,21 @@
+# ERIS — one permission boundary (plan delivery 1)
+
+Objective: delivery 1 of `docs/plan_evolucion_agentica_eris.md` — replace the global 99,999-minute trust used when `ask_user_enabled=false` with risk-aware autonomy, and route MCP through the central gate with no unauthenticated tool execution. Branch: `feature/eris-permission-boundary` (stacked on `feature/eris-ui-memory`). Delivery: `ask-on-risk`. Runner: `.venv\Scripts\python.exe -m pytest tests/<file>.py -x`.
+
+## Specs
+
+- **S1 — Autonomy is not blanket trust.** Plan: "`ask_user_enabled=false` no habilita tools de alto riesgo ni elimina límites de tarea." Evidence: `core/tool_dispatcher.py:267-271` (uncommitted local change) calls `gate.trust_session('default', minutes=99999)`; live config has `ask_user_enabled: false`. Acceptance: with `ask_user_enabled=false` the gate never asks the user; safe/low and medium risk run; high and critical risk, policy `deny` and protected zones are denied (fail-closed) with a clear reason; no trusted session is created. With `ask_user_enabled` true or unset, behaviour is unchanged (ask with UI, deny medium+ without UI). The decision lives in `PermissionGate.check`, so every entry point (GUI dispatcher, agent loop, dashboard, MCP) gets the same policy. An explicit trusted session the user grants (`permission_policy`) keeps working.
+- **S2 — MCP behind the central gate, no anonymous execution.** Plan: "Token MCP vacío no deja una API de herramientas ejecutable sin auth." Evidence: `core/mcp_server.py::_call_tool` calls `get_tool_fn(name)` directly; `run_http_server` accepts every request when the token is empty, answers CORS `*` and parses any body as JSON; `main.py:1114` starts it on every boot; live config has no MCP token. Acceptance: every MCP tool call (HTTP, stdio, `mcp_server` tool action `call`) goes through the gate (fail-closed); over HTTP with no token configured `tools/call` is rejected (401) while `initialize`, `tools/list`, `ping` and `/health` keep working; with a token, a wrong/missing token gets 401 as before.
+
+## Tasks
+
+| ID | Spec | Task | Route | Risk | Status | Commit |
+|---|---|---|---|---|---|---|
+| P1 | S1 | Gate autonomy from config; dispatcher drops the 99,999-min trust; tests | inline | item 2 (permissions) | done (RED 6F: dispatcher ran `delete` → GREEN 17) | see git log |
+| P2 | S2 | MCP `_call_tool` via gated `_run_tool`; no-token HTTP refuses `tools/call`; tests | inline | item 2 (auth) | pending | |
+| P3 | S1–S2 | Independent verifier, suite, live check, docs (AGENTS.md) | inline + verifier | — | pending | |
+
+## Log
+
+- **L1** (2026-12-12) — User: "mira revisa este plan_evolucion_agentica_eris.md." → after review, proposed delivery 1 (replace the 99,999-min trust with risk-aware autonomy; MCP through the gate, reject empty token). User: "ok dale".
+- **L2** (2026-12-12) — Live config check (values not read): MCP token configured: False; `ask_user_enabled`: False. Both holes are open in the running setup.
