@@ -13,8 +13,8 @@ Objective: delivery 2 of `docs/plan_evolucion_agentica_eris.md` ("Definir task s
 | ID | Spec | Task | Route | Risk | Status | Commit |
 |---|---|---|---|---|---|---|
 | T1 | S1 | Locked atomic record store + record schema + per-transition saves in `agent_loop` | inline | item 1 (persisted format, additive) | done — RED 7/7 → GREEN 7/7 (`tests/test_task_record.py`) | 40e87d5a |
-| T2 | S2 | Evidence-based final state; LLM verdict downgrade-only; summary lists evidence | inline | none | done — RED 6 → GREEN 17/17 | T2 commit |
-| T3 | S3 | `AgenticLoop._call_tool` via `_run_tool`; fix `maybe_fix_output` call | inline | none | pending | |
+| T2 | S2 | Evidence-based final state; LLM verdict downgrade-only; summary lists evidence | inline | none | done — RED 6 → GREEN 17/17 | 32bd15ed |
+| T3 | S3 | `AgenticLoop._call_tool` via `_run_tool`; fix `maybe_fix_output` call | inline | none | done — RED 4 → GREEN 22/22; suite 654 passed | T3 commit |
 | T4 | S1–S3 | Suite, live run, docs | inline | — | pending | |
 
 ## Log
@@ -23,3 +23,4 @@ Objective: delivery 2 of `docs/plan_evolucion_agentica_eris.md` ("Definir task s
 - **L2** (2026-12-12) — Explorer map: `agent_loop` (`core/agent_architecture.py:678`) is the loop reached from voice/GUI/text/dashboard via `ToolDispatcher._generic_dispatch` (60 s timeout, worker keeps running); done-ness today = step text has "FINALIZADO"/no "error" (`:647`) + LLM SI/NO (`_verify`, `:664`); record `memory/agent_loops.json` written only at the end, no lock. `AgenticLoop`/Controller not reachable from users; its `_call_tool` arity bug confirmed. `truth_audit` (`core/truth_audit.py`) is the existing evidence notion but only the dispatcher feeds it.
 - **L3** (2026-12-12) — T1: record keeps the legacy keys (`id`, `status`, `steps`) next to the new ones so `status` and `_learn` keep working; `partial` is replaced by `failed` (T2 refines it). Artifacts = path params of an `ok` call with a write-like `action` or a `truth_audit._MUTATION_TOOLS` name.
 - **L4** (2026-12-12) — T2: a check call = name in `truth_audit._VERIFY_TOOLS` (not with a write action) or action in verify/test/check/validate/read/exists/stat/lint; deleted paths are not expected to exist. `blocked` = a failed step had a denial. The model's line is now "Veredicto del modelo"; the state comes from evidence.
+- **L5** (2026-12-12) — T3: `AgenticLoop(tool_runner=...)` (default: gated `_run_tool`); `tool_dispatcher` only enables tool execution. `[ERROR]`/`[PERMISO DENEGADO]` results become `error`. Old tests that faked a sync `dispatcher.execute(tool, params)` (a contract the real dispatcher never had) now inject `tool_runner`. Found while fixing the hook: the real `maybe_fix_output` strips `[ERROR]` from long messages, so the outcome is now classified on the raw result before the hook (pinned by a test).

@@ -123,7 +123,7 @@ def test_loop_retries_with_corrector_alternative(monkeypatch):
     loop = _loop_with_steps(
         monkeypatch,
         [_step("bad_tool")],
-        tool_dispatcher=dispatcher,
+        tool_runner=dispatcher.execute,
         llm_chat_fn=None,
         auto_corrector=corrector,
         persist=False,
@@ -148,7 +148,7 @@ def test_loop_writes_episodic_when_persist(monkeypatch):
     loop = _loop_with_steps(
         monkeypatch,
         [_step("ok_tool")],
-        tool_dispatcher=dispatcher,
+        tool_runner=dispatcher.execute,
         llm_chat_fn=None,
         persist=True,
     )
@@ -171,7 +171,7 @@ def test_loop_writes_procedural_on_success(monkeypatch):
     loop = _loop_with_steps(
         monkeypatch,
         [_step("tool_a"), _step("tool_b")],
-        tool_dispatcher=dispatcher,
+        tool_runner=dispatcher.execute,
         llm_chat_fn=None,
         persist=True,
     )
@@ -196,7 +196,7 @@ def test_loop_uses_reflection_critique(monkeypatch):
     loop = _loop_with_steps(
         monkeypatch,
         [_step("ok_tool")],
-        tool_dispatcher=dispatcher,
+        tool_runner=dispatcher.execute,
         llm_chat_fn=lambda prompt: "{}",
         persist=False,
     )

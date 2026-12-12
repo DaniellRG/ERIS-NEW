@@ -138,8 +138,13 @@ class AgenticLoop:
         on_step: Optional[Callable] = None,
         auto_corrector: Optional[Any] = None,
         persist: bool = False,
+        tool_runner: Optional[Callable[[str, dict], Any]] = None,
     ):
+        # Tools run through `tool_runner` (default: the gated
+        # core.agent_architecture._run_tool). `tool_dispatcher` only enables
+        # tool execution; its async execute(fc) is never called here.
         self._dispatcher = tool_dispatcher
+        self._tool_runner = tool_runner
         self._llm = llm_chat_fn
         self._on_step = on_step  # callback(step_num, action, description)
         self._auto_corrector = auto_corrector  # S6: reintento por alternativa
@@ -158,12 +163,16 @@ class AgenticLoop:
         """Ejecuta una tool y devuelve {result, error, duration}."""
         start = time.time()
         try:
-            if self._dispatcher:
-                result = self._dispatcher.execute(tool_name, params)
-                return {"result": result, "error": None, "duration": time.time() - start}
-            return {"result": None, "error": "No hay dispatcher", "duration": 0.0}
+            runner = self._tool_runner
+            if runner is None:
+                from core.agent_architecture import _run_tool
+                runner = _run_tool
+            result = runner(tool_name, {} if params is None else params)
         except Exception as e:
             return {"result": None, "error": str(e), "duration": time.time() - start}
+        if isinstance(result, str) and result.startswith(("[ERROR]", "[PERMISO DENEGADO]")):
+            return {"result": None, "error": result, "duration": time.time() - start}
+        return {"result": result, "error": None, "duration": time.time() - start}
 
     def _try_correction(self, tool: str, error: str, description: str) -> Optional[str]:
         """Consulta el auto-corrector y devuelve una tool alternativa, si existe."""
@@ -324,7 +333,7 @@ class AgenticLoop:
             tool_name = step.get("tool_hint")
             tool_params = step.get("params", {})
 
-            if tool_name and self._dispatcher:
+            if tool_name and (self._dispatcher or self._tool_runner):
                 result = self._call_tool(tool_name, tool_params)
                 result["tool"] = tool_name
                 # S6: ante un fallo, consultar el auto-corrector y reintentar

@@ -176,7 +176,7 @@ def test_agentic_loop_full_cycle_mock():
         steps_notified.append((n, action))
 
     loop = AgenticLoop(
-        tool_dispatcher=mock_dispatcher,
+        tool_runner=mock_dispatcher.execute,
         llm_chat_fn=_fake_llm,
         on_step=_on_step,
     )
@@ -254,7 +254,7 @@ def test_agentic_loop_replan_on_error():
             ])
         return '{"status": "partial", "confidence": 0.6, "reason": "un fallo, uno ok"}'
 
-    loop = AgenticLoop(tool_dispatcher=mock_dispatcher, llm_chat_fn=_fake_llm)
+    loop = AgenticLoop(tool_runner=mock_dispatcher.execute, llm_chat_fn=_fake_llm)
     result = loop.run(goal="crear archivo", timeout=15.0)
     assert result["steps_total"] >= 1
     # El loop debe haber intentado replanificar
