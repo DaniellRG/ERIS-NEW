@@ -13,12 +13,14 @@ Objective: remove the glass look, make settings reachable, modernize the window 
 
 | ID | Spec | Task | Route | Risk | Status | Commit |
 |---|---|---|---|---|---|---|
-| U1 | S2 | Small Vosk + wake grammar, config switch, tests | inline | none | pending | |
-| U2 | S1 | Remove glass opacity patch, test | inline | none | pending | |
-| U3 | S3, S4 | Title bar: status pill, mute, settings; tray entry; subtitles; tests | inline | none | pending | |
-| U4 | S1–S4 | Run ERIS, measure RAM, screenshot, suite | inline | — | pending | |
+| U1 | S2 | Small Vosk + wake grammar, config switch, tests | inline | none | done (RED collection error → GREEN 8) | 511faaed |
+| U2 | S1 | Remove glass opacity patch (verified live by screenshot) | inline | none | done | f64f1776 |
+| U3 | S3, S4 | Title bar: status pill, mute, settings; tray entry; subtitles; tests | inline | none | done (RED 12F → GREEN 13) | f64f1776 |
+| U4 | S1–S4 | Run ERIS, measure RAM, screenshot, suite | inline | — | done | |
 
 ## Log
 
 - **L1** (2026-12-11) — User: "me gustaria [Image #1] tambien mejorar el diseño el fondo la interfaz es transparente   me gustaria que fuera negro solido que no tenga ese aspecto glass, obtimizar la interfaz de Eris para que no sconsuma tanta Ram, hay aveces, que sale un voz diciendo alerta memoria ram no se que 3.0 s de fuga etc mejorar la interfaz mas moderno etc tambien colcarle donde pueda tener la configuracion etc"
 - **L2** (2026-12-11) — Measured live: python RSS 3.52 GiB, 168 threads; QtWebEngine children 0.69 GiB; mapped files ~1 GiB, rest private heap (Vosk big model). Wake recognizer is used only by `_has_wake_word` (`main.py:3566-3600`, `3756-3770`).
+- **L3** (2026-12-12) — Wake grammar evaluated on 16 SAPI-synthesized phrases (6 wake, 10 not): big free-form 13/16 (missed bare "Eris" → "edith"); small + all phonetic variants 10/16 (variants attract speech: "abrí el navegador" → "aries"); small + canonical "eris" + wake phrases + common-word distractors 14/16 (chosen). Remaining 2 misses ("eres…", "iris…") are matcher policy shared by every model. Caveat: synthetic voice, not the user's mic — `vosk_wake_model: "big"` restores the old model.
+- **L4** (2026-12-12) — Live run after U1–U3: ERIS python RSS **0.51 GiB** (was 3.52 GiB; alert threshold 3.5), QtWebEngine 0.70 GiB. Screenshot: solid black window, title bar with status pill and Fluent icons rendered; settings dialog opened from the window. Found and fixed during U3: `write_log` would have pushed every SYS log line into the now-visible subtitle, and removing that code left a stale `clean` reference (NameError) — both pinned by `test_write_log_does_not_leak_system_lines_into_subtitle`. Suite 530 passed, 1 skipped, 0 failed. Not done: the settings dialog keeps its old gold "NEXUS" styling (separate restyle).
