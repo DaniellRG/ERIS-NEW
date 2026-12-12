@@ -72,6 +72,13 @@ def _detect_dependencies(calls: list[dict]) -> dict[str, list[str]]:
 def _execute_single(name: str, args: dict, player=None) -> dict:
     """Ejecuta una tool individual con verificación y cache."""
     t0 = time.time()
+    # Every inner task asks the permission gate (fail-closed): the outer
+    # `batch_executor` call being allowed says nothing about what it runs.
+    from core.agent_architecture import _permission_denied
+    denied = _permission_denied(name, args if isinstance(args, dict) else {})
+    if denied:
+        return {"name": name, "status": "denied", "result": denied,
+                "elapsed": time.time() - t0}
     try:
         # Check cache first
         cache = get_tool_cache()
