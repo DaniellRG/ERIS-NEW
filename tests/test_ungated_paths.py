@@ -168,3 +168,35 @@ def test_recovery_still_works_when_allowed(monkeypatch, recovery, gate, ran):
     monkeypatch.setattr(er, "get_tool", tr.get_tool)
     out = recovery.try_recovery("boom", "webfetch", {"q": "x"})
     assert out and out["recovered"] and out["tool_used"] == "web_search"
+
+
+# ── P8: agents/tool_executor also honours protected zones ────────────────────
+
+@pytest.fixture
+def executor(monkeypatch, ran):
+    import agents.tool_executor as te
+    import core.tool_registry as tr
+    import core.tool_dispatch_api as tda
+    import core.permission_gate as pg
+    monkeypatch.setattr(te, "get_tool", tr.get_tool)
+    monkeypatch.setattr(tda, "guard_check",
+                        lambda n, p: type("V", (), {"allowed": True, "message": "", "reason": ""})())
+    monkeypatch.setattr(pg, "_reload_tool_risk", lambda: {})
+    monkeypatch.setattr(pg, "_reload_rules", lambda: {})
+    ex = te.ToolExecutor.__new__(te.ToolExecutor)
+    ex._dispatcher = type("D", (), {"_build_kwargs": staticmethod(lambda t, p: {"parameters": p})})()
+    return ex
+
+
+def test_executor_denies_protected_zone(monkeypatch, executor, ran):
+    import core.permission_gate as pg
+    monkeypatch.setattr(pg, "_zona_desc", lambda n, p: "datos personales")
+    out = executor.execute("file_controller", {"action": "read", "path": "x"})
+    assert ran == [] and out.startswith("⛔")
+
+
+def test_executor_still_runs_safe_tools(monkeypatch, executor, ran):
+    import core.permission_gate as pg
+    monkeypatch.setattr(pg, "_zona_desc", lambda n, p: None)
+    executor.execute("calculator", {"e": "1"})
+    assert ran == [{"e": "1"}]
