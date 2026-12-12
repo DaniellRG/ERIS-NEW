@@ -357,3 +357,69 @@ def test_long_error_stays_an_error_after_the_verification_hook(loop_env, monkeyp
 
     call = _only_record(loop_env)["tools_called"][0]
     assert call["outcome"] == "error"
+
+
+# ── Review follow-ups (R3-001, R3-002, R4-001) ────────────────────────────────
+
+def test_unrelated_read_does_not_cover_a_missing_file(loop_env, monkeypatch, tmp_path):
+    missing = tmp_path / "nunca.txt"
+    _run(monkeypatch, ["escribir y leer otra cosa"],
+         [{"content": "", "tool_calls": [
+             {"id": "a", "name": "file_controller", "arguments": {"action": "write", "path": str(missing)}},
+             {"id": "b", "name": "file_controller", "arguments": {"action": "read", "path": str(tmp_path / "otro.txt")}},
+         ]}, _done()],
+         {"file_controller": "ok"})
+    assert _only_record(loop_env)["state"] == "failed"
+
+
+def test_check_before_the_write_does_not_cover_it(loop_env, monkeypatch, tmp_path):
+    missing = tmp_path / "nunca.txt"
+    _run(monkeypatch, ["leer y después escribir"],
+         [{"content": "", "tool_calls": [
+             {"id": "a", "name": "file_controller", "arguments": {"action": "read", "path": str(missing)}},
+             {"id": "b", "name": "file_controller", "arguments": {"action": "write", "path": str(missing)}},
+         ]}, _done()],
+         {"file_controller": "ok"})
+    assert _only_record(loop_env)["state"] == "failed"
+
+
+def test_home_relative_artifact_is_found(loop_env, monkeypatch, tmp_path):
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "nota.txt").write_text("x", "utf-8")
+    _run(monkeypatch, ["escribir"],
+         [_tc("file_controller", {"action": "write", "path": "~/nota.txt"}), _done()],
+         {"file_controller": "ok"})
+    assert _only_record(loop_env)["state"] == "completed"
+
+
+def test_save_retries_when_the_file_is_briefly_locked(loop_env, monkeypatch):
+    real_replace = aa.os.replace
+    failures = {"n": 2}
+
+    def flaky(src, dst):
+        if failures["n"]:
+            failures["n"] -= 1
+            raise PermissionError("in use")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(aa.os, "replace", flaky)
+    monkeypatch.setattr(aa.time, "sleep", lambda s: None)
+
+    aa._save_loops({"x": {"goal": "g"}})
+
+    assert json.loads(loop_env.read_text("utf-8")) == {"x": {"goal": "g"}}
+
+
+def test_save_failure_is_logged_not_silent(loop_env, monkeypatch, caplog):
+    def locked(src, dst):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(aa.os, "replace", locked)
+    monkeypatch.setattr(aa.time, "sleep", lambda s: None)
+
+    with caplog.at_level("WARNING"):
+        aa._save_loops({"x": {}})
+
+    assert "agent_loops" in caplog.text
+    assert [p.name for p in loop_env.parent.iterdir()] == []

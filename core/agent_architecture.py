@@ -22,6 +22,7 @@ invocarlo, igual que cualquier otra herramienta de ERIS.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import tempfile
@@ -70,15 +71,31 @@ AGENT_TOOL_NAMES = [
 # dispatcher times out at 60 s while the worker thread keeps going).
 _LOOPS_LOCK = threading.RLock()
 MAX_LOOP_RECORDS = 50
+_REPLACE_RETRIES = 5
+_log = logging.getLogger(__name__)
 
 
 def _load_loops() -> dict:
-    try:
-        if LOOPS_FILE.exists():
-            return json.loads(LOOPS_FILE.read_text("utf-8"))
-    except Exception:
-        pass
-    return {}
+    with _LOOPS_LOCK:
+        try:
+            if LOOPS_FILE.exists():
+                return json.loads(LOOPS_FILE.read_text("utf-8"))
+        except Exception:
+            pass
+        return {}
+
+
+def _replace_with_retry(src: str, dst: Path):
+    """os.replace, retried: on Windows it fails while another process
+    (a reader, an antivirus scan) holds the target open."""
+    for attempt in range(_REPLACE_RETRIES):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == _REPLACE_RETRIES - 1:
+                raise
+            time.sleep(0.05 * (attempt + 1))
 
 
 def _save_loops(loops: dict):
@@ -91,10 +108,10 @@ def _save_loops(loops: dict):
                                        dir=str(LOOPS_FILE.parent))
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 json.dump(loops, fh, indent=2, ensure_ascii=False)
-            os.replace(tmp, LOOPS_FILE)
+            _replace_with_retry(tmp, LOOPS_FILE)
             tmp = None
-        except Exception:
-            pass
+        except Exception as e:
+            _log.warning("agent_loops: could not save %s (%s: %s)", LOOPS_FILE, type(e).__name__, e)
         finally:
             if tmp:
                 try:
@@ -503,12 +520,25 @@ def _is_check_call(name: str, args) -> bool:
     return any(v in name.lower() for v in _VERIFY_TOOLS) and action not in _WRITE_ACTIONS
 
 
-def _final_state(record: dict, steps: list, removed: set, verified: bool) -> tuple[str, list[str]]:
+def _arg_strings(value) -> list[str]:
+    """Every string inside a tool's params (nested dicts/lists included)."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [s for v in value.values() for s in _arg_strings(v)]
+    if isinstance(value, (list, tuple)):
+        return [s for v in value for s in _arg_strings(v)]
+    return []
+
+
+def _final_state(record: dict, steps: list, removed: set, verified: bool,
+                 checked: set = frozenset()) -> tuple[str, list[str]]:
     """Evidence-based final state (S2) and the list of what was not verified.
 
     The model's verdict can only downgrade: `completed` needs every step
-    finished, a successful tool call, no failed step and, when files
-    changed, a check call or the files present after the run.
+    finished, a successful tool call, no failed step and every changed
+    file either checked by a call naming it after its last write
+    (`checked`), removed on purpose, or present after the run.
     """
     calls = record["tools_called"]
     unverified = []
@@ -522,10 +552,9 @@ def _final_state(record: dict, steps: list, removed: set, verified: bool) -> tup
     artifacts = record["artifacts_changed"]
     if not artifacts:
         artifacts_ok = True
-    elif any(c["outcome"] == "ok" and c.get("check") for c in calls):
-        artifacts_ok = True
     else:
-        missing = [a for a in artifacts if a not in removed and not Path(a).exists()]
+        missing = [a for a in artifacts if a not in removed and a not in checked
+                   and not Path(a).expanduser().exists()]
         artifacts_ok = not missing
         if missing:
             unverified.append("archivos no encontrados tras la ejecución: " + ", ".join(missing))
@@ -889,6 +918,7 @@ def agent_loop(parameters: dict = None, player=None) -> str:
         _store_loop_record(record)
 
     removed: set = set()
+    checked: set = set()
 
     def on_tool_call(call: dict):
         step_no = record["current_step"]
@@ -906,9 +936,16 @@ def agent_loop(parameters: dict = None, player=None) -> str:
         elif call["outcome"] == "ok":
             action = str((call["args"] or {}).get("action") or "").lower() \
                 if isinstance(call["args"], dict) else ""
+            if record["tools_called"][-1]["check"]:
+                # A check covers files already written that it names.
+                named = _arg_strings(call["args"])
+                for path in record["artifacts_changed"]:
+                    if any(path in text for text in named):
+                        checked.add(path)
             for path in _changed_paths(call["tool"], call["args"]):
                 if path not in record["artifacts_changed"]:
                     record["artifacts_changed"].append(path)
+                checked.discard(path)  # a new write needs a new check
                 if action in _REMOVE_ACTIONS:
                     removed.add(path)
         save()
@@ -980,7 +1017,7 @@ def agent_loop(parameters: dict = None, player=None) -> str:
     verified, verdict = _verify(goal, execution_log)
     record["checks"].append({"check": "llm_verdict", "passed": bool(verified),
                              "detail": verdict[:300]})
-    final_state, unverified = _final_state(record, steps, removed, bool(verified))
+    final_state, unverified = _final_state(record, steps, removed, bool(verified), checked)
     record["result"] = verdict
 
     summary = "\n".join(log_lines)
