@@ -586,6 +586,9 @@ def _evidence_summary(record: dict, state: str, unverified: list[str]) -> str:
     checks = [c for c in record["tools_called"] if c.get("check")]
     if checks:
         lines.append("  comprobaciones: " + ", ".join(f"{c['tool']}={c['outcome']}" for c in checks))
+    for d in record.get("delegations", []):
+        lines.append(f"  delegado (paso {d['step']}) a {d['agent']}: {d['status']} "
+                     f"en {d['elapsed']} s — resultado no verificado por ERIS: {d['result'][:160]}")
     for d in record["permission_decisions"]:
         lines.append(f"  permiso denegado (paso {d['step']}): {d['reason']}")
     lines.append("Sin verificar: " + ("; ".join(unverified) if unverified else "nada"))
@@ -693,6 +696,67 @@ def _skills_block(skills: list[dict]) -> str:
     return "\n\n".join(parts)
 
 
+# ── Delegación a subagentes (core.sub_agent_crew) ────────────────────────────
+
+# Worker agents a plan step may delegate to. Meta agents that change ERIS
+# itself (EvolutionEngine, SkillForge, SelectiveForgetter, PromptOptimizer…)
+# or govern it (ActionGuard, RoutineGovernor, DecisionArbiter…) are excluded.
+DELEGATE_AGENTS = (
+    "ResearchAnalyst", "CodeEngineer", "DataAnalyst", "CreativeWriter",
+    "SecurityAuditor", "WebExtractor", "QualityCritic", "FactVerifier",
+)
+DELEGATE_TIMEOUT = 120.0
+
+# Set in the worker thread that runs a delegated task: agent_loop refuses to
+# start there, so a sub-agent cannot recurse into the main loop.
+_DELEGATION = threading.local()
+
+
+def _in_delegation() -> bool:
+    return bool(getattr(_DELEGATION, "active", False))
+
+
+def _delegate(agent: str, request: str, timeout: float) -> dict:
+    """Run one bounded task on a sub-agent: {status ok|error|timeout|refused, result, elapsed}."""
+    if agent not in DELEGATE_AGENTS:
+        return {"status": "refused", "elapsed": 0.0,
+                "result": f"Agente '{agent}' no habilitado para delegación "
+                          f"(permitidos: {', '.join(DELEGATE_AGENTS)})."}
+    box: dict = {}
+
+    def work():
+        _DELEGATION.active = True
+        try:
+            from core.sub_agent_crew import dispatch_to_sub_agent
+            box["result"] = str(dispatch_to_sub_agent(agent, {"request": request}))
+        except Exception as e:
+            box["error"] = f"{type(e).__name__}: {e}"
+        finally:
+            _DELEGATION.active = False
+
+    start = time.time()
+    worker = threading.Thread(target=work, name=f"delegate-{agent}", daemon=True)
+    worker.start()
+    worker.join(timeout)
+    elapsed = round(time.time() - start, 2)
+    if worker.is_alive():
+        return {"status": "timeout", "elapsed": elapsed,
+                "result": f"Sin respuesta de {agent} en {timeout:g} s (sigue corriendo en segundo plano)."}
+    if "error" in box:
+        return {"status": "error", "elapsed": elapsed, "result": box["error"]}
+    text = box.get("result", "")
+    failed = (not text.strip() or text.startswith(f"[{agent}] Error")
+              or text.startswith("No existe") or text.startswith("[ERROR]"))
+    return {"status": "error" if failed else "ok", "elapsed": elapsed, "result": text}
+
+
+def _delegation_request(goal: str, step: dict) -> str:
+    return (f"Objetivo global (no lo cambies): {goal}\n"
+            f"Tu tarea acotada: {step['description']}\n"
+            "Respondé con el resultado y la evidencia que lo respalda "
+            "(fuentes, rutas, comandos ejecutados). Indicá lo que no pudiste verificar.")
+
+
 # ── Planificación ─────────────────────────────────────────────────────────────
 
 _PLAN_SYS = (
@@ -708,7 +772,10 @@ _PLAN_SYS = (
     "- Acciones destructivas o difíciles de revertir (borrar archivos, sobreescribir "
     "trabajo no commiteado, reset) requieren un paso de confirmación previa.\n"
     "- Preferí editar archivos existentes sobre crear nuevos.\n"
-    "- No agregues pasos de features, refactors o abstracciones que excedan lo pedido."
+    "- No agregues pasos de features, refactors o abstracciones que excedan lo pedido.\n"
+    "- DELEGACIÓN: solo si un paso es una subtarea especializada y extensa, agregale "
+    '"delegar": "<Agente>" con uno de: ' + ", ".join(DELEGATE_AGENTS) + ". "
+    "Nunca delegues tareas simples ni el objetivo completo."
 )
 
 
@@ -730,8 +797,11 @@ def _parse_plan(text: str) -> list[dict] | None:
         tools = s.get("herramientas") or s.get("tools") or []
         if isinstance(tools, str):
             tools = [tools]
-        steps.append({"step": i, "description": str(desc)[:200],
-                      "tools": [str(t)[:80] for t in tools][:8], "status": "pending"})
+        step = {"step": i, "description": str(desc)[:200],
+                "tools": [str(t)[:80] for t in tools][:8], "status": "pending"}
+        if s.get("delegar"):
+            step["delegar"] = str(s["delegar"]).strip()[:60]
+        steps.append(step)
     return steps or None
 
 
@@ -938,6 +1008,14 @@ def agent_loop(parameters: dict = None, player=None) -> str:
     if max_steps < 1:
         max_steps = DEFAULT_MAX_STEPS
 
+    if _in_delegation():
+        return ("Error: agent_loop no puede iniciarse dentro de una tarea delegada "
+                "a un subagente (evita recursión).")
+    try:
+        delegate_timeout = float(params.get("delegate_timeout") or DELEGATE_TIMEOUT)
+    except (TypeError, ValueError):
+        delegate_timeout = DELEGATE_TIMEOUT
+
     if not goal and action != "status":
         return "Error: se requiere 'goal' para el agente autónomo."
 
@@ -975,6 +1053,7 @@ def agent_loop(parameters: dict = None, player=None) -> str:
         "plan": steps, "steps": steps, "current_step": None,
         "tools_called": [], "permission_decisions": [],
         "artifacts_changed": [], "checks": [],
+        "delegations": [],
         "skills_used": [{"name": s["name"], "source": s["source"], "score": s["score"]}
                         for s in skills],
         "completed_steps": 0, "total_steps": len(steps), "log": [], "result": "",
@@ -1050,9 +1129,13 @@ def agent_loop(parameters: dict = None, player=None) -> str:
         plan_summary = "\n".join(
             f"  {s['step']}. [{s['status']}] {s['description']}" for s in steps
         )
-        result = _execute_step(goal, step, plan_summary, [], player, DEFAULT_MAX_ATTEMPTS,
-                               step_history="\n".join(step_history_parts),
-                               on_tool_call=on_tool_call, skill_guidance=skill_guidance)
+        agent = step.get("delegar")
+        if agent:
+            result = _run_delegated_step(goal, step, agent, delegate_timeout, record, on_tool_call)
+        else:
+            result = _execute_step(goal, step, plan_summary, [], player, DEFAULT_MAX_ATTEMPTS,
+                                   step_history="\n".join(step_history_parts),
+                                   on_tool_call=on_tool_call, skill_guidance=skill_guidance)
         step["status"] = result["status"]
         step["result"] = result["result"]
         record["log"].extend(result["log"])
@@ -1066,7 +1149,10 @@ def agent_loop(parameters: dict = None, player=None) -> str:
         if result["status"] == "completed":
             completed_steps += 1
             log_lines.append(f"OK: {result['result'][:300]}")
-            step_history_parts.append(f"Paso {step['step']} ({step['description']}): {result['result'][:200]}")
+            label = (f"delegado a {agent}, resultado no verificado" if agent else "")
+            step_history_parts.append(
+                f"Paso {step['step']} ({step['description']}){' [' + label + ']' if label else ''}: "
+                f"{result['result'][:200]}")
         else:
             failures.append(step["step"])
             log_lines.append(f"FALLÓ: {result['result'][:300]}")
@@ -1111,6 +1197,25 @@ def agent_loop(parameters: dict = None, player=None) -> str:
         pass
 
     return summary
+
+
+def _run_delegated_step(goal: str, step: dict, agent: str, timeout: float,
+                        record: dict, on_tool_call) -> dict:
+    """Run a plan step on a sub-agent and record it like a tool call."""
+    request = _delegation_request(goal, step)
+    outcome = _delegate(agent, request, timeout)
+    record["delegations"].append({
+        "step": step["step"], "agent": agent, "request": request[:300],
+        "status": outcome["status"], "result": compress_for_log(outcome["result"])[:500],
+        "elapsed": outcome["elapsed"],
+    })
+    on_tool_call({"tool": f"delegate:{agent}", "args": {"agent": agent, "request": request},
+                  "outcome": "ok" if outcome["status"] == "ok" else "error",
+                  "result": outcome["result"]})
+    status = "completed" if outcome["status"] == "ok" else "failed"
+    return {"status": status, "log": [f"→ delegate:{agent} [{outcome['status']}]: "
+                                      f"{compress_for_log(outcome['result'])}"],
+            "result": f"[{agent}, {outcome['status']}] {outcome['result']}"}
 
 
 def _learn(record: dict):
