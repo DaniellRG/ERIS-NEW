@@ -166,6 +166,7 @@ def crew(monkeypatch):
     monkeypatch.setattr(sc, "get_sub_agent_registry", lambda: _Registry())
     monkeypatch.setattr(sc, "register_all_sub_agents", lambda: pytest.fail("crew already registered"))
     monkeypatch.setattr(sc, "dispatch_to_sub_agent", dispatch)
+    monkeypatch.setattr(aa, "_permission_denied", lambda name, args: None)
     return calls, answers
 
 
@@ -255,6 +256,7 @@ def test_sub_agent_timeout_is_explicit(loop_env, monkeypatch, no_skill, crew):
     _delegated_plan(monkeypatch, "WebExtractor")
     monkeypatch.setattr(aa, "_verify", lambda goal, log: (True, "SI"))
 
+    monkeypatch.setattr(aa, "DELEGATE_TIMEOUT_MIN", 0.1)
     try:
         out = aa.agent_loop({"action": "run", "goal": "scrapear", "delegate_timeout": 0.2})
     finally:
@@ -348,3 +350,68 @@ def test_delegated_answer_is_listed_as_unverified_even_when_completed(loop_env, 
 
     assert _only_record(loop_env)["state"] == "completed"
     assert "ResearchAnalyst" in out.split("Sin verificar:", 1)[1]
+
+
+# ── Review follow-ups (review-… 60463a26..3bc9d183) ───────────────────────────
+
+@pytest.mark.parametrize("answer", ["Errores encontrados: falta validar la entrada.",
+                                    "Error handling is missing in login().",
+                                    "No pude verificar la fuente 2; la fuente 1 confirma 800 USD."])
+def test_findings_that_start_like_errors_are_not_failures(crew, answer):
+    _, answers = crew
+    answers["QualityCritic"] = answer
+
+    assert aa._delegate("QualityCritic", "x", 5)["status"] == "ok"
+
+
+@pytest.mark.parametrize("name", ["researchanalyst", "Research Analyst", " ResearchAnalyst "])
+def test_near_miss_agent_names_resolve_to_the_allowlisted_agent(crew, name):
+    calls, _ = crew
+
+    assert aa._delegate(name, "x", 5)["status"] == "ok"
+    assert calls[-1][0] == "ResearchAnalyst"
+
+
+def test_delegation_asks_the_permission_gate(crew, monkeypatch):
+    calls, _ = crew
+    monkeypatch.setattr(aa, "_permission_denied",
+                        lambda name, args: f"[PERMISO DENEGADO] {name}: política")
+
+    out = aa._delegate("ResearchAnalyst", "x", 5)
+
+    assert out["status"] == "denied" and "PERMISO DENEGADO" in out["result"]
+    assert calls == []
+
+
+@pytest.mark.parametrize("raw, expected", [("inf", aa.DELEGATE_TIMEOUT), ("nan", aa.DELEGATE_TIMEOUT),
+                                           ("-5", aa.DELEGATE_TIMEOUT_MIN), ("0", aa.DELEGATE_TIMEOUT),
+                                           ("99999", aa.DELEGATE_TIMEOUT_MAX), ("30", 30.0)])
+def test_delegate_timeout_is_bounded(raw, expected):
+    assert aa._delegate_timeout(raw) == expected
+
+
+def test_timed_out_delegation_is_flagged_as_still_running(loop_env, monkeypatch, no_skill, crew):
+    import threading
+    _, answers = crew
+    release = threading.Event()
+    answers["WebExtractor"] = lambda: release.wait(5) or "tarde"
+    _delegated_plan(monkeypatch, "WebExtractor")
+    monkeypatch.setattr(aa, "_verify", lambda goal, log: (True, "SI"))
+    monkeypatch.setattr(aa, "DELEGATE_TIMEOUT_MIN", 0.1)
+
+    try:
+        out = aa.agent_loop({"action": "run", "goal": "scrapear", "delegate_timeout": 0.2})
+    finally:
+        release.set()
+
+    assert "sigue corriendo" in out.split("Sin verificar:", 1)[1]
+
+
+def test_delegations_are_not_listed_as_own_successful_tools(loop_env, monkeypatch, no_skill, crew):
+    _delegated_plan(monkeypatch, "ResearchAnalyst")
+    monkeypatch.setattr(aa, "_verify", lambda goal, log: (True, "SI"))
+
+    out = aa.agent_loop({"action": "run", "goal": "comparar laptops"})
+
+    own = [l for l in out.splitlines() if "herramientas con éxito" in l][0]
+    assert "delegate:" not in own

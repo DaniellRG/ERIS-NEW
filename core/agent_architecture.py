@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import tempfile
@@ -554,6 +555,9 @@ def _final_state(record: dict, steps: list, removed: set, verified: bool,
     for d in record.get("delegations", []):
         if d["status"] == "ok":
             unverified.append(f"respuesta de {d['agent']} (paso {d['step']}) no verificada por ERIS")
+        elif d["status"] == "timeout":
+            unverified.append(f"{d['agent']} (paso {d['step']}) sigue corriendo tras el timeout: "
+                              "lo que cambie después no queda registrado")
     artifacts = record["artifacts_changed"]
     if not artifacts:
         artifacts_ok = True
@@ -579,7 +583,8 @@ def _final_state(record: dict, steps: list, removed: set, verified: bool,
 
 
 def _evidence_summary(record: dict, state: str, unverified: list[str]) -> str:
-    ok_tools = sorted({c["tool"] for c in record["tools_called"] if c["outcome"] == "ok"})
+    ok_tools = sorted({c["tool"] for c in record["tools_called"]
+                       if c["outcome"] == "ok" and not c.get("delegated")})
     skills = [s["name"] for s in record.get("skills_used", [])]
     lines = [f"Estado final: {state.upper()}",
              "Skills aplicadas: " + ", ".join(skills) if skills
@@ -711,9 +716,31 @@ DELEGATE_AGENTS = (
     "SecurityAuditor", "WebExtractor", "QualityCritic", "FactVerifier",
 )
 DELEGATE_TIMEOUT = 120.0
-# Answers that start like this are failures, whatever the sub-agent's wording.
-_DELEGATE_FAILURE_PREFIXES = ("error", "[error]", "no existe", "no se pudo", "no pude",
-                              "traceback (most recent call last)", "exception")
+DELEGATE_TIMEOUT_MIN = 5.0
+DELEGATE_TIMEOUT_MAX = 600.0
+# How a failed answer starts. Findings such as "Errores encontrados: …" or
+# "No pude verificar X; …" are answers, not failures.
+_DELEGATE_FAILURE = re.compile(
+    r"^(?:(?:error|exception)\s*[:\-]|error al\b|\[error\]|"
+    r"traceback \(most recent call last\)|no existe el sub-agente|no se pudo\b)",
+    re.IGNORECASE)
+_AGENT_BY_KEY = {a.lower(): a for a in DELEGATE_AGENTS}
+
+
+def _resolve_agent(name: str) -> str | None:
+    """Allowlisted agent for a planner-written name ("researchanalyst", "Research Analyst")."""
+    return _AGENT_BY_KEY.get(re.sub(r"\s+", "", str(name or "")).lower())
+
+
+def _delegate_timeout(raw) -> float:
+    """Caller timeout bounded to [MIN, MAX]; missing, 0, inf or nan → default."""
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return DELEGATE_TIMEOUT
+    if not math.isfinite(value) or value == 0:
+        return DELEGATE_TIMEOUT
+    return min(max(value, DELEGATE_TIMEOUT_MIN), DELEGATE_TIMEOUT_MAX)
 
 # Set in the worker thread that runs a delegated task: agent_loop refuses to
 # start there, so a sub-agent cannot recurse into the main loop.
@@ -725,11 +752,20 @@ def _in_delegation() -> bool:
 
 
 def _delegate(agent: str, request: str, timeout: float) -> dict:
-    """Run one bounded task on a sub-agent: {status ok|error|timeout|refused, result, elapsed}."""
-    if agent not in DELEGATE_AGENTS:
+    """Run one bounded task on a sub-agent.
+
+    Returns {status ok|error|timeout|refused|denied, result, elapsed}.
+    """
+    resolved = _resolve_agent(agent)
+    if not resolved:
         return {"status": "refused", "elapsed": 0.0,
                 "result": f"Agente '{agent}' no habilitado para delegación "
                           f"(permitidos: {', '.join(DELEGATE_AGENTS)})."}
+    agent = resolved
+    denied = _permission_denied("agente_sub", {"action": "ejecutar", "agent": agent,
+                                               "request": request})
+    if denied:
+        return {"status": "denied", "elapsed": 0.0, "result": denied}
     box: dict = {}
 
     def work():
@@ -758,9 +794,9 @@ def _delegate(agent: str, request: str, timeout: float) -> dict:
     if "error" in box:
         return {"status": "error", "elapsed": elapsed, "result": box["error"]}
     text = box.get("result", "")
-    head = text.strip().lower()
-    failed = (not head or head.startswith(_DELEGATE_FAILURE_PREFIXES)
-              or head.startswith(f"[{agent.lower()}] error"))
+    head = text.strip()
+    failed = (not head or bool(_DELEGATE_FAILURE.match(head))
+              or head.lower().startswith(f"[{agent.lower()}] error"))
     return {"status": "error" if failed else "ok", "elapsed": elapsed, "result": text}
 
 
@@ -1025,10 +1061,7 @@ def agent_loop(parameters: dict = None, player=None) -> str:
     if _in_delegation():
         return ("Error: agent_loop no puede iniciarse dentro de una tarea delegada "
                 "a un subagente (evita recursión).")
-    try:
-        delegate_timeout = float(params.get("delegate_timeout") or DELEGATE_TIMEOUT)
-    except (TypeError, ValueError):
-        delegate_timeout = DELEGATE_TIMEOUT
+    delegate_timeout = _delegate_timeout(params.get("delegate_timeout"))
 
     if not goal and action != "status":
         return "Error: se requiere 'goal' para el agente autónomo."
@@ -1225,7 +1258,7 @@ def _run_delegated_step(goal: str, step: dict, agent: str, timeout: float,
         "elapsed": outcome["elapsed"],
     })
     on_tool_call({"tool": f"delegate:{agent}", "args": {"agent": agent, "request": request},
-                  "outcome": "ok" if outcome["status"] == "ok" else "error",
+                  "outcome": {"ok": "ok", "denied": "denied"}.get(outcome["status"], "error"),
                   "result": outcome["result"], "delegated": True})
     status = "completed" if outcome["status"] == "ok" else "failed"
     return {"status": status, "log": [f"→ delegate:{agent} [{outcome['status']}]: "
