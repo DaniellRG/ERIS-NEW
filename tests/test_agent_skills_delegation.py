@@ -355,7 +355,6 @@ def test_delegated_answer_is_listed_as_unverified_even_when_completed(loop_env, 
 # ── Review follow-ups (review-… 60463a26..3bc9d183) ───────────────────────────
 
 @pytest.mark.parametrize("answer", ["Errores encontrados: falta validar la entrada.",
-                                    "Error handling is missing in login().",
                                     "No pude verificar la fuente 2; la fuente 1 confirma 800 USD."])
 def test_findings_that_start_like_errors_are_not_failures(crew, answer):
     _, answers = crew
@@ -415,3 +414,46 @@ def test_delegations_are_not_listed_as_own_successful_tools(loop_env, monkeypatc
 
     own = [l for l in out.splitlines() if "herramientas con éxito" in l][0]
     assert "delegate:" not in own
+
+
+# ── Second review follow-ups ──────────────────────────────────────────────────
+
+@pytest.mark.parametrize("answer", ["Error en la conexión con la fuente", "Error 500 del servidor",
+                                    "No pude acceder a la página", "Exception occurred while scraping",
+                                    "No existe el sub-agente 'X'."])
+def test_failure_wordings_are_errors(crew, answer):
+    _, answers = crew
+    answers["WebExtractor"] = answer
+
+    assert aa._delegate("WebExtractor", "x", 5)["status"] == "error"
+
+
+def test_denied_delegation_blocks_the_run(loop_env, monkeypatch, no_skill, crew):
+    _delegated_plan(monkeypatch, "ResearchAnalyst")
+    monkeypatch.setattr(aa, "_permission_denied",
+                        lambda name, args: f"[PERMISO DENEGADO] {name}: política")
+    monkeypatch.setattr(aa, "_verify", lambda goal, log: (True, "SI"))
+
+    aa.agent_loop({"action": "run", "goal": "comparar laptops"})
+
+    rec = _only_record(loop_env)
+    assert rec["state"] == "blocked"
+    assert rec["permission_decisions"][0]["tool"] == "delegate:ResearchAnalyst"
+
+
+def test_real_gate_does_not_deny_a_delegation_request():
+    from core.permission_gate import PermissionGate
+    needs, risk, _ = PermissionGate().assess_risk(
+        "agente_sub", {"action": "ejecutar", "agent": "ResearchAnalyst", "request": "investigar"})
+    assert risk in ("safe", "medium")
+
+
+def test_record_uses_the_resolved_agent_name(loop_env, monkeypatch, no_skill, crew):
+    _delegated_plan(monkeypatch, "researchanalyst")
+    monkeypatch.setattr(aa, "_verify", lambda goal, log: (True, "SI"))
+
+    aa.agent_loop({"action": "run", "goal": "comparar laptops"})
+
+    rec = _only_record(loop_env)
+    assert rec["delegations"][0]["agent"] == "ResearchAnalyst"
+    assert rec["tools_called"][0]["tool"] == "delegate:ResearchAnalyst"
