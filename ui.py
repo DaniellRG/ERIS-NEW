@@ -3831,7 +3831,8 @@ class MainWindow(QMainWindow):
         central = self.centralWidget()
         if central is None:
             return
-        edges = self._edges_at(self.mapFromGlobal(global_pos))
+        local = self.mapFromGlobal(global_pos)
+        edges = self._edges_at(local) if self.rect().contains(local) else Qt.Edge(0)
         left = bool(edges & Qt.Edge.LeftEdge)
         right = bool(edges & Qt.Edge.RightEdge)
         top = bool(edges & Qt.Edge.TopEdge)
@@ -3847,7 +3848,26 @@ class MainWindow(QMainWindow):
         else:
             shape = Qt.CursorShape.ArrowCursor
         if central.cursor().shape() != shape:
-            central.setCursor(shape)
+            if shape == Qt.CursorShape.ArrowCursor:
+                central.unsetCursor()
+            else:
+                central.setCursor(shape)
+        # Moving from the edge onto a child widget (orb, title bar, labels)
+        # sends no MouseMove to the central widget, and children inherit its
+        # cursor: poll while a resize cursor is shown so it never sticks.
+        timer = getattr(self, "_edge_cursor_timer", None)
+        if timer is None:
+            timer = QTimer(self)
+            timer.setInterval(80)
+            timer.timeout.connect(self._poll_edge_cursor)
+            self._edge_cursor_timer = timer
+        if shape == Qt.CursorShape.ArrowCursor:
+            timer.stop()
+        elif not timer.isActive():
+            timer.start()
+
+    def _poll_edge_cursor(self):
+        self._update_edge_cursor(QCursor.pos())
 
     def eventFilter(self, obj, ev):
         try:
