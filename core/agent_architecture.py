@@ -485,7 +485,13 @@ _WRITE_ACTIONS = {"write", "create", "edit", "append", "save", "move", "copy",
                   "rename", "delete", "remove", "patch", "replace", "generate",
                   "mkdir", "new"}
 _PATH_KEYS = ("path", "file_path", "filepath", "save_path", "output_path",
-              "destination", "dest", "filename")
+              "destination", "dest", "filename", "file", "dst", "target")
+# Actions that only read: never a changed file, never a write to guard.
+_READ_ONLY_ACTIONS = {"read", "list", "grep", "glob", "info", "backups", "undo_list",
+                      "list_undo", "historial_undo", "status", "search", "find",
+                      "exists", "stat"}
+# Undo rewrites paths recorded earlier, which the workspace guard cannot see.
+_UNDO_ACTIONS = {"deshacer", "undo", "restore_undo"}
 
 
 # Failures that tools report in their own words instead of the `[ERROR]` prefix
@@ -494,7 +500,12 @@ _PATH_KEYS = ("path", "file_path", "filepath", "save_path", "output_path",
 # warning that file editors append after a successful write.
 _TOOL_FAILURE_START = re.compile(
     r"^(?:\[check\] kind=\w+ passed=false\b|tests fallaron\b|fall[oó] \(exit code|fallo persistente\b|error git:|"
-    r"python error \(code|timeout:|comando denegado\b|error: )", re.IGNORECASE)
+    r"python error \(code|timeout:|comando denegado\b|error\b|"
+    # file_api (core/file_api.py) failure messages
+    r"(?:archivo|directorio|backup) no existe:|no es directorio:|archivo muy grande:|"
+    r"texto no encontrado\b|patr[oó]n '(?:before|after)' no encontrado|"
+    r"(?:el edit genera|los edits generan) syntax error|edit \d+: texto|"
+    r"el texto aparece \d+ veces|acci[oó]n desconocida\b|no pude deshacer\b)", re.IGNORECASE)
 _TOOL_FAILURE_ANYWHERE = re.compile(r"\[PY_COMPILE\][^\n]*ERROR DE SINTAXIS")
 
 
@@ -529,6 +540,8 @@ def _changed_paths(name: str, args) -> list[str]:
         from core.truth_audit import _MUTATION_TOOLS
     except Exception:
         _MUTATION_TOOLS = ()
+    if action in _READ_ONLY_ACTIONS:
+        return []
     mutating = action in _WRITE_ACTIONS or any(m in name.lower() for m in _MUTATION_TOOLS)
     if not mutating:
         return []
@@ -542,19 +555,49 @@ def _outside_workspace(name: str, args, workspace: str) -> list[str]:
     `_changed_paths` sees as writes are checked: a shell command that writes
     a file is not covered here (the permission gate still judges it).
     """
-    if not workspace:
+    if not workspace or not isinstance(args, dict):
         return []
     root = Path(workspace)
-    outside = []
-    for raw in _changed_paths(name, args):
+
+    def resolve(raw: str, base: Path) -> Path:
         target = Path(raw).expanduser()
-        if not target.is_absolute():
-            target = root / target
+        return target if target.is_absolute() else base / target
+
+    def escapes(target: Path) -> bool:
         try:
             target.resolve().relative_to(root)
+            return False
         except (OSError, ValueError):
-            outside.append(raw)
+            return True
+
+    action = str(args.get("action") or "").lower()
+    if action in _UNDO_ACTIONS:
+        return [f"{action} (restaura rutas fuera de control del workspace)"]
+    if name == "run_checks":
+        raw = args.get("workspace")
+        return [str(raw)] if isinstance(raw, str) and raw.strip() \
+            and escapes(resolve(raw, root)) else []
+    paths = _changed_paths(name, args)
+    outside = [raw for raw in paths if escapes(resolve(raw, root))]
+    new_name = args.get("new_name")
+    if paths and isinstance(new_name, str) and new_name.strip():
+        renamed = resolve(paths[0], root).parent / new_name
+        if escapes(renamed):
+            outside.append(new_name)
     return outside
+
+
+def _in_workspace_args(name: str, args, workspace: str):
+    """Write-like call args with relative paths made absolute under `workspace`,
+    so the tool writes where the guard looked (tools resolve against the cwd)."""
+    if not workspace or not isinstance(args, dict) or not _changed_paths(name, args):
+        return args
+    fixed = dict(args)
+    for key in _PATH_KEYS:
+        value = fixed.get(key)
+        if isinstance(value, str) and value.strip() and not Path(value).expanduser().is_absolute():
+            fixed[key] = str(Path(workspace) / value)
+    return fixed
 
 
 def _git_out(workspace: str, *args) -> str | None:
@@ -1113,9 +1156,10 @@ def _execute_step(goal: str, step: dict, plan_summary: str, messages: list,
             if workspace and tc["name"] == "run_checks" and isinstance(tc["arguments"], dict) \
                     and not tc["arguments"].get("workspace"):
                 tc["arguments"]["workspace"] = workspace
+            tc["arguments"] = _in_workspace_args(tc["name"], tc["arguments"], workspace)
             outside = _outside_workspace(tc["name"], tc["arguments"], workspace)
             if outside:
-                result = (f"[PERMISO DENEGADO] {tc['name']}: escritura fuera del workspace "
+                result = (f"[PERMISO DENEGADO] {tc['name']}: operación fuera del workspace "
                           f"autorizado ({workspace}): {', '.join(outside)}")
             else:
                 result = _run_tool(tc["name"], tc["arguments"], player)

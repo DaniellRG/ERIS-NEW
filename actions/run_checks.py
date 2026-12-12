@@ -78,6 +78,8 @@ def _inside(workspace: Path, raw: str) -> str | None:
         rel = resolved.relative_to(workspace)
     except (OSError, ValueError):
         return None
+    if any(part.startswith("-") for part in rel.parts):
+        return None  # would reach pytest/ruff as an option
     return str(rel) or "."
 
 
