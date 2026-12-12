@@ -14,8 +14,8 @@ Objective: delivery 2 of `docs/plan_evolucion_agentica_eris.md` ("Definir task s
 |---|---|---|---|---|---|---|
 | T1 | S1 | Locked atomic record store + record schema + per-transition saves in `agent_loop` | inline | item 1 (persisted format, additive) | done — RED 7/7 → GREEN 7/7 (`tests/test_task_record.py`) | 40e87d5a |
 | T2 | S2 | Evidence-based final state; LLM verdict downgrade-only; summary lists evidence | inline | none | done — RED 6 → GREEN 17/17 | 32bd15ed |
-| T3 | S3 | `AgenticLoop._call_tool` via `_run_tool`; fix `maybe_fix_output` call | inline | none | done — RED 4 → GREEN 22/22; suite 654 passed | T3 commit |
-| T4 | S1–S3 | Suite, live run, docs | inline | — | pending | |
+| T3 | S3 | `AgenticLoop._call_tool` via `_run_tool`; fix `maybe_fix_output` call | inline | item 2 (tool calls now gated) | done — RED 4 → GREEN 22/22; suite 654 passed | 7aa30c31 |
+| T4 | S1–S3 | Suite, live run, docs, verifier, native review | inline | — | in progress — suite 654 passed; live run COMPLETED; docs d90500b1; verifier running | d90500b1 |
 
 ## Log
 
@@ -24,3 +24,5 @@ Objective: delivery 2 of `docs/plan_evolucion_agentica_eris.md` ("Definir task s
 - **L3** (2026-12-12) — T1: record keeps the legacy keys (`id`, `status`, `steps`) next to the new ones so `status` and `_learn` keep working; `partial` is replaced by `failed` (T2 refines it). Artifacts = path params of an `ok` call with a write-like `action` or a `truth_audit._MUTATION_TOOLS` name.
 - **L4** (2026-12-12) — T2: a check call = name in `truth_audit._VERIFY_TOOLS` (not with a write action) or action in verify/test/check/validate/read/exists/stat/lint; deleted paths are not expected to exist. `blocked` = a failed step had a denial. The model's line is now "Veredicto del modelo"; the state comes from evidence.
 - **L5** (2026-12-12) — T3: `AgenticLoop(tool_runner=...)` (default: gated `_run_tool`); `tool_dispatcher` only enables tool execution. `[ERROR]`/`[PERMISO DENEGADO]` results become `error`. Old tests that faked a sync `dispatcher.execute(tool, params)` (a contract the real dispatcher never had) now inject `tool_runner`. Found while fixing the hook: the real `maybe_fix_output` strips `[ERROR]` from long messages, so the outcome is now classified on the raw result before the hook (pinned by a test).
+- **L6** (2026-12-12) — T4: live `agent_loop run` (real LLM, store in scratch) → `COMPLETED`, evidence `system_monitor=ok`, checks llm_verdict/steps_finished/tool_succeeded/artifacts_verified all true. RDD assess 7e44bbdd..d90500b1 (item 2 escalated) → `review_due=true high_risk`. Independent verifier launched first.
+- **L7** (2026-12-12) — Verifier: S1 PASS, S2 PASS, S3 FAIL — `_run_tool` gated `args or {}` but passed the original value, so falsy non-dict params (`[]`, `""`, `0`) ran as if `{}` (also reachable from `AgenticLoop`). Fix: `None` → `{}`, then gate exactly what the tool receives; RED 4 → GREEN, suite 658 passed. Non-blocking follow-ups (not fixed, outside S2's literal wording): a check call is not tied to the changed path nor ordered after the write (`read`/`shell_session` anywhere counts); step completion still comes from model text (`FINALIZADO`); `waiting_for_user` unused; `_try_error_recovery` imports names `core.error_recovery` does not export, so recovery is dead code (pre-existing).

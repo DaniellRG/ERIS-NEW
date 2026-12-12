@@ -89,3 +89,38 @@ def test_telegram_bot_tools_go_through_gate(monkeypatch, tool):
     out = tg._run_tool("default_api:terminal_agent", {"command": "dir"})
     assert tool == []
     assert "PERMISO DENEGADO" in out
+
+
+@pytest.mark.parametrize("bad", [[], "", 0])
+def test_run_tool_refuses_falsy_non_dict_params(monkeypatch, bad):
+    """Falsy non-dict params must not be gated as {} while the tool gets the original."""
+    import core.agent_architecture as aa
+    import core.tool_registry as tr
+    ran = []
+    monkeypatch.setattr(tr, "get_tool", lambda n: (lambda parameters=None: ran.append(parameters) or "ran"))
+
+    out = aa._run_tool("zz_probe", bad)
+
+    assert ran == []
+    assert out.startswith("[PERMISO DENEGADO]")
+
+
+def test_run_tool_none_params_run_as_empty_dict(monkeypatch):
+    import core.agent_architecture as aa
+    import core.tool_registry as tr
+    import core.permission_gate as pg
+    ran, gated = [], []
+
+    class _Ok:
+        allowed, reason = True, ""
+
+    class _Gate:
+        def check(self, name, args):
+            gated.append(args)
+            return _Ok()
+
+    monkeypatch.setattr(pg, "get_permission_gate", lambda: _Gate())
+    monkeypatch.setattr(tr, "get_tool", lambda n: (lambda parameters=None: ran.append(parameters) or "ran"))
+
+    assert aa._run_tool("zz_probe", None) == "ran"
+    assert ran == [{}] and gated == [{}]

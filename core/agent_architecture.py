@@ -425,8 +425,12 @@ def _run_tool(name: str, args: dict, player=None, *, gated: bool = True) -> str:
     Pasa por el permission gate salvo `gated=False`, reservado a llamadores
     que ya consultaron el gate para esta misma llamada.
     """
+    if args is None:
+        args = {}
     if gated:
-        denied = _permission_denied(name, args or {})
+        # Gate exactly what the tool will receive (no `or {}`: falsy
+        # non-dict params would be assessed as an empty call).
+        denied = _permission_denied(name, args)
         if denied:
             return denied
     try:
