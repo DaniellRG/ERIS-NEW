@@ -480,12 +480,25 @@ _PATH_KEYS = ("path", "file_path", "filepath", "save_path", "output_path",
               "destination", "dest", "filename")
 
 
+# Failures that tools report in their own words instead of the `[ERROR]` prefix
+# (devops_pipeline, code_validator, git_control, sandbox_execution, shell_session,
+# file_controller). Anchored at the start of the result, except the compile
+# warning that file editors append after a successful write.
+_TOOL_FAILURE_START = re.compile(
+    r"^(?:tests fallaron\b|fall[oó] \(exit code|fallo persistente\b|error git:|"
+    r"python error \(code|timeout:|comando denegado\b|error: )", re.IGNORECASE)
+_TOOL_FAILURE_ANYWHERE = re.compile(r"\[PY_COMPILE\][^\n]*ERROR DE SINTAXIS")
+
+
 def _tool_outcome(result: str) -> str:
-    """ok | error | denied, from the result contract of `_run_tool`."""
+    """ok | error | denied, from the result contract of `_run_tool` and the
+    failure wording of the tools themselves."""
     text = str(result or "")
     if text.startswith("[PERMISO DENEGADO]"):
         return "denied"
     if text.startswith("[ERROR]"):
+        return "error"
+    if _TOOL_FAILURE_START.match(text.lstrip()) or _TOOL_FAILURE_ANYWHERE.search(text):
         return "error"
     return "ok"
 
@@ -971,7 +984,7 @@ def _execute_step(goal: str, step: dict, plan_summary: str, messages: list,
             tool_start = time.time()
             result = _run_tool(tc["name"], tc["arguments"], player)
             tool_duration = time.time() - tool_start
-            success = not result.startswith("[ERROR]")
+            success = _tool_outcome(result) != "error"
             if not success and attempts < max_attempts - 1:
                 recovered = _try_error_recovery(result, tc["name"], tc["arguments"])
                 if recovered:
