@@ -1,4 +1,4 @@
-# 🏠 Mapa de la casa de Eris (2026-11-12 22:11)
+# 🏠 Mapa de la casa de Eris (2026-12-02 13:33)
 
 Máquina: `C:\Users\danie` · Proyectos detectados: 0 · Apps: 0
 
@@ -14,20 +14,23 @@ Máquina: `C:\Users\danie` · Proyectos detectados: 0 · Apps: 0
 - 📁 ansel/ (0 elementos)
 - 📁 AppData/ (3 elementos)
 - 📁 bin/ (5 elementos)
+- 📁 CapCut/ (1 elementos)
 - ❓ Configuración local (inaccesible)
 - 📁 Contacts/ (1 elementos)
 - ❓ Cookies (inaccesible)
 - ❓ Datos de programa (inaccesible)
 - 📁 Documents/ (4 elementos)
-- 📁 Downloads/ (7 elementos)
+- 📁 Downloads/ (5 elementos)
+- 📁 drift/ (1 elementos)
 - ❓ Entorno de red (inaccesible)
 - 📁 Favorites/ (3 elementos)
+- 📁 Games/ (1 elementos)
 - 📁 go/ (2 elementos)
 - ❓ Impresoras (inaccesible)
 - 📁 Links/ (3 elementos)
 - ❓ Menú Inicio (inaccesible)
 - ❓ Mis documentos (inaccesible)
-- 📁 Music/ (1 elementos)
+- 📁 Music/ (3 elementos)
 - 📄 NTUSER.DAT
 - 📄 ntuser.dat.LOG1
 - 📄 ntuser.dat.LOG2
@@ -38,12 +41,13 @@ Máquina: `C:\Users\danie` · Proyectos detectados: 0 · Apps: 0
 - 📁 OneDrive/ (9 elementos)
 - ❓ Plantillas (inaccesible)
 - ❓ Reciente (inaccesible)
+- 📁 RiderProjects/ (1 elementos)
 - 📁 Saved Games/ (3 elementos)
 - 📁 Searches/ (4 elementos)
 - 📁 security-audit-skill/ (1 elementos)
 - ❓ SendTo (inaccesible)
 - 📁 venv/ (4 elementos)
-- 📁 Videos/ (4 elementos)
+- 📁 Videos/ (7 elementos)
 
 ## Proyectos de código (por marca de build)
 - (ninguno detectado)

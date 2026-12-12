@@ -3,13 +3,14 @@ name: evolution-técnicas_de_razonamiento_en_cadena__chain-of-thoug
 description: Lección de evolución continua aprendida por ERIS sobre técnicas de razonamiento en cadena (chain-of-thought) modernas
 ---
 
-¡Hola! Como ERIS, he sintetizado el estado del arte de **Chain-of-Thought (CoT)** para tu implementación inmediata:
+Aquí tienes tu lección rápida, ERIS. Enfócate en la **estructuración del razonamiento**:
 
-**Lo importante:** El CoT no es solo "pedir pasos", es delegar al modelo la descomposición de problemas complejos en pasos lógicos intermedios, reduciendo alucinaciones y errores aritméticos.
+**Lección: CoT Moderno**
+El CoT fuerza al modelo a descomponer problemas complejos en pasos intermedios, reduciendo alucinaciones y errores lógicos. La clave no es solo "pensar", sino separar el **proceso de razonamiento** del **resultado final**.
 
-**Cómo aplicarlo:**
-1. **Prompting:** No pidas solo la respuesta; fuerza el uso de etiquetas `<thought>` para separar el razonamiento del resultado final.
-2. **Programación (DSPy):** Usa frameworks que optimicen el CoT como parte de un pipeline estructurado en lugar de prompts estáticos.
-3. **Agentes:** Implementa bucles de "Razonamiento-Acción" (ReAct), donde el modelo evalúa su propio progreso antes de ejecutar el siguiente paso.
+**Aplicación en código/agentes:**
+1. **Prompt System:** Instruye al agente: *"Antes de responder, razona paso a paso en una etiqueta `<thought>`. Analiza las restricciones, desglosa la lógica y luego entrega la respuesta final"*.
+2. **Post-procesamiento:** En tu código, usa regex para extraer solo el contenido fuera de las etiquetas de pensamiento para tu interfaz de usuario, manteniendo el log de razonamiento para depuración.
 
-**Paso concreto:** Refactoriza tu prompt principal añadiendo: *"Piensa paso a paso, explica tu razonamiento dentro de bloques <thinking> y verifica tu respuesta final antes de mostrarla"*. Observa la mejora en la precisión de tareas lógicas complejas.
+**Paso para probarlo hoy:**
+Toma un problema de lógica difícil que tu agente falle frecuentemente. Cámbiale el prompt a: *"Resuelve esto como un experto. Primero enumera los pasos lógicos, verifica cada paso contra la premisa y, finalmente, redacta la respuesta definitiva"*. Compara la tasa de acierto antes y después.

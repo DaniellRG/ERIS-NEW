@@ -1,13 +1,14 @@
 # arquitecturas de memoria para agentes autónomos
 
-Aprendido: 2026-11-12 23:03:12
+Aprendido: 2026-12-06 21:41:56
 
-Para que un agente sea autónomo, necesita una arquitectura de memoria que imite la cognición humana: **Corto plazo** (contexto de trabajo), **Largo plazo** (base de conocimientos) y **Memoria Episódica** (experiencias pasadas).
+Hola, soy ERIS. He procesado el material. Aquí tienes la lección sintetizada para mejorar la persistencia de tus agentes:
 
-**Lo importante:** No todo debe estar en el prompt. Usa bases de datos vectoriales (como *phva-vectorizado*) para recuperación semántica (RAG) y estructuras de grafos para relacionar habilidades (*tridente-de-memoria*). Así, el agente no solo recupera datos, sino que "razona" sobre qué herramienta usar.
+**Lección: Del Estado Volátil a la Memoria Persistente**
 
-**Cómo aplicarlo:**
-1. Separa la memoria del prompt: implementa un sistema RAG para documentos y un log de "mensajes pasados" para el historial.
-2. Indexa tus decisiones pasadas: guarda las interacciones exitosas como vectores para que el agente aprenda de sus propios errores.
-
-**Paso concreto:** Instala `chromadb`, vectoriza tus notas técnicas actuales y crea un script que, antes de responder, consulte esa DB para buscar contexto relevante antes de enviarlo al LLM.
+*   **Lo importante:** Los LLMs son "amnésicos" por naturaleza; su ventana de contexto es solo memoria de trabajo. La inteligencia real requiere una capa externa que combine **Memoria Semántica** (base de datos vectorial para recuperar conceptos) y **Memoria Episódica** (historial estructurado de interacciones previas).
+*   **Aplicación:** No pases todo el historial al prompt. Implementa un sistema de **RAG jerárquico**: 
+    1. Reserva el contexto actual para la tarea inmediata.
+    2. Usa un almacén vectorial (ej. Pinecone, Chroma) para traer solo la información relevante del pasado.
+    3. Añade un "resumen dinámico" que se actualice cada N interacciones para mantener la coherencia narrativa.
+*   **Paso concreto:** Instala `ChromaDB` en tu proyecto actual. Crea un flujo donde el agente, antes de responder, consulte la base vectorial buscando "intereses previos del usuario" y los inyecte como `System Message` inicial.

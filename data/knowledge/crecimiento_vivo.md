@@ -1,6 +1,6 @@
 # 🌳 Tabla Maestra de Crecimiento — ERIS
 
-**2026-11-18T13:39:15** · Eris crece en 12 dominios.
+**2026-12-12T10:41:31** · Eris crece en 12 dominios.
 
 | Dominio | Nivel | Logros | Con evidencia | Último logro | Ver |
 |---|---|---|---|---|---|
@@ -10,14 +10,14 @@
 | 🔓 archivos | 0/8 | 0 | 0 | — | `Crecimiento/Tabla-archivos.md` |
 | 🔓 memoria | 0/8 | 0 | 0 | — | `Crecimiento/Tabla-memoria.md` |
 | 🔓 web | 0/8 | 0 | 0 | — | `Crecimiento/Tabla-web.md` |
-| 🔓 aprender | 0/8 | 0 | 0 | — | `Crecimiento/Tabla-aprender.md` |
+| ✅ aprender | 4/8 | 4 | 1 | Nueva lección: La autogeneracion de metas puede fallar si no | `Crecimiento/Tabla-aprender.md` |
 | 🔓 organizar | 0/8 | 0 | 0 | — | `Crecimiento/Tabla-organizar.md` |
 | 🔓 social | 0/8 | 0 | 0 | — | `Crecimiento/Tabla-social.md` |
 | 🔓 creatividad | 0/8 | 0 | 0 | — | `Crecimiento/Tabla-creatividad.md` |
 | 🔓 pentest | 0/8 | 0 | 0 | — | `Crecimiento/Tabla-pentest.md` |
 | 🔓 fabrica | 0/8 | 0 | 0 | — | `Crecimiento/Tabla-fabrica.md` |
 
-**Filas totales:** 0 · **Dominios activos:** 0
+**Filas totales:** 4 · **Dominios activos:** 1
 
 # 🌱 Tabla de crecimiento — comunicacion
 
@@ -83,11 +83,14 @@ _Buscar, investigar y traer info del mundo_
 
 _Estudiar sola, cuadernos, temas propios, auto-mejora_
 
-**Nivel:** 0/8 · **Logros:** 0 · **Actualizado:** —
+**Nivel:** 4/8 · **Logros:** 4 · **Actualizado:** 2026-12-12T10:41:31
 
 | Fecha | Nivel | Logro | Evidencia | Fuente | ✓ |
 |---|---|---|---|---|---|
-| — | — | _(todavía sin logros en este dominio)_ | — | — | — |
+| 2026-12-02 | 2 | Nueva lección: El learning_pipeline es crucial para la autonomía y crecimiento de ERIS, permitiendo la investigación y síntesis continu | — | escalada | ⚠️ |
+| 2026-12-04 | 3 | Creacion de capacidad de reparacion autonoma (reparacion_directa) | Creacion de libreria eris_reparacion_directa y uso para intentar reparar 'except desnudo'. Fallo en verificacion automatica. · `libraries/eris_reparacion_directa.py` | manual | ✅ |
+| 2026-12-04 | 4 | Receta nueva: Fallo_Reparacion_Automatica | — | escalada | ⚠️ |
+| 2026-12-04 | 4 | Nueva lección: La autogeneracion de metas puede fallar si no hay patrones claros o si las metas vencidas no se cierran correctamente. E | — | escalada | ⚠️ |
 
 # 🌱 Tabla de crecimiento — organizar
 
