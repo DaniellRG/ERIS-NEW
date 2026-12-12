@@ -186,6 +186,74 @@ _DOMAIN_KEYWORDS: dict[str, list[str]] = {
 }
 
 
+_STOPWORDS = {
+    "que", "para", "con", "los", "las", "una", "uno", "unos", "unas", "del", "por",
+    "este", "esta", "esto", "estos", "estas", "como", "pero", "mas", "muy", "ese",
+    "esa", "eso", "the", "and", "for", "with", "you", "your", "mis", "tus", "sus",
+    "porfa", "favor", "quiero", "puedes", "podes", "podrias", "hace", "hacer",
+}
+_RELEVANCE_INDEX = None  # (signature, idf, [(name_stems, desc_stems)])
+_RANKED_FIRST = 15  # best-scored tools placed right after the core tools
+
+
+def _stems(text: str) -> set[str]:
+    """Accent/case-insensitive terms without stopwords: each word as `t:<word>`
+    (exact) plus `p:<5-char prefix>` (covers inflections like canción/canciones)."""
+    import re
+    import unicodedata
+    norm = unicodedata.normalize("NFKD", str(text or "").lower())
+    norm = "".join(ch for ch in norm if not unicodedata.combining(ch))
+    out = set()
+    for tok in re.split(r"[^a-z0-9]+", norm):
+        if len(tok) < 3 or tok in _STOPWORDS:
+            continue
+        out.add("t:" + tok)
+        out.add("p:" + tok[:5])
+    return out
+
+
+def _relevance_index():
+    global _RELEVANCE_INDEX
+    import math
+    sig = (id(TOOL_DECLARATIONS), len(TOOL_DECLARATIONS))
+    if _RELEVANCE_INDEX and _RELEVANCE_INDEX[0] == sig:
+        return _RELEVANCE_INDEX
+    docs = []
+    df: dict[str, int] = {}
+    for decl in TOOL_DECLARATIONS:
+        name_stems = _stems(str(decl.get("name", "")).replace("_", " "))
+        desc_stems = _stems(decl.get("description", ""))
+        docs.append((name_stems, desc_stems))
+        for st in name_stems | desc_stems:
+            df[st] = df.get(st, 0) + 1
+    total = max(len(docs), 1)
+    idf = {st: math.log(1 + total / n) for st, n in df.items()}
+    _RELEVANCE_INDEX = (sig, idf, docs)
+    return _RELEVANCE_INDEX
+
+
+def _rank_tools(user_text: str) -> list[dict]:
+    """Declarations with a positive lexical score, best first (ties keep file order)."""
+    query = _stems(user_text)
+    if not query:
+        return []
+    _, idf, docs = _relevance_index()
+    scored = []
+    for pos, (decl, (name_stems, desc_stems)) in enumerate(zip(TOOL_DECLARATIONS, docs)):
+        score = 0.0
+        for q in query:
+            # exact words weigh twice a shared prefix; the name twice the description
+            weight = 1.0 if q.startswith("t:") else 0.5
+            if q in name_stems:
+                score += 2 * weight * idf.get(q, 0)
+            elif q in desc_stems:
+                score += weight * idf.get(q, 0)
+        if score > 0:
+            scored.append((-score, pos, decl))
+    scored.sort(key=lambda item: (item[0], item[1]))
+    return [decl for _, _, decl in scored]
+
+
 def _select_tools_for_intent(user_text: str, max_tools: int = 80) -> list:
     """Selecciona dinámicamente las tools más relevantes para el intent del usuario.
 
@@ -205,8 +273,12 @@ def _select_tools_for_intent(user_text: str, max_tools: int = 80) -> list:
     if not detected_domains:
         detected_domains = ["web", "archivos", "sistema", "memoria"]
 
-    # Construir lista de names prioritarios: core + dominios detectados
+    # Construir lista de names prioritarios: core + mejor rankeadas + dominios
+    ranked = _rank_tools(user_text)
     priority_names: list[str] = list(_CORE_TOOLS)
+    for decl in ranked[:_RANKED_FIRST]:
+        if decl["name"] not in priority_names:
+            priority_names.append(decl["name"])
     for domain in detected_domains:
         for name in _TOOL_DOMAIN_MAP.get(domain, []):
             if name not in priority_names:
@@ -225,8 +297,8 @@ def _select_tools_for_intent(user_text: str, max_tools: int = 80) -> list:
             picked.append(decl_by_name[name])
             picked_names.add(name)
 
-    # Completar con el resto hasta max_tools
-    for decl in TOOL_DECLARATIONS:
+    # Completar: primero el resto rankeado por relevancia, luego orden de archivo
+    for decl in list(ranked) + list(TOOL_DECLARATIONS):
         if len(picked) >= max_tools:
             break
         if decl["name"] not in picked_names:
@@ -302,6 +374,7 @@ def _get_ollama_config() -> dict:
         "enabled": cfg.get("ollama_enabled", False),
         "num_ctx": int(cfg.get("ollama_num_ctx", 16384) or 16384),
         "temperature": float(cfg.get("ollama_temperature", 0.3)),
+        "max_tools": int(cfg.get("ollama_max_tools", 40) or 40),
     }
 
 
@@ -843,7 +916,8 @@ class GeminiTextChat:
         # Build tools payload for Ollama (limitado a _GEMINI_TOOL_CAP igual que
         # Gemini: 493 tools + prompt completo exceden el contexto en CPU/VRAM).
         ollama_tools = []
-        for t in _gemini_tools(user_text):
+        _max_tools = _get_ollama_config().get("max_tools", 40)
+        for t in _gemini_tools(user_text)[:_max_tools]:
             ollama_tools.append({
                 "type": "function",
                 "function": {
