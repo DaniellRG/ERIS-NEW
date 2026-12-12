@@ -244,3 +244,17 @@ def test_autonomy_denies_scheduled_command(cfg):
     cfg["ask_user_enabled"] = False
     r = _gate(_never_ask).check("maintenance", {"action": "add", "command": "echo hi"})
     assert not r.allowed
+
+
+@pytest.mark.parametrize("tool", ["vm_snapshot_restore", "training_start"])
+def test_vm_state_and_background_training_need_medium_risk(tool):
+    """Restoring the VM snapshot discards its state; training_start runs unattended VM commands."""
+    from core.permission_gate import PermissionGate
+    needs, risk, _ = PermissionGate().assess_risk(tool, {})
+    assert needs and risk == "medium"
+
+
+@pytest.mark.parametrize("tool", ["vm_status", "vm_screenshot", "training_status"])
+def test_vm_read_only_tools_stay_safe(tool):
+    from core.permission_gate import PermissionGate
+    assert PermissionGate().assess_risk(tool, {})[1] == "safe"

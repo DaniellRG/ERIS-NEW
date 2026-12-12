@@ -135,6 +135,8 @@ DANGEROUS_TOOLS = {
     "process_manager": "Gestionar procesos del sistema",
     "git_control": "Operaciones de git (push, force, etc.)",
     "shutdown_eris": "Apagar ERIS",
+    "vm_snapshot_restore": "Restaurar el snapshot de la VM (descarta su estado)",
+    "training_start": "Entrenamiento autónomo en background (ejecuta comandos en la VM)",
 }
 
 # Tools (other than terminal_agent/shell_session) that run a raw shell command
