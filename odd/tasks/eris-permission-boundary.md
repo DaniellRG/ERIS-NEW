@@ -19,7 +19,8 @@ Objective: delivery 1 of `docs/plan_evolucion_agentica_eris.md` — replace the 
 | P6 | S3 | `batch_executor` inner tasks ask the gate | inline | item 2 | done (RED 2F → GREEN 3) | see git log |
 | P7 | S3 | `error_recovery` retries/alternatives ask the gate | inline | item 2 | done (RED 3F → GREEN 4) | see git log |
 | P8 | S3 | `agents/tool_executor`: verified already fail-closed (assess_risk covers zones + policy deny; anything needing confirmation is denied) — regression tests only, no code change | inline | item 2 | done (no-change) | see git log |
-| P9 | S3 | `barrier_engine` installs/spec tools gated; remaining direct calls listed as justified | inline | item 2 | pending | |
+| P9 | S3 | `autonomy` install/auto_repair = high risk (pip installs were `safe`); `barrier_engine` dependency install + `usar` tool invocation ask the gate | inline | item 2 | done (RED 4F → GREEN) | see git log |
+| P10 | S3 | Specialist agents' `_tool` helpers (agenlix, memoria, mentora, guardiana) and agenlix `_run_shell` (task text → shell with sudo askpass) ask the gate | inline | item 2 | done (RED 5F → GREEN 25) | see git log |
 | P4 | S1 | `permission_policy` trust/allow/reset is high risk (self-escalation found after verify) | inline | item 2 | done (RED 6F → GREEN 27) | see git log |
 
 ## Log
