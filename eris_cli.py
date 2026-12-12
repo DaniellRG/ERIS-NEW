@@ -409,18 +409,20 @@ Estás operando en modo terminal de texto (sin interfaz gráfica, sin cámara, s
 - Sé concisa pero completa.
 - Emoji permitting: usá emojis con moderación para dar calidez.
 """
-    if "ollama" in chat.backend_name or "groq" in chat.backend_name:
-        try:
-            from core.logging_setup import PROMPT_COMPACT_PATH
-            compact = PROMPT_COMPACT_PATH.read_text(encoding="utf-8")
-            if compact:
-                chat._system = compact + cli_addition
-            else:
+    # Same builder as the GUI/Live paths (memory, RAG, personality, trimmed).
+    _default_system = chat._system
+    chat.refresh_system_prompt(extra=cli_addition)
+    if chat._system == _default_system:
+        # Builder unavailable: previous behaviour (compact for local backends).
+        if "ollama" in chat.backend_name or "groq" in chat.backend_name:
+            try:
+                from core.logging_setup import PROMPT_COMPACT_PATH
+                compact = PROMPT_COMPACT_PATH.read_text(encoding="utf-8")
+                chat._system = (compact + cli_addition) if compact else full_prompt
+            except Exception:
                 chat._system = full_prompt
-        except Exception:
+        else:
             chat._system = full_prompt
-    else:
-        chat._system = full_prompt
 
     # ── Fase 1.2: contexto compartido. La CLI deja de ser una isla: fija la raíz
     #    del proyecto (cwd) y espeja la conversación para que GUI y subagentes

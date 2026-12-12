@@ -609,6 +609,43 @@ class GeminiTextChat:
     def reset(self):
         self._history.clear()
 
+    # Backends with a small local context get the compact prompt.
+    _COMPACT_BACKENDS = ("ollama", "groq")
+    _LOCAL_CONTEXT_HEAD = 3000
+
+    def refresh_system_prompt(self, host=None, extra: str = "", max_age: float = 0) -> str:
+        """Load the real ERIS system prompt (memory, RAG, personality) into `_system`.
+
+        Reuses `core.context_builder.build_system_prompt`, the same builder the
+        Live path uses. Local/limited backends get the compact prompt plus the
+        head of the built context (memory blocks come first there). Cached for
+        `max_age` seconds; on failure the previous prompt is kept.
+        """
+        import time as _time
+        now = _time.monotonic()
+        last = getattr(self, "_system_built_at", None)
+        if last is not None and max_age and now - last < max_age:
+            return self._system
+        try:
+            from core import context_builder
+            built = context_builder.build_system_prompt(host) or ""
+        except Exception as e:
+            print(f"[GeminiText] System prompt refresh skipped: {e}")
+            return self._system
+        if not built.strip():
+            return self._system
+        backend = str(getattr(self, "_backend", "") or "")
+        compact = getattr(self, "_system_compact", None)
+        if compact and backend.startswith(self._COMPACT_BACKENDS):
+            system = compact + "\n\n" + built[: self._LOCAL_CONTEXT_HEAD]
+        else:
+            system = built
+        if extra:
+            system = system.rstrip() + "\n\n" + extra.strip()
+        self._system = system
+        self._system_built_at = now
+        return system
+
     async def chat(self, user_text: str) -> str:
         """Failover secuencial real: Gemini → OpenRouter → xKiro → Groq → Ollama.
         Cada backend que falla (devuelve 'Error de X') cede el turno al siguiente."""
