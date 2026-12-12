@@ -21,6 +21,7 @@ def loop_env(tmp_path, monkeypatch):
     """Isolate agent_loop: temp loops file, no LLM, no side-effect modules."""
     loops_file = tmp_path / "agent_loops.json"
     monkeypatch.setattr(aa, "LOOPS_FILE", loops_file)
+    monkeypatch.delenv("ERIS_WORKSPACE", raising=False)
     monkeypatch.setattr(aa, "_agent_tools", lambda: [])
     monkeypatch.setattr(aa, "_get_evolved_rules", lambda: "")
     monkeypatch.setattr(aa, "_learn", lambda record: None)
