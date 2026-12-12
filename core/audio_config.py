@@ -203,7 +203,7 @@ _VIRTUAL_HINT = ("virtual", "sonar", "monitor", "stereo mix", "what u hear",
                  "loopback", "mapper", "primario", "primary", "asignador",
                  "wave out", "wave in", "pipewire", "pulse", "default", "jack",
                  "equalizer", "easyeffects", "easy effects", "omarchy", "spectrum", "meter",
-                 "ryzen", "hd audio controller", "fxsound")
+                 "ryzen", "hd audio controller", "steam")
 _OUTPUT_BAD = _VIRTUAL_HINT + ("spdif", "digital", "hdmi", "nvidia", "microphone")
 _INPUT_HINT = ("mic", "micro", "micrófono", "headset", "headphone", "auricular",
                "handsfree", "hands-free", "earbud", "buds", "capture", "entrada")

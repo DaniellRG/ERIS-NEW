@@ -82,6 +82,8 @@ class SharedContext:
         self.updated_at: float = time.time()
         # Tarea activa: si está seteada, el observer sabe que hay trabajo en curso.
         self.active_task: Optional[str] = None
+        # Dominio de tools (data/training/mastery.json), cargado al arrancar (P4).
+        self.training_mastery: dict = {}
 
     # ── conversación reciente ──────────────────────────────────────────────
 
@@ -191,6 +193,16 @@ class SharedContext:
         with self._lock:
             return bool(self.active_task)
 
+    def set_training_mastery(self, summary: dict | None) -> None:
+        """Carga el resumen de dominio de tools (P4): tools dominadas, nivel, etc."""
+        with self._lock:
+            self.training_mastery = dict(summary) if isinstance(summary, dict) else {}
+            self.updated_at = time.time()
+
+    def get_training_mastery(self) -> dict:
+        with self._lock:
+            return dict(self.training_mastery)
+
     def set_autonomy(self, **fields) -> None:
         """Ajusta umbrales/cooldowns de autonomía (p. ej. en runtime)."""
         with self._lock:
@@ -218,6 +230,7 @@ class SharedContext:
             active = self.active_file
             fg = self.foreground_app
             ro = self.read_only
+            mastery = dict(self.training_mastery)
         if root:
             lines.append(f"Proyecto: {root}")
         if active:
@@ -226,6 +239,17 @@ class SharedContext:
             lines.append(f"App en foco: {fg}")
         if ro:
             lines.append("Modo: SOLO LECTURA (no editar archivos)")
+        if mastery and mastery.get("tools_total"):
+            lines.append(
+                "Entrenamiento: {}/{} tools dominadas (nivel: {})".format(
+                    mastery.get("tools_mastered", 0),
+                    mastery.get("tools_total", 0),
+                    mastery.get("level", "Principiante"),
+                )
+            )
+            if mastery.get("mastered_tools"):
+                shown = ", ".join(mastery["mastered_tools"][-12:])
+                lines.append(f"Tools ya dominadas (últimas): {shown}")
         if summary:
             lines.append(f"Resumen de sesión: {summary}")
         if recent:
@@ -245,6 +269,7 @@ class SharedContext:
                 "foreground_app": self.foreground_app,
                 "identity": dict(self.identity),
                 "read_only": self.read_only,
+                "training_mastery": dict(self.training_mastery),
             }
 
     def snapshot(self) -> dict:
@@ -264,6 +289,7 @@ class SharedContext:
             self.last_activity_ts = time.time()
             self.autonomy = dict(_DEFAULT_AUTONOMY)
             self.active_task = None
+            self.training_mastery = {}
             self.updated_at = time.time()
 
 

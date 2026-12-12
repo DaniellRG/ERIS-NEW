@@ -607,6 +607,15 @@ def build_system_prompt(host=None) -> str:
     except Exception:
         pass
 
+    # Rasgos de personalidad configurables
+    try:
+        from core.personality_traits import to_prompt_injection as _pt_inject
+        _pt_block = _pt_inject()
+        if _pt_block:
+            parts.append(_pt_block)
+    except Exception:
+        pass
+
     # ── Smart trim: nunca cortar lo esencial (personalidad, relación,
     #    estilo, memoria, digest). Se recorta solo la cola del prompt base.
     #    30000 chars ≈ ~7.5K tokens. Gemini Live (native audio) deja de

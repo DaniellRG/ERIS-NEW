@@ -251,4 +251,11 @@ def resume_session_context() -> dict:
             "Podés pedirme que te las liste o retomemos cuando quieras."
         )
 
+    # Dominio de tools del entrenamiento (P4): ERIS arranca sabiendo qué domina.
+    try:
+        from actions.training_loop import mastery_summary
+        context["training_mastery"] = mastery_summary()
+    except Exception:
+        pass
+
     return context

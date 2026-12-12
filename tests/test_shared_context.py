@@ -111,7 +111,8 @@ def test_as_dict_is_serializable_view(ctx):
     ctx.set_identity(name="Eris", color="azul")
     d = ctx.as_dict()
     assert set(d) == {"convo_ctx", "session_summary", "project_root",
-                      "active_file", "foreground_app", "identity", "read_only"}
+                      "active_file", "foreground_app", "identity", "read_only",
+                      "training_mastery"}
     assert d["convo_ctx"] == ["x"]
     assert d["identity"]["color"] == "azul"
     # Es una copia: mutar la vista no toca el estado vivo.
