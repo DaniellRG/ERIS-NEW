@@ -1215,18 +1215,22 @@ class ErisLive:
         try:
             import vosk
             import os
+            from core.wake_model import choose_wake_model, wake_grammar
             cfg_dir = BASE_DIR / "config"
-            model_big = str(cfg_dir / "vosk_model_big")
             model_small = str(cfg_dir / "vosk_model")
-            # Preferir el modelo grande: reconoce "Eris" de forma fiable. El
-            # chico (small-es) colapsa a "hola hola" y deja el gate de
-            # wake-word cerrado, por lo que ERIS queda sorda. Fallback al chico.
-            if os.path.isdir(model_big):
-                model_path = model_big
-            elif os.path.isdir(model_small):
-                model_path = model_small
-            else:
-                model_path = model_small
+            # The recognizer only detects the wake word. The small model with a
+            # grammar of the wake phrases is reliable and uses ~60 MB instead of
+            # the ~2 GB of the big model (which tripped the RAM "leak" alert).
+            # Free-form small recognition collapsed to "hola hola"; the grammar
+            # avoids that. Set "vosk_wake_model": "big" to go back.
+            _wake_choice = ""
+            try:
+                _wake_choice = json.loads((cfg_dir / "api_keys.json").read_text(
+                    encoding="utf-8")).get("vosk_wake_model", "")
+            except Exception:
+                pass
+            model_path, _use_grammar = choose_wake_model(cfg_dir, _wake_choice)
+            if not os.path.isdir(model_path):
                 self.ui.write_log("SYS: Descargando modelo Vosk local (39MB)...")
                 import urllib.request
                 import zipfile
@@ -1244,8 +1248,13 @@ class ErisLive:
 
             print(f"[ERIS] Cargando modelo Vosk: {os.path.basename(model_path)} (el grande tarda ~25s)...")
             model = vosk.Model(model_path)
-            self.vosk_recognizer = vosk.KaldiRecognizer(model, 16000)
-            print(f"[ERIS] Modelo Vosk cargado para Modo Suspensión: {os.path.basename(model_path)}")
+            if _use_grammar:
+                self.vosk_recognizer = vosk.KaldiRecognizer(
+                    model, 16000, wake_grammar(_GATE_WAKE_PHRASES_MULTI))
+            else:
+                self.vosk_recognizer = vosk.KaldiRecognizer(model, 16000)
+            print(f"[ERIS] Modelo Vosk cargado para Modo Suspensión: {os.path.basename(model_path)}"
+                  f"{' (gramática de activación)' if _use_grammar else ''}")
         except Exception as e:
             print(f"[ERIS] Error con Vosk IA local: {e}")
             # Safety net: sin Vosk no hay activación por nombre → modo escucha
