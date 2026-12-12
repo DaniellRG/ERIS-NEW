@@ -1,4 +1,4 @@
-﻿"""
+"""
 core/tool_registry.py — Lazy-loading tool registry for ERIS.
 Maps tool names to (module_path, function_name) and imports on first use.
 Eliminates ~116 eager module-level imports from main.py.
@@ -679,6 +679,26 @@ _TOOLS = {
     "calendar_add":            ("actions.calendar_manager", "calendar_add"),
     "calendar_list":           ("actions.calendar_manager", "calendar_list"),
     "calendar_delete":         ("actions.calendar_manager", "calendar_delete"),
+
+    # ── VM Lab: control de VirtualBox (P1) ──
+    "vm_snapshot_restore":     ("actions.vm_lab", "vm_snapshot_restore"),
+    "vm_exec":                 ("actions.vm_lab", "vm_exec"),
+    "vm_screenshot":           ("actions.vm_lab", "vm_screenshot"),
+    "vm_file_exists":          ("actions.vm_lab", "vm_file_exists"),
+    "vm_process_running":      ("actions.vm_lab", "vm_process_running"),
+    "vm_status":               ("actions.vm_lab", "vm_status"),
+
+    # ── Árbitro de entrenamiento (P2b) ──
+    "arbiter_verify":         ("actions.training_arbiter", "arbiter_verify"),
+    "arbiter_feedback":       ("actions.training_arbiter", "arbiter_feedback"),
+
+    # ── Motor de entrenamiento (P3b/P4: la tool arranca el loop en background) ──
+    "training_start":         ("actions.training_daemon", "training_start_bg"),
+    "training_status":        ("actions.training_loop", "training_status"),
+    "training_next_exercise": ("actions.training_loop", "training_next_exercise"),
+
+    # ── Personalidad configurable (rasgos por porcentaje) ──
+    "personality_traits":    ("core.personality_traits", "personality_traits_tool"),
     }
 
 
