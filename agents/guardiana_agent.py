@@ -35,7 +35,7 @@ _CARE_DOMAINS = [
 def _tool(name: str, params: dict) -> str:
     """Invoca una tool de Eris por nombre y devuelve su resultado (o error)."""
     from core.agent_architecture import _permission_denied
-    denied = _permission_denied(name, params if isinstance(params, dict) else {})
+    denied = _permission_denied(name, params)
     if denied:
         return denied
     from core.tool_registry import get_tool

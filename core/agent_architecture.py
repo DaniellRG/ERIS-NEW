@@ -368,7 +368,13 @@ def _chat_gemini(messages: list, max_tokens: int) -> dict | None:
 # ── Ejecución de herramientas ─────────────────────────────────────────────────
 
 def _permission_denied(name: str, args: dict) -> str | None:
-    """Ask the permission gate (same policy as ToolDispatcher); fail-closed."""
+    """Ask the permission gate (same policy as ToolDispatcher); fail-closed.
+
+    Non-dict params are refused: assessing them as an empty call would not
+    describe what the tool actually receives.
+    """
+    if not isinstance(args, dict):
+        return f"[PERMISO DENEGADO] {name}: parámetros inválidos ({type(args).__name__}, se esperaba dict)"
     try:
         from core.permission_gate import get_permission_gate
         perm = get_permission_gate().check(name, args)
