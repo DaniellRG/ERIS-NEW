@@ -1514,7 +1514,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "agent_loop",
-        "description": "Motor de agente autónomo de ERIS: descompone un objetivo en pasos, los ejecuta con herramientas, verifica y corrige hasta completarlo. Acciones: run (planificar y ejecutar con 'goal', opcional 'context' y 'max_steps'), plan (solo descomponer en pasos con 'goal'), status (ver ejecuciones recientes).",
+        "description": "Motor de agente autónomo de ERIS: descompone un objetivo en pasos, los ejecuta con herramientas, verifica y corrige hasta completarlo. Acciones: run (planificar y ejecutar con 'goal', opcional 'context', 'max_steps' y 'workspace'), plan (solo descomponer en pasos con 'goal'), status (ver ejecuciones recientes).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -1522,6 +1522,7 @@ TOOL_DECLARATIONS = [
                 "goal": {"type": "STRING", "description": "Objetivo en lenguaje natural a completar"},
                 "context": {"type": "STRING", "description": "Contexto adicional (opcional)"},
                 "max_steps": {"type": "INTEGER", "description": "Máximo de pasos a ejecutar (default 15)"},
+                "workspace": {"type": "STRING", "description": "Directorio autorizado para escribir (default ERIS_WORKSPACE). Escrituras fuera se deniegan; al final se registra el diff de git."},
             },
             "required": ["action", "goal"],
         }
