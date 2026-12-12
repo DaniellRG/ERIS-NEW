@@ -19,15 +19,110 @@ from datetime import datetime
 from pathlib import Path
 
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QPixmap
+from PyQt6.QtGui import QColor, QFont, QPainter, QPixmap
 from PyQt6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QFileDialog, QGroupBox, QHBoxLayout,
+    QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QGroupBox, QHBoxLayout,
     QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QVBoxLayout,
     QWidget,
 )
 
 from gui.styles import C, THEMES, THEME_LIST, _base_dir, _user_cfg_dir
 from gui.widgets.sidebar import _SidebarBtn, _NeonField
+
+_IS_WIN = os.name == "nt"
+_ICON_FONT = "'Segoe Fluent Icons', 'Segoe MDL2 Assets'" if _IS_WIN else "'Segoe UI'"
+
+
+class _SettingsPalette:
+    """Neutral black palette shared with the main window title bar.
+
+    Surfaces and text are fixed; only the accent (PRI, PRI_DIM, GLOW...)
+    follows the active theme, so the theme still tints focus and buttons.
+    """
+    BG = "#000000"
+    BG2 = "#0b0b0f"
+    BG3 = "#111116"
+    SURFACE = "#0e0e12"
+    SURFACE2 = "#16161c"
+    BORDER = "#22222b"
+    TEXT = "#e4e4e7"
+    TEXT_DIM = "#a1a1aa"
+    TEXT_BRIGHT = "#fafafa"
+    PRI_LIGHT = "#f4f4f5"
+    SUCCESS = "#4ade80"
+    WARNING = "#fbbf24"
+    ERROR = "#f87171"
+
+    def __getattr__(self, name):
+        return getattr(C, name)
+
+
+P = _SettingsPalette()
+
+
+class _NavButton(QPushButton):
+    """Sidebar entry: icon + label, rounded highlight, accent bar when active."""
+
+    def __init__(self, glyph: str, text: str, parent=None):
+        super().__init__(text, parent)
+        self._glyph = glyph
+        self._active = False
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedHeight(38)
+        self.setCheckable(True)
+
+    def set_active(self, active: bool):
+        self._active = active
+        self.setChecked(active)
+        self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = self.rect().adjusted(8, 2, -8, -2)
+        if self._active or self.underMouse():
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#1d1d24" if self._active else "#141419"))
+            p.drawRoundedRect(r, 8, 8)
+        if self._active:
+            p.setBrush(QColor(P.PRI))
+            p.drawRoundedRect(r.left(), r.top() + 9, 3, r.height() - 18, 1.5, 1.5)
+        color = QColor(P.TEXT_BRIGHT if self._active else P.TEXT_DIM)
+        p.setPen(color)
+        icon_font = QFont(_ICON_FONT.split(",")[0].strip("' "), 11)
+        p.setFont(icon_font)
+        p.drawText(r.adjusted(14, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, self._glyph)
+        p.setFont(QFont("Segoe UI", 10, QFont.Weight.DemiBold if self._active else QFont.Weight.Normal))
+        p.drawText(r.adjusted(42, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, self.text())
+
+
+class _Field(_NeonField):
+    """Labelled input with a rounded, bordered box (replaces the neon underline)."""
+
+    def __init__(self, label: str, placeholder: str = "", password: bool = False, default: str = ""):
+        super().__init__(label, placeholder, password, default)
+        lbl = self.findChild(QLabel)
+        if lbl is not None:
+            lbl.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 11px; font-weight: 600;")
+        self.layout().setSpacing(6)
+        self.entry.setStyleSheet("")  # styled by the dialog sheet (incl. focus)
+
+
+class _StatusLabel(QLabel):
+    """Footer status line; drops the decorative diamonds older messages carry."""
+
+    def setText(self, text: str):
+        super().setText(str(text).replace("◆", "").strip())
+
+
+_CHEVRON = (_base_dir() / "assets" / "ui" / "chevron_down.svg").as_posix()
+
+
+def _strip_leading_symbols(title: str) -> str:
+    i = 0
+    while i < len(title) and not title[i].isalnum():
+        i += 1
+    return title[i:]
 
 
 class SettingsDialog(QDialog):
@@ -37,12 +132,16 @@ class SettingsDialog(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("ERIS NEXUS — Configuration Matrix")
-        self.setFixedSize(900, 620)
+        self.setWindowTitle("ERIS — Configuración")
+        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+        self._drag_pos = None
         self._cfg = self._load_config()
         self._current_section = 0
         self._build_ui()
         self._apply_styles()
+        for gb in self.findChildren(QGroupBox):
+            gb.setTitle(_strip_leading_symbols(gb.title()))
+        self._fit_to_screen()
         self._switch_section(0)
         self._voice_test_finished.connect(self._on_voice_test_finished)
 
@@ -89,14 +188,15 @@ class SettingsDialog(QDialog):
         threading.Thread(target=worker, name="eris-voice-test", daemon=True).start()
 
     # ── UI Sections ─────────────────────────────────────────────────────────
+    # (glyph, sidebar label, subtitle). Glyphs are Segoe Fluent/MDL2 codepoints.
     SECTIONS = [
-        ("⬡", "API KEYS", "Google Gemini · Groq · OpenRouter · Cerebras · Ollama · TMDB · OpenWeather"),
-        ("🎙", "VOICE & AUDIO", "TTS Engine · Voice Model · Mic/Speaker · Thinking Sound"),
-        ("🎨", "APPEARANCE", "Theme · Colors · Glassmorphism · Orb Style"),
-        ("⚙", "GENERAL", "Language · Timezone · Paths · Camera · Region"),
-        ("🏭", "FÁBRICA", "Tus creaciones · Librerías · Tools · Skills · Procedimientos · Auto-fábrica"),
-        ("🌍", "MUNDO", "Modelo del mundo · RAG Memoria Total · A/B prompts · Auto-mejora · Sesiones"),
-        ("📊", "SYSTEM", "Stats · About · Self-Heal · Emotional State · Version"),
+        ("\uE8D7" if _IS_WIN else "*", "Claves de API", "Google Gemini · Groq · OpenRouter · Cerebras · Ollama · TMDB · OpenWeather"),
+        ("\uE720" if _IS_WIN else "*", "Voz y audio", "Motor de voz · Modelo · Micrófono y parlantes · Estilo"),
+        ("\uE790" if _IS_WIN else "*", "Apariencia", "Tema · Colores · Orbe · Ventana flotante"),
+        ("\uE713" if _IS_WIN else "*", "General", "Idioma · Zona horaria · Rutas · Cámara · Región"),
+        ("\uE7B8" if _IS_WIN else "*", "Fábrica", "Tus creaciones · Librerías · Tools · Skills · Procedimientos · Auto-fábrica"),
+        ("\uE774" if _IS_WIN else "*", "Mundo", "Modelo del mundo · RAG Memoria Total · A/B prompts · Auto-mejora · Sesiones"),
+        ("\uE9D9" if _IS_WIN else "*", "Sistema", "Estado · Versión · Auto-reparación · Estado emocional"),
     ]
 
     def _build_ui(self):
@@ -105,9 +205,12 @@ class SettingsDialog(QDialog):
         outer.setObjectName("settingsRoot")
         outer.setStyleSheet(f"""
             #settingsRoot {{
-                background: {C.BG2}; border: 1px solid {C.BORDER};
-                border-radius: 16px;
+                background: {P.BG2}; border: 1px solid #1c1c24; border-radius: 12px;
             }}
+            #settingsHeader, #settingsFooter {{ background: transparent; }}
+            #settingsHeader {{ border-bottom: 1px solid #1c1c24; }}
+            #settingsFooter {{ border-top: 1px solid #1c1c24; }}
+            #settingsSide {{ background: transparent; border-right: 1px solid #1c1c24; }}
         """)
         main_layout = QHBoxLayout(self)
         main_layout.setContentsMargins(0, 0, 0, 0)
@@ -115,27 +218,35 @@ class SettingsDialog(QDialog):
 
         outer_layout = QVBoxLayout(outer)
         outer_layout.setContentsMargins(0, 0, 0, 0)
+        outer_layout.setSpacing(0)
 
-        # ── Header ──
+        # ── Header (also the drag handle of this frameless dialog) ──
         header = QWidget()
-        header.setFixedHeight(56)
-        header.setStyleSheet(f"background: {C.BG3}; border-radius: 16px 16px 0 0;")
+        header.setObjectName("settingsHeader")
+        header.setFixedHeight(64)
+        self._header = header
         hl = QHBoxLayout(header)
-        hl.setContentsMargins(20, 0, 16, 0)
-        title = QLabel("⬡  NEXUS CONFIGURATION MATRIX")
-        title.setStyleSheet(f"color: {C.PRI}; font-size: 14px; font-weight: bold; letter-spacing: 3px;")
-        hl.addWidget(title)
+        hl.setContentsMargins(20, 0, 12, 0)
+        titles = QVBoxLayout()
+        titles.setSpacing(2)
+        self._title_label = QLabel("Configuración")
+        self._title_label.setStyleSheet(
+            f"color: {P.TEXT_BRIGHT}; font-size: 16px; font-weight: 700; background: transparent;")
+        self._subtitle_label = QLabel("")
+        self._subtitle_label.setStyleSheet(
+            f"color: {P.TEXT_DIM}; font-size: 11px; background: transparent;")
+        titles.addWidget(self._title_label)
+        titles.addWidget(self._subtitle_label)
+        hl.addLayout(titles)
         hl.addStretch()
-        self._status_bar = QLabel("◆ SYSTEM ONLINE ◆")
-        self._status_bar.setStyleSheet(f"color: {C.SUCCESS}; font-size: 9px; letter-spacing: 2px;")
-        hl.addWidget(self._status_bar)
-        close_btn = QPushButton("✕")
-        close_btn.setFixedSize(32, 32)
+        close_btn = QPushButton("\uE8BB" if _IS_WIN else "✕")
+        close_btn.setFixedSize(36, 32)
+        close_btn.setToolTip("Cerrar (Esc)")
         close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         close_btn.setStyleSheet(f"""
-            QPushButton {{ background: rgba(255,51,85,0.15); color: {C.ERROR}; border: 1px solid rgba(255,51,85,0.3);
-            border-radius: 6px; font-size: 14px; }}
-            QPushButton:hover {{ background: rgba(255,51,85,0.3); }}
+            QPushButton {{ background: transparent; color: {P.TEXT_DIM}; border: none;
+            border-radius: 8px; font-family: {_ICON_FONT}; font-size: 11px; }}
+            QPushButton:hover {{ background: #c42b1c; color: #ffffff; }}
         """)
         close_btn.clicked.connect(self.reject)
         hl.addWidget(close_btn)
@@ -143,52 +254,31 @@ class SettingsDialog(QDialog):
 
         # ── Body: Sidebar + Content ──
         body = QWidget()
+        body.setStyleSheet("background: transparent;")
         body_layout = QHBoxLayout(body)
         body_layout.setContentsMargins(0, 0, 0, 0)
         body_layout.setSpacing(0)
 
-        # Sidebar
         side = QWidget()
-        side.setFixedWidth(200)
-        side.setStyleSheet(f"background: {C.BG3};")
+        side.setObjectName("settingsSide")
+        side.setFixedWidth(184)
         self._side_layout = QVBoxLayout(side)
-        self._side_layout.setContentsMargins(0, 8, 0, 8)
+        self._side_layout.setContentsMargins(0, 12, 0, 12)
         self._side_layout.setSpacing(2)
 
         self._side_btns = []
         for i, (icon, name, desc) in enumerate(self.SECTIONS):
-            btn = _SidebarBtn(icon, name)
+            btn = _NavButton(icon, name)
             btn.clicked.connect(lambda checked, idx=i: self._switch_section(idx))
             self._side_layout.addWidget(btn)
             self._side_btns.append(btn)
-
         self._side_layout.addStretch()
-
-        # Theme preview mini
-        theme_box = QWidget()
-        theme_box.setStyleSheet(f"background: {C.SURFACE}; border-radius: 8px;")
-        tb_layout = QVBoxLayout(theme_box)
-        tb_layout.setContentsMargins(12, 10, 12, 10)
-        preview_lbl = QLabel("THEME PREVIEW")
-        preview_lbl.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 8px; letter-spacing: 2px;")
-        tb_layout.addWidget(preview_lbl)
-        self._preview_bar = QWidget()
-        self._preview_bar.setFixedHeight(8)
-        self._preview_bar.setStyleSheet(f"background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 {C.PRI}, stop:0.5 {C.PRI_LIGHT}, stop:1 {C.GLOW}); border-radius: 4px;")
-        tb_layout.addWidget(self._preview_bar)
-        self._preview_label = QLabel(C.get_theme().upper())
-        self._preview_label.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 9px; letter-spacing: 1px;")
-        tb_layout.addWidget(self._preview_label)
-        self._side_layout.addWidget(theme_box)
-
         body_layout.addWidget(side)
 
-        # Content area
         self._content_stack = QWidget()
         self._content_layout = QVBoxLayout(self._content_stack)
         self._content_layout.setContentsMargins(0, 0, 0, 0)
 
-        # Build section widgets
         self._section_widgets = [
             self._build_api_section(),
             self._build_voice_section(),
@@ -207,84 +297,125 @@ class SettingsDialog(QDialog):
 
         # ── Footer ──
         footer = QWidget()
-        footer.setFixedHeight(48)
-        footer.setStyleSheet(f"background: {C.BG3}; border-radius: 0 0 16px 16px;")
+        footer.setObjectName("settingsFooter")
+        footer.setFixedHeight(60)
         fl = QHBoxLayout(footer)
-        fl.setContentsMargins(16, 0, 16, 0)
+        fl.setContentsMargins(20, 0, 16, 0)
+        fl.setSpacing(8)
 
-        self._save_btn = QPushButton("⟳  COMMIT CONFIGURATION")
+        self._status_bar = _StatusLabel("")
+        self._status_bar.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 11px; background: transparent;")
+        fl.addWidget(self._status_bar, 1)
+
+        self._cancel_btn = QPushButton("Cancelar")
+        self._cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._cancel_btn.setStyleSheet(f"""
+            QPushButton {{
+                background: transparent; color: {P.TEXT}; border: 1px solid #27272a;
+                border-radius: 8px; padding: 8px 18px; font-size: 12px; font-weight: 600;
+            }}
+            QPushButton:hover {{ background: #18181b; border-color: #3f3f46; }}
+        """)
+        self._cancel_btn.clicked.connect(self.reject)
+
+        self._save_btn = QPushButton("Guardar cambios")
         self._save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._save_btn.setDefault(True)
         self._save_btn.setStyleSheet(f"""
             QPushButton {{
-                background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 {C.PRI}, stop:1 {C.PRI_DIM});
-                color: {C.BG}; border: none; border-radius: 6px; padding: 8px 24px;
-                font-weight: bold; font-size: 10px; letter-spacing: 1px;
+                background: #f4f4f5; color: #09090b; border: none;
+                border-radius: 8px; padding: 8px 20px; font-size: 12px; font-weight: 700;
             }}
-            QPushButton:hover {{
-                background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 {C.PRI_LIGHT}, stop:1 {C.PRI});
-            }}
+            QPushButton:hover {{ background: #ffffff; }}
+            QPushButton:pressed {{ background: #d4d4d8; }}
         """)
         self._save_btn.clicked.connect(self._save)
 
-        cancel_btn = QPushButton("CANCEL")
-        cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        cancel_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: transparent; color: {C.TEXT_DIM}; border: 1px solid {C.BORDER};
-                border-radius: 6px; padding: 8px 20px; font-size: 10px; letter-spacing: 1px;
-            }}
-            QPushButton:hover {{ color: {C.TEXT}; border-color: {C.TEXT_DIM}; }}
-        """)
-        cancel_btn.clicked.connect(self.reject)
-
-        fl.addWidget(cancel_btn)
-        fl.addStretch()
+        fl.addWidget(self._cancel_btn)
         fl.addWidget(self._save_btn)
         outer_layout.addWidget(footer)
+
+    def _fit_to_screen(self):
+        """Size to 880x620 but never larger than the screen it opens on."""
+        parent = self.parentWidget()
+        screen = (parent.screen() if parent is not None else None) or self.screen() \
+            or QApplication.primaryScreen()
+        avail = screen.availableGeometry()
+        w = min(880, avail.width() - 24)
+        h = min(620, avail.height() - 24)
+        self.setMinimumSize(min(560, w), min(420, h))
+        self.resize(w, h)
+        self.move(avail.x() + (avail.width() - w) // 2, avail.y() + (avail.height() - h) // 2)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton and self._header.geometry().contains(
+                self._header.parentWidget().mapFrom(self, e.position().toPoint())):
+            self._drag_pos = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            e.accept()
+            return
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if self._drag_pos is not None and e.buttons() & Qt.MouseButton.LeftButton:
+            self.move(e.globalPosition().toPoint() - self._drag_pos)
+            e.accept()
+            return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        self._drag_pos = None
+        super().mouseReleaseEvent(e)
 
     def _apply_styles(self):
         self.setStyleSheet(f"""
             QDialog {{ background: transparent; }}
+            QWidget {{ font-family: 'Segoe UI', sans-serif; }}
+            QLabel {{ background: transparent; }}
             QScrollArea {{ background: transparent; border: none; }}
             QScrollArea > QWidget > QWidget {{ background: transparent; }}
-            QScrollBar:vertical {{ width: 3px; background: transparent; }}
-            QScrollBar::handle:vertical {{ background: {C.BORDER}; border-radius: 2px; min-height: 30px; }}
+            QScrollBar:vertical {{ width: 8px; background: transparent; margin: 4px 2px; }}
+            QScrollBar::handle:vertical {{ background: #27272a; border-radius: 3px; min-height: 30px; }}
+            QScrollBar::handle:vertical:hover {{ background: #3f3f46; }}
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
             QComboBox {{
-                background: {C.BG3}; color: {C.TEXT}; border: none;
-                border-bottom: 1px solid {C.BORDER}; border-radius: 0;
-                padding: 4px 20px 4px 4px; font-size: 11px; min-width: 120px;
+                background: {P.BG3}; color: {P.TEXT}; border: 1px solid #27272a;
+                border-radius: 8px; padding: 6px 28px 6px 10px; font-size: 12px; min-width: 140px;
             }}
-            QComboBox:focus {{ border-bottom: 2px solid {C.PRI}; }}
-            QComboBox::drop-down {{ border: none; width: 20px; }}
-            QComboBox::down-arrow {{ image: none; border-left: 5px solid {C.PRI}; border-top: 4px solid transparent; border-bottom: 4px solid transparent; margin-right: 4px; }}
+            QComboBox:hover {{ border-color: #3f3f46; }}
+            QComboBox:focus {{ border-color: {P.PRI}; }}
+            QComboBox::drop-down {{ border: none; width: 24px; }}
+            QComboBox::down-arrow {{ image: url({_CHEVRON}); width: 12px; height: 12px; margin-right: 8px; }}
             QComboBox QAbstractItemView {{
-                background: {C.BG3}; color: {C.TEXT}; border: 1px solid {C.BORDER};
-                selection-background-color: {C.PRI}; selection-color: {C.BG};
-                outline: none;
+                background: {P.BG3}; color: {P.TEXT}; border: 1px solid #27272a;
+                selection-background-color: #27272a; selection-color: {P.TEXT_BRIGHT};
+                outline: none; padding: 4px;
             }}
-            QCheckBox {{ color: {C.TEXT}; font-size: 11px; spacing: 8px; }}
+            QCheckBox {{ color: {P.TEXT}; font-size: 12px; spacing: 10px; background: transparent; }}
             QCheckBox::indicator {{
-                width: 18px; height: 18px; border-radius: 4px;
-                border: 1px solid {C.BORDER}; background: {C.BG3};
+                width: 16px; height: 16px; border-radius: 4px;
+                border: 1px solid #3f3f46; background: {P.BG3};
             }}
-            QCheckBox::indicator:checked {{
-                background: {C.PRI}; border-color: {C.PRI};
-            }}
+            QCheckBox::indicator:hover {{ border-color: #52525b; }}
+            QCheckBox::indicator:checked {{ background: {P.PRI}; border-color: {P.PRI}; }}
             QGroupBox {{
-                background: {C.SURFACE}; border: 1px solid {C.BORDER};
-                border-radius: 10px; margin-top: 14px; padding: 14px; font-size: 10px;
-                color: {C.PRI}; font-weight: bold; letter-spacing: 1px;
+                background: {P.SURFACE2}; border: 1px solid #1f1f27;
+                border-radius: 12px; margin-top: 26px; padding: 16px 16px 14px 16px;
+                font-size: 11px; color: {P.TEXT_DIM}; font-weight: 700; letter-spacing: 1px;
             }}
             QGroupBox::title {{
-                subcontrol-origin: margin; left: 14px; padding: 0 6px;
+                subcontrol-origin: margin; subcontrol-position: top left; left: 4px; padding: 0 0 8px 0;
             }}
             QLineEdit {{
-                background: {C.BG3}; color: {C.PRI_LIGHT}; border: none;
-                border-bottom: 1px solid {C.BORDER}; border-radius: 0;
-                padding: 6px 4px; font-size: 12px; font-family: 'Consolas', monospace;
+                background: {P.BG3}; color: {P.PRI_LIGHT}; border: 1px solid #27272a;
+                border-radius: 8px; padding: 7px 10px; font-size: 12px;
             }}
-            QLineEdit:focus {{ border-bottom: 2px solid {C.PRI}; }}
+            QLineEdit:hover {{ border-color: #3f3f46; }}
+            QLineEdit:focus {{ border-color: {P.PRI}; }}
+            QTextEdit, QPlainTextEdit, QListWidget {{
+                background: {P.BG3}; color: {P.TEXT}; border: 1px solid #27272a; border-radius: 8px;
+            }}
+            QToolTip {{ background: #18181b; color: #f4f4f5; border: 1px solid #27272a; padding: 4px 8px; }}
         """)
 
     def _load_config(self) -> dict:
@@ -308,7 +439,7 @@ class SettingsDialog(QDialog):
             btn.set_active(i == idx)
         for i, w in enumerate(self._section_widgets):
             w.setVisible(i == idx)
-        self._status_bar.setText(f"◆  {self.SECTIONS[idx][1]}  ◆")
+        self._subtitle_label.setText(self.SECTIONS[idx][2])
 
     # ── Section: API Keys ───────────────────────────────────────────────────
     def _build_api_section(self):
@@ -325,12 +456,12 @@ class SettingsDialog(QDialog):
         gb = QGroupBox("🔮  GOOGLE GEMINI")
         gb_layout = QVBoxLayout(gb)
         gb_layout.setSpacing(6)
-        self._api_key = _NeonField("API KEY", "Enter your Gemini API key...", password=True, default=self._cfg.get("gemini_api_key", ""))
+        self._api_key = _Field("API KEY", "Enter your Gemini API key...", password=True, default=self._cfg.get("gemini_api_key", ""))
         gb_layout.addWidget(self._api_key)
 
         hl = QHBoxLayout()
         lbl_conv = QLabel("Conversation Model:")
-        lbl_conv.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px;")
+        lbl_conv.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
         hl.addWidget(lbl_conv)
         self._model_conv = QComboBox()
         self._model_conv.addItems(["gemini-flash-latest", "gemini-3.1-flash-lite", "gemini-pro-latest", "ollama"])
@@ -344,11 +475,11 @@ class SettingsDialog(QDialog):
         gb_backup = QGroupBox("⚡  BACKUP PROVIDERS")
         gb_backup_layout = QVBoxLayout(gb_backup)
         gb_backup_layout.setSpacing(6)
-        self._groq_key = _NeonField("GROQ API KEY", "gsk_... (https://console.groq.com/keys)", password=True, default=self._cfg.get("groq_api_key", ""))
+        self._groq_key = _Field("GROQ API KEY", "gsk_... (https://console.groq.com/keys)", password=True, default=self._cfg.get("groq_api_key", ""))
         gb_backup_layout.addWidget(self._groq_key)
-        self._openrouter_key = _NeonField("OPENROUTER API KEY", "sk-or-... (https://openrouter.ai/keys)", password=True, default=self._cfg.get("openrouter_api_key", ""))
+        self._openrouter_key = _Field("OPENROUTER API KEY", "sk-or-... (https://openrouter.ai/keys)", password=True, default=self._cfg.get("openrouter_api_key", ""))
         gb_backup_layout.addWidget(self._openrouter_key)
-        self._cerebras_key = _NeonField("CEREBRAS API KEY", "API key (https://cloud.cerebras.ai)", password=True, default=self._cfg.get("cerebras_api_key", ""))
+        self._cerebras_key = _Field("CEREBRAS API KEY", "API key (https://cloud.cerebras.ai)", password=True, default=self._cfg.get("cerebras_api_key", ""))
         gb_backup_layout.addWidget(self._cerebras_key)
         form.addWidget(gb_backup)
 
@@ -367,11 +498,11 @@ class SettingsDialog(QDialog):
             _auto_default = self._cfg.get("ollama_autostart", False)
         self._ollama_autostart.setChecked(bool(_auto_default))
         gb2_layout.addWidget(self._ollama_autostart)
-        self._ollama_url = _NeonField("BASE URL", "http://localhost:11434", default=self._cfg.get("ollama_base_url", "http://localhost:11434"))
+        self._ollama_url = _Field("BASE URL", "http://localhost:11434", default=self._cfg.get("ollama_base_url", "http://localhost:11434"))
         gb2_layout.addWidget(self._ollama_url)
-        self._ollama_model = _NeonField("MODEL", "llama3.2", default=self._cfg.get("ollama_model", "llama3.2"))
+        self._ollama_model = _Field("MODEL", "llama3.2", default=self._cfg.get("ollama_model", "llama3.2"))
         gb2_layout.addWidget(self._ollama_model)
-        self._ollama_vision = _NeonField("VISION MODEL", "minicpm-v", default=self._cfg.get("ollama_vision_model", "minicpm-v"))
+        self._ollama_vision = _Field("VISION MODEL", "minicpm-v", default=self._cfg.get("ollama_vision_model", "minicpm-v"))
         gb2_layout.addWidget(self._ollama_vision)
         form.addWidget(gb2)
 
@@ -379,9 +510,9 @@ class SettingsDialog(QDialog):
         gb3 = QGroupBox("🎵  SPOTIFY")
         gb3_layout = QVBoxLayout(gb3)
         gb3_layout.setSpacing(6)
-        self._spotify_id = _NeonField("CLIENT ID", "Spotify Client ID", default=self._cfg.get("spotify_client_id", ""))
+        self._spotify_id = _Field("CLIENT ID", "Spotify Client ID", default=self._cfg.get("spotify_client_id", ""))
         gb3_layout.addWidget(self._spotify_id)
-        self._spotify_secret = _NeonField("CLIENT SECRET", "Spotify Client Secret", password=True, default=self._cfg.get("spotify_client_secret", ""))
+        self._spotify_secret = _Field("CLIENT SECRET", "Spotify Client Secret", password=True, default=self._cfg.get("spotify_client_secret", ""))
         gb3_layout.addWidget(self._spotify_secret)
         form.addWidget(gb3)
 
@@ -389,9 +520,9 @@ class SettingsDialog(QDialog):
         gb4 = QGroupBox("🌐  ADDITIONAL SERVICES")
         gb4_layout = QVBoxLayout(gb4)
         gb4_layout.setSpacing(6)
-        self._tmdb_key = _NeonField("TMDB API KEY", "The Movie Database API key", password=True, default=self._cfg.get("tmdb_api_key", ""))
+        self._tmdb_key = _Field("TMDB API KEY", "The Movie Database API key", password=True, default=self._cfg.get("tmdb_api_key", ""))
         gb4_layout.addWidget(self._tmdb_key)
-        self._weather_key = _NeonField("OPENWEATHER API KEY", "OpenWeatherMap API key", password=True, default=self._cfg.get("openweather_api_key", ""))
+        self._weather_key = _Field("OPENWEATHER API KEY", "OpenWeatherMap API key", password=True, default=self._cfg.get("openweather_api_key", ""))
         gb4_layout.addWidget(self._weather_key)
         form.addWidget(gb4)
 
@@ -419,7 +550,7 @@ class SettingsDialog(QDialog):
 
         hl = QHBoxLayout()
         lbl_eng = QLabel("Engine:")
-        lbl_eng.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px;")
+        lbl_eng.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
         hl.addWidget(lbl_eng)
         self._tts = QComboBox()
         self._tts.addItems(["gemini", "edge"])
@@ -430,7 +561,7 @@ class SettingsDialog(QDialog):
 
         hl0 = QHBoxLayout()
         lbl_vm = QLabel("Voice Mode:")
-        lbl_vm.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px;")
+        lbl_vm.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
         hl0.addWidget(lbl_vm)
         self._voice_mode = QComboBox()
         self._voice_mode.addItems(["cloud (Gemini Live)", "local (TTS Engine)"])
@@ -445,7 +576,7 @@ class SettingsDialog(QDialog):
 
         hl2 = QHBoxLayout()
         lbl_voice = QLabel("Voice Model:")
-        lbl_voice.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px;")
+        lbl_voice.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
         hl2.addWidget(lbl_voice)
         self._voice = QComboBox()
         self._populate_voices_for_engine(self._tts.currentText())
@@ -457,9 +588,9 @@ class SettingsDialog(QDialog):
         self._voice_test_btn = QPushButton("▶  TEST VOICE")
         self._voice_test_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._voice_test_btn.setStyleSheet(f"""
-            QPushButton {{ background: {C.SUCCESS}; color: {C.BG}; border: none;
+            QPushButton {{ background: {P.SUCCESS}; color: {P.BG}; border: none;
             border-radius: 4px; padding: 6px 14px; font-size: 9px; font-weight: bold; }}
-            QPushButton:hover {{ background: {C.SUCCESS}; opacity: 0.8; }}
+            QPushButton:hover {{ background: {P.SUCCESS}; opacity: 0.8; }}
         """)
         self._voice_test_btn.clicked.connect(self._test_voice)
         gb_layout.addWidget(self._voice_test_btn)
@@ -470,34 +601,34 @@ class SettingsDialog(QDialog):
         gb2_layout.setSpacing(6)
 
         self._audio_status = QLabel("◆  Presiona 'DETECTAR' para ver y elegir tus dispositivos  ◆")
-        self._audio_status.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 9px;")
+        self._audio_status.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 9px;")
         self._audio_status.setWordWrap(True)
         gb2_layout.addWidget(self._audio_status)
 
         hl_mic = QHBoxLayout()
         lbl_mic = QLabel("🎤  MICRÓFONO (entrada de voz):")
-        lbl_mic.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px;")
+        lbl_mic.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
         hl_mic.addWidget(lbl_mic)
         self._mic_cb = QComboBox()
-        self._mic_cb.setStyleSheet(f"QComboBox {{ background: {C.BG3}; color: {C.PRI_LIGHT}; "
-                                   f"border: 1px solid {C.BORDER}; border-radius: 4px; padding: 4px 6px; }}")
+        self._mic_cb.setStyleSheet(f"QComboBox {{ background: {P.BG3}; color: {P.PRI_LIGHT}; "
+                                   f"border: 1px solid {P.BORDER}; border-radius: 4px; padding: 4px 6px; }}")
         hl_mic.addWidget(self._mic_cb, 1)
         gb2_layout.addLayout(hl_mic)
 
         hl_spk = QHBoxLayout()
         lbl_spk = QLabel("🔊  AUDÍFONOS/ALTAVOCES (salida):")
-        lbl_spk.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px;")
+        lbl_spk.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
         hl_spk.addWidget(lbl_spk)
         self._spk_cb = QComboBox()
-        self._spk_cb.setStyleSheet(f"QComboBox {{ background: {C.BG3}; color: {C.PRI_LIGHT}; "
-                                   f"border: 1px solid {C.BORDER}; border-radius: 4px; padding: 4px 6px; }}")
+        self._spk_cb.setStyleSheet(f"QComboBox {{ background: {P.BG3}; color: {P.PRI_LIGHT}; "
+                                   f"border: 1px solid {P.BORDER}; border-radius: 4px; padding: 4px 6px; }}")
         hl_spk.addWidget(self._spk_cb, 1)
         gb2_layout.addLayout(hl_spk)
 
         detect_btn = QPushButton("⟳  DETECTAR DISPOSITIVOS AUTOMÁTICAMENTE")
         detect_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         detect_btn.setStyleSheet(f"""
-            QPushButton {{ background: transparent; color: {C.PRI}; border: 1px solid {C.BORDER};
+            QPushButton {{ background: transparent; color: {P.PRI}; border: 1px solid {P.BORDER};
             border-radius: 4px; padding: 6px 14px; font-size: 9px; }}
             QPushButton:hover {{ background: rgba(245,158,11,0.1); }}
         """)
@@ -512,7 +643,7 @@ class SettingsDialog(QDialog):
         gb3_layout.setSpacing(6)
         hl5 = QHBoxLayout()
         lbl_pv = QLabel("Personality Voice:")
-        lbl_pv.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px;")
+        lbl_pv.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
         hl5.addWidget(lbl_pv)
         self._eris_voice = QComboBox()
         from core.audio_config import ERIS_VOICES as _av
@@ -681,11 +812,11 @@ class SettingsDialog(QDialog):
 
         # Current theme indicator
         theme_info = QWidget()
-        theme_info.setStyleSheet(f"background: {C.BG3}; border-radius: 8px;")
+        theme_info.setStyleSheet(f"background: {P.BG3}; border-radius: 8px;")
         ti_layout = QHBoxLayout(theme_info)
         ti_layout.setContentsMargins(12, 8, 12, 8)
         self._current_theme_lbl = QLabel(f"Active: {C.get_theme().upper()}")
-        self._current_theme_lbl.setStyleSheet(f"color: {C.PRI}; font-size: 11px; font-weight: bold; letter-spacing: 1px;")
+        self._current_theme_lbl.setStyleSheet(f"color: {P.PRI}; font-size: 11px; font-weight: bold; letter-spacing: 1px;")
         ti_layout.addWidget(self._current_theme_lbl)
         ti_layout.addStretch()
 
@@ -701,15 +832,15 @@ class SettingsDialog(QDialog):
         gb2_layout = QVBoxLayout(gb2)
         gb2_layout.setSpacing(6)
 
-        self._glass_opacity = _NeonField("GLASS OPACITY", "100-255", default=str(self._cfg.get("glass_opacity", 180)))
+        self._glass_opacity = _Field("GLASS OPACITY", "100-255", default=str(self._cfg.get("glass_opacity", 180)))
         gb2_layout.addWidget(self._glass_opacity)
 
-        self._glow_intensity = _NeonField("GLOW INTENSITY", "0.0 - 1.0", default=str(self._cfg.get("glow_intensity", 0.5)))
+        self._glow_intensity = _Field("GLOW INTENSITY", "0.0 - 1.0", default=str(self._cfg.get("glow_intensity", 0.5)))
         gb2_layout.addWidget(self._glow_intensity)
 
         hl_orb = QHBoxLayout()
         lbl_orb = QLabel("Orb Renderer:")
-        lbl_orb.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px;")
+        lbl_orb.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
         hl_orb.addWidget(lbl_orb)
         self._orb_renderer = QComboBox()
         self._orb_renderer.addItems(["WebGL (3D)", "Particles (2D)"])
@@ -720,7 +851,7 @@ class SettingsDialog(QDialog):
 
         hl_visual = QHBoxLayout()
         lbl_visual = QLabel("Eris muestra:")
-        lbl_visual.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px;")
+        lbl_visual.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
         hl_visual.addWidget(lbl_visual)
         self._central_visual = QComboBox()
         self._central_visual.addItems(["Cara de ERIS", "Orbe (partículas)"])
@@ -731,7 +862,7 @@ class SettingsDialog(QDialog):
 
         hl_float = QHBoxLayout()
         lbl_float = QLabel("Flotante:")
-        lbl_float.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px;")
+        lbl_float.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
         hl_float.addWidget(lbl_float)
         self._floating_visual = QComboBox()
         self._floating_visual.addItems(["Orbe (partículas)", "Modelo 3D (VRM)"])
@@ -754,11 +885,8 @@ class SettingsDialog(QDialog):
     def _select_theme(self, name: str):
         C.set_theme(name)
         self._current_theme_lbl.setText(f"Active: {name.upper()}")
-        self._current_theme_lbl.setStyleSheet(f"color: {C.PRI}; font-size: 11px; font-weight: bold; letter-spacing: 1px;")
+        self._current_theme_lbl.setStyleSheet(f"color: {P.PRI}; font-size: 11px; font-weight: bold; letter-spacing: 1px;")
         self._theme_preview.setStyleSheet(f"background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 {C.PRI}, stop:0.5 {C.PRI_LIGHT}, stop:1 {C.GLOW}); border-radius: 8px;")
-        self._preview_bar.setStyleSheet(f"background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 {C.PRI}, stop:0.5 {C.PRI_LIGHT}, stop:1 {C.GLOW}); border-radius: 4px;")
-        self._preview_label.setText(name.upper())
-        self._preview_label.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 9px; letter-spacing: 1px;")
         self._status_bar.setText(f"◆  THEME: {name.upper()} loaded  ◆")
         self._apply_styles()
         for btn in self._theme_btns.values():
@@ -768,7 +896,7 @@ class SettingsDialog(QDialog):
                 QPushButton {{
                     background: qlineargradient(x1:0,y1:0,x2:1,y2:1,
                         stop:0 {th['BG2']}, stop:1 {th['SURFACE']});
-                    border: 2px solid {C.PRI if t == name else th['PRI']};
+                    border: 2px solid {P.PRI if t == name else th['PRI']};
                     border-radius: 10px;
                 }}
                 QPushButton:hover {{
@@ -792,7 +920,7 @@ class SettingsDialog(QDialog):
         gb_layout.setSpacing(6)
         hl = QHBoxLayout()
         lbl_lang = QLabel("Language:")
-        lbl_lang.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px;")
+        lbl_lang.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
         hl.addWidget(lbl_lang)
         self._lang = QComboBox()
         self._lang.addItems(["es-ES", "en-US", "pt-BR", "fr-FR", "de-DE", "it-IT", "ja-JP"])
@@ -800,16 +928,16 @@ class SettingsDialog(QDialog):
         hl.addWidget(self._lang)
         hl.addStretch()
         gb_layout.addLayout(hl)
-        self._tz = _NeonField("TIMEZONE (IANA)", "America/Argentina/Buenos_Aires", default=self._cfg.get("timezone", "America/Argentina/Buenos_Aires"))
+        self._tz = _Field("TIMEZONE (IANA)", "America/Argentina/Buenos_Aires", default=self._cfg.get("timezone", "America/Argentina/Buenos_Aires"))
         gb_layout.addWidget(self._tz)
         form.addWidget(gb)
 
         gb2 = QGroupBox("🖥  SYSTEM PATHS")
         gb2_layout = QVBoxLayout(gb2)
         gb2_layout.setSpacing(6)
-        self._chrome_profile = _NeonField("CHROME USER PROFILE", "Default", default=self._cfg.get("chrome_google_profile", "Default"))
+        self._chrome_profile = _Field("CHROME USER PROFILE", "Default", default=self._cfg.get("chrome_google_profile", "Default"))
         gb2_layout.addWidget(self._chrome_profile)
-        self._chrome_path = _NeonField("CHROME EXECUTABLE PATH", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", default=self._cfg.get("chrome_exe_path", ""))
+        self._chrome_path = _Field("CHROME EXECUTABLE PATH", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", default=self._cfg.get("chrome_exe_path", ""))
         gb2_layout.addWidget(self._chrome_path)
         form.addWidget(gb2)
 
@@ -864,13 +992,13 @@ class SettingsDialog(QDialog):
 
         refresh = QPushButton("⟳  REFRESCAR")
         refresh.setCursor(Qt.CursorShape.PointingHandCursor)
-        refresh.setStyleSheet(f"background: {C.BG3}; color: {C.TEXT}; border: none; "
+        refresh.setStyleSheet(f"background: {P.BG3}; color: {P.TEXT}; border: none; "
                               f"border-radius: 8px; padding: 6px 12px;")
         gb_layout.addWidget(refresh, 0, Qt.AlignmentFlag.AlignRight)
 
         self._fabrica_list = QLabel("Cargando tus creaciones…")
         self._fabrica_list.setWordWrap(True)
-        self._fabrica_list.setStyleSheet(f"background: {C.BG3}; color: {C.TEXT}; "
+        self._fabrica_list.setStyleSheet(f"background: {P.BG3}; color: {P.TEXT}; "
                                          f"border-radius: 8px; padding: 12px;")
         self._fabrica_list.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         gb_layout.addWidget(self._fabrica_list)
@@ -891,17 +1019,17 @@ class SettingsDialog(QDialog):
                     "Todavía no creaste nada propia. Pedime que cree algo con la fábrica "
                     "(ej.: 'creá una librería para...') o esperá a que la auto-fábrica detecte tus patrones.")
                 return
-            lines = [f"<b style='color:{C.PRI}'>Librerías y herramientas ({len(items)})</b>"]
+            lines = [f"<b style='color:{P.PRI}'>Librerías y herramientas ({len(items)})</b>"]
             for it in items[:40]:
                 icon = {"libreria": "📚", "tool": "🛠", "skill": "🎓"}.get(it.get("type"), "📦")
                 lines.append(f"&nbsp;&nbsp;{icon} <b>{it['name']}</b> <span style='color:#888'>({it.get('type')})</span>"
                              f" — {it.get('purpose') or it.get('description') or it.get('created','')[:10]}")
             if procs:
-                lines.append(f"<br><b style='color:{C.PRI}'>Procedimientos aprendidos ({len(procs)})</b>")
+                lines.append(f"<br><b style='color:{P.PRI}'>Procedimientos aprendidos ({len(procs)})</b>")
                 for p in procs[:20]:
                     lines.append(f"&nbsp;&nbsp;🧠 <b>{p['nombre']}</b> — {p['descripcion']} "
                                  f"<span style='color:#888'>({p['pasos']} pasos, usado {p['veces_usado']}x)</span>")
-            lines.append(f"<br><b style='color:{C.PRI}'>Auto-fábrica</b>: {af.get('totales', 0)} tool(s) creadas sola"
+            lines.append(f"<br><b style='color:{P.PRI}'>Auto-fábrica</b>: {af.get('totales', 0)} tool(s) creadas sola"
                          f" — hoy {af.get('creadas_hoy', 0)}/{af.get('tope_diario', 2)}, "
                          f"umbral {af.get('umbral_repeticiones', 3)} repeticiones.")
             self._fabrica_list.setText("<br>".join(lines))
@@ -935,13 +1063,13 @@ class SettingsDialog(QDialog):
 
         refresh = QPushButton("⟳  REFRESCAR")
         refresh.setCursor(Qt.CursorShape.PointingHandCursor)
-        refresh.setStyleSheet(f"background: {C.BG3}; color: {C.TEXT}; border: none; "
+        refresh.setStyleSheet(f"background: {P.BG3}; color: {P.TEXT}; border: none; "
                               f"border-radius: 8px; padding: 6px 12px;")
         gb_layout.addWidget(refresh, 0, Qt.AlignmentFlag.AlignRight)
 
         self._mundo_list = QLabel("Cargando tu mundo…")
         self._mundo_list.setWordWrap(True)
-        self._mundo_list.setStyleSheet(f"background: {C.BG3}; color: {C.TEXT}; "
+        self._mundo_list.setStyleSheet(f"background: {P.BG3}; color: {P.TEXT}; "
                                        f"border-radius: 8px; padding: 12px;")
         self._mundo_list.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         gb_layout.addWidget(self._mundo_list)
@@ -971,21 +1099,21 @@ class SettingsDialog(QDialog):
             lines = []
             wm = datos.get("world") or {}
             narrativa = wm.get("resumen_narrativo") or wm.get("narrativa") or "Sin narrativa aún."
-            lines.append(f"<b style='color:{C.PRI}'>🧠 Modelo del mundo</b><br>"
+            lines.append(f"<b style='color:{P.PRI}'>🧠 Modelo del mundo</b><br>"
                          f"&nbsp;&nbsp;{narrativa[:220]}")
             caps = wm.get("dominios_de_capacidad") or []
             limite = wm.get("limites") or []
             if caps:
                 lines.append(f"&nbsp;&nbsp;<span style='color:#888'>Dominios: {len(caps)} · Límites: {len(limite) if isinstance(limite,list) else limite}</span>")
-            lines.append(f"<br><b style='color:{C.PRI}'>🗂 RAG Memoria Total</b><br>"
+            lines.append(f"<br><b style='color:{P.PRI}'>🗂 RAG Memoria Total</b><br>"
                          f"&nbsp;&nbsp;{datos.get('rag','—')}<br>{datos.get('rag_stats','')}")
-            lines.append(f"<br><b style='color:{C.PRI}'>🧪 A/B automático de prompts</b><br>"
+            lines.append(f"<br><b style='color:{P.PRI}'>🧪 A/B automático de prompts</b><br>"
                          f"&nbsp;&nbsp;{datos.get('ab','—').replace(chr(10),'<br>&nbsp;&nbsp;')}")
-            lines.append(f"<br><b style='color:{C.PRI}'>🔁 Auto-mejora</b><br>"
+            lines.append(f"<br><b style='color:{P.PRI}'>🔁 Auto-mejora</b><br>"
                          f"&nbsp;&nbsp;{datos.get('auto','—').replace(chr(10),'<br>&nbsp;&nbsp;')}")
             ind = datos.get("sesiones")
             n_ses = len(ind) if isinstance(ind, (list, dict)) else 0
-            lines.append(f"<br><b style='color:{C.PRI}'>💬 Sesiones guardadas</b>: {n_ses}")
+            lines.append(f"<br><b style='color:{P.PRI}'>💬 Sesiones guardadas</b>: {n_ses}")
             self._mundo_list.setText("<br>".join(lines))
 
         refresh.clicked.connect(_refresh_mundo)
@@ -1017,7 +1145,7 @@ class SettingsDialog(QDialog):
 
         # System stats grid
         stats = QWidget()
-        stats.setStyleSheet(f"background: {C.BG3}; border-radius: 8px;")
+        stats.setStyleSheet(f"background: {P.BG3}; border-radius: 8px;")
         stats_layout = QVBoxLayout(stats)
         stats_layout.setContentsMargins(16, 12, 16, 12)
         stats_layout.setSpacing(6)
@@ -1027,7 +1155,7 @@ class SettingsDialog(QDialog):
             ver_lbl = QLabel(f"ERIS v{ERIS_VERSION}  —  {ERIS_STAGE}")
         except Exception:
             ver_lbl = QLabel(f"ERIS v4.0.0  —  Constellation Prime")
-        ver_lbl.setStyleSheet(f"color: {C.PRI}; font-size: 16px; font-weight: bold; letter-spacing: 2px;")
+        ver_lbl.setStyleSheet(f"color: {P.PRI}; font-size: 16px; font-weight: bold; letter-spacing: 2px;")
         stats_layout.addWidget(ver_lbl)
 
         try:
@@ -1043,12 +1171,12 @@ class SettingsDialog(QDialog):
             stats_text = "System stats unavailable"
 
         sys_lbl = QLabel(stats_text)
-        sys_lbl.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px; font-family: 'Consolas', monospace;")
+        sys_lbl.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px; font-family: 'Consolas', monospace;")
         stats_layout.addWidget(sys_lbl)
 
         # Uptime
         uptime_lbl = QLabel(f"Session: {datetime.now().strftime('%Y-%m-%d %H:%M')}")
-        uptime_lbl.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 9px;")
+        uptime_lbl.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 9px;")
         stats_layout.addWidget(uptime_lbl)
 
         gb_layout.addWidget(stats)
@@ -1061,8 +1189,9 @@ class SettingsDialog(QDialog):
         self_heal_btn = QPushButton("⚡  RUN SELF-HEAL SCAN")
         self_heal_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self_heal_btn.setStyleSheet(f"""
-            QPushButton {{ background: transparent; color: {C.PRI}; border: 1px solid {C.PRI};
-            border-radius: 6px; padding: 8px 16px; font-size: 10px; letter-spacing: 1px; }}
+            QPushButton {{ background: transparent; color: {P.TEXT}; border: 1px solid #27272a;
+            border-radius: 8px; padding: 8px 16px; font-size: 11px; letter-spacing: 1px; }}
+            QPushButton:hover {{ background: #18181b; border-color: #3f3f46; }}
             QPushButton:hover {{ background: rgba(245,158,11,0.1); }}
         """)
         self_heal_btn.clicked.connect(lambda: self._status_bar.setText("◆  SELF-HEAL: Scanning system...  ◆"))
@@ -1071,8 +1200,9 @@ class SettingsDialog(QDialog):
         clear_btn = QPushButton("🗑  CLEAR TEMP CACHE")
         clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         clear_btn.setStyleSheet(f"""
-            QPushButton {{ background: transparent; color: {C.WARNING}; border: 1px solid {C.WARNING};
-            border-radius: 6px; padding: 8px 16px; font-size: 10px; letter-spacing: 1px; }}
+            QPushButton {{ background: transparent; color: {P.TEXT}; border: 1px solid #27272a;
+            border-radius: 8px; padding: 8px 16px; font-size: 11px; letter-spacing: 1px; }}
+            QPushButton:hover {{ background: #18181b; border-color: #3f3f46; }}
             QPushButton:hover {{ background: rgba(245,158,11,0.1); }}
         """)
         clear_btn.clicked.connect(lambda: self._status_bar.setText("◆  CACHE cleared  ◆"))
@@ -1081,7 +1211,7 @@ class SettingsDialog(QDialog):
         reset_btn = QPushButton("⚠  FACTORY RESET")
         reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         reset_btn.setStyleSheet(f"""
-            QPushButton {{ background: transparent; color: {C.ERROR}; border: 1px solid {C.ERROR};
+            QPushButton {{ background: transparent; color: {P.ERROR}; border: 1px solid {P.ERROR};
             border-radius: 6px; padding: 8px 16px; font-size: 10px; letter-spacing: 1px; }}
             QPushButton:hover {{ background: rgba(255,51,85,0.1); }}
         """)
@@ -1095,7 +1225,7 @@ class SettingsDialog(QDialog):
         gb3_layout = QVBoxLayout(gb3)
         gb3_layout.setSpacing(6)
         emo_text = QLabel("Relationship:  —  |  Mood:  —  |  Interactions:  —")
-        emo_text.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px; font-family: 'Consolas', monospace;")
+        emo_text.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px; font-family: 'Consolas', monospace;")
         gb3_layout.addWidget(emo_text)
 
         # Try to load emotional state
