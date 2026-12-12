@@ -1,0 +1,25 @@
+"""Shared test isolation: keep the suite from writing ERIS's real data files."""
+import shutil
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _isolate_runtime_files(tmp_path_factory, monkeypatch):
+    """Redirect files that ERIS rewrites while running to a temp copy.
+
+    - config/eris_style.json: greeting rotation is saved on every pick.
+    - data/auto_corrector/: failures recorded by the agentic loop.
+    """
+    tmp = tmp_path_factory.mktemp("eris_runtime")
+
+    from core import style_engine
+    style_copy = tmp / "eris_style.json"
+    if style_engine._STYLE_FILE.exists():
+        shutil.copyfile(style_engine._STYLE_FILE, style_copy)
+    monkeypatch.setattr(style_engine, "_STYLE_FILE", style_copy)
+
+    from core import auto_corrector
+    monkeypatch.setattr(auto_corrector, "_DEFAULT_DATA_DIR", tmp / "auto_corrector")
+    monkeypatch.setattr(auto_corrector, "_instance", None)
+    yield
