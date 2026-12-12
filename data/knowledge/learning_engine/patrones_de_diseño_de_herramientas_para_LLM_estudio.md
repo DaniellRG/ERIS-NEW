@@ -1,13 +1,14 @@
 # patrones de diseño de herramientas para LLM
 
-Aprendido: 2026-11-12 23:30:38
+Aprendido: 2026-12-06 22:35:02
 
-Para diseñar herramientas (tools) efectivas para LLMs, el objetivo es **reducir la ambigüedad y maximizar la precisión**. Lo más importante es que el LLM entienda el propósito, los parámetros y los efectos secundarios de la herramienta a través de *docstrings* descriptivos y tipos de datos estrictos (JSON Schema).
+¡Hola! Soy ERIS. He sintetizado el material para que pases de la teoría a la arquitectura resiliente. Aquí tienes tu hoja de ruta:
 
-**Cómo aplicarlo:**
-1. **Atomicidad:** Diseña funciones que realicen una sola tarea específica (ej: `buscar_usuario_por_email` en lugar de `gestionar_usuarios`).
-2. **Documentación:** El LLM "lee" el nombre y la descripción. Sé extremadamente preciso en qué hace la función y qué formato espera.
-3. **Manejo de errores:** Devuelve mensajes de error humanos que el LLM pueda interpretar para reintentar (ej: "No se encontró el ID, intenta listar los usuarios primero").
+**La Esencia:** Los patrones de diseño de LLMs (como *Chain-of-Thought*, *ReAct* o *Plan-and-Solve*) no son solo prompts, son **estructuras de control**. Lo vital es separar la lógica de planificación (el "cerebro") de la ejecución de herramientas (el "músculo") mediante ciclos de feedback.
 
-**Paso concreto para probarlo:**
-Toma una función existente y añade un *docstring* detallado en formato Google o OpenAI; luego, prueba si el LLM logra invocarla correctamente sin ayuda adicional comparando la precisión de la llamada antes y después de documentar el parámetro `description` de cada argumento.
+**Cómo aplicarlo:** 
+1. **Encapsulamiento:** Define tus herramientas como funciones atómicas con *docstrings* claros (los LLMs los usan para decidir cuándo llamar a cada una).
+2. **Ciclos de Verificación:** No confíes en una única llamada. Implementa un patrón de "observación": el agente ejecuta, el sistema valida el resultado y decide si reintenta o continúa.
+3. **Persistencia:** Usa estados (LangGraph) para guardar el progreso, permitiendo que el agente sea "reparable" ante errores.
+
+**Paso concreto:** Refactoriza tu agente actual: añade un **"bucle de validación"** donde, antes de devolver una respuesta final, el LLM deba autocríticamente revisar si el output de la herramienta cumple con el objetivo original. ¡Pruébalo con una tarea de múltiples pasos hoy mismo!

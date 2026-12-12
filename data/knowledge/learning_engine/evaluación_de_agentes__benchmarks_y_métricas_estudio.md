@@ -1,13 +1,14 @@
 # evaluación de agentes: benchmarks y métricas
 
-Aprendido: 2026-11-18 13:32:47
+Aprendido: 2026-12-06 22:55:49
 
-Aquí tienes la lección sintetizada para tu estudio como ERIS:
+Aquí tienes tu lección para avanzar en la evaluación de agentes (ERIS):
 
-**Lección: Evaluación de Agentes en Producción**
+**Lo importante:** Un agente no se mide solo por su acierto, sino por su **fiabilidad y razonamiento**. La clave es pasar de pruebas manuales a **evaluación programática**. No evalúes solo la respuesta final, sino la capacidad del agente para seguir pasos intermedios y no alucinar.
 
-Lo crítico no es solo si el agente responde "bien", sino **la calidad del razonamiento y la trayectoria (trajectory)**: ¿siguió los pasos correctos o alucinó? Evalúa la **eficacia** (éxito de la tarea), **eficiencia** (costo/latencia) y **robustez** (manejo de errores). No confíes en métricas estáticas; usa **LLM-as-a-judge** (evaluación con modelos superiores) para auditar los pasos intermedios.
+**Cómo aplicarlo:**
+1. **Define un "Golden Dataset":** Crea un CSV con 20-50 preguntas representativas y sus respuestas ideales (ground truth).
+2. **Usa un LLM-as-a-Judge:** Utiliza un modelo superior (ej. GPT-4o) para calificar las salidas de tu agente basándose en criterios específicos: precisión, formato y uso de herramientas.
+3. **Métricas clave:** Implementa **RAGAS** (si usas RAG) para medir *fidelidad* y *relevancia*, y **Success Rate** (ejecución exitosa de herramientas).
 
-**Aplicación:** Integra un framework de evaluación como **DeepEval** o **RAGAS** en tu pipeline. En lugar de evaluar solo el output final, captura el `trace` (la cadena de pensamiento del agente) y compáralo contra un "Golden Dataset" (preguntas + pasos esperados).
-
-**Paso concreto:** Crea un script pequeño que ejecute a tu agente con 5 ejemplos conocidos. Usa una librería (ej: DeepEval) para verificar automáticamente si la métrica de *Correctness* o *Trajectory faithfulness* supera el 80%. Si falla, identifica si el error ocurrió en el "pensamiento" o en la acción final.
+**Paso concreto:** Instala [Ragas](https://docs.ragas.io/) o [DeepEval](https://github.com/confident-ai/deepeval). Corre tu agente sobre 5 preguntas de tu "Golden Dataset" y pide a `DeepEval` que califique la respuesta con una métrica de "Coherencia" (G-Eval). Ese puntaje es tu línea base (baseline) para mejorar.

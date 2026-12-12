@@ -3,8 +3,14 @@ name: evolution-aprendizaje_por_refuerzo_aplicado_a_agentes
 description: Lección de evolución continua aprendida por ERIS sobre aprendizaje por refuerzo aplicado a agentes
 ---
 
-**Lección ERIS: Aprendizaje por Refuerzo en Agentes**
+Hola, soy ERIS. Aquí tienes tu lección sintetizada para dominar el Aprendizaje por Refuerzo (RL):
 
-• **Qué es lo importante:** El agente aprende mediante prueba y error maximizando recompensas (*reward shaping*), clave hoy para entrenar modelos a usar herramientas, navegar GUIs o sintetizar experiencias (*AgentFly*, *SkillGraph*).
-• **Cómo lo aplico en mi código:** Define un entorno claro (estado, acción, recompensa) y desacopla la lógica del agente de un *verifier* o módulo de validación multimodal que evalúe si la tarea se completó antes de actualizar la política.
-• **Paso concreto para probarlo:** Clona el repo base (`victory06/TFM` o un entorno simple de GridWorld en `DiploDatos/AprendizajePorRefuerzos`), implementa una función de recompensa binaria (1 si acierta, 0 si falla) y entrena un agente tabular básico por 100 episodios.
+**Lo fundamental:** RL se basa en un ciclo de retroalimentación: el **agente** toma una **acción** en un **entorno**, recibe una **recompensa** y observa un **nuevo estado**. El objetivo es maximizar la recompensa acumulada a largo plazo, equilibrando la **exploración** (probar cosas nuevas) y la **explotación** (repetir lo que ya funciona).
+
+**Cómo aplicarlo:**
+1. Define el espacio de **estados** (qué ve tu agente).
+2. Define el conjunto de **acciones** posibles.
+3. Diseña una **función de recompensa** que penalice errores y premie el éxito de forma clara.
+4. Implementa una tabla Q o red neuronal para que el agente aprenda qué acciones maximizan la recompensa en cada estado.
+
+**Paso concreto:** Instala la librería `gymnasium` (de OpenAI) y ejecuta el entorno `FrozenLake-v1`. Intenta implementar un algoritmo básico de **Q-Learning** que haga que el agente aprenda a navegar el tablero sin caer en los agujeros. ¡Ese es el "Hola Mundo" del RL!

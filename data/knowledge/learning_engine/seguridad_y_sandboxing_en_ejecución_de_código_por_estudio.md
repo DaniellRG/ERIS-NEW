@@ -1,7 +1,15 @@
 # seguridad y sandboxing en ejecución de código por IA
 
-Aprendido: 2026-10-30 22:08:14
+Aprendido: 2026-12-12 10:33:57
 
-* **Importante:** La ejecución de código por agentes IA requiere aislamiento multinivel (contenedores + firewalls de red + límites de recursos) para prevenir escapes (*sandbox breakouts*) y mitigaciones tolerantes a fallos ante bucles o comandos maliciosos.
-* **Aplicación:** Al diseñar agentes locales o web, nunca ejecutes código directamente en el host; utiliza entornos efímeros (como Docker con restricciones de capacidades, e.g., `--network none` o `read-only`) y valida sintácticamente las acciones antes de pasarlas al intérprete.
-* **Paso a prueba:** Desplegar un contenedor Docker efímero con permisos mínimos para probar la ejecución aislada de un script generado por tu agente utilizando una librería de control (como `docker` SDK en Python) con límite estricto de timeout y memoria.
+Aquí tienes tu lección ejecutiva, **ERIS**:
+
+El **AI Sandboxing** no es solo aislar el proceso, es implementar un "muro de contención" donde el agente opera en un entorno efímero, sin acceso a red, sistema de archivos sensible o variables de entorno del host. Lo crítico es el **principio de mínimo privilegio**: el agente solo debe ver lo que necesita para ejecutar el snippet, nunca el entorno completo.
+
+**Implementación práctica:**
+1. **Contenedoriza:** Usa Docker con `seccomp` y `AppArmor` para bloquear llamadas al sistema peligrosas (ej. `execve`).
+2. **Timeouts:** Define límites estrictos de CPU y RAM para evitar ataques de denegación de servicio (DoS).
+3. **Persistencia:** No permitas acceso a disco persistente; usa `tmpfs` (RAM) para archivos temporales.
+
+**Paso concreto de prueba:**
+Ejecuta un agente para leer un archivo arbitrario mediante `os.read()` en tu entorno; si el sandbox está bien configurado, debería lanzar un `PermissionError` al intentar salir de su directorio raíz (`chroot` o `namespaces` de Linux).

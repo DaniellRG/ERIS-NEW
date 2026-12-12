@@ -1,5 +1,5 @@
 # ERIS — INVENTARIO VIVO DE CAPACIDADES
-Generado: 2026-11-18 14:04:17 · 525 tools registradas y resolviendo.
+Generado: 2026-12-12 10:36:31 · 551 tools registradas y resolviendo.
 
 ## CAPACIDADES DEL SISTEMA (no tools, siempre activas)
 - **EJECUCIÓN AUTÓNOMA**: cuando el usuario pide una tarea multi-paso, ERIS la trabaja sola de punta a punta (mecanismo `[AUTO-CONTINUACIÓN]`) narrando su avance y cerrando con `TAREA COMPLETA` solo tras verificar (`mission action=verify` en código).
@@ -98,6 +98,10 @@ Generado: 2026-11-18 14:04:17 · 525 tools registradas y resolviendo.
 ## aprendizaje
 - `aprendizaje_errores` — Memoria de problemas reales → soluciones que funcionaron. Cuando una tool falla y luego se arregla, guarda la 
 
+## arbiter
+- `arbiter_feedback` — Arbitro de entrenamiento: genera feedback para que ERIS cambie de estrategia segun el numero de intento.
+- `arbiter_verify` — Arbitro de entrenamiento: verifica si ERIS completo un ejercicio del curriculum, chequeando los hechos en la V
+
 ## ask
 - `ask_opencode` — Pregunta a opencode una duda de programacion y devuelve su respuesta. Acciones: ask (preguntar con question/te
 - `ask_user` — Hace una pregunta estructurada al usuario con un menú interactivo de opciones para obtener su decisión o prefe
@@ -118,6 +122,7 @@ Generado: 2026-11-18 14:04:17 · 525 tools registradas y resolviendo.
 ## auto
 - `auto_agent` — Agente autonomo multi-paso de ERIS: planifica y ejecuta metas automaticamente. Acciones: status (estado), plan
 - `auto_backup` — Respaldos automaticos de ERIS: realizar respaldo manual, ver estado y configurar respaldos. Acciones: status (
+- `auto_corrector` — Auto-correccion y aprendizaje de errores. Cuando una tool falla, registra el fallo, aprende reglas nunca-mas y
 - `auto_documenter` — Genera documentación automática: changelogs, READMEs, análisis de código para docs, y sugerencias de migración
 - `auto_fabrica` — AUTO-FÁBRICA DE ERIS: crea tools nuevas AUTOMÁTICAMENTE cuando detecta patrones repetidos en tu uso de herrami
 - `auto_healer` — Auto-healing profundo. Analiza tracebacks, fix de imports, error journal con patrones, sugerencias de mejora.
@@ -152,6 +157,7 @@ Generado: 2026-11-18 14:04:17 · 525 tools registradas y resolviendo.
 
 ## browser
 - `browser_auto` — Automatización de navegador con Playheadless. Abrir páginas, extraer texto, hacer click, escribir, ejecutar JS
+- `browser_cdp` — Navegación web semántica por Accessibility Tree (AX). Lee y acciona elementos por rol y nombre (no por coorden
 - `browser_control` — Automatizacion de navegador: navegar, buscar, hacer clic, leer paginas, hacer scroll, resultados de busqueda, 
 - `browser_extension` — Conexion con el navegador via extension: lista pestanas, navega, obtiene contenido, ejecuta JS, busca historia
 - `browser_history` — Historial de navegacion: consulta historial y marcadores de Chrome/Edge, busca por texto y exporta. Acciones: 
@@ -163,6 +169,9 @@ Generado: 2026-11-18 14:04:17 · 525 tools registradas y resolviendo.
 - `calculator` — Calculadora: matematica, conversion de unidades, fechas. Params: expression (expresion matematica o conversion
 
 ## calendar
+- `calendar_add` — Agrega un recordatorio/evento persistente al calendario de ERIS. Los eventos se guardan en disco y sobreviven 
+- `calendar_delete` — Elimina un evento del calendario de ERIS. Se puede indicar por id, índice (número en la lista) o título parcia
+- `calendar_list` — Lista los eventos futuros del calendario de ERIS en orden cronológico.
 - `calendar_manager` — Gestiona calendario y eventos: crear, ver, modificar eventos. Soporta Google Calendar. Acciones: list (ver eve
 
 ## call
@@ -515,6 +524,9 @@ Generado: 2026-11-18 14:04:17 · 525 tools registradas y resolviendo.
 ## home
 - `home_assistant` — Control de domótica vía Home Assistant. Luces, switches, clima, media, notificaciones. Requiere configuración 
 
+## htn
+- `htn_planner` — Planner jerárquico HTN para tareas complejas multi-paso. Descompone el objetivo en sub-tareas con dependencias
+
 ## hud
 - `hud_terminal` — HUD estilo terminal (tipo Jarvis OS): ventana flotante siempre encima que muestra vitales del sistema (CPU, RA
 
@@ -719,6 +731,13 @@ Generado: 2026-11-18 14:04:17 · 525 tools registradas y resolviendo.
 - `pdf_generator` — Generar documentos PDF desde texto o markdown. Crear reportes, documentos, resúmenes.
 - `pdf_manager` — Operaciones con PDFs: leer (read), unir (merge), dividir (split), convertir a texto, crear PDF desde texto (cr
 
+## pending
+- `pending_add` — Guarda una tarea pendiente para retomar despues. Usá cuando el usuario quiera recordar algo que quedó a medias
+- `pending_delete` — Marca una tarea pendiente como completada o eliminada. Usá cuando el usuario diga que ya terminó una tarea o q
+- `pending_get` — Obtiene el detalle completo de una tarea pendiente: qué era, fecha, y contexto guardado.
+- `pending_list` — Lista todas las tareas pendientes del usuario. Usá cuando el usuario pregunte qué tiene pendiente o quiera ver
+- `pending_resume` — Retoma una tarea pendiente: devuelve el contexto completo como briefing y la marca como activa. Usá cuando el 
+
 ## pentest
 - `pentest_lab` — LABORATORIO DE PENTESTING AISLADO en VirtualBox: escaneo de red, detección de vulnerabilidades, EXPLOTACIÓN re
 
@@ -728,6 +747,7 @@ Generado: 2026-11-18 14:04:17 · 525 tools registradas y resolviendo.
 
 ## personality
 - `personality` — Motor de personalidad de ERIS: analiza y adapta respuestas segun contexto y tono. Acciones: analyze (analizar 
+- `personality_traits` — Ver o consultar los rasgos de carácter configurables de ERIS (sarcasmo, humor, ternura, etc.)
 
 ## phone
 - `phone_control` — Controla el celular Android del dueno desde la PC (via adb/scrcpy, requiere el celular conectado por USB con d
@@ -1055,7 +1075,10 @@ Generado: 2026-11-18 14:04:17 · 525 tools registradas y resolviendo.
 - `tool_dep_graph` — Grafo de dependencias de herramientas: qué tools dependen de qué otras, qué corre en paralelo, y cuáles son cr
 
 ## training
+- `training_next_exercise` — Devuelve el siguiente ejercicio del curriculum sin dominar, con su descripcion y metodo de verificacion. Usar 
 - `training_pipeline` — Interface de entrenamiento de ERIS: ver estado del entrenamiento, registrar errores con solucion y metricas de
+- `training_start` — Arranca el loop de entrenamiento autonomo de ERIS en un hilo en background. Practica cada ejercicio del grupo,
+- `training_status` — Retorna el estado del entrenamiento de ERIS: grupo actual, tools dominadas vs total, XP total, nivel y logros 
 
 ## transfer
 - `transfer_learning` — Aplicar conocimiento de un dominio a otro. Identificar que es transferible, que se debe adaptar. Acciones: tra
@@ -1064,7 +1087,10 @@ Generado: 2026-11-18 14:04:17 · 525 tools registradas y resolviendo.
 - `translator` — Traducción automática entre 100+ idiomas. Auto-detecta idioma fuente. Usa Google Translate.
 
 ## tts
-- `tts_set_voice` — Configura el motor de texto a voz: selecciona voz, ajusta velocidad, cambia backend. Acciones: list_voices, se
+- `tts_set_voice` — Configura el motor de texto a voz: lista voces, selecciona voz, ajusta velocidad o cambia backend. Acciones: l
+
+## uia
+- `uia_control` — UI Automation de Windows (pywinauto uia): leer y accionar elementos por nombre/rol/bounds, no por coordenadas.
 
 ## undo
 - `undo` — Patrón /undo de opencode: restaura el estado previo de archivos antes de una operación de escritura/edición (b
@@ -1092,6 +1118,8 @@ Generado: 2026-11-18 14:04:17 · 525 tools registradas y resolviendo.
 
 ## video
 - `video_analyzer` — Analiza videos de YouTube y archivos locales: subtítulos, transcripción, resumen, vision AI
+- `video_clip_tool` — Crea clips cortos a partir de videos largos para redes sociales (TikTok, Reels, Shorts). Detección automática 
+- `video_edit` — Edicion de video: crear proyectos, extraer clips, aplicar plantillas, agregar subtítulos y exportar videos. Ac
 
 ## vision
 - `vision_guardian` — Continuous vision monitoring: watches screen for changes and alerts
@@ -1099,6 +1127,14 @@ Generado: 2026-11-18 14:04:17 · 525 tools registradas y resolviendo.
 ## visual
 - `visual_click` — Toma una captura de pantalla, usa vision para encontrar las coordenadas del elemento descrito y hace clic. Par
 - `visual_expressions` — Expresiones visuales de Eris en pantalla. Acciones: show (mostrar), update (actualizar con 'expression'), hide
+
+## vm
+- `vm_exec` — Ejecuta un comando de Windows dentro de la VM de laboratorio vía guestcontrol. Retorna stdout, stderr y exit_c
+- `vm_file_exists` — Verifica si un archivo o directorio existe dentro de la VM de laboratorio.
+- `vm_process_running` — Verifica si un proceso está corriendo en la VM de laboratorio. Retorna running y pid.
+- `vm_screenshot` — Toma una captura de pantalla de la VM de laboratorio y la guarda como PNG en data/training/screenshots/.
+- `vm_snapshot_restore` — Restaura la VM de laboratorio 'WINDOWS 11' al snapshot 'baseline_limpio' y la arranca. Usá para resetear el en
+- `vm_status` — Retorna el estado actual de la VM de laboratorio: running, paused u off, junto con el puerto VRDE y el snapsho
 
 ## voice
 - `voice_biometrics` — Reconocimiento de voz para identificar al usuario. Permite enrollar perfiles de voz y identificar quién habla.
