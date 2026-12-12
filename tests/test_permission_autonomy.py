@@ -186,3 +186,61 @@ def test_asking_mode_asks_before_loosening_permissions(cfg, params):
 def test_reading_or_tightening_policy_stays_free(cfg, params):
     cfg["ask_user_enabled"] = False
     assert _gate(_never_ask).check("permission_policy", params).allowed
+
+
+# ── tools that run raw shell commands are classified by the command ──────────
+
+def _risk(cfg, name, params):
+    return pg.PermissionGate().assess_risk(name, params)
+
+
+@pytest.mark.parametrize("name,params", [
+    ("maintenance", {"action": "add", "name": "x", "command": "echo hi", "interval": "1h"}),
+    ("task_scheduler", {"action": "add", "command": "echo hi"}),
+    ("cron_scheduler", {"action": "add", "command": "echo hi"}),
+])
+def test_scheduling_a_shell_command_is_high_risk(cfg, name, params):
+    needs, risk, _ = _risk(cfg, name, params)
+    assert needs and risk == "high"
+
+
+@pytest.mark.parametrize("name,params", [
+    ("devops_pipeline", {"action": "run_command", "command": "rm -rf /"}),
+    ("shell_executor", {"command": "rm -rf /"}),
+    ("terminal_commands", {"command": "format C:"}),
+    ("ssh_remote", {"command": "rm -rf /"}),
+    ("vm_exec", {"command": "rm -rf /"}),
+    ("pentest_lab", {"action": "run", "command": "rm -rf /"}),
+    ("auto_agent", {"action": "run", "command": "rm -rf /"}),
+    ("docker_deploy", {"action": "run", "cmd": "rm -rf /"}),
+])
+def test_dangerous_command_in_shell_tools_is_high_risk(cfg, name, params):
+    needs, risk, _ = _risk(cfg, name, params)
+    assert needs and risk == "high"
+
+
+def test_ordinary_command_in_shell_tools_is_medium(cfg):
+    needs, risk, _ = _risk(cfg, "devops_pipeline", {"action": "run_command", "command": "npm run build"})
+    assert needs and risk == "medium"
+
+
+@pytest.mark.parametrize("name,params", [
+    ("devops_pipeline", {"action": "run_command", "command": "git status"}),
+    ("devops_pipeline", {"action": "git_status"}),
+    ("maintenance", {"action": "list"}),
+    ("shell_executor", {}),
+])
+def test_read_only_or_commandless_calls_stay_safe(cfg, name, params):
+    assert _risk(cfg, name, params)[0] is False
+
+
+@pytest.mark.parametrize("action", ["git_reset", "git_merge"])
+def test_devops_git_rewrites_are_medium(cfg, action):
+    needs, risk, _ = _risk(cfg, "devops_pipeline", {"action": action})
+    assert needs and risk == "medium"
+
+
+def test_autonomy_denies_scheduled_command(cfg):
+    cfg["ask_user_enabled"] = False
+    r = _gate(_never_ask).check("maintenance", {"action": "add", "command": "echo hi"})
+    assert not r.allowed
