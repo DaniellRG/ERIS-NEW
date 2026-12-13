@@ -115,7 +115,36 @@ def test_pending_hint():
     assert sp.pending_hint() == ""
     _mature()
     hint = sp.pending_hint()
-    assert "1" in hint and "skill_proposals" in hint
+    assert "Hay 1 propuesta(s)" in hint and "skill_proposals" in hint
+    sp.reject(sp.list_proposals()[0]["id"])
+    assert sp.pending_hint() == ""
+
+
+def test_system_prompt_mentions_pending_proposals():
+    from core.context_builder import build_system_prompt
+    assert "[PROPUESTAS DE SKILL]" not in build_system_prompt()
+    _mature()
+    assert "[PROPUESTAS DE SKILL] Hay 1 propuesta(s)" in build_system_prompt()
+
+
+def test_approve_survives_an_install_exception(monkeypatch):
+    _mature()
+    pid = sp.refresh()[0]["id"]
+
+    def boom(_params):
+        raise OSError("disk full")
+    monkeypatch.setattr(reg, "skill_manage", boom)
+    out = sp.approve(pid)
+    assert out.startswith("No se pudo") and "disk full" in out
+    assert sp.get_proposal(pid)["status"] == "pending"
+
+
+def test_one_bad_instinct_does_not_block_the_others(monkeypatch):
+    good = _mature()
+    bad = dict(good, id="inst_bad", confidence="not-a-number")
+    real = inst.list_instincts
+    monkeypatch.setattr(inst, "list_instincts", lambda **kw: [bad, *real(**kw)])
+    assert [p["id"] for p in sp.refresh()] == [good["id"]]
 
 
 def test_tool_actions(isolated):

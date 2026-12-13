@@ -124,31 +124,37 @@ def refresh() -> list[dict]:
             action = _clean(instinct.get("action"))
             if not trigger or not action:
                 continue
-            evidence = [
-                _clean(f"{e.get('ts', '')} ({e.get('kind', '')}): {e.get('note', '')}".strip(), 240)
-                for e in (instinct.get("evidence") or [])[-_EVIDENCE_MAX:]
-                if isinstance(e, dict)
-            ]
-            proposal = {
-                "id": pid,
-                "instinct_id": pid,
-                "status": "pending",
-                "created": _inst._now_iso(),
-                "trigger": trigger,
-                "action": action,
-                "confidence": float(instinct.get("confidence", 0)),
-                "hits": int(instinct.get("hits", 0)),
-                "evidence": evidence,
-            }
-            proposal["slug"] = _default_slug(instinct)
-            proposal["content"] = _render(proposal["slug"], proposal)
             try:
+                proposal = _draft(pid, trigger, action, instinct)
                 _save(proposal)
             except Exception as exc:
-                _inst._log(f"skill_proposals: no se pudo guardar {pid}: {exc}")
+                _inst._log(f"skill_proposals: no se pudo proponer {pid}: {exc}")
                 continue
             created.append(proposal)
     return created
+
+
+def _draft(pid: str, trigger: str, action: str, instinct: dict) -> dict:
+    """Build one pending proposal; raises on malformed instinct data."""
+    evidence = [
+        _clean(f"{e.get('ts', '')} ({e.get('kind', '')}): {e.get('note', '')}".strip(), 240)
+        for e in (instinct.get("evidence") or [])[-_EVIDENCE_MAX:]
+        if isinstance(e, dict)
+    ]
+    proposal = {
+        "id": pid,
+        "instinct_id": pid,
+        "status": "pending",
+        "created": _inst._now_iso(),
+        "trigger": trigger,
+        "action": action,
+        "confidence": float(instinct.get("confidence", 0)),
+        "hits": int(instinct.get("hits", 0)),
+        "evidence": evidence,
+    }
+    proposal["slug"] = _default_slug(instinct)
+    proposal["content"] = _render(proposal["slug"], proposal)
+    return proposal
 
 
 def list_proposals(status: Optional[str] = None) -> list[dict]:
@@ -182,11 +188,17 @@ def approve(pid: str, name: str = "") -> str:
                         "(minúsculas, números y guiones).")
             content = _render(slug, proposal)
         from skills import skill_registry
-        result = skill_registry.skill_manage({"action": "create", "name": slug, "content": content})
+        try:
+            result = skill_registry.skill_manage({"action": "create", "name": slug, "content": content})
+        except Exception as exc:
+            result = f"{type(exc).__name__}: {exc}"
         if not str(result).startswith(f"Skill '{slug}' creada"):
             return f"No se pudo instalar la propuesta '{pid}': {result}"
         proposal.update(status="approved", slug=slug, content=content, decided=_inst._now_iso())
-        _save(proposal)
+        try:
+            _save(proposal)
+        except Exception as exc:
+            _inst._log(f"skill_proposals: {pid} instalada pero sin guardar su estado: {exc}")
         return f"Skill '{slug}' instalada desde la propuesta '{pid}'."
 
 
