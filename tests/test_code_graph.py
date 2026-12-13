@@ -67,6 +67,24 @@ def test_build_updates_the_graph_without_model_keys(ws, runs, monkeypatch):
     assert out.startswith("[GRAPH] action=build returncode=0")
 
 
+def test_every_model_key_and_endpoint_is_removed(ws, runs, monkeypatch):
+    for key in ("DEEPSEEK_API_KEY", "GRAPHIFY_API_KEY", "AZURE_OPENAI_API_KEY",
+                "OLLAMA_BASE_URL", "GRAPHIFY_BACKEND"):
+        monkeypatch.setenv(key, "x")
+    monkeypatch.setenv("PATH_KEEP_ME", "1")
+    cg.code_graph({"action": "god_nodes", "workspace": str(ws)})
+    env = runs["calls"][0]["env"]
+    assert not {"DEEPSEEK_API_KEY", "GRAPHIFY_API_KEY", "AZURE_OPENAI_API_KEY",
+                "OLLAMA_BASE_URL", "GRAPHIFY_BACKEND"} & set(env)
+    assert env["PATH_KEEP_ME"] == "1"
+
+
+def test_nul_in_a_value_is_refused(ws, runs):
+    out = cg.code_graph({"action": "def", "name": "a\x00b", "workspace": str(ws)})
+    assert out.startswith("[ERROR] code_graph:") and "carácter nulo" in out
+    assert runs["calls"] == []
+
+
 def test_build_runs_without_an_existing_graph(tmp_path, runs):
     assert cg.code_graph({"action": "build", "workspace": str(tmp_path)}).startswith("[GRAPH] action=build")
 

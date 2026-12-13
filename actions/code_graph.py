@@ -6,8 +6,10 @@ parses the code locally with tree-sitter into `<workspace>/graphify-out/graph.js
 defined, who calls it, what a change affects, the path between two things.
 
 Each call is a fixed argv (no shell) run in the workspace with a timeout.
-Model API keys are removed from the environment, so nothing is sent to a
-model and no quota is spent. The answer starts with a parseable header:
+Model API keys, endpoints and graphify's backend setting are removed from
+the environment, so nothing is sent to a model and no quota is spent. Lookups
+read the graph; graphify's `query` also stamps graphify-out/cache/. The answer
+starts with a parseable header:
 
     [GRAPH] action=def returncode=0
     core/agent_architecture.py:1399  def agent_loop(...)
@@ -28,8 +30,8 @@ TIMEOUT_MAX = 1800
 OUTPUT_MAX = 6000
 QUERY_BUDGET = "2000"
 _ANSWER_CODES = (0, 3, 4)
-_MODEL_KEYS = ("GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY",
-               "OPENROUTER_API_KEY", "GROQ_API_KEY", "MOONSHOT_API_KEY")
+_MODEL_ENV_SUFFIXES = ("_API_KEY", "_BASE_URL")
+_MODEL_ENV_NAMES = ("GRAPHIFY_BACKEND", "GRAPHIFY_MODEL")
 
 # action -> (graphify subcommand, required params)
 _ACTIONS = {
@@ -85,6 +87,8 @@ def code_graph(parameters: dict = None, player=None) -> str:
         value = str(params.get(key) or "").strip()
         if not value:
             return _err(f"falta '{key}' para action={action}")
+        if "\x00" in value:
+            return _err(f"'{key}' tiene un carácter nulo")
         if value.startswith("-"):
             return _err(f"'{key}' no puede empezar con '-' (sería una opción de graphify)")
         values.append(value)
@@ -109,7 +113,8 @@ def code_graph(parameters: dict = None, player=None) -> str:
     elif action == "query":
         argv += ["--budget", QUERY_BUDGET]
     timeout = _timeout(params.get("timeout", TIMEOUT_DEFAULT))
-    env = {k: v for k, v in os.environ.items() if k not in _MODEL_KEYS}
+    env = {k: v for k, v in os.environ.items()
+           if not k.upper().endswith(_MODEL_ENV_SUFFIXES) and k.upper() not in _MODEL_ENV_NAMES}
     env["PYTHONIOENCODING"] = "utf-8"
     try:
         proc = subprocess.run(argv, cwd=str(workspace), capture_output=True, text=True,
