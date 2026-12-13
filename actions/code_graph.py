@@ -6,8 +6,9 @@ parses the code locally with tree-sitter into `<workspace>/graphify-out/graph.js
 defined, who calls it, what a change affects, the path between two things.
 
 Each call is a fixed argv (no shell) run in the workspace with a timeout.
-Model API keys, endpoints and graphify's backend setting are removed from
-the environment, so nothing is sent to a model and no quota is spent. Lookups
+graphify gets only an allowlisted environment (paths, temp dirs, locale), so
+no API key, token or endpoint reaches it: nothing is sent to a model and no
+quota is spent. Lookups
 read the graph; graphify's `query` also stamps graphify-out/cache/. The answer
 starts with a parseable header:
 
@@ -24,14 +25,19 @@ import subprocess
 from pathlib import Path
 
 GRAPH_FILE = Path("graphify-out") / "graph.json"
-TIMEOUT_DEFAULT = 600
+TIMEOUT_DEFAULT = 600          # build
+LOOKUP_TIMEOUT_DEFAULT = 60    # every action that only reads the graph
 TIMEOUT_MIN = 5
 TIMEOUT_MAX = 1800
 OUTPUT_MAX = 6000
 QUERY_BUDGET = "2000"
 _ANSWER_CODES = (0, 3, 4)
-_MODEL_ENV_SUFFIXES = ("_API_KEY", "_BASE_URL")
-_MODEL_ENV_NAMES = ("GRAPHIFY_BACKEND", "GRAPHIFY_MODEL")
+# The only variables graphify receives: what a process needs to start and
+# find its files on Windows and POSIX. Everything else (keys, tokens) stays out.
+_ENV_ALLOW = ("PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC",
+              "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+              "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "USERNAME", "USER", "LOGNAME",
+              "LANG", "LC_ALL", "LC_CTYPE", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE")
 
 # action -> (graphify subcommand, required params)
 _ACTIONS = {
@@ -63,11 +69,13 @@ def _graphify_exe() -> str | None:
     return None
 
 
-def _timeout(value) -> int:
+def _timeout(value, default: int) -> int:
+    if value is None:
+        return default
     try:
         seconds = int(float(value))
     except (TypeError, ValueError, OverflowError):
-        return TIMEOUT_DEFAULT
+        return default
     return max(TIMEOUT_MIN, min(TIMEOUT_MAX, seconds))
 
 
@@ -112,9 +120,10 @@ def code_graph(parameters: dict = None, player=None) -> str:
         argv.append(".")
     elif action == "query":
         argv += ["--budget", QUERY_BUDGET]
-    timeout = _timeout(params.get("timeout", TIMEOUT_DEFAULT))
-    env = {k: v for k, v in os.environ.items()
-           if not k.upper().endswith(_MODEL_ENV_SUFFIXES) and k.upper() not in _MODEL_ENV_NAMES}
+    timeout = _timeout(params.get("timeout"),
+                       TIMEOUT_DEFAULT if action == "build" else LOOKUP_TIMEOUT_DEFAULT)
+    allow = {name.upper() for name in _ENV_ALLOW}
+    env = {k: v for k, v in os.environ.items() if k.upper() in allow}
     env["PYTHONIOENCODING"] = "utf-8"
     try:
         proc = subprocess.run(argv, cwd=str(workspace), capture_output=True, text=True,
