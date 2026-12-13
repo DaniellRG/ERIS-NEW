@@ -119,32 +119,44 @@ def _parse_skill_frontmatter(skill_file: Path) -> dict:
     return meta
 
 
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[\wáéíóúñü]+", text.lower()))
+
+
+def _word_match(kw: str, words: set[str]) -> bool:
+    """Same word, or a shared stem of 4+ letters ("tests" ~ "test", "analisis"
+    ~ "analizar"). A substring is not enough: "mal" must not match "malware"."""
+    for w in words:
+        if w == kw:
+            return True
+        if min(len(w), len(kw)) >= 4 and (w.startswith(kw) or kw.startswith(w)) \
+                and abs(len(w) - len(kw)) <= 3:
+            return True
+    return False
+
+
 def _score_skill(skill: dict, keywords: list[str]) -> float:
-    """Calcula un score de relevancia entre keywords y una skill."""
+    """Calcula un score de relevancia entre keywords y una skill (por palabra)."""
     score = 0.0
 
-    skill_name = skill.get("name", "").lower()
-    skill_dir = skill.get("dir_name", "").lower()
-    skill_desc = skill.get("description", "").lower()
-    skill_tags = [t.lower() for t in skill.get("tags", [])]
-    skill_cat = skill.get("category", "").lower()
+    name_words = _words(skill.get("name", "").replace("-", " "))
+    dir_words = _words(skill.get("dir_name", "").replace("-", " "))
+    desc_words = _words(skill.get("description", ""))
+    tag_words = [_words(t.replace("-", " ")) for t in skill.get("tags", [])]
+    cat_words = _words(skill.get("category", "").replace("-", " "))
 
     for kw in keywords:
         # Match en tags (mayor peso)
-        for tag in skill_tags:
-            if kw in tag or tag in kw:
+        for tag in tag_words:
+            if _word_match(kw, tag):
                 score += 3.0
-        # Match en nombre
-        if kw in skill_name or skill_name in kw:
+        if _word_match(kw, name_words):
             score += 2.5
-        # Match en dir_name
-        if kw in skill_dir or skill_dir in kw:
+        if _word_match(kw, dir_words):
             score += 2.0
-        # Match en descripción
-        if kw in skill_desc:
+        if _word_match(kw, desc_words):
             score += 1.0
-        # Match en categoría
-        if kw in skill_cat:
+        if _word_match(kw, cat_words):
             score += 1.5
 
     return score
