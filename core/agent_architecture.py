@@ -30,6 +30,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -235,7 +236,8 @@ def _chat(messages: list, tools: list[dict] | None = None, max_tokens: int = 204
     # Optimizar mensajes si exceden el budget
     try:
         from core.context_window_optimizer import optimize_messages, calculate_budget
-        provider = "openrouter" if _openrouter_key() else ("ollama" if _ollama_available() else "gemini")
+        provider = ("gemini" if _gemini_key() else
+                    "openrouter" if _openrouter_key() else "ollama")
         budget = calculate_budget(provider, num_tools=len(tools or []), history_messages=len(messages))
         max_ctx = budget.get("available_for_context", 4000)
         if sum(len(str(m.get("content", ""))) // 4 for m in messages) > max_ctx:
@@ -244,6 +246,13 @@ def _chat(messages: list, tools: list[dict] | None = None, max_tokens: int = 204
         pass
 
     chat_start = time.time()
+    # Same order as the text chat: Gemini first (tool calling included), then
+    # OpenRouter, then a local Ollama.
+    if _gemini_key():
+        r = _chat_gemini(messages, max_tokens, tools)
+        if r is not None:
+            _track_chat_cost("gemini", r, time.time() - chat_start, max_tokens)
+            return r
     if _openrouter_key():
         r = _chat_openrouter(messages, tools, max_tokens)
         if r is not None:
@@ -253,11 +262,6 @@ def _chat(messages: list, tools: list[dict] | None = None, max_tokens: int = 204
         r = _chat_ollama(messages, tools, max_tokens)
         if r is not None:
             _track_chat_cost("ollama", r, time.time() - chat_start, max_tokens)
-            return r
-    if _gemini_key():
-        r = _chat_gemini(messages, max_tokens)
-        if r is not None:
-            _track_chat_cost("gemini", r, time.time() - chat_start, max_tokens)
             return r
     return {"error": "No hay proveedor de IA disponible (OpenRouter/Ollama/Gemini)."}
 
@@ -365,57 +369,152 @@ def _normalize_openai_message(msg: dict, provider: str) -> dict:
     return {"content": content, "tool_calls": tool_calls, "provider": provider}
 
 
-def _chat_gemini(messages: list, max_tokens: int) -> dict | None:
-    """Gemini directo (fallback textual; sin tool-calling). Solo se usa para
-    planificar/verificar, no para el bucle de ejecución."""
+def _gemini_schema(schema: dict) -> dict:
+    """OpenAI JSON schema → Gemini schema (upper-case types, supported keys only)."""
+    out = {}
+    if "type" in schema:
+        out["type"] = str(schema["type"]).upper()
+    for key in ("description", "enum", "required"):
+        if schema.get(key):
+            out[key] = schema[key]
+    if isinstance(schema.get("properties"), dict):
+        out["properties"] = {k: _gemini_schema(v) for k, v in schema["properties"].items()
+                             if isinstance(v, dict)}
+    if isinstance(schema.get("items"), dict):
+        out["items"] = _gemini_schema(schema["items"])
+    return out
+
+
+def _gemini_tools(tools: list[dict]) -> list[dict]:
+    decls = []
+    for t in tools or []:
+        fn = t.get("function") or {}
+        if not fn.get("name"):
+            continue
+        decl = {"name": fn["name"], "description": fn.get("description", "")}
+        params = fn.get("parameters") or {}
+        if params.get("properties"):
+            decl["parameters"] = _gemini_schema(params)
+        decls.append(decl)
+    return [{"functionDeclarations": decls}] if decls else []
+
+
+def _gemini_contents(messages: list) -> tuple[list, str]:
+    """Chat messages → (Gemini contents, system text).
+
+    Consecutive turns of the same role are merged, so the results of parallel
+    tool calls answer in one turn; a model function call keeps its thought
+    signature (Gemini 3 rejects a multi-turn call without it).
+    """
+    contents, system = [], []
+    for m in messages:
+        role = m.get("role")
+        if role == "system":
+            if m.get("content"):
+                system.append(m["content"])
+            continue
+        parts = []
+        if role == "tool":
+            parts.append({"functionResponse": {"name": m.get("name", "tool"),
+                                               "response": {"result": m.get("content", "")}}})
+        elif m.get("content"):
+            parts.append({"text": m["content"]})
+        for tc in m.get("tool_calls") or []:
+            fn = tc.get("function")
+            fname = (fn or {}).get("name") if fn else tc.get("name")
+            fargs = (fn or {}).get("arguments") if fn else tc.get("arguments")
+            if isinstance(fargs, str):
+                try:
+                    fargs = json.loads(fargs)
+                except ValueError:
+                    fargs = {}
+            part = {"functionCall": {"name": fname or "tool",
+                                     "args": fargs if isinstance(fargs, dict) else {}}}
+            if tc.get("thought_signature"):
+                part["thoughtSignature"] = tc["thought_signature"]
+            parts.append(part)
+        if not parts:
+            continue
+        g_role = "model" if role == "assistant" else "user"
+        if contents and contents[-1]["role"] == g_role:
+            contents[-1]["parts"].extend(parts)
+        else:
+            contents.append({"role": g_role, "parts": parts})
+    return contents, "\n\n".join(system)
+
+
+# model -> time until which it is skipped (quota exhausted / not available).
+_GEMINI_COOLDOWN: dict[str, float] = {}
+_GEMINI_SKIP_SECONDS = {429: 3600, 404: 86400}
+
+
+def _gemini_models() -> list[str]:
+    try:
+        from core.model_config import chain
+        models = list(chain("agent"))
+    except Exception:
+        models = []
+    return models or ["gemini-flash-latest", "gemini-flash-lite-latest"]
+
+
+def _chat_gemini(messages: list, max_tokens: int, tools: list[dict] | None = None) -> dict | None:
+    """Gemini generateContent with function calling (same shape as the other providers).
+
+    Tries the `agent` model chain in order; a model that answers 429 (free-tier
+    quota) or 404 is skipped for a while instead of spending a request each call.
+    """
     key = _gemini_key()
     if not key:
         return None
-    try:
-        from core.model_config import get_model
-        model = get_model("agent")
-    except Exception:
-        model = "gemini-flash-latest"
+    now = time.time()
+    models = [m for m in _gemini_models() if _GEMINI_COOLDOWN.get(m, 0) <= now]
+    for model in models:
+        result = _gemini_generate(model, key, messages, max_tokens, tools)
+        if isinstance(result, int):
+            if result in _GEMINI_SKIP_SECONDS:
+                _GEMINI_COOLDOWN[model] = time.time() + _GEMINI_SKIP_SECONDS[result]
+            continue
+        return result
+    return None
+
+
+def _gemini_generate(model: str, key: str, messages: list, max_tokens: int,
+                     tools: list[dict] | None) -> dict | int | None:
+    """One generateContent call: the normalized reply, the HTTP error code, or None."""
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
-    contents = []
-    for m in messages:
-        role = "model" if m.get("role") == "assistant" else "user"
-        parts = []
-        if m.get("content"):
-            parts.append({"text": m["content"]})
-        if m.get("tool_calls"):
-            for tc in m["tool_calls"]:
-                if "function" in tc:
-                    fname = tc["function"].get("name", "tool")
-                    fargs = tc["function"].get("arguments", "{}")
-                    if isinstance(fargs, str):
-                        try:
-                            fargs = json.loads(fargs)
-                        except Exception:
-                            fargs = {}
-                else:
-                    fname = tc.get("name", "tool")
-                    fargs = tc.get("arguments", {})
-                parts.append({"functionCall": {"name": fname, "args": fargs}})
-        if m.get("role") == "tool":
-            parts.append({"functionResponse": {"name": m.get("name", "tool"),
-                                               "response": {"result": m.get("content", "")}}})
-        if parts:
-            contents.append({"role": role, "parts": parts})
+    contents, system = _gemini_contents(messages)
     payload = {
         "contents": contents,
         "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.3},
     }
+    if system:
+        payload["systemInstruction"] = {"parts": [{"text": system}]}
+    declared = _gemini_tools(tools)
+    if declared:
+        payload["tools"] = declared
     try:
         req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
                                      headers={"Content-Type": "application/json"}, method="POST")
         with urllib.request.urlopen(req, timeout=120) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-        parts = data["candidates"][0]["content"]["parts"]
-        text = "".join(p.get("text", "") for p in parts)
-        return {"content": text, "tool_calls": [], "provider": "gemini"}
+        parts = data["candidates"][0]["content"].get("parts") or []
+    except urllib.error.HTTPError as e:
+        return e.code
     except Exception:
         return None
+    text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+    tool_calls = []
+    for i, p in enumerate(parts):
+        call = p.get("functionCall")
+        if not call or not call.get("name"):
+            continue
+        args = call.get("args")
+        tc = {"id": f"call_{int(time.time() * 1000)}_{i}", "name": call["name"],
+              "arguments": args if isinstance(args, dict) else {}}
+        if p.get("thoughtSignature"):
+            tc["thought_signature"] = p["thoughtSignature"]
+        tool_calls.append(tc)
+    return {"content": text, "tool_calls": tool_calls, "provider": "gemini"}
 
 
 # ── Ejecución de herramientas ─────────────────────────────────────────────────
@@ -1244,7 +1343,9 @@ def _execute_step(goal: str, step: dict, plan_summary: str, messages: list,
         loop_messages.append({
             "role": "assistant", "content": content,
             "tool_calls": [{"id": tc["id"], "type": "function",
-                            "function": {"name": tc["name"], "arguments": json.dumps(tc["arguments"], ensure_ascii=False)}}
+                            "function": {"name": tc["name"], "arguments": json.dumps(tc["arguments"], ensure_ascii=False)},
+                            **({"thought_signature": tc["thought_signature"]}
+                               if tc.get("thought_signature") else {})}
                            for tc in tcs],
         })
         for tc in tcs:
