@@ -50,8 +50,11 @@ def _extract_keywords(text: str) -> list[str]:
 
 def _load_skills_index() -> list[dict]:
     """Carga el índice de skills desde skills_index.json o escanea directorios."""
-    # Intentar cache
-    if _CACHE_FILE.exists():
+    # The cache is valid only while no SKILL.md is newer than it.
+    skill_files = [*_SKILLS_DIR.glob("user_created/*/SKILL.md"),
+                   *_SKILLS_DIR.glob("builtin/*/SKILL.md")]
+    newest = max((f.stat().st_mtime for f in skill_files), default=0.0)
+    if _CACHE_FILE.exists() and _CACHE_FILE.stat().st_mtime >= newest:
         try:
             data = json.loads(_CACHE_FILE.read_text(encoding="utf-8"))
             if data:
