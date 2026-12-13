@@ -1,9 +1,13 @@
 # -*- coding: utf-8 -*-
 """
-video_analyzer.py — Analizador de videos de YouTube.
-Descarga videos, extrae subtítulos, transcribe audio con Whisper,
-y genera resúmenes con IA. También hace research web como fallback.
+video_analyzer.py — Analizador de videos (YouTube, TikTok, X, Instagram, Vimeo,
+cualquier link que yt-dlp soporte, o un archivo local).
+Descarga videos, extrae subtítulos, transcribe audio con Whisper, mira
+fotogramas con el modelo de visión y genera resúmenes. También hace research
+web como fallback.
 """
+import base64
+import hashlib
 import json
 import os
 import re
@@ -27,14 +31,8 @@ try:
     _FFMPEG_DIR = os.path.dirname(_FFMPEG_EXE)
     FFMPEG_PATH = _FFMPEG_EXE
     _FFMPEG_LOCATION = _FFMPEG_DIR
-    # Ensure ffprobe exists alongside ffmpeg
-    _ffprobe = os.path.join(_FFMPEG_DIR, "ffprobe.exe")
-    if not os.path.exists(_ffprobe):
-        try:
-            import shutil
-            shutil.copy2(_FFMPEG_EXE, _ffprobe)
-        except Exception:
-            pass
+    # No ffprobe is bundled; a copy of ffmpeg named ffprobe.exe would answer
+    # probe calls with ffmpeg's behavior, so none is faked here.
 except Exception:
     FFMPEG_PATH = "ffmpeg"
     _FFMPEG_LOCATION = None
@@ -71,6 +69,17 @@ def _extract_video_id(url: str) -> str:
         if match:
             return match.group(1)
     return ""
+
+
+def _video_ref(url: str) -> tuple[str, str]:
+    """(cache key, URL to fetch). YouTube keeps its canonical watch URL; any
+    other http(s) link is used as given. ("", "") when it is not a link."""
+    video_id = _extract_video_id(url)
+    if video_id:
+        return video_id, f"https://www.youtube.com/watch?v={video_id}"
+    if not re.match(r"^https?://\S+$", url, re.IGNORECASE):
+        return "", ""
+    return "v" + hashlib.sha1(url.encode("utf-8")).hexdigest()[:12], url
 
 
 def _get_video_info(url: str) -> dict:
@@ -368,59 +377,212 @@ def _analyze_local_video(file_path: str, prompt: str = "") -> str:
     lines.append(f"Extracted {len(frames_b64)} keyframes for AI analysis.")
     lines.append("")
 
-    # Send frames + prompt to Gemini
-    try:
-        from memory.config_manager import get_gemini_key
-        import requests
-
-        api_key = get_gemini_key()
-        if not api_key:
-            lines.append("Gemini API key not configured. Showing frames only.")
-            return "\n".join(lines)
-
-        user_prompt = prompt.strip() or (
+    user_prompt = prompt.strip() or (
             "Analiza este video frame por frame. Describe: "
             "1) Qué tipo de contenido es (tutorial, gameplay, entrevista, etc.) "
             "2) Escenas principales detectadas "
             "3) Texto visible importante "
             "4) Acciones o eventos clave "
-            "Da un resumen completo en español."
-        )
-
-        parts = [{"text": user_prompt}]
-        for b64 in frames_b64:
-            parts.append({"inline_data": {"mime_type": "image/jpeg", "data": b64}})
-
-        try:
-            from core.model_config import get_model as _gm
-            _vmodel = _gm("vision")
-        except Exception:
-            _vmodel = "gemini-flash-latest"
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{_vmodel}:generateContent?key={api_key}"
-        payload = {
-            "contents": [{"parts": parts}],
-            "generationConfig": {"temperature": 0.3, "maxOutputTokens": 4096},
-        }
-        resp = requests.post(url, json=payload, timeout=120)
-        resp.raise_for_status()
-        data = resp.json()
-        candidates = data.get("candidates", [])
-        if candidates:
-            result_parts = candidates[0].get("content", {}).get("parts", [])
-            ai_text = " ".join(p.get("text", "") for p in result_parts if "text" in p)
-            if ai_text:
-                lines.append("**AI Analysis:**")
-                lines.append(ai_text)
-            else:
-                lines.append("Gemini returned empty response.")
-        else:
-            lines.append(f"Gemini error: {json.dumps(data, indent=2)[:500]}")
-    except ImportError:
-        lines.append("Could not import Gemini modules. Frame extraction only.")
-    except Exception as e:
-        lines.append(f"Gemini analysis error: {e}")
-
+        "Da un resumen completo en español."
+    )
+    parts = [{"text": user_prompt}]
+    for b64 in frames_b64:
+        parts.append({"inline_data": {"mime_type": "image/jpeg", "data": b64}})
+    ai_text, error = _gemini_vision(parts)
+    if ai_text:
+        lines.append("**AI Analysis:**")
+        lines.append(ai_text)
+    else:
+        lines.append(f"Gemini analysis error: {error}")
     return "\n".join(lines)
+
+
+def _gemini_vision(parts: list) -> tuple[str | None, str | None]:
+    """Ask the Gemini vision model about text + images. (answer, None) or (None, why)."""
+    try:
+        from memory.config_manager import get_gemini_key
+        import requests
+    except ImportError as e:
+        return None, f"no se pudieron importar los módulos de Gemini ({e})"
+    api_key = get_gemini_key()
+    if not api_key:
+        return None, "Gemini API key no configurada"
+    try:
+        from core.model_config import get_model as _gm
+        model = _gm("vision")
+    except Exception:
+        model = "gemini-flash-latest"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    payload = {"contents": [{"parts": parts}],
+               "generationConfig": {"temperature": 0.3, "maxOutputTokens": 4096}}
+    try:
+        # The key goes in a header so it never lands in a URL or a log line.
+        resp = requests.post(url, json=payload, timeout=180,
+                             headers={"x-goog-api-key": api_key})
+        if resp.status_code != 200:
+            return None, f"Gemini respondió HTTP {resp.status_code}"
+        data = resp.json()
+    except Exception as e:
+        return None, f"error llamando a Gemini: {type(e).__name__}"
+    candidates = data.get("candidates") or []
+    texts = [p.get("text", "") for p in (candidates[0].get("content") or {}).get("parts", [])
+             if "text" in p and not p.get("thought")] if candidates else []
+    answer = " ".join(t for t in texts if t).strip()
+    return (answer, None) if answer else (None, "Gemini no devolvió texto")
+
+
+# ── watch: hear (transcript with times) and see (frames + vision) ─────────────
+
+WATCH_MAX_FRAMES = 12
+
+
+def _mmss(seconds: float) -> str:
+    seconds = max(0, int(seconds))
+    return f"{seconds // 60:02d}:{seconds % 60:02d}"
+
+
+def _frame_times(duration: float, max_frames: int = WATCH_MAX_FRAMES) -> list[float]:
+    """Moments to look at: one every ~3 s or more, at most `max_frames`, centred in each slice."""
+    if not duration or duration <= 0:
+        return [0.0]
+    count = max(1, min(max_frames, int(duration // 3)))
+    slice_len = duration / count
+    return [round(slice_len * i + slice_len / 2, 2) for i in range(count)]
+
+
+def _download_video(url: str, workdir: Path):
+    """Download the video (up to 720p) into workdir. Path, or an 'Error: ...' string."""
+    try:
+        import yt_dlp
+    except ImportError:
+        return "Error: yt-dlp no está instalado (pip install yt-dlp)"
+    opts = {
+        "quiet": True, "no_warnings": True,
+        "format": "b[height<=720]/bv*[height<=720]+ba/b",
+        "merge_output_format": "mp4",
+        "outtmpl": str(workdir / "video.%(ext)s"),
+    }
+    if os.path.isabs(FFMPEG_PATH):
+        opts["ffmpeg_location"] = FFMPEG_PATH
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            ydl.download([url])
+    except Exception as e:
+        return f"Error: no se pudo descargar el video ({str(e)[:300]})"
+    found = [p for p in workdir.glob("video.*") if p.suffix not in (".part", ".ytdl")]
+    return found[0] if found else "Error: la descarga no dejó ningún archivo de video"
+
+
+def _transcribe_segments(media: Path, model_size: str = "small"):
+    """Local Whisper on CPU: [{start, end, text}], or an 'Error: ...' string."""
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError:
+        return "Error: faster-whisper no está instalado (pip install faster-whisper \"av<18\")"
+    try:
+        model = WhisperModel(model_size, device="cpu", compute_type="int8")
+        segments, _info = model.transcribe(str(media), vad_filter=True,
+                                           condition_on_previous_text=False)
+        return [{"start": s.start, "end": s.end, "text": s.text.strip()}
+                for s in segments if s.text.strip()]
+    except Exception as e:
+        return f"Error: la transcripción falló ({type(e).__name__}: {str(e)[:200]})"
+
+
+def _extract_frames(video: Path, out_dir: Path, times: list[float]) -> list[tuple[float, Path]]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    frames = []
+    for i, t in enumerate(times, 1):
+        path = out_dir / f"frame-{i:02d}-{_mmss(t).replace(':', 'm')}s.jpg"
+        try:
+            subprocess.run([FFMPEG_PATH, "-v", "error", "-ss", str(t), "-i", str(video),
+                            "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "3", "-y", str(path)],
+                           capture_output=True, timeout=60)
+        except Exception as e:
+            _log(f"frame at {t}s failed: {e}")
+        if path.exists():
+            frames.append((t, path))
+    return frames
+
+
+_WATCH_PROMPT = (
+    "Estás mirando y escuchando un video. Abajo tenés la transcripción con tiempos y "
+    "después los fotogramas, cada uno con su tiempo. Respondé en español:\n"
+    "1) De qué trata, en 2-3 frases.\n"
+    "2) Momentos clave con su tiempo [mm:ss], uniendo lo que se ve con lo que se dice.\n"
+    "3) Texto importante que aparece en pantalla.\n"
+    "4) Ideas, pasos o instrucciones concretas que deja el video.\n"
+    "No inventes: si algo no se ve ni se escucha, no lo afirmes."
+)
+
+
+def _watch(url: str, file_path: str, params: dict) -> str:
+    if file_path:
+        if not os.path.exists(file_path):
+            return f"Error: File not found: {file_path}"
+        source = Path(file_path)
+        key = "f" + hashlib.sha1(str(source.resolve()).encode("utf-8")).hexdigest()[:12]
+        info = {"title": source.name, "uploader": "archivo local", "duration": 0}
+        fetch_url = ""
+    else:
+        key, fetch_url = _video_ref(url)
+        if not key:
+            return f"Error: link no válido: {url} (usá un link http(s) de YouTube, TikTok, X, Instagram, Vimeo...)"
+        info = _get_video_info(fetch_url)
+        if "error" in info:
+            return f"Error: {info['error']}"
+    workdir = VIDEO_CACHE / key / "watch"
+    workdir.mkdir(parents=True, exist_ok=True)
+
+    video = source if file_path else _download_video(fetch_url, workdir)
+    if isinstance(video, str):
+        return video
+    try:
+        segments = _transcribe_segments(video, str(params.get("whisper_model") or "small"))
+        if isinstance(segments, str):
+            return segments
+        transcript = "\n".join(f"[{_mmss(s['start'])}] {s['text']}" for s in segments)
+        (workdir / "transcript.txt").write_text(transcript + "\n", encoding="utf-8")
+
+        duration = float(info.get("duration") or 0)
+        if not duration:
+            try:
+                duration = float(_get_local_metadata(str(video)).get("duration_sec") or 0)
+            except Exception:
+                duration = 0.0
+        frames = _extract_frames(video, workdir / "frames", _frame_times(duration))
+
+        prompt = _WATCH_PROMPT
+        if str(params.get("prompt") or "").strip():
+            prompt += "\n\nAdemás, el usuario pide: " + str(params["prompt"]).strip()
+        parts = [{"text": f"{prompt}\n\nTítulo: {info.get('title', '')}\n\n"
+                          f"TRANSCRIPCIÓN:\n{transcript or '(sin voz)'}"}]
+        for t, path in frames:
+            parts.append({"text": f"Fotograma [{_mmss(t)}]"})
+            parts.append({"inline_data": {"mime_type": "image/jpeg",
+                                          "data": base64.b64encode(path.read_bytes()).decode("ascii")}})
+        seen, why = _gemini_vision(parts) if frames else (None, "no se pudieron extraer fotogramas")
+    finally:
+        keep = params.get("keep_video")
+        keep = keep is True or str(keep).strip().lower() in ("true", "1", "si", "sí", "yes", "y", "on")
+        if not file_path and not keep:
+            try:
+                Path(video).unlink()
+            except Exception:
+                pass
+
+    lines = [f"**Video: {info.get('title', '?')}** — {info.get('uploader', '?')}, {_mmss(duration)}",
+             "", f"## Lo que se escucha ({len(segments)} frases)",
+             (transcript[:4000] + ("\n..." if len(transcript) > 4000 else "")) or "(sin voz)",
+             "", f"## Lo que se ve ({len(frames)} fotogramas)"]
+    lines.append(seen if seen else f"Visión no disponible: {why}. Fotogramas en: {workdir / 'frames'}")
+    lines += ["", f"Archivos: {workdir}"]
+    result = "\n".join(lines)
+    (workdir / "summary.md").write_text(result + "\n", encoding="utf-8")
+    _save_history({"time": datetime.now().isoformat(), "title": info.get("title", ""),
+                   "video_id": key, "method": "watch", "frames": len(frames),
+                   "seen": bool(seen)})
+    return result
 
 
 def video_analyzer(parameters: dict, player=None) -> str:
@@ -436,6 +598,9 @@ def video_analyzer(parameters: dict, player=None) -> str:
       - full: Análisis completo: info + subtítulos/transcripción + resumen. Parametros: url
       - local: Analizar video local (.mp4, .avi, .mov, .mkv). Parametros: file, prompt (opcional)
       - local_audio: Extraer y transcribir audio de video local. Parametros: file
+      - watch: Ver y escuchar un video: transcripción con tiempos + fotogramas
+        mirados por el modelo de visión. Parametros: url (cualquier link) o file,
+        prompt (opcional), whisper_model (default small), keep_video (opcional)
       - history: Historial de videos analizados
     """
     action = parameters.get("action", "info").lower()
@@ -448,6 +613,10 @@ def video_analyzer(parameters: dict, player=None) -> str:
         for h in history[-10:]:
             result += f"  [{h.get('time', '?')[:16]}] {h.get('title', '?')} ({h.get('method', '?')})\n"
         return result
+
+    if action == "watch":
+        return _watch(str(parameters.get("url") or "").strip(),
+                      str(parameters.get("file") or "").strip(), parameters)
 
     if action in ("local", "local_audio"):
         file_path = parameters.get("file", "")
@@ -510,13 +679,11 @@ def video_analyzer(parameters: dict, player=None) -> str:
 
     url = parameters.get("url", "").strip()
     if not url:
-        return "Error: Se requiere 'url' del video de YouTube o 'file' para video local.\nActions: info, subtitles, transcribe, summarize, research, full, local, local_audio, history"
+        return "Error: Se requiere 'url' del video o 'file' para video local.\nActions: info, subtitles, transcribe, summarize, research, full, watch, local, local_audio, history"
 
-    video_id = _extract_video_id(url)
+    video_id, full_url = _video_ref(url)
     if not video_id:
-        return f"No se pudo extraer el ID del video de: {url}"
-
-    full_url = f"https://www.youtube.com/watch?v={video_id}"
+        return f"Error: link no válido: {url} (usá un link http(s) de YouTube, TikTok, X, Instagram, Vimeo...)"
 
     if action == "info":
         result = "**Video Info**\n\n"
@@ -683,5 +850,5 @@ def video_analyzer(parameters: dict, player=None) -> str:
         })
         return result
 
-    available = "info | subtitles | transcribe | summarize | research | full | local | local_audio | history"
+    available = "info | subtitles | transcribe | summarize | research | full | watch | local | local_audio | history"
     return f"Action '{action}' not found. Available: {available}"

@@ -3888,14 +3888,16 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "video_analyzer",
-        "description": "Analiza videos de YouTube y archivos locales: subtítulos, transcripción, resumen, vision AI",
+        "description": "Mira y escucha videos (YouTube, TikTok, X, Instagram, Vimeo, cualquier link que yt-dlp soporte, o un archivo local). action=watch descarga el video, transcribe el audio con tiempos (Whisper local) y manda fotogramas al modelo de visión: devuelve lo que se escucha y lo que se ve, con momentos clave. También: subtítulos, transcripción, resumen, info.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "info | subtitles | transcribe | summarize | research | full | local | local_audio | history"},
-                "url": {"type": "STRING", "description": "URL del video de YouTube (para actions: info, subtitles, transcribe, summarize, research, full)"},
-                "file": {"type": "STRING", "description": "Ruta a video local .mp4/.avi/.mov/.mkv (para actions: local, local_audio)"},
-                "prompt": {"type": "STRING", "description": "Prompt personalizado para el análisis AI del video local (action=local)"},
+                "action": {"type": "STRING", "description": "watch | info | subtitles | transcribe | summarize | research | full | local | local_audio | history"},
+                "url": {"type": "STRING", "description": "Link del video, de cualquier sitio que yt-dlp soporte (para actions: watch, info, subtitles, transcribe, summarize, research, full)"},
+                "file": {"type": "STRING", "description": "Ruta a video local .mp4/.avi/.mov/.mkv (para actions: watch, local, local_audio)"},
+                "prompt": {"type": "STRING", "description": "Qué buscar en el video (opcional, para watch y local)"},
+                "whisper_model": {"type": "STRING", "description": "Modelo de Whisper para watch: tiny | base | small (default) | medium | large-v3-turbo"},
+                "keep_video": {"type": "BOOLEAN", "description": "watch: conservar el archivo descargado (default false)"},
             },
             "required": ["action"],
         }
