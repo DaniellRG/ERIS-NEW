@@ -1,0 +1,162 @@
+"""Unattended runs: never ask, keep delicate actions pending, continue the rest
+(odd/tasks/eris-unattended-autonomy.md, S1 and S3)."""
+import json
+import threading
+
+import pytest
+
+import core.agent_architecture as aa
+import core.permission_gate as pg
+import core.pending_decisions as pd
+from tests.test_task_record import _done, _only_record, _plan, _script_chat, _tc, loop_env  # noqa: F401
+
+
+def _never_ask(question):
+    raise AssertionError(f"an unattended run must not ask: {question}")
+
+
+@pytest.fixture
+def real_gate(monkeypatch, tmp_path, loop_env):
+    """The real gate (asking enabled, a UI that must never be called) and fake tools."""
+    import memory.config_manager as cm
+    import core.standing_permissions as sp
+    import core.tool_registry as reg
+    monkeypatch.setattr(cm, "load_api_keys", lambda: {"ask_user_enabled": True})
+    monkeypatch.setattr(pg, "_reload_tool_risk", lambda: {})
+    monkeypatch.setattr(pg, "_reload_rules", lambda: {})
+    monkeypatch.setattr(pg, "_zona_desc", lambda name, params: None)
+    monkeypatch.setattr(pg.PermissionGate, "_log_decision", lambda *a, **k: None)
+    monkeypatch.setattr(sp, "STANDING_FILE", tmp_path / "standing.json")
+    gate = pg.PermissionGate()
+    gate.set_ui_callback(_never_ask)
+    monkeypatch.setattr(pg, "get_permission_gate", lambda: gate)
+    monkeypatch.setattr(pd, "PENDING_FILE", tmp_path / "pending_decisions.json")
+    ran = []
+
+    def tool(name):
+        def run(parameters=None, player=None):
+            ran.append((name, dict(parameters or {})))
+            return f"{name} ok"
+        return run
+
+    tools = {n: tool(n) for n in ("git_control", "system_reader", "file_api")}
+    monkeypatch.setattr(reg, "get_tool", lambda name: tools.get(name))
+    monkeypatch.setattr(aa, "_verify", lambda goal, log: (True, "SI"))
+    return {"ran": ran, "gate": gate, "loops": loop_env}
+
+
+def _go(monkeypatch, plan, chat, **params):
+    monkeypatch.setattr(aa, "_build_plan", lambda *a, **k: _plan(*plan))
+    _script_chat(monkeypatch, chat)
+    return aa.agent_loop({"action": "run", "goal": "objetivo", **params})
+
+
+PUSH_MAIN = ("git_control", {"action": "push", "branch": "main"})
+
+
+def test_unattended_run_never_asks_and_keeps_the_decision_pending(real_gate, monkeypatch):
+    out = _go(monkeypatch, ["subir"], [_tc(*PUSH_MAIN), _done("No pude subir. FINALIZADO")],
+              unattended=True)
+    rec = _only_record(real_gate["loops"])
+    assert real_gate["ran"] == []
+    assert rec["unattended"] is True
+    assert rec["state"] == "waiting_for_user"
+    assert len(rec["pending_decisions"]) == 1
+    pending = pd.list_open()
+    assert len(pending) == 1 and pending[0]["tool"] == "git_control"
+    assert pending[0]["task_id"] == rec["task_id"] and "main" in pending[0]["reason"]
+    assert "WAITING_FOR_USER" in out and "pendiente de tu OK" in out
+
+
+def test_work_continues_after_a_deferred_action(real_gate, monkeypatch):
+    _go(monkeypatch, ["subir", "leer cpu"],
+        [_tc(*PUSH_MAIN), _done("Quedó pendiente. FINALIZADO"),
+         _tc("system_reader", {}), _done("CPU leída. FINALIZADO")],
+        unattended=True)
+    rec = _only_record(real_gate["loops"])
+    assert [n for n, _ in real_gate["ran"]] == ["system_reader"]
+    assert [s["status"] for s in rec["steps"]] == ["completed", "completed"]
+    assert rec["state"] == "waiting_for_user"
+
+
+def test_medium_risk_runs_unattended_without_asking(real_gate, monkeypatch):
+    _go(monkeypatch, ["commit"], [_tc("git_control", {"action": "commit", "message": "x"}), _done()],
+        unattended=True)
+    assert real_gate["ran"] == [("git_control", {"action": "commit", "message": "x"})]
+    assert _only_record(real_gate["loops"])["state"] == "completed"
+
+
+def test_policy_denial_is_not_a_pending_decision(real_gate, monkeypatch):
+    monkeypatch.setattr(pg, "_reload_tool_risk", lambda: {"git_control.push": "deny"})
+    _go(monkeypatch, ["subir"], [_tc(*PUSH_MAIN), _done("No. FINALIZADO")], unattended=True)
+    rec = _only_record(real_gate["loops"])
+    assert rec["pending_decisions"] == [] and pd.list_open() == []
+    assert rec["state"] != "waiting_for_user"
+
+
+def test_attended_run_keeps_asking(real_gate, monkeypatch):
+    asked = []
+    real_gate["gate"].set_ui_callback(lambda q: asked.append(q) or False)
+    _go(monkeypatch, ["subir"], [_tc(*PUSH_MAIN), _done("No pude. FINALIZADO")])
+    rec = _only_record(real_gate["loops"])
+    assert len(asked) == 1
+    assert rec["unattended"] is False and rec["pending_decisions"] == []
+
+
+def test_unattended_flag_accepts_text(real_gate, monkeypatch):
+    _go(monkeypatch, ["leer"], [_tc("system_reader", {}), _done()], unattended="true")
+    assert _only_record(real_gate["loops"])["unattended"] is True
+
+
+def test_unattended_mode_is_per_thread():
+    seen = {}
+    with pg.unattended_mode():
+        assert pg.is_unattended()
+        t = threading.Thread(target=lambda: seen.update(other=pg.is_unattended()))
+        t.start()
+        t.join()
+    assert seen["other"] is False and not pg.is_unattended()
+
+
+def test_delegated_step_inherits_unattended_mode(real_gate, monkeypatch):
+    from core import sub_agent_crew as crew
+    seen = {}
+
+    class Registry:
+        def get_all_agents(self):
+            return {"ResearchAnalyst": object()}
+
+    monkeypatch.setattr(crew, "get_sub_agent_registry", lambda: Registry())
+    monkeypatch.setattr(crew, "dispatch_to_sub_agent",
+                        lambda agent, task, registry=None: seen.update(u=pg.is_unattended()) or "ok")
+    monkeypatch.setattr(aa, "_permission_denied", lambda name, args: None)
+    with pg.unattended_mode():
+        aa._delegate("ResearchAnalyst", "investigar", 5)
+    assert seen["u"] is True
+
+
+def test_unattended_prompts_forbid_asking(real_gate, monkeypatch):
+    systems = []
+
+    def chat(messages, tools=None, max_tokens=0):
+        systems.append(messages[0]["content"])
+        return _done()
+
+    monkeypatch.setattr(aa, "_chat", chat)
+    with pg.unattended_mode():
+        aa._build_plan("objetivo", "")
+        aa._execute_step("objetivo", {"step": 1, "description": "x", "tools": []}, "", [])
+    assert all("MODO DESATENDIDO" in s for s in systems)
+    systems.clear()
+    aa._build_plan("objetivo", "")
+    assert "MODO DESATENDIDO" not in systems[0]
+
+
+def test_pending_store_dedupes_and_survives_reload(tmp_path, monkeypatch):
+    monkeypatch.setattr(pd, "PENDING_FILE", tmp_path / "p.json")
+    a = pd.add("t1", 1, "git_control", {"action": "push", "branch": "main"}, "riesgo alto")
+    b = pd.add("t1", 1, "git_control", {"action": "push", "branch": "main"}, "riesgo alto")
+    assert a == b and len(pd.list_open()) == 1
+    saved = json.loads((tmp_path / "p.json").read_text("utf-8"))
+    assert saved[0]["id"] == a and saved[0]["status"] == "open"
+    assert pd.resolve(a, "approved") and pd.list_open() == []

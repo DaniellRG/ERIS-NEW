@@ -20,8 +20,10 @@ El Custodio (`guard_check`) sigue adelante con sus bloqueos duros de patrón.
 from __future__ import annotations
 
 import re
+import threading
 import time
 import json
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional, Callable
 from enum import Enum
@@ -244,6 +246,29 @@ def _autonomy_enabled() -> bool:
     if value is False:
         return True
     return str(value).strip().lower() in ("false", "0", "no")
+
+
+_RUN_MODE = threading.local()
+
+
+@contextmanager
+def unattended_mode():
+    """Mark the calls made by this thread as unattended: the owner is away.
+
+    The gate then never asks (like `ask_user_enabled=false`) and reports what
+    it would have asked as `deferred:` so the caller can keep it for the
+    owner's return. Per thread: the chat and other runs keep their own mode.
+    """
+    previous = getattr(_RUN_MODE, "unattended", False)
+    _RUN_MODE.unattended = True
+    try:
+        yield
+    finally:
+        _RUN_MODE.unattended = previous
+
+
+def is_unattended() -> bool:
+    return bool(getattr(_RUN_MODE, "unattended", False))
 
 
 class PermissionResult:
@@ -488,12 +513,14 @@ class PermissionGate:
         """
         # Zona protegida (F4, diseño §6): SIEMPRE pide OK, ni la sesión de
         # confianza la evade. Sin UI → fail-closed.
-        autonomous = _autonomy_enabled()
+        unattended = is_unattended()
+        autonomous = unattended or _autonomy_enabled()
+        refused = "deferred" if unattended else "deny_autonomous"
         zona = _zona_desc(tool_name, params)
         if zona:
             if autonomous:
                 self._log_decision(tool_name, params, False, "zona_protegida_autonomous")
-                return PermissionResult(False, f"deny_autonomous: zona protegida: {zona}")
+                return PermissionResult(False, f"{refused}: zona protegida: {zona}")
             if self._ui_callback:
                 try:
                     allowed = self._ui_callback(
@@ -529,7 +556,7 @@ class PermissionGate:
                 self._log_decision(tool_name, params, True, "autonomous_medium")
                 return PermissionResult(True, "autonomous_medium")
             self._log_decision(tool_name, params, False, "autonomous_high_risk")
-            return PermissionResult(False, f"deny_autonomous: riesgo {risk}: {desc}")
+            return PermissionResult(False, f"{refused}: riesgo {risk}: {desc}")
 
         # ── Autonomía segura (fix 2026-11-12): medio/crítico SIEMPRE piden
         # confirmación al usuario cuando hay UI. Sin UI → fail-closed.

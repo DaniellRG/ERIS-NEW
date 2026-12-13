@@ -727,10 +727,15 @@ def _final_state(record: dict, steps: list, removed: set, verified: bool,
         {"check": "artifacts_verified", "passed": artifacts_ok},
         {"check": "checks_passed", "passed": checks_ok},
     ])
-    if steps_ok and tool_ok and artifacts_ok and checks_ok and verified:
+    pending = record.get("pending_decisions") or []
+    if pending:
+        unverified.append(f"{len(pending)} acción(es) pendiente(s) de tu OK")
+    if steps_ok and tool_ok and artifacts_ok and checks_ok and verified and not pending:
         return "completed", unverified
     if failed_checks:
         return "failed", unverified
+    if pending:
+        return "waiting_for_user", unverified
     failed_steps = {s["step"] for s in steps if s.get("status") == "failed"}
     if any(d["step"] in failed_steps for d in record["permission_decisions"]):
         return "blocked", unverified
@@ -769,7 +774,13 @@ def _evidence_summary(record: dict, state: str, unverified: list[str]) -> str:
     for d in record.get("delegations", []):
         lines.append(f"  delegado (paso {d['step']}) a {d['agent']}: {d['status']} "
                      f"en {d['elapsed']} s — resultado no verificado por ERIS: {d['result'][:160]}")
+    pending_ids = {p["step"] for p in record.get("pending_decisions", [])}
+    for p in record.get("pending_decisions", []):
+        lines.append(f"  pendiente de tu OK (paso {p['step']}, id {p['id']}): "
+                     f"{p['tool']} {p['params']} — {p['reason']}")
     for d in record["permission_decisions"]:
+        if d["step"] in pending_ids and record.get("unattended"):
+            continue
         lines.append(f"  permiso denegado (paso {d['step']}): {d['reason']}")
     diff = record.get("diff")
     if diff:
@@ -951,9 +962,15 @@ def _delegate(agent: str, request: str, timeout: float) -> dict:
     if denied:
         return {"status": "denied", "elapsed": 0.0, "agent": agent, "result": denied}
     box: dict = {}
+    inherit_unattended = _unattended()
 
     def work():
         _DELEGATION.active = True
+        mode = None
+        if inherit_unattended:
+            from core.permission_gate import unattended_mode
+            mode = unattended_mode()
+            mode.__enter__()
         try:
             from core import sub_agent_crew as crew
             registry = crew.get_sub_agent_registry()
@@ -965,6 +982,8 @@ def _delegate(agent: str, request: str, timeout: float) -> dict:
         except Exception as e:
             box["error"] = f"{type(e).__name__}: {e}"
         finally:
+            if mode is not None:
+                mode.__exit__(None, None, None)
             _DELEGATION.active = False
 
     start = time.time()
@@ -993,6 +1012,36 @@ def _delegation_request(goal: str, step: dict) -> str:
 
 
 # ── Planificación ─────────────────────────────────────────────────────────────
+
+def _unattended() -> bool:
+    try:
+        from core.permission_gate import is_unattended
+    except Exception:
+        return False
+    return is_unattended()
+
+
+def _truthy(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value or "").strip().lower() in ("1", "true", "si", "sí", "yes", "on")
+
+
+# Unattended runs: the owner is away and will not answer. These blocks take
+# precedence over any "pedí confirmación" rule in the base prompts.
+_UNATTENDED_PLAN = (
+    "\n\nMODO DESATENDIDO (prioridad sobre las reglas anteriores): el usuario no está "
+    "y no va a responder. No agregues pasos de confirmación ni de esperar respuesta, "
+    "y no dejes la tarea a medias para preguntar. Planificá el trabajo completo; las "
+    "acciones delicadas las decide el sistema de permisos: si alguna queda pendiente "
+    "de su OK, el resto del plan igual se ejecuta.")
+_UNATTENDED_EXEC = (
+    "\n\nMODO DESATENDIDO (prioridad sobre 'pedí confirmación'): el usuario no está y "
+    "no va a responder. Nunca preguntes si continuar ni pidas confirmación: hacé el "
+    "trabajo; el sistema de permisos decide cada acción. Si una herramienta responde "
+    "[PERMISO DENEGADO] ... deferred, esa acción quedó PENDIENTE del OK del usuario: "
+    "no la repitas y seguí con el resto del paso.")
+
 
 _PLAN_SYS = (
     "Eres el planificador del agente autónomo de ERIS. Descompón el objetivo del "
@@ -1053,7 +1102,8 @@ def _fallback_plan(goal: str) -> list[dict]:
 
 def _build_plan(goal: str, context: str, player=None) -> list[dict]:
     user = f"Objetivo: {goal}\n\nContexto adicional:\n{context or '(ninguno)'}\n\nHerramientas disponibles: {', '.join(AGENT_TOOL_NAMES)}"
-    resp = _chat([{"role": "system", "content": _PLAN_SYS + _get_evolved_rules()},
+    plan_sys = _PLAN_SYS + _get_evolved_rules() + (_UNATTENDED_PLAN if _unattended() else "")
+    resp = _chat([{"role": "system", "content": plan_sys},
                   {"role": "user", "content": user}], max_tokens=1500)
     if resp.get("error"):
         return _fallback_plan(goal)
@@ -1121,7 +1171,8 @@ def _execute_step(goal: str, step: dict, plan_summary: str, messages: list,
     if skill_guidance:
         user += "\n\n" + skill_guidance
     loop_messages = [
-        {"role": "system", "content": _EXEC_SYS.format(attempts=max_attempts) + _get_evolved_rules()},
+        {"role": "system", "content": _EXEC_SYS.format(attempts=max_attempts) + _get_evolved_rules()
+         + (_UNATTENDED_EXEC if _unattended() else "")},
         {"role": "user", "content": user},
     ]
     attempts = 0
@@ -1256,6 +1307,10 @@ def agent_loop(parameters: dict = None, player=None) -> str:
     if _in_delegation():
         return ("Error: agent_loop no puede iniciarse dentro de una tarea delegada "
                 "a un subagente (evita recursión).")
+    if _truthy(params.get("unattended")) and not _unattended():
+        from core.permission_gate import unattended_mode
+        with unattended_mode():
+            return agent_loop(parameters, player)
     delegate_timeout = _delegate_timeout(params.get("delegate_timeout"))
 
     if not goal and action != "status":
@@ -1304,6 +1359,7 @@ def agent_loop(parameters: dict = None, player=None) -> str:
         "tools_called": [], "permission_decisions": [],
         "artifacts_changed": [], "checks": [],
         "delegations": [],
+        "unattended": _unattended(), "pending_decisions": [],
         "workspace": workspace or None, "diff": None,
         "skills_used": [{"name": s["name"], "source": s["source"], "score": s["score"]}
                         for s in skills],
@@ -1335,10 +1391,24 @@ def agent_loop(parameters: dict = None, player=None) -> str:
                 record["checks"].append({"check": "run_checks", "step": step_no,
                                          "call": len(record["tools_called"]) - 1, **parsed})
         if call["outcome"] == "denied":
+            reason = str(call["result"])[:300]
             record["permission_decisions"].append({
                 "step": step_no, "tool": call["tool"], "decision": "denied",
-                "reason": str(call["result"])[:300],
+                "reason": reason,
             })
+            if record["unattended"] and "denied_by_policy" not in reason:
+                # The owner is away: keep it for their return, the run goes on.
+                try:
+                    from core import pending_decisions
+                    pid = pending_decisions.add(record["task_id"], step_no, call["tool"],
+                                                call["args"], reason, goal=record["goal"])
+                except Exception:
+                    pid = None
+                if not any(p["id"] == pid for p in record["pending_decisions"] if pid):
+                    record["pending_decisions"].append({
+                        "id": pid, "step": step_no, "tool": call["tool"], "reason": reason,
+                        "params": json.dumps(call["args"], ensure_ascii=False, default=str)[:200],
+                    })
         elif call["outcome"] == "ok":
             action = str((call["args"] or {}).get("action") or "").lower() \
                 if isinstance(call["args"], dict) else ""
