@@ -1362,10 +1362,8 @@ def agent_loop(parameters: dict = None, player=None) -> str:
     if _in_delegation():
         return ("Error: agent_loop no puede iniciarse dentro de una tarea delegada "
                 "a un subagente (evita recursión).")
-    if _truthy(params.get("unattended")) and not _unattended():
-        from core.permission_gate import unattended_mode
-        with unattended_mode():
-            return agent_loop(parameters, player)
+    # Unattended mode is never read from parameters: only the owner's queue
+    # (core/unattended_runner) enters it, so the model cannot skip a question.
     delegate_timeout = _delegate_timeout(params.get("delegate_timeout"))
 
     if not goal and action != "status":
