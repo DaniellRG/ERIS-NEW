@@ -45,9 +45,13 @@ def real_gate(monkeypatch, tmp_path, loop_env):
     return {"ran": ran, "gate": gate, "loops": loop_env}
 
 
-def _go(monkeypatch, plan, chat, **params):
+def _go(monkeypatch, plan, chat, unattended=False, **params):
+    """Run agent_loop; unattended=True runs it the way the runner does."""
     monkeypatch.setattr(aa, "_build_plan", lambda *a, **k: _plan(*plan))
     _script_chat(monkeypatch, chat)
+    if unattended:
+        with pg.unattended_mode():
+            return aa.agent_loop({"action": "run", "goal": "objetivo", **params})
     return aa.agent_loop({"action": "run", "goal": "objetivo", **params})
 
 
@@ -208,7 +212,8 @@ def test_the_model_is_told_to_weigh_safer_alternatives(real_gate, monkeypatch):
 
     monkeypatch.setattr(aa, "_build_plan", lambda *a, **k: _plan("subir"))
     monkeypatch.setattr(aa, "_chat", chat)
-    aa.agent_loop({"action": "run", "goal": "g", "unattended": True})
+    with pg.unattended_mode():
+        aa.agent_loop({"action": "run", "goal": "g"})
     tool_message = seen[1][-1]
     assert "[PENDIENTE]" in tool_message and "ALTERNATIVA" in tool_message
 
@@ -263,3 +268,25 @@ def test_workspace_denial_is_not_a_pending_decision(real_gate, monkeypatch, tmp_
         [_tc("file_api", {"action": "write", "path": str(tmp_path / "fuera.md")}), _done("FINALIZADO")],
         unattended=True, workspace=str(ws))
     assert _only_record(real_gate["loops"])["pending_decisions"] == []
+
+
+# ── review finding R1-001: only the owner's queue starts unattended work ───────
+
+def test_model_cannot_switch_agent_loop_to_unattended(real_gate, monkeypatch):
+    asked = []
+    real_gate["gate"].set_ui_callback(lambda q: asked.append(q) or False)
+    monkeypatch.setattr(aa, "_build_plan", lambda *a, **k: _plan("escribir"))
+    _script_chat(monkeypatch, [_tc("git_control", {"action": "commit", "message": "x"}), _done("FINALIZADO")])
+    aa.agent_loop({"action": "run", "goal": "objetivo", "unattended": True})
+    rec = _only_record(real_gate["loops"])
+    assert rec["unattended"] is False
+    assert asked, "the owner is present: a medium-risk command must still ask"
+    assert real_gate["ran"] == []
+
+
+def test_queuing_unattended_work_needs_the_owner(real_gate):
+    for action in ("add", "start"):
+        needs, risk, _ = pg.PermissionGate().assess_risk("unattended_tasks",
+                                                        {"action": action, "goals": "x"})
+        assert needs and risk == "medium", action
+    assert pg.PermissionGate().assess_risk("unattended_tasks", {"action": "report"})[:2] == (False, "safe")

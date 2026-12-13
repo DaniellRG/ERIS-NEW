@@ -138,10 +138,12 @@ def _has_queued() -> bool:
 
 def _run_task(goal: str, workspace: str | None) -> str:
     from core.agent_architecture import agent_loop
-    params = {"action": "run", "goal": goal, "unattended": True}
+    from core.permission_gate import unattended_mode
+    params = {"action": "run", "goal": goal}
     if workspace:
         params["workspace"] = workspace
-    return agent_loop(params)
+    with unattended_mode():
+        return agent_loop(params)
 
 
 def _loop_state(loop_id: str | None) -> str | None:

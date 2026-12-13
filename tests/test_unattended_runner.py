@@ -15,7 +15,8 @@ def queue(tmp_path, monkeypatch):
     outcomes = {}
 
     def fake_loop(params, player=None):
-        calls.append(dict(params))
+        import core.permission_gate as pg
+        calls.append({**params, "unattended_mode": pg.is_unattended()})
         loop_id = f"L{len(calls)}"
         state = outcomes.get(params["goal"], "completed")
         if state == "crash":
@@ -41,7 +42,9 @@ def test_runner_goes_through_every_task_unattended(queue):
     queue["outcomes"]["dos"] = "waiting_for_user"
     assert ur.run_pending() == 3
     assert [c["goal"] for c in queue["calls"]] == ["uno", "dos", "tres"]
-    assert all(c["unattended"] is True and c["workspace"] == "C:/ws" for c in queue["calls"])
+    # The runner itself enters unattended mode; no parameter can ask for it.
+    assert all(c["unattended_mode"] is True and "unattended" not in c
+               and c["workspace"] == "C:/ws" for c in queue["calls"])
     states = [(t["goal"], t["state"], t["loop_id"]) for t in ur.list_tasks()]
     assert states == [("uno", "completed", "L1"), ("dos", "waiting_for_user", "L2"),
                       ("tres", "completed", "L3")]

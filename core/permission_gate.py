@@ -418,6 +418,13 @@ class PermissionGate:
             if d_action in ("install", "auto"):
                 return True, "high", f"Instalar paquetes: dependency_manager {d_action} {params.get('package', '')}".strip()
 
+        # Queuing work that will run without asking is the owner's decision:
+        # asked once when they hand over the tasks (unless they chose autonomy).
+        if tool_name == "unattended_tasks":
+            u_action = str(params.get("action") or "list").strip().lower()
+            if u_action in ("add", "start"):
+                return True, "medium", "Dejar tareas para hacer sin vos (no pregunta si seguir)"
+
         if tool_name in self._auto_approve:
             return False, "safe", ""
 
