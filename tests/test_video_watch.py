@@ -140,3 +140,64 @@ def test_keep_video_reads_text_values(store, seen, value, kept):
     va.video_analyzer({"action": "watch", "url": TIKTOK, "keep_video": value})
     workdir = next((store / "video_cache").glob("*/watch"))
     assert (workdir / "video.mp4").exists() is kept
+
+
+# ── vision walks the model chain when a model is busy or unavailable ──────────
+
+class _Resp:
+    def __init__(self, status, text=""):
+        self.status_code = status
+        self._text = text
+
+    def json(self):
+        return {"candidates": [{"content": {"parts": [{"text": self._text}]}}]}
+
+
+@pytest.fixture
+def vision_http(monkeypatch):
+    import requests
+
+    import core.model_config as mc
+    import memory.config_manager as cm
+    monkeypatch.setattr(cm, "get_gemini_key", lambda: "test-key")
+    monkeypatch.setattr(mc, "chain", lambda role: ["m1", "m2", "m3"])
+    calls = []
+
+    def script(*replies):
+        it = iter(replies)
+
+        def post(url, json=None, timeout=None, headers=None):
+            calls.append({"url": url, "headers": headers})
+            return next(it)
+        monkeypatch.setattr(requests, "post", post)
+    return calls, script
+
+
+@pytest.mark.parametrize("busy", [503, 429, 404, 500])
+def test_vision_falls_to_the_next_model(vision_http, busy):
+    calls, script = vision_http
+    script(_Resp(busy), _Resp(200, "Se ve una tarjeta"))
+    assert va._gemini_vision([{"text": "x"}]) == ("Se ve una tarjeta", None)
+    assert ["m1" in calls[0]["url"], "m2" in calls[1]["url"]] == [True, True]
+
+
+def test_vision_bad_request_does_not_try_other_models(vision_http):
+    calls, script = vision_http
+    script(_Resp(400))
+    answer, why = va._gemini_vision([{"text": "x"}])
+    assert answer is None and "400" in why and len(calls) == 1
+
+
+def test_vision_reports_when_every_model_failed(vision_http):
+    calls, script = vision_http
+    script(_Resp(503), _Resp(503), _Resp(429))
+    answer, why = va._gemini_vision([{"text": "x"}])
+    assert answer is None and "m1" in why and "m3" in why and len(calls) == 3
+
+
+def test_vision_key_travels_in_a_header_not_the_url(vision_http):
+    calls, script = vision_http
+    script(_Resp(200, "ok"))
+    va._gemini_vision([{"text": "x"}])
+    assert "test-key" not in calls[0]["url"]
+    assert calls[0]["headers"] == {"x-goog-api-key": "test-key"}

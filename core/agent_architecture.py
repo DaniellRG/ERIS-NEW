@@ -1499,8 +1499,8 @@ def _rounds_limit(value, done_when: str) -> int:
 
 def _retry_context(context: str, round_no: int, unverified: list[str], record: dict) -> str:
     """What the planner needs to start another round: what is still missing."""
-    lines = [f"RONDA {round_no}: la ronda anterior no cumplió el criterio de terminado. "
-             "Planificá solo lo que falta para cumplirlo; no repitas lo que ya funcionó.",
+    lines = [(f"RONDA {round_no}: la ronda anterior no cumplió el criterio de terminado. "
+              "Planificá solo lo que falta para cumplirlo; no repitas lo que ya funcionó."),
              "Lo que faltó:"]
     lines += [f"- {u}" for u in unverified[:10]] or ["- (sin detalle)"]
     for run in _last_runs(record).values():

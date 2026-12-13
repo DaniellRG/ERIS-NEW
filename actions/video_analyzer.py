@@ -408,27 +408,40 @@ def _gemini_vision(parts: list) -> tuple[str | None, str | None]:
     if not api_key:
         return None, "Gemini API key no configurada"
     try:
-        from core.model_config import get_model as _gm
-        model = _gm("vision")
+        from core.model_config import chain
+        models = list(chain("vision")) or ["gemini-flash-latest"]
     except Exception:
-        model = "gemini-flash-latest"
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        models = ["gemini-flash-latest"]
     payload = {"contents": [{"parts": parts}],
                "generationConfig": {"temperature": 0.3, "maxOutputTokens": 4096}}
-    try:
-        # The key goes in a header so it never lands in a URL or a log line.
-        resp = requests.post(url, json=payload, timeout=180,
-                             headers={"x-goog-api-key": api_key})
+    tried = []
+    for model in models:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        try:
+            # The key goes in a header so it never lands in a URL or a log line.
+            resp = requests.post(url, json=payload, timeout=180,
+                                 headers={"x-goog-api-key": api_key})
+        except Exception as e:
+            return None, f"error llamando a Gemini ({model}): {type(e).__name__}"
+        if resp.status_code in _VISION_NEXT_MODEL:
+            tried.append(f"{model} HTTP {resp.status_code}")
+            continue  # busy, out of quota or missing: the next model may answer
         if resp.status_code != 200:
-            return None, f"Gemini respondió HTTP {resp.status_code}"
-        data = resp.json()
-    except Exception as e:
-        return None, f"error llamando a Gemini: {type(e).__name__}"
-    candidates = data.get("candidates") or []
-    texts = [p.get("text", "") for p in (candidates[0].get("content") or {}).get("parts", [])
-             if "text" in p and not p.get("thought")] if candidates else []
-    answer = " ".join(t for t in texts if t).strip()
-    return (answer, None) if answer else (None, "Gemini no devolvió texto")
+            return None, f"Gemini ({model}) respondió HTTP {resp.status_code}"
+        try:
+            data = resp.json()
+        except Exception:
+            return None, f"Gemini ({model}) devolvió una respuesta ilegible"
+        candidates = data.get("candidates") or []
+        texts = [p.get("text", "") for p in (candidates[0].get("content") or {}).get("parts", [])
+                 if "text" in p and not p.get("thought")] if candidates else []
+        answer = " ".join(t for t in texts if t).strip()
+        return (answer, None) if answer else (None, f"Gemini ({model}) no devolvió texto")
+    return None, "ningún modelo de visión respondió: " + ", ".join(tried)
+
+
+# HTTP statuses after which another vision model is worth trying.
+_VISION_NEXT_MODEL = (404, 429, 500, 503)
 
 
 # ── watch: hear (transcript with times) and see (frames + vision) ─────────────
@@ -497,7 +510,7 @@ def _extract_frames(video: Path, out_dir: Path, times: list[float]) -> list[tupl
         try:
             subprocess.run([FFMPEG_PATH, "-v", "error", "-ss", str(t), "-i", str(video),
                             "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "3", "-y", str(path)],
-                           capture_output=True, timeout=60)
+                           capture_output=True, timeout=60, check=False)
         except Exception as e:
             _log(f"frame at {t}s failed: {e}")
         if path.exists():
