@@ -1,4 +1,4 @@
-﻿"""
+"""
 core/tts_engine.py — Text-to-speech engine for ERIS.
 
 Gemini Live delivers native audio through response.data and does not use this

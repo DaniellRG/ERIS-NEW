@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """
 core/planner.py — Planner jerárquico (HTN) para ERIS.
 

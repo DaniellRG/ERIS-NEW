@@ -1,4 +1,4 @@
-﻿"""
+"""
 ERIS UI v7.0 — Gold Glassmorphism
 JARVIS-IA inspired: WebGL orb, bento-grid dashboard, gold/amber glassmorphism.
 """

@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """
 core/auto_corrector.py — Auto-corrección + aprendizaje para ERIS (T7).
 

@@ -1,4 +1,4 @@
-﻿"""
+"""
 tests/test_auto_corrector.py — Tests T7: Auto-corrección + aprendizaje.
 
 Herméticos: sin LLM real, sin tools reales, sin filesystem de producción.
