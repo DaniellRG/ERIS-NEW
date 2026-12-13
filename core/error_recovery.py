@@ -29,7 +29,6 @@ except ImportError:
 # ── Mapa de alternativas ────────────────────────────────────────────────────
 
 ALTERNATIVES = {
-    "web_search": ["super_search", "deep_research", "webfetch"],
     "file_read": ["codebase"],
     "file_write": ["file_edit"],
     "file_edit": ["file_write"],

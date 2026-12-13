@@ -24,7 +24,6 @@ ARGENTINE_EXPRESSIONS = {
 }
 
 SLANG_MAP = {
-    "muy bueno": "re copado",
     "muy dificil": "re dificil",
     "muy bueno": "re piola",
     "increible": "re loco",
