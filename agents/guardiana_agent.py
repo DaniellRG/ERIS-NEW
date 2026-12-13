@@ -135,7 +135,7 @@ def _repair(targets: list[str] | None = None) -> str:
             return True
         for tg in targets:
             tg = tg.lower()
-            if tg in tname or tg in act or tg in txt or ("tool" in tg and "tool" in d):
+            if tg in tname or tg in act or tg in txt or ("tool" in tg and "tool" in txt):
                 return True
         return False
 

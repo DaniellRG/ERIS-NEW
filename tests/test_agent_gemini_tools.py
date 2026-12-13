@@ -153,3 +153,9 @@ def test_exhausted_model_falls_back_to_the_next_in_the_chain(gemini, monkeypatch
     assert aa._chat([{"role": "user", "content": "b"}], tools=TOOLS)["content"] == "ok"
     # the exhausted model is skipped on the next call instead of wasting a request
     assert [u.split("/models/")[1].split(":")[0] for u in urls] == ["m-big", "m-lite", "m-lite"]
+
+
+def test_the_suite_never_reaches_a_live_provider():
+    # tests/conftest.py blanks every provider; a test that wants one patches it in.
+    assert aa._gemini_key() == "" and aa._openrouter_key() == "" and not aa._ollama_available()
+    assert "error" in aa._chat([{"role": "user", "content": "hola"}])

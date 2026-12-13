@@ -19,6 +19,10 @@ Acciones:
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import numpy as np
 import os
 import re
 import time

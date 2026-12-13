@@ -14,7 +14,7 @@ Uso típico:
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, List, Union
 
 
 # Patrones de archivos sensibles que no deben exponerse

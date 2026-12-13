@@ -218,7 +218,7 @@ class VideoCaptions:
             "ffmpeg",
             "-y",
             "-i",
-            input_file,
+            input_video,
             "-vf",
             subtitles_filter,
             "-c:a",

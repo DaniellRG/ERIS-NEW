@@ -1,4 +1,5 @@
 ﻿import os
+import base64
 import json
 import sys
 import time
@@ -4339,7 +4340,7 @@ class ErisLive:
                         except Exception:
                             break
                     if _chunks:
-                        print(f"[ERIS] 🔊 Draining {_chunks_len if False else len(_chunks)} remaining audio chunks before reconnect")
+                        print(f"[ERIS] 🔊 Draining {len(_chunks)} remaining audio chunks before reconnect")
             except Exception:
                 pass
             msg  = str(e)
@@ -4468,7 +4469,7 @@ class ErisLive:
         else:
             # Linux: pacat (PulseAudio/PipeWire)
             _pa_proc = None
-            _pa_lock = _thr.Lock()
+            _pa_lock = threading.Lock()
 
             def _paplayer_write(data):
                 try:
@@ -4507,10 +4508,10 @@ class ErisLive:
                     pass
 
             try:
-                _pa_proc = _sp.Popen(
+                _pa_proc = subprocess.Popen(
                     ["pacat", "--rate=24000",
                      "--format=S16LE", "--channels=1"],
-                    stdin=_sp.PIPE, stdout=_sp.DEVNULL,
+                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                 )
                 print("[ERIS] 🎧 Audio: pacat iniciado (PulseAudio)")
             except Exception as e:
@@ -5214,11 +5215,14 @@ def main():
 
             # B. Win32 Native Global Hotkey Hook (for background capture)
             def setup_global_hotkey():
-                import threading
+                import ctypes
+                from ctypes import wintypes
+
+                user32 = ctypes.windll.user32
 
                 def hotkey_thread():
-                    # MOD_NOREPEAT = 0x4000
-                    # VK_INSERT = 0x2D
+                    # VK_INSERT = 0x2D. RegisterHotKey and the message loop
+                    # must run on the same thread.
                     try:
                         if not user32.RegisterHotKey(None, 99, 0x0000, 0x2D):
                             print("[HOTKEY] Error registering global Insert hotkey.")
@@ -5228,10 +5232,12 @@ def main():
                         return
 
                     try:
-                            if msg.message == 0x0312: # WM_HOTKEY
-                                if msg.wParam == 99:
-                                    # Thread-safely trigger UI callback inside PyQt event loop
-                                    QTimer.singleShot(0, on_shortcut_triggered)
+                        msg = wintypes.MSG()
+                        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+                            if msg.message == 0x0312 and msg.wParam == 99:  # WM_HOTKEY
+                                # This thread has no Qt event loop: QTimer.singleShot
+                                # would never fire. Hand the callback to the UI thread.
+                                ui._marshal(on_shortcut_triggered)
                     finally:
                         user32.UnregisterHotKey(None, 99)
 

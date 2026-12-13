@@ -51,7 +51,7 @@ from PyQt6.QtWidgets import (
     QFormLayout, QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
     QMainWindow, QPushButton, QScrollArea, QSplashScreen, QSystemTrayIcon,
     QTextEdit, QVBoxLayout, QWidget, QMenu, QTabWidget, QSlider,
-    QSplitter, QSizePolicy, QRadioButton,
+    QSplitter, QSizePolicy, QRadioButton, QProgressBar,
 )
 from PyQt6.QtGui import QShortcut, QKeySequence
 # Nota: QtWebEngine (Chromium) se importa SOLO dentro de WebGLOrb.__init__

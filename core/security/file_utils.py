@@ -36,6 +36,7 @@ def secure_create(path: Union[str, Path], mode: int = 0o600) -> Path:
 
 
 import pathlib  # noqa: E402
+from typing import Union
 
 
 __all__ = ["secure_create"]

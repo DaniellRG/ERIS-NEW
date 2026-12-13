@@ -8,13 +8,18 @@ Contiene la clase pública ErisUI (API de integración con main.py).
 from __future__ import annotations
 
 import sys
+import threading
+import time
 from pathlib import Path
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QPixmap
 from PyQt6.QtWidgets import QApplication, QSplashScreen
 
 from gui.styles import C, _base_dir, _load_saved_theme
-from gui.widgets.main_window import MainWindow
+from gui.widgets.floating import FloatingOrb
+from gui.widgets.main_window import MainWindow, _MarshalBridge, _NullWindow
+from gui.widgets.vrm import VrmAvatar
 from core.ui_panels import FloatingPermiso
 
 

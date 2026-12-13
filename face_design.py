@@ -278,45 +278,6 @@ def _draw_mouth(p, prm):
     # Boca deshabilitada — expresiones solo con ojos (decisión de usuario).
     # El lip-sync se neutraliza en _effective() y el VRM en viewer.html.
     return
-    hw = 20.0 + 6.0 * min(1.0, open_)
-    if prm["money"]:
-        p.setBrush(QBrush(_BLUE))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.drawRoundedRect(QRectF(cx - 9, base - 5, 18, 14), 4, 4)
-        p.setPen(_pen(_PUPIL, 2))
-        p.drawLine(QPointF(cx, base - 3), QPointF(cx, base + 7))
-        p.drawLine(QPointF(cx - 4, base - 1), QPointF(cx + 4, base - 1))
-        p.drawLine(QPointF(cx - 4, base + 3), QPointF(cx + 4, base + 3))
-        return
-    if prm["round_mouth"]:
-        r = 8 + 6 * open_
-        p.setBrush(QBrush(_BLUE))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.drawEllipse(QPointF(cx, base), r, r * 1.15)
-        return
-    if open_ < 0.12:
-        path = QPainterPath()
-        path.moveTo(cx - hw, base + curve * 1.5)
-        path.quadTo(cx, base + 12 * curve, cx + hw, base + curve * 1.5)
-        p.setPen(_pen(_BLUE, 4))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPath(path)
-        return
-    corner = base + curve * 2
-    top_y = base - 8 * open_ - 2 * curve
-    bot_y = base + 24 * open_ + 2 * curve
-    path = QPainterPath()
-    path.moveTo(cx - hw, corner)
-    path.quadTo(cx, bot_y, cx + hw, corner)
-    path.quadTo(cx, top_y, cx - hw, corner)
-    path.closeSubpath()
-    p.setBrush(QBrush(_BLUE))
-    p.setPen(Qt.PenStyle.NoPen)
-    p.drawPath(path)
-    if prm["teeth"]:
-        ty = top_y + (bot_y - top_y) * 0.28
-        p.setPen(_pen(_PUPIL, 3))
-        p.drawLine(QPointF(cx - hw + 3, ty), QPointF(cx + hw - 3, ty))
 
 
 # ── Overlays ────────────────────────────────────────────────────────────

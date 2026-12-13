@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 
 
 class PermissionMode(str, Enum):
@@ -129,5 +129,8 @@ class PermissionGate:
         """Establece el modo de permiso."""
         self.mode = mode
 
+
+# SecurityBlockError lives in core.guardrails; re-exported for callers that import it from here.
+from core.guardrails import SecurityBlockError  # noqa: E402
 
 __all__ = ["PermissionMode", "PermissionGate", "SecurityBlockError"]

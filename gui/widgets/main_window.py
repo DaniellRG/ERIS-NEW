@@ -39,7 +39,8 @@ from PyQt6.QtWidgets import (
     QSplitter, QSizePolicy, QRadioButton,
 )
 
-from gui.styles import C, _base_dir, _load_saved_theme
+from core.platform import _SHELL32, _WIN32
+from gui.styles import THEMES, C, _base_dir, _load_saved_theme
 from gui.widgets.orb import WebGLOrb, ParticleOrb, _OrbBridge
 from gui.widgets.glass import GlassWidget, SystemWidget, WeatherWidget, TodoWidget, SpotifyWidget, NotesWidget
 from gui.widgets.sidebar import _SidebarBtn, _NeonField

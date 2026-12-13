@@ -5,6 +5,7 @@ Puente conceptual inspirado en OmaRecorder para encapsular grabación de audio y
 Creada: 2026-09-15 10:40
 """
 import json
+import time
 
 
 def eris_omarecorder_bridge_tool(parameters=None, player=None):

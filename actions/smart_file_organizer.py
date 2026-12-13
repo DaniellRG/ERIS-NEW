@@ -115,7 +115,7 @@ def smart_file_organizer(parameters: dict, player=None) -> str:
     elif action == "stats":
         try:
             if not target_path.exists() or not target_path.is_dir():
-                return f"No existe el directorio: {directory}"
+                return f"No existe el directorio: {target_dir_str}"
             from collections import Counter
             ext_counts = Counter()
             total_files = 0

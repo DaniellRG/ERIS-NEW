@@ -9,6 +9,7 @@ import importlib
 import threading
 
 from core.permission_modes import PermissionMode as _PermissionMode
+from typing import Callable, Optional
 
 _cache = {}
 _failed = {}  # tool_name → (module_path, func_name, fail_count)
@@ -849,16 +850,4 @@ def set_permission_mode(mode: _PermissionMode) -> None:
     global _gate_mode
     _gate_mode = mode
 
-
-def get_permission_gate_with_mode(
-    mode: _PermissionMode = _PermissionMode.NORMAL,
-) -> PermissionGateWithMode:
-    """Devuelve el PermissionGateWithMode (singleton)."""
-    global _permission_gate_with_mode
-    if _permission_gate_with_mode is None:
-        # Importación perezosa para evitar ciclo de importación
-
-        base_gate = _gate_get_permission_gate()
-        _permission_gate_with_mode = PermissionGateWithMode(base_gate, mode)
-    return _permission_gate_with_mode
 

@@ -266,6 +266,7 @@ def _launch_main():
     try:
         subprocess.Popen(cmd, cwd=str(BASE))
     except Exception as e:
+        from PyQt6.QtWidgets import QMessageBox
         QMessageBox.critical(None, "ERIS", f"No se pudo iniciar ERIS:\n{e}")
 
 

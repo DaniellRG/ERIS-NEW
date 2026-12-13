@@ -13,6 +13,7 @@ import threading
 import py_compile
 from pathlib import Path
 from datetime import datetime
+from typing import Callable
 
 _DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 _SELF_HEAL_FILE = _DATA_DIR / "self_healing_state.json"
