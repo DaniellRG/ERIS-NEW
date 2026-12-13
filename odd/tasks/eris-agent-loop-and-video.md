@@ -16,7 +16,7 @@ Objective: bring the two ideas taken from the "chat vs agent: the loop" video in
 | ID | Spec | Task | Route | Risk | Status | Commit |
 |---|---|---|---|---|---|---|
 | T1 | S1–S3 | `done_when`, test criterion, rounds in `agent_loop` | inline | item 6 (agent completion logic) | done (RED 9 → GREEN; suite 950) | see git log |
-| T2 | S4 | `done_when` through `unattended_tasks` and the runner | inline | none | pending | |
+| T2 | S4 | `done_when` through `unattended_tasks` and the runner | inline | none | done (RED 3 → GREEN) | see git log |
 | T3 | S5 | `video_analyzer`: any link, `watch` action | inline | none | pending | |
 | T4 | S6 | Install deps in `.venv`, requirements, declarations, AGENTS.md, live run on the TikTok video | inline | item 5 (dependencies) | pending | |
 

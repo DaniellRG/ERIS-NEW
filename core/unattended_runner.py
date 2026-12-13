@@ -6,8 +6,8 @@ the previous one ends, whatever its outcome. One daemon thread runs the queue;
 tasks persist in `memory/unattended_tasks.json` so a restart resumes them
 (a task left `running` by a crash is queued again, at most `MAX_ATTEMPTS`).
 
-Task: {id, goal, workspace, state, attempts, loop_id, created, started,
-finished, result}. state: queued | running | completed | failed | blocked |
+Task: {id, goal, workspace, done_when, state, attempts, loop_id, created,
+started, finished, result}. state: queued | running | completed | failed | blocked |
 waiting_for_user.
 """
 from __future__ import annotations
@@ -86,9 +86,13 @@ def _update(task_id: str, **fields) -> None:
         _save(tasks)
 
 
-def add_tasks(goals: list[str], workspace: str | None = None) -> list[dict]:
-    """Queue goals in order. Empty goals are ignored."""
+def add_tasks(goals: list[str], workspace: str | None = None,
+              done_when: str | None = None) -> list[dict]:
+    """Queue goals in order. Empty goals are ignored. `done_when` (how the
+    agent knows a task is done) applies to every goal of this call."""
+    done_when = (done_when or "").strip()[:500] or None
     new = [{"id": uuid.uuid4().hex[:10], "goal": g.strip(), "workspace": workspace or None,
+            "done_when": done_when,
             "state": "queued", "attempts": 0, "loop_id": None, "created": _now(),
             "started": None, "finished": None, "result": ""}
            for g in goals if isinstance(g, str) and g.strip()]
@@ -136,12 +140,14 @@ def _has_queued() -> bool:
     return any(t.get("state") == "queued" for t in _load())
 
 
-def _run_task(goal: str, workspace: str | None) -> str:
+def _run_task(goal: str, workspace: str | None, done_when: str | None = None) -> str:
     from core.agent_architecture import agent_loop
     from core.permission_gate import unattended_mode
     params = {"action": "run", "goal": goal}
     if workspace:
         params["workspace"] = workspace
+    if done_when:
+        params["done_when"] = done_when
     with unattended_mode():
         return agent_loop(params)
 
@@ -165,7 +171,7 @@ def run_pending() -> int:
             return ran
         ran += 1
         try:
-            output = str(_run_task(task["goal"], task.get("workspace")))
+            output = str(_run_task(task["goal"], task.get("workspace"), task.get("done_when")))
         except Exception as exc:
             log.exception("unattended task %s crashed", task["id"])
             _update(task["id"], state="failed", finished=_now(),

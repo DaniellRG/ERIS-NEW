@@ -1,8 +1,9 @@
 """unattended_tasks: leave ERIS a list of tasks to finish while the owner is away.
 
 Actions:
-  add   — queue `goals` (one per line or a JSON list), optional `workspace`,
-          and start working on them in the background.
+  add   — queue `goals` (one per line or a JSON list), optional `workspace`
+          and `done_when` (how each task knows it is done), and start
+          working on them in the background.
   list  — the queue with each task's state.
   start — resume the queue (e.g. after a restart).
   report — per-task summary for the owner's return: done (evidence), waiting
@@ -161,10 +162,14 @@ def unattended_tasks(parameters: dict = None, player=None) -> str:
         goals = _goals(params.get("goals") or params.get("goal"))
         if not goals:
             return "Error: 'goals' vacío (una tarea por línea o una lista JSON)."
-        added = runner.add_tasks(goals, params.get("workspace") or None)
+        done_when = str(params.get("done_when") or "").strip() or None
+        added = runner.add_tasks(goals, params.get("workspace") or None, done_when)
         runner.start()
+        criterion = (f"Cada una termina cuando: {added[0]['done_when']}.\n"
+                     if added and added[0]["done_when"] else "")
         return (f"Anoté {len(added)} tareas y empiezo a trabajar en ellas sin pedirte "
                 "permiso para continuar; lo delicado queda pendiente para tu vuelta.\n"
+                + criterion
                 + "\n".join(f"  [{t['id']}] {t['goal'][:80]}" for t in added))
     if action == "start":
         resumed = runner.start_if_pending()

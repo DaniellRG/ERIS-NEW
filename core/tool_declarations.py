@@ -1597,13 +1597,14 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "unattended_tasks",
-        "description": "Tareas desatendidas: el usuario deja una o varias tareas y se va; ERIS las hace una tras otra en segundo plano SIN preguntar si continuar. Lo delicado que necesita su OK queda pendiente para su vuelta y el resto sigue. Acciones: add ('goals': una tarea por línea o lista JSON; opcional 'workspace'), list (estado de cada tarea), start (retomar la cola), report (resumen por tarea cuando el usuario vuelve o pregunta si terminaste), approve/reject ('id' de una acción pendiente; approve la ejecuta pasando por el permiso).",
+        "description": "Tareas desatendidas: el usuario deja una o varias tareas y se va; ERIS las hace una tras otra en segundo plano SIN preguntar si continuar. Lo delicado que necesita su OK queda pendiente para su vuelta y el resto sigue. Acciones: add ('goals': una tarea por línea o lista JSON; opcional 'workspace' y 'done_when'), list (estado de cada tarea), start (retomar la cola), report (resumen por tarea cuando el usuario vuelve o pregunta si terminaste), approve/reject ('id' de una acción pendiente; approve la ejecuta pasando por el permiso).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "action": {"type": "STRING", "description": "add | list | start | report | approve | reject"},
                 "goals": {"type": "STRING", "description": "Tareas a realizar: una por línea o lista JSON"},
                 "workspace": {"type": "STRING", "description": "Directorio autorizado para escribir (opcional)"},
+                "done_when": {"type": "STRING", "description": "Cómo sabe cada tarea que terminó, p. ej. 'cuando todas las pruebas pasen' (opcional). El agente reintenta hasta cumplirlo."},
                 "id": {"type": "STRING", "description": "Id de la acción pendiente (approve/reject)"},
             },
             "required": ["action"],
