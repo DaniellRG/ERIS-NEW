@@ -61,7 +61,7 @@ def _ffprobe(path: str) -> str:
 
 def _truthy(value) -> bool:
     """A yes/no parameter that may arrive as a bool or as text ("false" is no)."""
-    return value is True or str(value or "").strip().lower() in ("true", "1", "si", "sí", "yes")
+    return value is True or str(value or "").strip().lower() in ("true", "1", "si", "sí", "yes", "y", "on")
 
 
 def media_lab(parameters: dict | None = None, player=None) -> str:

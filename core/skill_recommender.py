@@ -124,8 +124,9 @@ def _words(text: str) -> set[str]:
 
 
 def _word_match(kw: str, words: set[str]) -> bool:
-    """Same word, or a shared stem of 4+ letters ("tests" ~ "test", "analisis"
-    ~ "analizar"). A substring is not enough: "mal" must not match "malware"."""
+    """Same word, or a shared stem of 4+ letters at most 3 letters apart
+    ("tests" ~ "test", "error" ~ "errores"). A substring is not enough: "mal"
+    must not match "malware"."""
     for w in words:
         if w == kw:
             return True
