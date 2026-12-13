@@ -22,6 +22,10 @@ def _isolate_runtime_files(tmp_path_factory, monkeypatch):
     from core import auto_corrector
     monkeypatch.setattr(auto_corrector, "_DEFAULT_DATA_DIR", tmp / "auto_corrector")
     monkeypatch.setattr(auto_corrector, "_instance", None)
+
+    # memory/instincts/: corrections and skill proposals (the prompt builder
+    # stages proposals for mature instincts).
+    monkeypatch.setenv("ERIS_INSTINCTS_DIR", str(tmp / "instincts"))
     yield
 
 

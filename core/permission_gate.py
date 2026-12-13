@@ -506,6 +506,12 @@ class PermissionGate:
                 return True, "medium", "Construir el grafo de código (escribe graphify-out/ en el workspace)"
             return False, "safe", ""
 
+        # ── skill_proposals: only approve installs a skill ──
+        if tool_name == "skill_proposals":
+            if str(params.get("action", "")).strip().lower() == "approve":
+                return True, "medium", "Instalar una skill propuesta en skills/user_created/"
+            return False, "safe", ""
+
         # Tools destructivas (borran/fuerzan) → SIEMPRE alto: siguen pidiendo OK
         # aunque el riesgo medio se auto-permita, sosteniendo "no se borra sin
         # OK explícito". (elevated/shell_execute/shutdown_eris ya salen arriba
