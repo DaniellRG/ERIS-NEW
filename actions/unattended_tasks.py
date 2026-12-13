@@ -62,8 +62,10 @@ def _evidence(rec: dict) -> str:
             f"{k}: {'pasó' if r['passed'] else 'falló'}" for k, r in runs.items()))
     if rec.get("artifacts_changed"):
         parts.append("archivos: " + ", ".join(rec["artifacts_changed"][:8]))
+    # The workspace diff can include other tasks' changes: show it only when
+    # this run changed files itself.
     stat = ((rec.get("diff") or {}).get("stat") or "").strip().splitlines()
-    if stat:
+    if stat and rec.get("artifacts_changed"):
         parts.append("diff: " + stat[-1].strip())
     return "; ".join(parts) or "sin evidencia registrada"
 
