@@ -43,6 +43,9 @@ LOOPS_FILE = BASE_DIR / "memory" / "agent_loops.json"
 
 DEFAULT_MAX_STEPS = 15
 DEFAULT_MAX_ATTEMPTS = 3
+# Rounds of plan -> run -> check when a done criterion is given (S3).
+DEFAULT_ROUNDS_WITH_CRITERION = 3
+MAX_ROUNDS = 5
 TOOL_TIMEOUT = 60.0
 
 # ── Subconjunto curado de herramientas que el agente puede invocar ────────────
@@ -798,7 +801,8 @@ def _last_runs(record: dict) -> dict:
 
 
 def _final_state(record: dict, steps: list, removed: set, verified: bool,
-                 checked: set = frozenset(), last_code_write: int = -1) -> tuple[str, list[str]]:
+                 checked: set = frozenset(), last_code_write: int = -1,
+                 require_tests: bool = False) -> tuple[str, list[str]]:
     """Evidence-based final state (S2) and the list of what was not verified.
 
     The model's verdict can only downgrade: `completed` needs every step
@@ -841,6 +845,12 @@ def _final_state(record: dict, steps: list, removed: set, verified: bool,
                                         for r in _check_runs(record)):
         checks_ok = False
         unverified.append("código cambiado sin pruebas posteriores: verificaciones no ejecutadas")
+    if require_tests:
+        last_test = _last_runs(record).get("test")
+        if not (last_test and last_test["passed"] and last_test.get("call", -1) > last_code_write):
+            checks_ok = False
+            unverified.append("el criterio pide pruebas que pasen y no hay una ejecución de "
+                              "pruebas que pasó después del último cambio")
     if not verified:
         unverified.append("el verificador del modelo no confirmó el objetivo")
     record["checks"].extend([
@@ -1465,6 +1475,48 @@ def _verify(goal: str, execution_log: str) -> tuple[bool, str]:
     return ok, text.strip()[:800]
 
 
+# ── Criterio de terminado y rondas ───────────────────────────────────────────
+
+_TEST_WORDS = re.compile(r"\b(pruebas?|tests?|testing|pytest|unittest)\b", re.IGNORECASE)
+
+
+def _goal_with_criterion(goal: str, done_when: str) -> str:
+    """The goal the planner, the steps and the verifier see (S1)."""
+    if not done_when:
+        return goal
+    return (f"{goal}\n\nCRITERIO DE TERMINADO (el trabajo acaba solo cuando esto se "
+            f"cumple, con evidencia de las herramientas): {done_when}")
+
+
+def _rounds_limit(value, done_when: str) -> int:
+    """Rounds of plan -> run -> check: 3 with a criterion, 1 without, at most 5."""
+    try:
+        rounds = int(value)
+    except (TypeError, ValueError):
+        rounds = DEFAULT_ROUNDS_WITH_CRITERION if done_when else 1
+    return max(1, min(rounds, MAX_ROUNDS))
+
+
+def _retry_context(context: str, round_no: int, unverified: list[str], record: dict) -> str:
+    """What the planner needs to start another round: what is still missing."""
+    lines = [f"RONDA {round_no}: la ronda anterior no cumplió el criterio de terminado. "
+             "Planificá solo lo que falta para cumplirlo; no repitas lo que ya funcionó.",
+             "Lo que faltó:"]
+    lines += [f"- {u}" for u in unverified[:10]] or ["- (sin detalle)"]
+    for run in _last_runs(record).values():
+        if not run["passed"]:
+            call = record["tools_called"][run["call"]] if 0 <= run.get("call", -1) < len(
+                record["tools_called"]) else {}
+            lines.append(f"Última verificación {run['kind']} falló: {call.get('result', '')[:300]}")
+    return "\n".join(lines) + ("\n\n" + context if context else "")
+
+
+def _renumbered(steps: list[dict], offset: int) -> list[dict]:
+    for i, step in enumerate(steps, 1):
+        step["step"] = offset + i
+    return steps
+
+
 # ── Ciclo completo ────────────────────────────────────────────────────────────
 
 def agent_loop(parameters: dict = None, player=None) -> str:
@@ -1474,6 +1526,10 @@ def agent_loop(parameters: dict = None, player=None) -> str:
       run    — planifica y ejecuta el goal completo (verifica y corrige).
       plan   — solo descompone el goal en pasos (sin ejecutar).
       status — muestra el estado del último plan.
+
+    `done_when` dice cómo se sabe que terminó (p. ej. "cuando todas las pruebas
+    pasen"): con él, una ejecución que falla vuelve a planificar lo que falta,
+    hasta `max_rounds` rondas (3 por defecto, máximo 5).
     """
     params = parameters or {}
     action = str(params.get("action") or "run").lower()
@@ -1482,6 +1538,10 @@ def agent_loop(parameters: dict = None, player=None) -> str:
     max_steps = int(params.get("max_steps") or DEFAULT_MAX_STEPS)
     if max_steps < 1:
         max_steps = DEFAULT_MAX_STEPS
+    done_when = str(params.get("done_when") or "").strip()[:500]
+    goal_text = _goal_with_criterion(goal, done_when)
+    rounds_limit = _rounds_limit(params.get("max_rounds"), done_when)
+    require_tests = bool(done_when and _TEST_WORDS.search(done_when))
 
     if _in_delegation():
         return ("Error: agent_loop no puede iniciarse dentro de una tarea delegada "
@@ -1498,7 +1558,7 @@ def agent_loop(parameters: dict = None, player=None) -> str:
     plan_context = "\n\n".join(p for p in (context, skill_guidance) if p)
 
     if action == "plan":
-        steps = _build_plan(goal, plan_context, player)
+        steps = _build_plan(goal_text, plan_context, player)
         lines = [f"Plan ({len(steps)} pasos) para: {goal}",
                  "Skills: " + (", ".join(s["name"] for s in skills) or "ninguna (flujo genérico)")]
         for s in steps:
@@ -1526,7 +1586,7 @@ def agent_loop(parameters: dict = None, player=None) -> str:
             return f"Error: el workspace no existe: {raw_workspace}"
         workspace = str(resolved)
     head_before = _workspace_head(workspace)
-    steps = _build_plan(goal, plan_context, player)
+    steps = _build_plan(goal_text, plan_context, player)
     loop_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     record = {
         "task_id": loop_id, "id": loop_id, "goal": goal,
@@ -1538,6 +1598,7 @@ def agent_loop(parameters: dict = None, player=None) -> str:
         "delegations": [],
         "unattended": _unattended(), "pending_decisions": [], "alternatives": [],
         "workspace": workspace or None, "diff": None,
+        "done_when": done_when or None, "rounds": [],
         "skills_used": [{"name": s["name"], "source": s["source"], "score": s["score"]}
                         for s in skills],
         "completed_steps": 0, "total_steps": len(steps), "log": [], "result": "",
@@ -1621,74 +1682,93 @@ def agent_loop(parameters: dict = None, player=None) -> str:
     completed_steps = 0
     failures = []
 
-    for step in steps:
-        if completed_steps >= max_steps:
-            break
-        log_lines.append(f"\n--- Paso {step['step']}: {step['description']} ---")
-        step["status"] = "running"
-        record["current_step"] = step["step"]
-        save("running")
-        if player:
-            try:
-                player.write_log(f"[Agente] Paso {step['step']}: {step['description'][:80]}")
-            except Exception:
-                pass
+    if done_when:
+        log_lines.append(f"Criterio de terminado: {done_when}")
+    verified, verdict, final_state, unverified = False, "", "failed", []
 
-        plan_summary = "\n".join(
-            f"  {s['step']}. [{s['status']}] {s['description']}" for s in steps
-        )
-        agent = step.get("delegar")
-        if agent:
-            result = _run_delegated_step(goal, step, agent, delegate_timeout, record, on_tool_call)
-            agent = record["delegations"][-1]["agent"]
-        else:
-            result = _execute_step(goal, step, plan_summary, [], player, DEFAULT_MAX_ATTEMPTS,
-                                   step_history="\n".join(step_history_parts),
-                                   on_tool_call=on_tool_call, skill_guidance=skill_guidance,
-                                   workspace=workspace, blocked_effects=blocked_effects)
-            for choice in result.get("alternatives", []):
-                record["alternatives"].append({"step": step["step"], "choice": choice})
-            if result.get("deferred") and not result.get("alternatives"):
-                record["alternatives"].append({"step": step["step"], "choice": None})
-        step["status"] = result["status"]
-        step["result"] = result["result"]
-        record["log"].extend(result["log"])
-        if show_plan:
-            try:
-                show_plan([s["description"] for s in steps],
-                          [s["status"] for s in steps])
-            except Exception:
-                pass
+    for round_no in range(1, rounds_limit + 1):
+        if round_no > 1:
+            log_lines.append(f"\n=== Ronda {round_no}: el criterio no se cumplió, se planifica lo que falta ===")
+            retry = _retry_context(plan_context, round_no, unverified, record)
+            steps = _renumbered(_build_plan(goal_text, retry, player), len(record["plan"]))
+            record["plan"].extend(steps)
+            record["total_steps"] = len(record["plan"])
+            save("running")
+        failures = []
+        for step in steps:
+            if completed_steps >= max_steps:
+                break
+            log_lines.append(f"\n--- Paso {step['step']}: {step['description']} ---")
+            step["status"] = "running"
+            record["current_step"] = step["step"]
+            save("running")
+            if player:
+                try:
+                    player.write_log(f"[Agente] Paso {step['step']}: {step['description'][:80]}")
+                except Exception:
+                    pass
 
-        if result["status"] == "completed":
-            completed_steps += 1
-            log_lines.append(f"OK: {result['result'][:300]}")
-            label = (f"delegado a {agent}, resultado no verificado" if agent else "")
-            step_history_parts.append(
-                f"Paso {step['step']} ({step['description']}){' [' + label + ']' if label else ''}: "
-                f"{result['result'][:200]}")
-        else:
-            failures.append(step["step"])
-            log_lines.append(f"FALLÓ: {result['result'][:300]}")
-            step_history_parts.append(f"Paso {step['step']} ({step['description']}): FALLÓ - {result['result'][:200]}")
-        record["completed_steps"] = completed_steps
+            plan_summary = "\n".join(
+                f"  {s['step']}. [{s['status']}] {s['description']}" for s in steps
+            )
+            agent = step.get("delegar")
+            if agent:
+                result = _run_delegated_step(goal_text, step, agent, delegate_timeout, record, on_tool_call)
+                agent = record["delegations"][-1]["agent"]
+            else:
+                result = _execute_step(goal_text, step, plan_summary, [], player, DEFAULT_MAX_ATTEMPTS,
+                                       step_history="\n".join(step_history_parts),
+                                       on_tool_call=on_tool_call, skill_guidance=skill_guidance,
+                                       workspace=workspace, blocked_effects=blocked_effects)
+                for choice in result.get("alternatives", []):
+                    record["alternatives"].append({"step": step["step"], "choice": choice})
+                if result.get("deferred") and not result.get("alternatives"):
+                    record["alternatives"].append({"step": step["step"], "choice": None})
+            step["status"] = result["status"]
+            step["result"] = result["result"]
+            record["log"].extend(result["log"])
+            if show_plan:
+                try:
+                    show_plan([s["description"] for s in steps],
+                              [s["status"] for s in steps])
+                except Exception:
+                    pass
+
+            if result["status"] == "completed":
+                completed_steps += 1
+                log_lines.append(f"OK: {result['result'][:300]}")
+                label = (f"delegado a {agent}, resultado no verificado" if agent else "")
+                step_history_parts.append(
+                    f"Paso {step['step']} ({step['description']}){' [' + label + ']' if label else ''}: "
+                    f"{result['result'][:200]}")
+            else:
+                failures.append(step["step"])
+                log_lines.append(f"FALLÓ: {result['result'][:300]}")
+                step_history_parts.append(f"Paso {step['step']} ({step['description']}): FALLÓ - {result['result'][:200]}")
+            record["completed_steps"] = completed_steps
+            save()
+
+            if player:
+                try:
+                    player.write_log(f"[Agente] Paso {step['step']}: {result['status'].upper()}")
+                except Exception:
+                    pass
+
+        # Verificación de la ronda
+        save("verifying")
+        execution_log = "\n".join(log_lines)
+        verified, verdict = _verify(goal_text, execution_log)
+        record["checks"].append({"check": "llm_verdict", "passed": bool(verified),
+                                 "detail": verdict[:300]})
+        final_state, unverified = _final_state(record, steps, removed, bool(verified), checked,
+                                               code_write["last"], require_tests)
+        record["rounds"].append({"round": round_no, "state": final_state,
+                                 "unverified": unverified[:10]})
         save()
+        if final_state != "failed" or completed_steps >= max_steps:
+            break
 
-        if player:
-            try:
-                player.write_log(f"[Agente] Paso {step['step']}: {result['status'].upper()}")
-            except Exception:
-                pass
-
-    # Verificación
-    save("verifying")
-    execution_log = "\n".join(log_lines)
-    verified, verdict = _verify(goal, execution_log)
-    record["checks"].append({"check": "llm_verdict", "passed": bool(verified),
-                             "detail": verdict[:300]})
     record["diff"] = _workspace_diff(workspace, head_before)
-    final_state, unverified = _final_state(record, steps, removed, bool(verified), checked,
-                                           code_write["last"])
     record["result"] = verdict
 
     summary = "\n".join(log_lines)
@@ -1696,7 +1776,12 @@ def agent_loop(parameters: dict = None, player=None) -> str:
     summary += f" — {verdict}"
     if failures:
         summary += f"\nPasos fallidos: {failures}"
-    summary += f"\nAgente {final_state.upper()} ({completed_steps}/{len(steps)} pasos)."
+    summary += f"\nAgente {final_state.upper()} ({completed_steps}/{record['total_steps']} pasos)."
+    if done_when:
+        rounds = len(record["rounds"])
+        summary += (f"\nCriterio de terminado: {done_when} — "
+                    f"{'cumplido' if final_state == 'completed' else 'no cumplido'} "
+                    f"tras {rounds} ronda{'s' if rounds != 1 else ''} (máximo {rounds_limit}).")
     summary += "\n\n" + _evidence_summary(record, final_state, unverified)
 
     save(final_state)

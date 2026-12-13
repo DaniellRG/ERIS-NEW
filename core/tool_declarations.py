@@ -1514,7 +1514,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "agent_loop",
-        "description": "Motor de agente autónomo de ERIS: descompone un objetivo en pasos, los ejecuta con herramientas, verifica y corrige hasta completarlo. Acciones: run (planificar y ejecutar con 'goal', opcional 'context', 'max_steps' y 'workspace'), plan (solo descomponer en pasos con 'goal'), status (ver ejecuciones recientes).",
+        "description": "Motor de agente autónomo de ERIS: descompone un objetivo en pasos, los ejecuta con herramientas, verifica y corrige hasta completarlo. Acciones: run (planificar y ejecutar con 'goal', opcional 'done_when', 'max_rounds', 'context', 'max_steps' y 'workspace'), plan (solo descomponer en pasos con 'goal'), status (ver ejecuciones recientes).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -1523,6 +1523,8 @@ TOOL_DECLARATIONS = [
                 "context": {"type": "STRING", "description": "Contexto adicional (opcional)"},
                 "max_steps": {"type": "INTEGER", "description": "Máximo de pasos a ejecutar (default 15)"},
                 "workspace": {"type": "STRING", "description": "Directorio autorizado para escribir (default ERIS_WORKSPACE). Escrituras fuera se deniegan; al final se registra el diff de git."},
+                "done_when": {"type": "STRING", "description": "Cómo se sabe que terminó, p. ej. 'cuando todas las pruebas pasen'. Con él, si una ronda falla el agente planifica lo que falta y vuelve a intentar. Si menciona pruebas, exige una ejecución de run_checks kind=test que pase después del último cambio."},
+                "max_rounds": {"type": "INTEGER", "description": "Rondas de planificar-ejecutar-verificar (default 3 con done_when, 1 sin él; máximo 5)"},
             },
             "required": ["action", "goal"],
         }
