@@ -38,3 +38,10 @@ openpyxl
 # Scraping IA (sub_agent_crew WebExtractor: SmartScraperGraph/SearchGraph)
 scrapegraphai
 sentence-transformers>=3.0.0
+
+# Video (video_analyzer watch): download any link, local transcription, frames
+yt-dlp
+faster-whisper
+# faster-whisper 1.2 breaks on PyAV 18+
+av<18
+imageio-ffmpeg
