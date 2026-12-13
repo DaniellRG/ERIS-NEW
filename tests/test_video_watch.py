@@ -225,3 +225,39 @@ def test_watch_ignores_leftovers_of_a_failed_download(store, seen, monkeypatch, 
     monkeypatch.setattr(va, "_download_video", download)
     out = va.video_analyzer({"action": "watch", "url": TIKTOK})
     assert "Tarjeta CHAT" in out
+
+
+# ── the `local` action keeps its original messages (review R3-001) ────────────
+
+def test_local_without_key_keeps_its_message(store, sample_video, monkeypatch):
+    import memory.config_manager as cm
+    monkeypatch.setattr(cm, "get_gemini_key", lambda: "")
+    out = va.video_analyzer({"action": "local", "file": str(sample_video)})
+    assert "Gemini API key not configured. Showing frames only." in out
+
+
+def test_local_empty_answer_keeps_its_message(store, sample_video, vision_http):
+    calls, script = vision_http
+    script(_Resp(200, ""))
+    out = va.video_analyzer({"action": "local", "file": str(sample_video)})
+    assert "Gemini returned empty response." in out
+
+
+def test_local_without_gemini_modules_keeps_its_message(store, sample_video, monkeypatch):
+    import sys
+    monkeypatch.setitem(sys.modules, "memory.config_manager", None)
+    out = va.video_analyzer({"action": "local", "file": str(sample_video)})
+    assert "Could not import Gemini modules. Frame extraction only." in out
+
+
+def test_local_answer_without_candidates_keeps_its_message(store, sample_video, vision_http, monkeypatch):
+    import requests
+    import memory.config_manager as cm
+    monkeypatch.setattr(cm, "get_gemini_key", lambda: "k")
+
+    class NoCandidates(_Resp):
+        def json(self):
+            return {"promptFeedback": {"blockReason": "SAFETY"}}
+    monkeypatch.setattr(requests, "post", lambda *a, **k: NoCandidates(200))
+    out = va.video_analyzer({"action": "local", "file": str(sample_video)})
+    assert "Gemini error:" in out and "SAFETY" in out

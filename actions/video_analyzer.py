@@ -392,9 +392,24 @@ def _analyze_local_video(file_path: str, prompt: str = "") -> str:
     if ai_text:
         lines.append("**AI Analysis:**")
         lines.append(ai_text)
+    # The messages this action always gave, kept for whoever reads them.
+    elif error == _VISION_NO_KEY:
+        lines.append("Gemini API key not configured. Showing frames only.")
+    elif error.startswith(_VISION_NO_MODULES):
+        lines.append("Could not import Gemini modules. Frame extraction only.")
+    elif error.startswith(_VISION_NO_CANDIDATES):
+        lines.append("Gemini error: " + error[len(_VISION_NO_CANDIDATES):])
+    elif error.endswith(_VISION_EMPTY):
+        lines.append("Gemini returned empty response.")
     else:
         lines.append(f"Gemini analysis error: {error}")
     return "\n".join(lines)
+
+
+_VISION_NO_KEY = "Gemini API key no configurada"
+_VISION_NO_MODULES = "no se pudieron importar los módulos de Gemini"
+_VISION_NO_CANDIDATES = "Gemini sin candidatos: "
+_VISION_EMPTY = "no devolvió texto"
 
 
 def _gemini_vision(parts: list) -> tuple[str | None, str | None]:
@@ -403,10 +418,10 @@ def _gemini_vision(parts: list) -> tuple[str | None, str | None]:
         from memory.config_manager import get_gemini_key
         import requests
     except ImportError as e:
-        return None, f"no se pudieron importar los módulos de Gemini ({e})"
+        return None, f"{_VISION_NO_MODULES} ({e})"
     api_key = get_gemini_key()
     if not api_key:
-        return None, "Gemini API key no configurada"
+        return None, _VISION_NO_KEY
     try:
         from core.model_config import chain
         models = list(chain("vision")) or ["gemini-flash-latest"]
@@ -433,10 +448,12 @@ def _gemini_vision(parts: list) -> tuple[str | None, str | None]:
         except Exception:
             return None, f"Gemini ({model}) devolvió una respuesta ilegible"
         candidates = data.get("candidates") or []
+        if not candidates:
+            return None, _VISION_NO_CANDIDATES + json.dumps(data, indent=2)[:500]
         texts = [p.get("text", "") for p in (candidates[0].get("content") or {}).get("parts", [])
-                 if "text" in p and not p.get("thought")] if candidates else []
+                 if "text" in p and not p.get("thought")]
         answer = " ".join(t for t in texts if t).strip()
-        return (answer, None) if answer else (None, f"Gemini ({model}) no devolvió texto")
+        return (answer, None) if answer else (None, f"Gemini ({model}) {_VISION_EMPTY}")
     return None, "ningún modelo de visión respondió: " + ", ".join(tried)
 
 
