@@ -30,9 +30,9 @@ def test_skills_outside_any_family_are_unaffected(monkeypatch):
     assert sorted(names) == ["alpha-tool", "beta-tool"]
 
 
-def test_every_family_member_exists():
-    from pathlib import Path
-    skills = Path(rec.__file__).resolve().parent.parent / "skills"
-    present = {p.parent.name for p in skills.glob("*/*/SKILL.md")}
+def test_every_family_member_is_an_indexed_skill_name(tmp_path, monkeypatch):
+    # Families match the frontmatter name the recommender returns, not the folder.
+    monkeypatch.setattr(rec, "_CACHE_FILE", tmp_path / "skills_cache.json")
+    present = {s["name"] for s in rec._load_skills_index()}
     missing = sorted(n for n in rec.SKILL_FAMILIES if n not in present)
     assert missing == []
