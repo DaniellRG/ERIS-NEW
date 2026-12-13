@@ -187,6 +187,7 @@ def test_report_summarizes_every_task(report_env):
     assert "ESPERA TU OK" in waiting.splitlines()[0]
     assert report_env["pid"] in waiting and "push a main" in waiting
     assert "commit local — reversible" in waiting
+    assert "diff:" not in waiting.split("- migrar base", 1)[0]
     assert f"action=approve id={report_env['pid']}" in waiting
     failed = out.split("migrar base", 1)[1]
     assert "FALLÓ" in failed.splitlines()[0] and "returncode 1" in failed
