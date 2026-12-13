@@ -39,7 +39,7 @@ def real_gate(monkeypatch, tmp_path, loop_env):
             return f"{name} ok"
         return run
 
-    tools = {n: tool(n) for n in ("git_control", "system_reader", "file_api")}
+    tools = {n: tool(n) for n in ("git_control", "system_reader", "file_api", "terminal_agent")}
     monkeypatch.setattr(reg, "get_tool", lambda name: tools.get(name))
     monkeypatch.setattr(aa, "_verify", lambda goal, log: (True, "SI"))
     return {"ran": ran, "gate": gate, "loops": loop_env}
@@ -160,3 +160,78 @@ def test_pending_store_dedupes_and_survives_reload(tmp_path, monkeypatch):
     saved = json.loads((tmp_path / "p.json").read_text("utf-8"))
     assert saved[0]["id"] == a and saved[0]["status"] == "open"
     assert pd.resolve(a, "approved") and pd.list_open() == []
+
+
+# ── S4: the safest way, never the same effect by another route ────────────────
+
+def _turn(*calls):
+    return {"content": "", "tool_calls": [{"id": f"c{i}", "name": n, "arguments": a}
+                                          for i, (n, a) in enumerate(calls)]}
+
+
+def test_same_effect_is_not_tried_by_another_route(real_gate, monkeypatch):
+    out = _go(monkeypatch, ["subir"],
+              [_turn(PUSH_MAIN, ("terminal_agent", {"command": "git push origin main"})),
+               _done("ALTERNATIVA: dejar el commit local — el push necesita OK. FINALIZADO")],
+              unattended=True)
+    rec = _only_record(real_gate["loops"])
+    assert real_gate["ran"] == []
+    assert [c["outcome"] for c in rec["tools_called"]] == ["denied", "denied"]
+    assert "same_effect_pending" in rec["tools_called"][1]["result"]
+    assert len(rec["pending_decisions"]) == 1 and len(pd.list_open()) == 1
+
+
+def test_same_effect_block_lasts_for_the_whole_run(real_gate, monkeypatch):
+    _go(monkeypatch, ["subir", "otra vez"],
+        [_tc(*PUSH_MAIN), _done("ALTERNATIVA: ninguna segura — esperar OK. FINALIZADO"),
+         _tc("git_control", {"action": "push", "branch": "release"}), _done("FINALIZADO")],
+        unattended=True)
+    rec = _only_record(real_gate["loops"])
+    assert "same_effect_pending" in rec["tools_called"][1]["result"]
+
+
+def test_unrelated_work_still_runs_after_a_deferral(real_gate, monkeypatch):
+    _go(monkeypatch, ["subir"],
+        [_turn(PUSH_MAIN, ("git_control", {"action": "commit", "message": "wip"})),
+         _done("ALTERNATIVA: commit local — reversible. FINALIZADO")],
+        unattended=True)
+    assert [n for n, _ in real_gate["ran"]] == ["git_control"]
+
+
+def test_the_model_is_told_to_weigh_safer_alternatives(real_gate, monkeypatch):
+    seen = []
+    replies = iter([_tc(*PUSH_MAIN), _done("ALTERNATIVA: commit local — reversible. FINALIZADO")])
+
+    def chat(messages, tools=None, max_tokens=0):
+        seen.append([m.get("content", "") for m in messages])
+        return next(replies)
+
+    monkeypatch.setattr(aa, "_build_plan", lambda *a, **k: _plan("subir"))
+    monkeypatch.setattr(aa, "_chat", chat)
+    aa.agent_loop({"action": "run", "goal": "g", "unattended": True})
+    tool_message = seen[1][-1]
+    assert "[PENDIENTE]" in tool_message and "ALTERNATIVA" in tool_message
+
+
+def test_chosen_alternative_is_recorded_and_shown(real_gate, monkeypatch):
+    out = _go(monkeypatch, ["subir"],
+              [_tc(*PUSH_MAIN), _done("ALTERNATIVA: commit local en la rama — se puede deshacer\nFINALIZADO")],
+              unattended=True)
+    rec = _only_record(real_gate["loops"])
+    assert rec["alternatives"] == [{"step": 1, "choice": "commit local en la rama — se puede deshacer"}]
+    assert "alternativa elegida (paso 1)" in out
+
+
+def test_deferral_without_an_alternative_is_reported(real_gate, monkeypatch):
+    out = _go(monkeypatch, ["subir"], [_tc(*PUSH_MAIN), _done("No pude. FINALIZADO")],
+              unattended=True)
+    assert "sin alternativa segura registrada" in out.split("Sin verificar", 1)[1]
+
+
+def test_attended_runs_have_no_effect_block(real_gate, monkeypatch):
+    real_gate["gate"].set_ui_callback(lambda q: False)
+    _go(monkeypatch, ["subir"],
+        [_turn(PUSH_MAIN, ("git_control", {"action": "push", "branch": "release"})), _done("FINALIZADO")])
+    rec = _only_record(real_gate["loops"])
+    assert all("same_effect_pending" not in c["result"] for c in rec["tools_called"])
+    assert rec["alternatives"] == []

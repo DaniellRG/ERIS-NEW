@@ -730,6 +730,9 @@ def _final_state(record: dict, steps: list, removed: set, verified: bool,
     pending = record.get("pending_decisions") or []
     if pending:
         unverified.append(f"{len(pending)} acción(es) pendiente(s) de tu OK")
+    for alt in record.get("alternatives", []):
+        if alt["choice"] is None:
+            unverified.append(f"paso {alt['step']}: acción pendiente sin alternativa segura registrada")
     if steps_ok and tool_ok and artifacts_ok and checks_ok and verified and not pending:
         return "completed", unverified
     if failed_checks:
@@ -774,6 +777,9 @@ def _evidence_summary(record: dict, state: str, unverified: list[str]) -> str:
     for d in record.get("delegations", []):
         lines.append(f"  delegado (paso {d['step']}) a {d['agent']}: {d['status']} "
                      f"en {d['elapsed']} s — resultado no verificado por ERIS: {d['result'][:160]}")
+    for alt in record.get("alternatives", []):
+        if alt["choice"]:
+            lines.append(f"  alternativa elegida (paso {alt['step']}): {alt['choice']}")
     pending_ids = {p["step"] for p in record.get("pending_decisions", [])}
     for p in record.get("pending_decisions", []):
         lines.append(f"  pendiente de tu OK (paso {p['step']}, id {p['id']}): "
@@ -1040,7 +1046,35 @@ _UNATTENDED_EXEC = (
     "no va a responder. Nunca preguntes si continuar ni pidas confirmación: hacé el "
     "trabajo; el sistema de permisos decide cada acción. Si una herramienta responde "
     "[PERMISO DENEGADO] ... deferred, esa acción quedó PENDIENTE del OK del usuario: "
-    "no la repitas y seguí con el resto del paso.")
+    "no la repitas y NUNCA logres el mismo efecto por otro camino (otra herramienta, la "
+    "terminal, un script). Buscá la forma más segura de avanzar: compará alternativas "
+    "(qué logra cada una, qué puede salir mal, si se puede deshacer), elegí la más "
+    "segura que siga sirviendo al objetivo y escribí una línea 'ALTERNATIVA: <elegida> "
+    "— <por qué>' (o 'ALTERNATIVA: ninguna segura — <por qué>'). Después seguí con el "
+    "resto del paso.")
+
+_DEFERRED_NOTE = (
+    "\n[PENDIENTE] Esta acción quedó pendiente del OK del usuario y no se ejecutó. "
+    "Antes de seguir: evaluá 2-3 alternativas (qué logra cada una, riesgo, si es "
+    "reversible), elegí la más segura que avance el objetivo SIN producir este mismo "
+    "efecto por otro camino, y escribí 'ALTERNATIVA: <elegida> — <por qué>' "
+    "(o 'ALTERNATIVA: ninguna segura — <por qué>').")
+_ALTERNATIVE_LINE = re.compile(r"ALTERNATIVA:\s*(.+)", re.IGNORECASE)
+
+
+def _effect_of(name: str, args) -> str | None:
+    """push | install | delete, from the standing-permission classifier."""
+    try:
+        from core.standing_permissions import classify_effect
+        info = classify_effect(name, args)
+    except Exception:
+        return None
+    return info["effect"] if info else None
+
+
+def _owner_can_decide(result: str) -> bool:
+    """A denial the owner could still approve (not a policy block or a repeat)."""
+    return "denied_by_policy" not in result and "same_effect_pending" not in result
 
 
 _PLAN_SYS = (
@@ -1155,7 +1189,7 @@ _EXEC_SYS = (
 def _execute_step(goal: str, step: dict, plan_summary: str, messages: list,
                   player=None, max_attempts: int = DEFAULT_MAX_ATTEMPTS,
                   step_history: str = "", on_tool_call=None, skill_guidance: str = "",
-                  workspace: str = "") -> dict:
+                  workspace: str = "", blocked_effects: set | None = None) -> dict:
     """Ejecuta un paso con tool-calling hasta que el LLM lo da por terminado.
     Devuelve {"status": "completed"|"failed", "result": str, "log": [..],
     "calls": [{tool, args, outcome, result}, ..]}; `on_tool_call(call)` se
@@ -1179,12 +1213,21 @@ def _execute_step(goal: str, step: dict, plan_summary: str, messages: list,
     final_text = ""
     log = []
     calls = []
+    alternatives: list[str] = []
+    deferred_here = False
+
+    def collect_alternatives(text: str):
+        for match in _ALTERNATIVE_LINE.finditer(text or ""):
+            choice = match.group(1).strip()[:300]
+            if choice and choice not in alternatives:
+                alternatives.append(choice)
 
     while attempts < max_attempts:
         resp = _chat(loop_messages, tools=tools, max_tokens=2048)
         if resp.get("error"):
             return {"status": "failed", "result": resp["error"], "log": log, "calls": calls}
         content = resp.get("content") or ""
+        collect_alternatives(content)
         tcs = resp.get("tool_calls") or []
         if not tcs:
             if not content.strip():
@@ -1209,7 +1252,11 @@ def _execute_step(goal: str, step: dict, plan_summary: str, messages: list,
                 tc["arguments"]["workspace"] = workspace
             tc["arguments"] = _in_workspace_args(tc["name"], tc["arguments"], workspace)
             outside = _outside_workspace(tc["name"], tc["arguments"], workspace)
-            if outside:
+            effect = _effect_of(tc["name"], tc["arguments"])
+            if blocked_effects is not None and effect and effect in blocked_effects:
+                result = (f"[PERMISO DENEGADO] {tc['name']}: same_effect_pending: '{effect}' "
+                          "ya quedó pendiente de tu OK en esta tarea; no se intenta por otro camino")
+            elif outside:
                 result = (f"[PERMISO DENEGADO] {tc['name']}: operación fuera del workspace "
                           f"autorizado ({workspace}): {', '.join(outside)}")
             else:
@@ -1228,6 +1275,11 @@ def _execute_step(goal: str, step: dict, plan_summary: str, messages: list,
             if on_tool_call:
                 on_tool_call(calls[-1])
             compressed = _compress(result, tc["name"])
+            if outcome == "denied" and _unattended() and _owner_can_decide(calls[-1]["result"]):
+                deferred_here = True
+                if effect and blocked_effects is not None:
+                    blocked_effects.add(effect)
+                compressed += _DEFERRED_NOTE
             log.append(f"→ {tc['name']}({json.dumps(tc['arguments'], ensure_ascii=False)[:120]}): {compress_for_log(result)}")
             loop_messages.append({"role": "tool", "tool_call_id": tc["id"],
                                   "name": tc["name"], "content": compressed})
@@ -1254,6 +1306,7 @@ def _execute_step(goal: str, step: dict, plan_summary: str, messages: list,
                                   "content": "Se agotaron los intentos para este paso. Resumí lo logrado con la palabra FINALIZADO."})
             final_resp = _chat(loop_messages, tools=tools, max_tokens=1024)
             final_text = (final_resp.get("content") or "").strip() or "Se agotaron los intentos."
+            collect_alternatives(final_text)
             break
 
     completed = bool(re.search(r"FINALIZADO", final_text, re.IGNORECASE))
@@ -1261,7 +1314,7 @@ def _execute_step(goal: str, step: dict, plan_summary: str, messages: list,
         completed = "error" not in final_text.lower()
     return {"status": "completed" if completed else "failed",
             "result": final_text or "Sin resultado del paso.", "log": log,
-            "calls": calls}
+            "calls": calls, "alternatives": alternatives, "deferred": deferred_here}
 
 
 # ── Verificación final ────────────────────────────────────────────────────────
@@ -1359,7 +1412,7 @@ def agent_loop(parameters: dict = None, player=None) -> str:
         "tools_called": [], "permission_decisions": [],
         "artifacts_changed": [], "checks": [],
         "delegations": [],
-        "unattended": _unattended(), "pending_decisions": [],
+        "unattended": _unattended(), "pending_decisions": [], "alternatives": [],
         "workspace": workspace or None, "diff": None,
         "skills_used": [{"name": s["name"], "source": s["source"], "score": s["score"]}
                         for s in skills],
@@ -1375,6 +1428,7 @@ def agent_loop(parameters: dict = None, player=None) -> str:
     removed: set = set()
     checked: set = set()
     code_write = {"last": -1}  # index in tools_called of the last code write
+    blocked_effects: set = set()  # effects kept pending: never tried by another route
 
     def on_tool_call(call: dict):
         step_no = record["current_step"]
@@ -1396,7 +1450,7 @@ def agent_loop(parameters: dict = None, player=None) -> str:
                 "step": step_no, "tool": call["tool"], "decision": "denied",
                 "reason": reason,
             })
-            if record["unattended"] and "denied_by_policy" not in reason:
+            if record["unattended"] and _owner_can_decide(reason):
                 # The owner is away: keep it for their return, the run goes on.
                 try:
                     from core import pending_decisions
@@ -1467,7 +1521,11 @@ def agent_loop(parameters: dict = None, player=None) -> str:
             result = _execute_step(goal, step, plan_summary, [], player, DEFAULT_MAX_ATTEMPTS,
                                    step_history="\n".join(step_history_parts),
                                    on_tool_call=on_tool_call, skill_guidance=skill_guidance,
-                                   workspace=workspace)
+                                   workspace=workspace, blocked_effects=blocked_effects)
+            for choice in result.get("alternatives", []):
+                record["alternatives"].append({"step": step["step"], "choice": choice})
+            if result.get("deferred") and not result.get("alternatives"):
+                record["alternatives"].append({"step": step["step"], "choice": None})
         step["status"] = result["status"]
         step["result"] = result["result"]
         record["log"].extend(result["log"])
