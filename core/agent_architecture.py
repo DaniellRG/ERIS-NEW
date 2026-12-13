@@ -1489,7 +1489,10 @@ def _goal_with_criterion(goal: str, done_when: str) -> str:
 
 
 def _rounds_limit(value, done_when: str) -> int:
-    """Rounds of plan -> run -> check: 3 with a criterion, 1 without, at most 5."""
+    """Rounds of plan -> run -> check: 3 with a criterion, 1 without, at most 5.
+    Without a criterion there is nothing that says when to stop, so one round."""
+    if not done_when:
+        return 1
     try:
         rounds = int(value)
     except (TypeError, ValueError):
@@ -1765,7 +1768,10 @@ def agent_loop(parameters: dict = None, player=None) -> str:
         record["rounds"].append({"round": round_no, "state": final_state,
                                  "unverified": unverified[:10]})
         save()
-        if final_state != "failed" or completed_steps >= max_steps:
+        # Only a plain failure earns another round: anything the owner must
+        # decide (a pending OK or a denial) stops here, even next to a failed check.
+        if (final_state != "failed" or record["pending_decisions"]
+                or record["permission_decisions"] or completed_steps >= max_steps):
             break
 
     record["diff"] = _workspace_diff(workspace, head_before)

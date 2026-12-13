@@ -154,3 +154,24 @@ def test_blocked_run_never_starts_another_round(loop_env, monkeypatch):
     assert rec["state"] == "blocked"
     assert len(rec["rounds"]) == 1
     assert len(seen["plans"]) == 1
+
+
+# ── verifier probes (L5) ───────────────────────────────────────────────────────
+
+def test_pending_decision_stops_the_rounds_even_with_a_failed_check(loop_env, monkeypatch):
+    monkeypatch.setattr(aa, "_unattended", lambda: True)
+    import core.pending_decisions as pd
+    monkeypatch.setattr(pd, "add", lambda *a, **k: "pid1")
+    deferred = ("git_control", {"action": "push"},
+                "[PERMISO DENEGADO] git_control: deferred: push needs the owner")
+    _, seen = _agent(monkeypatch, [[deferred, _tests(False)], [_tests(True)]], done_when=CRITERION)
+    rec = _only_record(loop_env)
+    assert len(rec["rounds"]) == 1 and len(seen["plans"]) == 1
+    assert rec["pending_decisions"]
+
+
+def test_max_rounds_without_a_criterion_is_one_round(loop_env, monkeypatch, code_file):
+    failing = [_write(code_file), _tests(False)]
+    _, seen = _agent(monkeypatch, [failing, failing], max_rounds=4)
+    assert len(_only_record(loop_env)["rounds"]) == 1
+    assert len(seen["plans"]) == 1

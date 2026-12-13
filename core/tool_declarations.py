@@ -1524,7 +1524,7 @@ TOOL_DECLARATIONS = [
                 "max_steps": {"type": "INTEGER", "description": "Máximo de pasos a ejecutar (default 15)"},
                 "workspace": {"type": "STRING", "description": "Directorio autorizado para escribir (default ERIS_WORKSPACE). Escrituras fuera se deniegan; al final se registra el diff de git."},
                 "done_when": {"type": "STRING", "description": "Cómo se sabe que terminó, p. ej. 'cuando todas las pruebas pasen'. Con él, si una ronda falla el agente planifica lo que falta y vuelve a intentar. Si menciona pruebas, exige una ejecución de run_checks kind=test que pase después del último cambio."},
-                "max_rounds": {"type": "INTEGER", "description": "Rondas de planificar-ejecutar-verificar (default 3 con done_when, 1 sin él; máximo 5)"},
+                "max_rounds": {"type": "INTEGER", "description": "Rondas de planificar-ejecutar-verificar (solo con done_when: default 3, máximo 5; sin done_when siempre 1)"},
             },
             "required": ["action", "goal"],
         }
