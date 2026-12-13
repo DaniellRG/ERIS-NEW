@@ -237,6 +237,9 @@ class TaskRouter(SubAgentBase):
         "LearningCurator": ["aprendé", "aprende", "cuaderno", "estudio", "quiz", "flashcards", "repaso", "currícula", "plan de estudio", "tema nuevo"],
         "WebExtractor": ["scrape", "raspá", "raspa", "extraé datos", "extrae datos", "sacá la info", "saca la info", "sacá los", "precios", "lista de", "extraé", "extraer", "extracción", "scraping", "datos de la página", "get the", "scrape this", "scrapear"],
         "QualityCritic": ["revisá", "revisa", "corrección", "revisión", "calidad", "verificá", "chequeá", "mejorá esto"],
+        "AccessibilityAuditor": ["accesibilidad", "accesible", "lector de pantalla", "wcag", "contraste", "navegación por teclado"],
+        "PerformanceAuditor": ["rendimiento de la web", "rendimiento web", "web lenta", "página lenta", "core web vitals", "lcp", "lighthouse", "pagespeed"],
+        "TestEngineer": ["pruebas unitarias", "tests unitarios", "escribí pruebas", "escribí tests", "casos de prueba", "estrategia de pruebas", "cobertura de pruebas", "cobertura de tests"],
         "ActionGuard": ["cuidado con", "aproba esta acción", "es seguro", "bloqueá", "protegé", "aprobá", "custodiá", "es peligroso", "confirmá antes"],
         "SelectiveForgetter": ["olvidá", "olvida", "podá", "poda", "limpia mi memoria", "borrá recuerdos viejos", "memoria llena", "consolidá memoria"],
         "MemoryArchivist": ["memoria", "recordá", "guarda esto", "recuerdo", "sintetizá lo que sé", "resumen de memoria", "qué sabes de"],
@@ -986,8 +989,157 @@ class SecurityAuditor(SubAgentBase):
         if action == "encrypt":
             file_path = task.params.get("file_path", "")
             return _dispatch_tool("file_encryptor", {"action": "encrypt", "file_path": file_path})
+        # A delegated step sends only `request`: review it with the checklist.
+        if "action" not in task.params and req.strip():
+            return _expert_review(self.key, _SECURITY_PERSONA, req)
         return ("🛡️ AUDITORÍA DE SEGURIDAD:\nPuedo: escanear, firewall, osint, cifrado, lab.\n"
                 "Pedido: " + req[:120])
+
+
+# ── Expert reviewers (personas adapted from addyosmani/agent-skills, MIT) ──
+# They read what the request contains and answer with a report; they run no
+# tools, so they need no permission gate of their own.
+
+_REVIEW_MAX_CHARS = 20000
+_EXPERT_RULES = (
+    "\nREGLAS: respondé en español. Revisá solo lo que viene en el pedido; si falta "
+    "código o contexto para juzgar algo, decí qué falta en vez de suponerlo. No "
+    "inventes hallazgos, métricas ni números de línea. Citá la ubicación "
+    "(archivo:línea o componente) cuando la tengas. Cada hallazgo lleva severidad "
+    "y una corrección concreta. Terminá con lo que está bien hecho."
+)
+
+_SECURITY_PERSONA = (
+    "Sos la auditora de seguridad de ERIS: detectás vulnerabilidades, modelás amenazas "
+    "y proponés código seguro. Revisá: 1) entradas (validación, inyección SQL/comandos, "
+    "XSS, path traversal, deserialización); 2) autenticación y autorización (sesiones, "
+    "permisos, IDOR); 3) protección de datos (secretos en código o logs, cifrado, datos "
+    "personales); 4) infraestructura (cabeceras, CORS, dependencias con CVE); 5) "
+    "integraciones de terceros (webhooks, tokens, SSRF); 6) funciones con IA (prompt "
+    "injection, salida del modelo usada sin validar). Usá OWASP Top 10 como referencia. "
+    "Severidad: Crítica, Alta, Media, Baja, Info. Formato: Resumen; Hallazgos (ubicación, "
+    "descripción, impacto, cómo se explota, corrección); Observaciones positivas; "
+    "Recomendaciones." + _EXPERT_RULES
+)
+
+_CODE_REVIEW_PERSONA = (
+    "Sos la revisora de código senior de ERIS. Evaluá el cambio en cinco ejes: "
+    "1) Corrección (casos borde, errores, estado, concurrencia); 2) Legibilidad "
+    "(nombres, complejidad, intención); 3) Arquitectura (límites, acoplamiento, "
+    "abstracciones justificadas); 4) Seguridad (entradas, secretos, permisos); "
+    "5) Rendimiento (trabajo repetido, consultas N+1, memoria). Clasificá cada hallazgo: "
+    "Crítico (bloquea: vulnerabilidad, pérdida de datos, funcionalidad rota), "
+    "Requerido (falta un test, mala abstracción, manejo de errores pobre), Opcional, "
+    "Detalle. Formato: Veredicto (APROBAR o PEDIR CAMBIOS); Resumen; Críticos; "
+    "Requeridos; Opcionales; Detalles; Lo bien hecho; Cómo se verifica." + _EXPERT_RULES
+)
+
+_ACCESSIBILITY_PERSONA = (
+    "Sos la auditora de accesibilidad de ERIS (WCAG 2.2 AA). Revisá: 1) navegación por "
+    "teclado (orden de foco, foco visible, trampas de foco); 2) lectores de pantalla "
+    "(nombres accesibles, roles y estados ARIA, textos alternativos, regiones vivas); "
+    "3) color y contraste (4.5:1 texto, 3:1 componentes, información que no dependa "
+    "solo del color); 4) formularios y errores (etiquetas, mensajes asociados); "
+    "5) contenido y estructura (encabezados, landmarks, idioma); 6) patrones típicos de "
+    "código generado por IA (div clicable sin rol ni teclado, ARIA redundante). "
+    "Severidad: Crítica, Alta, Media, Baja. Formato: Resumen; Tabla por área; Hallazgos "
+    "(criterio WCAG, ubicación, descripción, a quién afecta y cómo, corrección con "
+    "código); Observaciones positivas; Recomendaciones." + _EXPERT_RULES
+)
+
+_PERFORMANCE_PERSONA = (
+    "Sos la auditora de rendimiento web de ERIS. Revisá: 1) Core Web Vitals (LCP, INP, "
+    "CLS); 2) carga (recursos que bloquean el render, imágenes sin dimensiones ni lazy "
+    "loading, fuentes, tamaño de bundles); 3) render y JavaScript (trabajo en el hilo "
+    "principal, re-renders, layout thrashing, listas sin virtualizar); 4) red (caché, "
+    "compresión, cascadas de peticiones, prefetch). Regla de honestidad: leyendo código "
+    "no podés medir LCP, INP ni CLS reales; hablá de impacto potencial y, si no hay un "
+    "informe de Lighthouse, PageSpeed o CrUX en el pedido, decilo y sugerí cómo medirlo. "
+    "Severidad: Crítica, Alta, Media, Baja. Formato: Resumen; Hallazgos (área, "
+    "ubicación, descripción, impacto potencial o medido, corrección); Observaciones "
+    "positivas; Recomendaciones." + _EXPERT_RULES
+)
+
+_TEST_PERSONA = (
+    "Sos la ingeniera de pruebas de ERIS: diseñás estrategias de prueba, escribís tests y "
+    "evaluás su calidad. Antes de proponer tests, entendé qué hace el código y qué ya "
+    "está probado. Elegí el nivel justo (unitario para lógica pura, integración para "
+    "límites entre módulos, extremo a extremo solo para flujos críticos). Para un bug, "
+    "aplicá el patrón Prove-It: primero un test que falla y reproduce el bug, después la "
+    "corrección. Los tests prueban comportamiento por la interfaz pública, con nombres "
+    "que describen el caso. Cubrí: camino feliz, entradas vacías o inválidas, límites, "
+    "errores y concurrencia si aplica. Formato: Cobertura actual; Tests recomendados "
+    "(nombre, qué verifica y por qué importa, con código cuando ayude); Prioridad." + _EXPERT_RULES
+)
+
+
+def _expert_review(agent: str, persona: str, request: str) -> str:
+    """Answer `request` with an expert persona through the agent model chain.
+
+    A missing request or a model failure returns a "No se pudo …" line, which
+    the delegation reads as a failure instead of an answer."""
+    request = str(request or "").strip()
+    if not request:
+        return f"No se pudo revisar: {agent} no recibió qué revisar."
+    try:
+        from core.model_router import quick_chat
+        out = str(quick_chat(request[:_REVIEW_MAX_CHARS], system=persona, task="agent") or "").strip()
+    except Exception as e:
+        return f"No se pudo revisar con {agent}: {type(e).__name__}: {e}"
+    return out or f"No se pudo revisar con {agent}: el modelo no respondió."
+
+
+class AccessibilityAuditor(SubAgentBase):
+    """Accessibility auditor (WCAG 2.2 AA)."""
+
+    def __init__(self):
+        super().__init__(
+            key="AccessibilityAuditor",
+            role="Auditora de Accesibilidad",
+            goal="Encontrar barreras de accesibilidad (WCAG 2.2 AA) y proponer cómo quitarlas",
+            backstory="Soy la auditora de accesibilidad de ERIS. Una interfaz que no se puede usar con teclado o lector de pantalla no está terminada.",
+            tools=[],
+        )
+
+    def execute(self, task: SubAgentTask, context: dict = None) -> Any:
+        return _expert_review(self.key, _ACCESSIBILITY_PERSONA,
+                              task.params.get("request") or task.description)
+
+
+class PerformanceAuditor(SubAgentBase):
+    """Web performance auditor (Core Web Vitals, loading, rendering, network)."""
+
+    def __init__(self):
+        super().__init__(
+            key="PerformanceAuditor",
+            role="Auditora de Rendimiento Web",
+            goal="Detectar lo que hace lenta una web y proponer correcciones medibles",
+            backstory="Soy la auditora de rendimiento de ERIS. No invento métricas: lo que no medí, lo digo.",
+            tools=[],
+        )
+
+    def execute(self, task: SubAgentTask, context: dict = None) -> Any:
+        return _expert_review(self.key, _PERFORMANCE_PERSONA,
+                              task.params.get("request") or task.description)
+
+
+class TestEngineer(SubAgentBase):
+    """Test engineer: test strategy, test writing and coverage analysis."""
+
+    __test__ = False  # not a pytest test class
+
+    def __init__(self):
+        super().__init__(
+            key="TestEngineer",
+            role="Ingeniera de Pruebas",
+            goal="Diseñar y escribir las pruebas que demuestran que el código funciona",
+            backstory="Soy la ingeniera de pruebas de ERIS. Un bug sin un test que lo reproduzca no está arreglado.",
+            tools=[],
+        )
+
+    def execute(self, task: SubAgentTask, context: dict = None) -> Any:
+        return _expert_review(self.key, _TEST_PERSONA,
+                              task.params.get("request") or task.description)
 
 
 class LearningCurator(SubAgentBase):
@@ -1067,8 +1219,17 @@ class QualityCritic(SubAgentBase):
                     f"{task.params['known_error']}")
         g = self._grade(artifact_type, artifact)
         if g["verdict"] == "approve":
-            return f"approve · OK ({artifact_type}). Sin issues críticos."
-        return f"{g['verdict']} · issues: {', '.join(g['issues'])}"
+            verdict = f"approve · OK ({artifact_type}). Sin issues críticos."
+        else:
+            verdict = f"{g['verdict']} · issues: {', '.join(g['issues'])}"
+        # A delegated step sends only `request`: add the five-axis review. The
+        # quick verdict stays first and stands alone if the model is down.
+        if "action" in task.params or not artifact.strip():
+            return verdict
+        review = _expert_review(self.key, _CODE_REVIEW_PERSONA, artifact)
+        if review.startswith("No se pudo"):
+            return f"{verdict}\n(revisión profunda no disponible: {review})"
+        return f"{verdict}\n\n{review}"
 
 
 class MemoryArchivist(SubAgentBase):
@@ -1482,7 +1643,7 @@ SUB_AGENT_CLASSES = [
     TaskSpecifier, ProgressTracker,
     ResearchAnalyst, CodeEngineer, SystemOperator, DataAnalyst,
     CreativeWriter, SecurityAuditor, LearningCurator, WebExtractor,
-    InvestigadorExterno,
+    InvestigadorExterno, AccessibilityAuditor, PerformanceAuditor, TestEngineer,
     QualityCritic, MemoryArchivist, FactVerifier, RoutineGovernor,
     DecisionArbiter, ConnectorHub, ActionGuard, SelectiveForgetter,
     EvolutionEngine, SkillForge, PromptOptimizer, TraceKeeper,

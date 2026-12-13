@@ -1046,6 +1046,7 @@ def _skills_block(skills: list[dict]) -> str:
 DELEGATE_AGENTS = (
     "ResearchAnalyst", "CodeEngineer", "DataAnalyst", "CreativeWriter",
     "SecurityAuditor", "WebExtractor", "QualityCritic", "FactVerifier",
+    "AccessibilityAuditor", "PerformanceAuditor", "TestEngineer",
 )
 DELEGATE_TIMEOUT = 120.0
 DELEGATE_TIMEOUT_MIN = 5.0
