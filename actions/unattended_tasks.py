@@ -78,6 +78,11 @@ def _reason(task: dict) -> str:
     return tail[-1][:300] if tail else "sin detalle"
 
 
+def _short(text, limit: int = 300) -> str:
+    text = str(text or "")
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
 def _report() -> str:
     from core import pending_decisions
     from core.agent_architecture import _load_loops
@@ -97,7 +102,7 @@ def _report() -> str:
         elif state == "waiting_for_user":
             counts["waiting"] += 1
             for p in pending_decisions.list_open(t.get("loop_id")):
-                body.append(f"    pendiente [{p['id']}]: {p['tool']} {p['params']} — {p['reason']}")
+                body.append(f"    pendiente [{p['id']}]: {p['tool']} {_short(p['params'])} — {p['reason']}")
                 body.append(f"    para aprobar: unattended_tasks action=approve id={p['id']} "
                             f"(o decime 'aprobá {p['id']}'); para descartar: action=reject id={p['id']}")
             for alt in rec.get("alternatives", []):
@@ -105,6 +110,8 @@ def _report() -> str:
                     body.append(f"    alternativa elegida: {alt['choice']}")
             if rec:
                 body.append(f"    hecho mientras tanto: {_evidence(rec)}")
+            # Waiting can also hide steps that failed: say what is unverified.
+            body.append(f"    sin verificar: {_reason(t)}")
         elif state in ("failed", "blocked"):
             counts["failed"] += 1
             body.append(f"    motivo: {_reason(t)}")
@@ -123,17 +130,22 @@ def _decide(pid: str, approve: bool) -> str:
     pending = next((p for p in pending_decisions.list_open() if p["id"] == pid), None)
     if pending is None:
         return f"Error: no hay una acción pendiente con id '{pid}'."
+    if is_unattended():
+        return ("Error: una tarea desatendida no puede aprobar ni descartar acciones "
+                "pendientes; eso lo decide el dueño.")
     if not approve:
         pending_decisions.resolve(pid, "rejected")
-        return f"Acción {pid} descartada: {pending['tool']} {pending['params']}"
-    if is_unattended():
-        return "Error: una tarea desatendida no puede aprobar sus propias acciones pendientes."
+        return f"Acción {pid} descartada: {pending['tool']} {_short(pending['params'])}"
     try:
         args = _json.loads(pending["params"])
     except ValueError:
         return f"Error: no pude recuperar los parámetros de {pid}; hacelo a mano: {pending['params']}"
-    from core.agent_architecture import _run_tool
+    from core.agent_architecture import _run_tool, _tool_outcome
     result = _run_tool(pending["tool"], args)
+    if _tool_outcome(result) != "ok":
+        # Still open: the owner can retry once whatever refused it is fixed.
+        return (f"La acción {pid} ({pending['tool']}) no se ejecutó; sigue pendiente. "
+                f"Resultado: {result}")
     pending_decisions.resolve(pid, "approved")
     return f"Aprobada {pid} ({pending['tool']}). Resultado: {result}"
 
@@ -142,6 +154,10 @@ def unattended_tasks(parameters: dict = None, player=None) -> str:
     params = parameters or {}
     action = str(params.get("action") or "list").strip().lower()
     if action == "add":
+        from core.permission_gate import is_unattended
+        if is_unattended():
+            # Queuing more unattended work is the owner's call, not the run's.
+            return "Error: una tarea desatendida no puede encolar más tareas desatendidas."
         goals = _goals(params.get("goals") or params.get("goal"))
         if not goals:
             return "Error: 'goals' vacío (una tarea por línea o una lista JSON)."

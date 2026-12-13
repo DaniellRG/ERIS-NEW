@@ -235,3 +235,31 @@ def test_attended_runs_have_no_effect_block(real_gate, monkeypatch):
     rec = _only_record(real_gate["loops"])
     assert all("same_effect_pending" not in c["result"] for c in rec["tools_called"])
     assert rec["alternatives"] == []
+
+
+# ── verifier findings (L9) ─────────────────────────────────────────────────────
+
+def test_full_params_are_kept_and_hashed(tmp_path, monkeypatch):
+    monkeypatch.setattr(pd, "PENDING_FILE", tmp_path / "p.json")
+    long_a = {"action": "write", "content": "x" * 400 + "A"}
+    long_b = {"action": "write", "content": "x" * 400 + "B"}
+    a = pd.add("t", 1, "file_api", long_a, "r")
+    b = pd.add("t", 1, "file_api", long_b, "r")
+    assert a != b
+    assert json.loads(pd.list_open()[0]["params"]) == long_a
+
+
+def test_open_decisions_survive_the_size_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(pd, "PENDING_FILE", tmp_path / "p.json")
+    monkeypatch.setattr(pd, "MAX_ENTRIES", 5)
+    ids = [pd.add("t", i, "git_control", {"n": i}, "r") for i in range(8)]
+    assert [p["id"] for p in pd.list_open()] == ids
+
+
+def test_workspace_denial_is_not_a_pending_decision(real_gate, monkeypatch, tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    _go(monkeypatch, ["escribir"],
+        [_tc("file_api", {"action": "write", "path": str(tmp_path / "fuera.md")}), _done("FINALIZADO")],
+        unattended=True, workspace=str(ws))
+    assert _only_record(real_gate["loops"])["pending_decisions"] == []

@@ -233,3 +233,40 @@ def test_chat_prompts_route_done_questions_to_the_report():
     for name in ("prompt.txt", "prompt_compact.txt"):
         text = Path("core", name).read_text("utf-8")
         assert "unattended_tasks" in text and "action=report" in text, name
+
+
+# ── verifier findings (L9) ─────────────────────────────────────────────────────
+
+def test_approve_keeps_the_decision_open_when_the_gate_refuses(report_env, monkeypatch):
+    from actions.unattended_tasks import unattended_tasks
+    monkeypatch.setattr(aa, "_run_tool",
+                        lambda name, args, player=None, **k: "[PERMISO DENEGADO] git_control: deny_autonomous: riesgo high")
+    out = unattended_tasks({"action": "approve", "id": report_env["pid"]})
+    assert "no se ejecutó" in out.lower()
+    assert [p["id"] for p in pd.list_open()] == [report_env["pid"]]
+
+
+def test_unattended_run_cannot_reject_or_queue(report_env):
+    import core.permission_gate as pg
+    from actions.unattended_tasks import unattended_tasks
+    with pg.unattended_mode():
+        assert unattended_tasks({"action": "reject", "id": report_env["pid"]}).startswith("Error")
+        assert unattended_tasks({"action": "add", "goals": "otra"}).startswith("Error")
+    assert len(pd.list_open()) == 1
+
+
+def test_queued_tasks_survive_the_size_cap(queue, monkeypatch):
+    monkeypatch.setattr(ur, "MAX_TASKS", 5)
+    ur.add_tasks([f"g{i}" for i in range(8)])
+    assert [t["goal"] for t in ur.list_tasks()] == [f"g{i}" for i in range(8)]
+
+
+def test_waiting_task_also_shows_what_failed(report_env):
+    from actions.unattended_tasks import unattended_tasks
+    tasks = ur.list_tasks()
+    tasks[1]["result"] = "Estado final: WAITING_FOR_USER\nSin verificar: pasos sin completar: [2]; 1 acción(es) pendiente(s) de tu OK"
+    report_env_file = ur.TASKS_FILE
+    report_env_file.write_text(json.dumps(tasks), "utf-8")
+    out = unattended_tasks({"action": "report"})
+    waiting = out.split("subir a main", 1)[1].split("- migrar base", 1)[0]
+    assert "pasos sin completar: [2]" in waiting
