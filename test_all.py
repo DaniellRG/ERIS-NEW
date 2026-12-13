@@ -969,8 +969,8 @@ try:
         from core.sub_agents import get_sub_agent_registry
         _crew = register_all_sub_agents()
         _arch = list(_crew.get_all_agents())
-        if len(_arch) == len(SUB_AGENT_CLASSES) and len(_arch) == 26:
-            ok("tripulacion", "26 sub-agentes registrados (4 capas + InvestigadorExterno)")
+        if len(_arch) == len(SUB_AGENT_CLASSES) and len(_arch) == 29:
+            ok("tripulacion", "29 sub-agentes registrados (4 capas + InvestigadorExterno + 3 expertos)")
         else:
             fail("tripulacion", f"tripulación incompleta: {len(_arch)} agentes")
         _rt = TaskRouter().classify("escribime un poema de amor")
