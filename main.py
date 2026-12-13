@@ -942,6 +942,14 @@ class ErisLive:
             print("[ERIS] 🔁 Rutinas recurrentes activas (check cada 30s)")
         except Exception as _re:
             print(f"[ERIS] Rutinas init: {_re}")
+        # ── Tareas desatendidas: retomar la cola que dejó el usuario
+        #    (un reinicio no pierde el trabajo pendiente). ──
+        try:
+            from core.unattended_runner import start_if_pending
+            if start_if_pending():
+                print("[ERIS] Tareas desatendidas: retomando la cola pendiente")
+        except Exception as _ue:
+            print(f"[ERIS] Tareas desatendidas init: {_ue}")
         # ── Tripulación de sub-agentes: Eris administra 26 sub-agentes
         #    especializados. El daemon registra la tripulación al arrancar y
         #    despacha tareas en cola no atendidas (frecuencia: 30s). ──

@@ -161,6 +161,8 @@ _CORE_TOOLS = [
     "informe_semanal", "sesiones",
     # Multi-step planner/executor (plan -> act with tools -> verify).
     "agent_loop",
+    # Tasks left for ERIS to finish while the owner is away.
+    "unattended_tasks",
 ]
 
 # Palabras clave por dominio para detectar el intent
