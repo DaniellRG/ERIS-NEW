@@ -253,6 +253,10 @@ def _chat(messages: list, tools: list[dict] | None = None, max_tokens: int = 204
         if r is not None:
             _track_chat_cost("gemini", r, time.time() - chat_start, max_tokens)
             return r
+    # Gemini thought signatures mean nothing to the other providers.
+    messages = [{**m, "tool_calls": [{k: v for k, v in tc.items() if k != "thought_signature"}
+                                     for tc in m["tool_calls"]]} if m.get("tool_calls") else m
+                for m in messages]
     if _openrouter_key():
         r = _chat_openrouter(messages, tools, max_tokens)
         if r is not None:
@@ -372,8 +376,11 @@ def _normalize_openai_message(msg: dict, provider: str) -> dict:
 def _gemini_schema(schema: dict) -> dict:
     """OpenAI JSON schema → Gemini schema (upper-case types, supported keys only)."""
     out = {}
-    if "type" in schema:
-        out["type"] = str(schema["type"]).upper()
+    kind = schema.get("type")
+    if isinstance(kind, list):  # ["string", "null"] → the real type
+        kind = next((k for k in kind if str(k).lower() != "null"), "string")
+    if kind:
+        out["type"] = str(kind).upper()
     for key in ("description", "enum", "required"):
         if schema.get(key):
             out[key] = schema[key]
@@ -406,7 +413,10 @@ def _gemini_contents(messages: list) -> tuple[list, str]:
     tool calls answer in one turn; a model function call keeps its thought
     signature (Gemini 3 rejects a multi-turn call without it).
     """
-    contents, system = [], []
+    contents, system, call_names = [], [], {}
+    for m in messages:
+        for tc in m.get("tool_calls") or []:
+            call_names[tc.get("id")] = (tc.get("function") or {}).get("name") or tc.get("name")
     for m in messages:
         role = m.get("role")
         if role == "system":
@@ -415,7 +425,8 @@ def _gemini_contents(messages: list) -> tuple[list, str]:
             continue
         parts = []
         if role == "tool":
-            parts.append({"functionResponse": {"name": m.get("name", "tool"),
+            name = m.get("name") or call_names.get(m.get("tool_call_id")) or "tool"
+            parts.append({"functionResponse": {"name": name,
                                                "response": {"result": m.get("content", "")}}})
         elif m.get("content"):
             parts.append({"text": m["content"]})
@@ -497,11 +508,14 @@ def _gemini_generate(model: str, key: str, messages: list, max_tokens: int,
                                      headers={"Content-Type": "application/json"}, method="POST")
         with urllib.request.urlopen(req, timeout=120) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-        parts = data["candidates"][0]["content"].get("parts") or []
     except urllib.error.HTTPError as e:
         return e.code
     except Exception:
         return None
+    try:
+        parts = data["candidates"][0]["content"].get("parts") or []
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return 0  # no usable candidate (safety block, empty): try the next model
     text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
     tool_calls = []
     for i, p in enumerate(parts):
@@ -686,6 +700,12 @@ def _outside_workspace(name: str, args, workspace: str) -> list[str]:
     return outside
 
 
+# Keys that always name a filesystem path. Other _PATH_KEYS (`target`, `file`,
+# `filename`, ...) are paths only in a write: elsewhere they can be an app, an
+# IP, a language or text to find.
+_READ_PATH_KEYS = ("path", "file_path", "filepath")
+
+
 def _in_workspace_args(name: str, args, workspace: str):
     """Call args with relative paths made absolute under `workspace`: tools
     resolve against ERIS's cwd, so a read of `calc.py` would look in the wrong
@@ -693,7 +713,8 @@ def _in_workspace_args(name: str, args, workspace: str):
     if not workspace or not isinstance(args, dict):
         return args
     fixed = dict(args)
-    for key in _PATH_KEYS:
+    keys = _PATH_KEYS if _changed_paths(name, args) else _READ_PATH_KEYS
+    for key in keys:
         value = fixed.get(key)
         if (isinstance(value, str) and value.strip() and "://" not in value
                 and not Path(value).expanduser().is_absolute()):

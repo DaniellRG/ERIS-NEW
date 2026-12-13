@@ -508,3 +508,15 @@ def test_reads_without_workspace_keep_their_path(loop_env, monkeypatch, tmp_path
     monkeypatch.delenv("ERIS_WORKSPACE", raising=False)
     _loop(monkeypatch, [("file_api", {"action": "read", "path": "calc.py"})], run_tool)
     assert ran[0][1]["path"] == "calc.py"
+
+
+@pytest.mark.parametrize("tool, args, key", [
+    ("shell_executor", {"action": "open", "target": "chrome"}, "target"),
+    ("osint_agent", {"target": "192.168.1.5"}, "target"),
+    ("translator", {"text": "hola", "target": "en"}, "target"),
+    ("self_edit", {"action": "find", "file": "core/prompt.txt"}, "file"),
+])
+def test_non_path_arguments_of_reads_are_not_rewritten(loop_env, monkeypatch, ws, tool, args, key):
+    ran, run_tool = _recorder({tool: "ok"})
+    _loop(monkeypatch, [(tool, args)], run_tool, workspace=str(ws))
+    assert ran[0][1][key] == args[key]

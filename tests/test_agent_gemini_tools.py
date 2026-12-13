@@ -159,3 +159,46 @@ def test_the_suite_never_reaches_a_live_provider():
     # tests/conftest.py blanks every provider; a test that wants one patches it in.
     assert aa._gemini_key() == "" and aa._openrouter_key() == "" and not aa._ollama_available()
     assert "error" in aa._chat([{"role": "user", "content": "hola"}])
+
+
+# ── verifier probes (L7) ───────────────────────────────────────────────────────
+
+def test_tool_turn_without_name_takes_the_name_of_its_call():
+    contents, _ = aa._gemini_contents([
+        {"role": "user", "content": "x"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "c1", "type": "function", "function": {"name": "file_api", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "content": "r"}])
+    assert contents[2]["parts"][0]["functionResponse"]["name"] == "file_api"
+
+
+def test_schema_type_list_picks_the_real_type():
+    assert aa._gemini_schema({"type": ["string", "null"]})["type"] == "STRING"
+
+
+def test_a_model_without_a_usable_answer_falls_to_the_next(gemini, monkeypatch):
+    import core.model_config as mc
+    monkeypatch.setattr(mc, "chain", lambda role: ["m1", "m2"])
+    monkeypatch.setattr(aa, "_GEMINI_COOLDOWN", {})
+    urls = []
+
+    def urlopen(req, timeout=0):
+        urls.append(req.full_url)
+        if "/m1:" in req.full_url:
+            return _Resp({"candidates": [{"finishReason": "SAFETY"}]})
+        return _Resp({"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})
+
+    monkeypatch.setattr(aa.urllib.request, "urlopen", urlopen)
+    assert aa._chat([{"role": "user", "content": "a"}])["content"] == "ok"
+    assert len(urls) == 2
+
+
+def test_other_providers_never_receive_gemini_signatures(gemini, monkeypatch):
+    monkeypatch.setattr(aa, "_openrouter_key", lambda: "or-key")
+    monkeypatch.setattr(aa, "_chat_gemini", lambda *a, **k: None)
+    gemini["replies"].append({"choices": [{"message": {"content": "ok"}}]})
+    aa._chat([{"role": "assistant", "content": "", "tool_calls": [
+        {"id": "1", "type": "function", "thought_signature": "S",
+         "function": {"name": "a", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "1", "name": "a", "content": "r"}], tools=TOOLS)
+    assert "thought_signature" not in json.dumps(gemini["sent"][0]["body"])
