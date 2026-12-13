@@ -481,6 +481,13 @@ def build_system_prompt(host=None) -> str:
     _instincts = _instincts_block(host)
     if _instincts:
         parts.append(_instincts)
+    try:
+        from core.skill_proposals import pending_hint
+        _proposals = pending_hint()
+    except Exception:
+        _proposals = ""
+    if _proposals:
+        parts.append(_proposals)
     # ── Contexto de conversación reciente (sobrevive a reconexiones) ──
     _convo_ctx = _g(host, "_convo_ctx", None)
     if _convo_ctx:

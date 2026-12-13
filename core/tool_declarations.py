@@ -1641,6 +1641,19 @@ TOOL_DECLARATIONS = [
         }
     },
     {
+        "name": "skill_proposals",
+        "description": "Skills that ERIS drafted from instincts that matured out of the owner's repeated corrections. list shows them (pending/approved/rejected), view prints the SKILL.md draft with its evidence, approve installs it into skills/user_created/ (asks the owner), reject drops it for good. Never approve without the owner saying so.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "list | view | approve | reject"},
+                "id": {"type": "STRING", "description": "Proposal id (from list)"},
+                "name": {"type": "STRING", "description": "Optional skill name for approve (lowercase-with-dashes)"},
+            },
+            "required": ["action"],
+        }
+    },
+    {
         "name": "parallel_agents",
         "description": "Ejecuta varias tareas en paralelo con subagentes independientes (threads). Params: tasks (lista de tareas o texto con una por línea), max_workers (default 3), max_iter (iteraciones por subagente, default 6).",
         "parameters": {

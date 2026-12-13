@@ -1,0 +1,216 @@
+"""Skill proposals from mature instincts (idea adapted from task-observer).
+
+When an instinct matures (confidence >= MATURE_CONF and hits >= MATURE_HITS,
+see `core.instincts`), ERIS drafts a SKILL.md with the instinct's evidence and
+keeps it pending under `<instincts store>/skill_proposals/<id>.json`. Nothing
+is installed until the owner approves it; approval installs it into
+`skills/user_created/<slug>/` through `skill_manage create`. A rejected or
+approved proposal is never proposed again.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import threading
+import unicodedata
+from pathlib import Path
+from typing import Any, Optional
+
+from core import instincts as _inst
+
+_LOCK = threading.RLock()
+_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
+_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,63}$")
+_TEXT_MAX = 400
+_EVIDENCE_MAX = 10
+
+
+def _dir() -> Path:
+    return _inst._store_dir() / "skill_proposals"
+
+
+def _path(pid: str) -> Optional[Path]:
+    if not isinstance(pid, str) or not _ID_RE.match(pid) or pid.startswith("."):
+        return None
+    return _dir() / f"{pid}.json"
+
+
+def _clean(value: Any, limit: int = _TEXT_MAX) -> str:
+    text = " ".join(str(value or "").split())
+    return text if len(text) <= limit else text[: limit - 3].rstrip() + "..."
+
+
+def _words(text: str) -> list[str]:
+    ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return [w for w in re.findall(r"[a-z0-9]+", ascii_text.lower())
+            if len(w) > 2 and w not in _inst._STOPWORDS]
+
+
+def _default_slug(instinct: dict) -> str:
+    words = _words(str(instinct.get("action", "")))[:5]
+    slug = "instinto-" + "-".join(words) if words else ""
+    slug = slug[:60].rstrip("-")
+    if not _SLUG_RE.match(slug):
+        slug = "instinto-" + re.sub(r"[^a-z0-9]", "", str(instinct.get("id", "")).lower())[-12:]
+    return slug
+
+
+def _render(slug: str, proposal: dict) -> str:
+    trigger, action = proposal["trigger"], proposal["action"]
+    tags: list[str] = []
+    for word in _words(f"{trigger} {action}"):
+        if word not in tags:
+            tags.append(word)
+    description = _clean(f"Instinto aprendido de las correcciones del dueño: {trigger} -> {action}", 240)
+    evidence = proposal.get("evidence") or []
+    lines = [
+        "---",
+        f"name: {slug}",
+        f"description: {json.dumps(description, ensure_ascii=False)}",
+        f"tags: [{', '.join(['instinto', *tags[:6]])}]",
+        "---",
+        f"# {slug}",
+        "",
+        "## Cuándo usarla",
+        trigger,
+        "",
+        "## Qué hacer",
+        action,
+        "",
+        "## Evidencia",
+        *([f"- {e}" for e in evidence] or ["- (sin notas)"]),
+        "",
+        (f"Propuesta por ERIS desde el instinto {proposal['instinct_id']} "
+         f"(confianza {proposal['confidence']:.1f}, {proposal['hits']} confirmaciones); "
+         "instalada solo con aprobación del dueño."),
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def _load(pid: str) -> Optional[dict]:
+    path = _path(pid)
+    if path is None or not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except Exception as exc:
+        _inst._log(f"skill_proposals: no se pudo leer {path.name}: {exc}")
+        return None
+
+
+def _save(proposal: dict) -> None:
+    path = _path(proposal["id"])
+    if path is None:
+        raise ValueError("id de propuesta inválido")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(proposal, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def refresh() -> list[dict]:
+    """Stage a pending proposal for every mature active instinct without one."""
+    created: list[dict] = []
+    with _LOCK:
+        for instinct in _inst.list_instincts(scope=None):
+            pid = str(instinct.get("id", ""))
+            path = _path(pid)
+            if not instinct.get("mature") or path is None or path.exists():
+                continue
+            trigger = _clean(instinct.get("trigger"))
+            action = _clean(instinct.get("action"))
+            if not trigger or not action:
+                continue
+            evidence = [
+                _clean(f"{e.get('ts', '')} ({e.get('kind', '')}): {e.get('note', '')}".strip(), 240)
+                for e in (instinct.get("evidence") or [])[-_EVIDENCE_MAX:]
+                if isinstance(e, dict)
+            ]
+            proposal = {
+                "id": pid,
+                "instinct_id": pid,
+                "status": "pending",
+                "created": _inst._now_iso(),
+                "trigger": trigger,
+                "action": action,
+                "confidence": float(instinct.get("confidence", 0)),
+                "hits": int(instinct.get("hits", 0)),
+                "evidence": evidence,
+            }
+            proposal["slug"] = _default_slug(instinct)
+            proposal["content"] = _render(proposal["slug"], proposal)
+            try:
+                _save(proposal)
+            except Exception as exc:
+                _inst._log(f"skill_proposals: no se pudo guardar {pid}: {exc}")
+                continue
+            created.append(proposal)
+    return created
+
+
+def list_proposals(status: Optional[str] = None) -> list[dict]:
+    folder = _dir()
+    if not folder.exists():
+        return []
+    out = [p for f in sorted(folder.glob("*.json")) if (p := _load(f.stem))]
+    if status:
+        out = [p for p in out if p.get("status") == status]
+    return sorted(out, key=lambda p: str(p.get("created", "")), reverse=True)
+
+
+def get_proposal(pid: str) -> Optional[dict]:
+    return _load(pid)
+
+
+def approve(pid: str, name: str = "") -> str:
+    """Install a pending proposal as a user skill. Only the owner calls this."""
+    with _LOCK:
+        proposal = _load(pid)
+        if proposal is None:
+            return f"No se pudo aprobar: no existe la propuesta '{pid}'."
+        if proposal.get("status") != "pending":
+            return f"La propuesta '{pid}' ya fue {proposal.get('status')}."
+        slug = proposal["slug"]
+        content = proposal["content"]
+        if name:
+            slug = str(name).strip().lower().replace(" ", "-")
+            if not _SLUG_RE.match(slug):
+                return (f"No se pudo aprobar: '{name}' no es un nombre válido "
+                        "(minúsculas, números y guiones).")
+            content = _render(slug, proposal)
+        from skills import skill_registry
+        result = skill_registry.skill_manage({"action": "create", "name": slug, "content": content})
+        if not str(result).startswith(f"Skill '{slug}' creada"):
+            return f"No se pudo instalar la propuesta '{pid}': {result}"
+        proposal.update(status="approved", slug=slug, content=content, decided=_inst._now_iso())
+        _save(proposal)
+        return f"Skill '{slug}' instalada desde la propuesta '{pid}'."
+
+
+def reject(pid: str) -> str:
+    with _LOCK:
+        proposal = _load(pid)
+        if proposal is None:
+            return f"No se pudo rechazar: no existe la propuesta '{pid}'."
+        if proposal.get("status") != "pending":
+            return f"La propuesta '{pid}' ya fue {proposal.get('status')}."
+        proposal.update(status="rejected", decided=_inst._now_iso())
+        _save(proposal)
+        return f"Propuesta '{pid}' rechazada; no se vuelve a proponer."
+
+
+def pending_hint() -> str:
+    """One prompt line when proposals wait for the owner; never raises."""
+    try:
+        refresh()
+        count = len(list_proposals("pending"))
+    except Exception as exc:
+        _inst._log(f"skill_proposals.pending_hint: {exc}")
+        return ""
+    if not count:
+        return ""
+    return (f"[PROPUESTAS DE SKILL] Hay {count} propuesta(s) de skill aprendidas de tus "
+            "correcciones esperando aprobación (herramienta skill_proposals, action=list).")
