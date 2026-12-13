@@ -2,7 +2,7 @@
 
 **Versión: 4.0.1 "Constellation Prime"** (2026-10-16) · fuente de verdad: `core/version.py`.
 
-Windows desktop assistant (Python 3.12.10 in `.venv`, PyQt6). **531 tools**, NeuroSpheres brain, dual Ollama/Gemini chat. Active TTS is Gemini Live native audio (fallback `edge`); Kokoro-82M (ef_dora) remains available. También corre en Linux (`.venv-linux`) con scripts adaptados. **14 agentes** especializados, con empaquetado nativo (PKGBUILD), despliegue Docker y .desktop file para menú.
+Windows desktop assistant (Python 3.12.10 in `.venv`, PyQt6). **553 tools**, NeuroSpheres brain, dual Ollama/Gemini chat. Active TTS is Gemini Live native audio (fallback `edge`); Kokoro-82M (ef_dora) remains available. También corre en Linux (`.venv-linux`) con scripts adaptados. **14 agentes** especializados, con empaquetado nativo (PKGBUILD), despliegue Docker y .desktop file para menú.
 
 ---
 
@@ -20,20 +20,20 @@ Windows desktop assistant (Python 3.12.10 in `.venv`, PyQt6). **531 tools**, Neu
 
 | File | Role |
 |------|------|
-| `main.py` | GUI entry point (PyQt6, ~5174 lines) |
+| `main.py` | GUI entry point (PyQt6, ~5340 lines) |
 | `eris_cli.py` | CLI entry point (terminal, chat Ollama/Gemini) |
-| `ui.py` | PyQt6 UI (~4053 lines, ErisUI class; widgets en gui/widgets/) |
-| `core/tool_registry.py` | 531 tool callables |
-| `core/tool_declarations.py` | 531 LLM-facing declarations (0 dupes, sync verificado) |
+| `ui.py` | PyQt6 UI (~4769 lines, ErisUI class; widgets en gui/widgets/) |
+| `core/tool_registry.py` | 553 tool callables |
+| `core/tool_declarations.py` | 553 LLM-facing declarations (0 dupes, sync verificado) |
 | `core/tool_dispatcher.py` | Executes tools by name |
 | `core/action_imports.py` | Lazy registry of action modules (`_LAZY` + `__getattr__`, PEP 562) |
 | `core/gemini_text_chat.py` | Dual Ollama (default) / Gemini (fallback) chat |
 | `core/neuro_spheres.py` | Visual brain (self-growing), `learn_from_sessions()` |
-| `core/prompt.txt` | System prompt (~2258 lines) |
+| `core/prompt.txt` | System prompt (~2287 lines) |
 | `core/emotional_core.py` | 12-emotion nucleus, learns daily |
 | `core/agent_definitions.py` | 14 specialist agents |
 | `core/agent_router.py` | Intent classification (`classify_intent()`, threshold ≥3) |
-| `actions/` | 309 action modules (one tool per file) |
+| `actions/` | 320 action modules (one tool per file) |
 | `agents/` | 14 specialist agents + 26 sub-agents |
 | `skills/` | Builtin + user_created skills (52 SKILL.md) |
 | `config/api_keys.json` | All API keys and settings (UTF-8 without BOM) |
@@ -50,7 +50,7 @@ Feature work is tracked in `odd/tasks/<feature>.md`: `Specs` (numbered `S#`), `T
 
 - **Console is cp1252**: emojis → `UnicodeEncodeError`. Use `$env:PYTHONIOENCODING="utf-8"` or write to file.
 - **`.venv/` nunca se commitea**: está en `.gitignore`. Una vez quedó trackeado (~1.45 GB, DLLs >100 MB) y GitHub rechazó el push; no lo vuelvas a agregar.
-- **UIA (Windows)**: tool `uia_control` (`actions/uia_control.py`) usa `pywinauto` con `Desktop(backend="uia")` — **no instalar `uiautomation`**. Lazy import + guard Windows; en Linux degrada a mensaje limpio. Acciones: `list_windows`, `inspect` (name/rol/bounds), `find`, `click`, `type`. Sync sagrado al añadir tools: actualizar AMBOS `core/tool_registry.py` y `core/tool_declarations.py` (conteo actual 531).
+- **UIA (Windows)**: tool `uia_control` (`actions/uia_control.py`) usa `pywinauto` con `Desktop(backend="uia")` — **no instalar `uiautomation`**. Lazy import + guard Windows; en Linux degrada a mensaje limpio. Acciones: `list_windows`, `inspect` (name/rol/bounds), `find`, `click`, `type`. Sync sagrado al añadir tools: actualizar AMBOS `core/tool_registry.py` y `core/tool_declarations.py` (conteo actual 553).
 - **Single-instance (Windows)**: `_claim_single_instance()` en `main.py` usa un mutex Win32 atómico vía `core/single_instance.py` (el handle se retiene a nivel de módulo para no liberar el mutex); en no-Windows cae a PID-file `memory/instance.lock`. El guard vive **dentro de `main()`** para cubrir `main.py`, `run.py` y `boot.py` (estos dos hacen `main.main()` y no pasan por `__main__`). Si no arranca, revisá `memory/instance.lock` y matá por `CommandLine -like '*main.py*'`.
 - **config/api_keys.json**: must be UTF-8 **without BOM**. BOM → crash on load. Write with `Path.write_text(json, encoding="utf-8")`.
 - **Web dashboard (8888) is local + token**: binds `127.0.0.1` unless `dashboard_host` is set; every POST needs the per-process token (`X-ERIS-Token` or `Authorization: Bearer`, embedded in the served page), `application/json`, a same-origin `Origin` and an allowed `Host` (`dashboard_allowed_hosts` adds names). `/api/tool` asks the permission gate.
@@ -84,6 +84,8 @@ Feature work is tracked in `odd/tasks/<feature>.md`: `Specs` (numbered `S#`), `T
 
 ## Model routing
 
+- **Agent provider order** (`core/agent_architecture.py::_chat`, used by `agent_loop`, the unattended runner and reflection): Gemini with tool calling (walks the `agent` chain of `core/model_config.py`; a model that answers 429 free-tier quota or 404 is skipped for 1 h / 24 h) → OpenRouter → Ollama. The free tier allows about 20 requests/day per model, so a long agent run can exhaust the first model.
+- **Tests never reach a live model**: `tests/conftest.py` blanks the agent providers (`_gemini_key`, `_openrouter_key`, `_ollama_available`); a test that needs one patches it in.
 - **Text chat failover** (`core/gemini_text_chat.py::chat`): Gemini (`gemini-3.1-flash-lite`) → OpenRouter → xKiro → Groq → Ollama (`qwen3:8b`, last resort, only if the server answers).
 - **Ollama options** (`config/api_keys.json`): `ollama_num_ctx` (default 16384), `ollama_temperature` (default 0.3), `ollama_max_tools` (default 40 tools per request).
 - **Text system prompt**: `GeminiTextChat.refresh_system_prompt()` reuses `core/context_builder.build_system_prompt` (same as Live). GUI refreshes it every 5 min; Ollama/Groq get `prompt_compact.txt` + the context head.
@@ -93,13 +95,13 @@ Feature work is tracked in `odd/tasks/<feature>.md`: `Specs` (numbered `S#`), `T
 
 ## Ollama
 
-- Exe: `C:\Users\danie\AppData\Local\Programs\Ollama\ollama.exe`
+- Exe: `C:\Users\danie\AppData\Local\Programs\Ollama\ollama.exe` (not installed as of 2026-12-12: reinstall to use a local model)
 - Models: `qwen3:8b` (primary, 37-66 tok/s), `qwen3:14b` (slow, ~10 tok/s)
 - Start: `ollama serve`
 
 ## Testing
 
-`test_all.py` verifica: tool registry (531), declarations (531), sync, sin duplicados, core modules, agents, NeuroSpheres, CLI, action imports, data files, knowledge, Python env, compile check, BOM check, GUI window, sesión summaries, rutinas, cerebro, vida interior, relaciones, mundo nuevo I/II.
+`test_all.py` verifica: tool registry (553), declarations (553), sync, sin duplicados, core modules, agents, NeuroSpheres, CLI, action imports, data files, knowledge, Python env, compile check, BOM check, GUI window, sesión summaries, rutinas, cerebro, vida interior, relaciones, mundo nuevo I/II.
 
 ### Commands
 
@@ -188,7 +190,7 @@ tracker.register_session("agente_1", "investigación", "web_search")
 |---------|-------------|
 | `python main.py` | GUI completa (PyQt6) |
 | `.venv\Scripts\python.exe main.py` | Windows |
-| `python test_all.py` | Suite completa (≈179 PASS / 0 FAIL / 1–2 WARN) |
+| `python test_all.py` | Suite completa (≈177 PASS / 0 FAIL / 1–2 WARN) |
 | `python -m pytest tests/test_neurospheres.py -x` | Test unitario |
 | `python -m py_compile <file>.py` | Compile check |
 | `python scripts/ci_seed.py` | Sembrar datos de prueba |
@@ -263,7 +265,7 @@ export OLLAMA_HOST=http://localhost:11434
 ```bash
 # Suite completa
 python test_all.py
-# ≈179 PASS / 0 FAIL / 1–2 WARN (GUI window / neuro nodes)
+# ≈177 PASS / 0 FAIL / 1–2 WARN (GUI window / neuro nodes)
 
 # Tests unitarios
 python -m pytest tests/test_neurospheres.py -x
@@ -276,10 +278,11 @@ python -m py_compile core/tts_engine.py
 
 ## Última actualización
 
+**2026-12-12** — Conteos verificados por comando (553 tools, main.py 5340, ui.py 4769, prompt.txt 2287, actions 320); el agente usa Gemini con herramientas; sin BOM en el código.
 **2026-12-03** — Conteos reales verificados (527 tools; main.py 5174, ui.py 4053, prompt.txt 2258, knowledge 81); intérprete `.venv` = Python 3.12.10; TTS activo = Gemini Live nativo (fallback `edge`). Añadidos gotchas de `.venv/` y del single-instance roto.
 **2026-12-02** — Limpieza de líneas duplicadas en este archivo y fix de la colisión `core/telemetry.py` vs `core/telemetry/` que rompía `import core`.
 **2026-11-28** — Fase 6 completada: Seguridad avanzada, Sesiones, Operadores, Skills, STT, System, Templates, Sandbox, Sessions, Analytics, Video Editing.
 
 ---
 
-> **Nota**: Este archivo se actualiza automáticamente tras cada implementación significativa. Última actualización: 2026-12-03.
+> **Nota**: Este archivo se actualiza automáticamente tras cada implementación significativa. Última actualización: 2026-12-12.

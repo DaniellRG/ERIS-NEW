@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """
 gui/widgets/eris_ui.py — ErisUI de ERIS.
 

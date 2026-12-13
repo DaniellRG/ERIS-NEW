@@ -1,4 +1,4 @@
-﻿import json
+import json
 import time
 
 from core.logging_setup import API_CONFIG_PATH

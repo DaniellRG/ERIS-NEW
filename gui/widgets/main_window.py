@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """
 gui/widgets/main_window.py — MainWindow de ERIS.
 
