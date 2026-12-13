@@ -3,6 +3,10 @@ core/tool_dispatcher.py — Refactored tool dispatcher.
 Uses tool_registry.get_tool() as primary dispatch. Only special-case tools get manual handling.
 """
 import asyncio
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # the SDK is imported lazily at call time (~430 ms)
+    from google.genai import types
 import importlib
 import inspect
 import json

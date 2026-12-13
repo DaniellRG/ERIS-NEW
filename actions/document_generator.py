@@ -32,7 +32,7 @@ def document_generator(parameters: dict, player=None) -> str:
     elif action in ("to_pdf", "convert"):
         return _convert_to_pdf(parameters)
     elif action == "to_epub":
-        return _convert_to_epub(parameters)
+        return "Error: la conversión a EPUB todavía no está disponible; usá action=to_pdf."
     return "Acciones: create (crear doc), check_content (leer doc), working_doc (doc en curso), to_pdf (convertir a PDF), list_templates (plantillas)."
 
 

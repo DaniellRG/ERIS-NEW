@@ -7,7 +7,7 @@ Carga manifiestos de operador desde archivos TOML.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Union
 
 try:
     import tomllib

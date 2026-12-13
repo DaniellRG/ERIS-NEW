@@ -11,7 +11,7 @@ import json
 import urllib.request
 from typing import Any, Dict, Optional
 
-from core.a2a.protocol import A2ARequest, A2AResponse, AgentCard, TaskState
+from core.a2a.protocol import A2ARequest, A2AResponse, A2ATask, AgentCard, TaskState
 
 
 class A2AClient:

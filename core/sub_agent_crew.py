@@ -390,7 +390,6 @@ class DependencyResolver(SubAgentBase):
                     "Sugerencia: revisar depends_on de esas tareas.")
         out = ["📋 Orden de ejecución:"]
         for i, batch in enumerate(result["order"], 1):
-            names = [f"{_short(tasks[t].agent_key)}[{_short_id(t)}]" for t in tasks if False]
             names = []
             for tid in batch:
                 t = all_tasks.get(tid)

@@ -67,7 +67,7 @@ def _format_table(columns: List[str], rows: List[Tuple[Any, ...]]) -> str:
     if not columns:
         return "(no columns)"
 
-    str_rows = [[str(v) for v in row] for v in rows]
+    str_rows = [[str(v) for v in row] for row in rows]
 
     widths = [len(c) for c in columns]
     for row in str_rows:

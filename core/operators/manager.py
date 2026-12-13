@@ -10,10 +10,11 @@ Modelo: OpenJarvis core/operators/manager.py.
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 from core.operators.loader import load_operator
 from core.operators.types import OperatorManifest
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
 

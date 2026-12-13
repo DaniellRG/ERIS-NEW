@@ -7,6 +7,7 @@ Este directorio contiene datos de ejemplo y configuraciones para skills.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 SKILLS_DATA_DIR = Path(__file__).parent
 

@@ -14,7 +14,7 @@ Uso típico:
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional
+from typing import Any, List, Optional
 
 from core.security.scanner import PIIScanner, SecretScanner
 from core.security.types import SecurityEventType

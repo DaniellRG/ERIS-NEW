@@ -10,7 +10,7 @@ Contiene:
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor, QFont, QPainter, QPen
+from PyQt6.QtGui import QBrush, QColor, QDragEnterEvent, QDropEvent, QFont, QPainter, QPen
 from PyQt6.QtWidgets import QLineEdit, QWidget
 
 from gui.styles import C

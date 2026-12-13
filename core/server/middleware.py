@@ -9,7 +9,7 @@ from __future__ import annotations
 import time
 from typing import Any, Callable
 
-from flask import Request, Response
+from flask import Request, Response, request
 
 
 def register_middleware(app: Any) -> None:

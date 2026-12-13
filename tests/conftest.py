@@ -23,3 +23,16 @@ def _isolate_runtime_files(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(auto_corrector, "_DEFAULT_DATA_DIR", tmp / "auto_corrector")
     monkeypatch.setattr(auto_corrector, "_instance", None)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _no_live_llm(monkeypatch):
+    """No test reaches a real model provider unless it patches one in itself.
+
+    Live calls made "mocked" tests slow and flaky (a reflection step inside
+    AgenticLoop reached Gemini) and spent the owner's daily free-tier quota.
+    """
+    import core.agent_architecture as aa
+    monkeypatch.setattr(aa, "_gemini_key", lambda: "")
+    monkeypatch.setattr(aa, "_openrouter_key", lambda: "")
+    monkeypatch.setattr(aa, "_ollama_available", lambda: False)

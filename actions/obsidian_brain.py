@@ -16,6 +16,7 @@ from pathlib import Path
 from datetime import datetime
 from collections import defaultdict
 from core.logging_setup import get_obsidian_vault
+import os
 
 VAULT_PATH = get_obsidian_vault()
 VAULT_PATH.mkdir(parents=True, exist_ok=True)

@@ -1324,7 +1324,7 @@ def _extra_anim_css(animations, w, p):
     d = _is_dark(p.get("bg", "#0a0a0f"))
     if "float" in animations:
         out.append(
-            "@keyframes fl{0%,100%{transform:translateY(0)}50%{transform:translateY(-18px)}}"
+            "@keyframes fl{{0%,100%{{transform:translateY(0)}}50%{{transform:translateY(-18px)}}}}"
             ".hero-bg::before{{content:'';position:absolute;width:220px;height:220px;border-radius:50%;"
             "top:16%;left:8%;background:linear-gradient(135deg,{p1}33,transparent);"
             "animation:fl 9s ease-in-out infinite;}}"
