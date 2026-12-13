@@ -103,6 +103,18 @@ def test_quality_critic_keeps_its_verdict_when_the_model_fails(llm):
     out = _run(crew.QualityCritic, {"request": "def f():\n    return 1\n"})
     assert out.startswith("approve · OK (code). Sin issues críticos.")
     assert "revisión profunda no disponible" in out
+    assert not aa._DELEGATE_FAILURE.match(out)  # the verdict still counts as an answer
+
+
+def test_expert_tells_the_model_when_the_request_was_cut(llm):
+    big = "x" * (crew._REVIEW_MAX_CHARS + 500)
+    _run(crew.TestEngineer, {"request": big})
+    sent = llm["calls"][0]["request"]
+    assert sent.startswith("x" * crew._REVIEW_MAX_CHARS)
+    assert f"primeros {crew._REVIEW_MAX_CHARS} de {len(big)} caracteres" in sent
+
+    _run(crew.TestEngineer, {"request": "corto"})
+    assert llm["calls"][1]["request"] == "corto"
 
 
 def test_quality_critic_explicit_action_is_unchanged(llm):
@@ -122,6 +134,7 @@ def test_quality_critic_explicit_action_is_unchanged(llm):
     ("cómo está el rendimiento del sistema y los procesos", "SystemOperator"),
     ("escaneá vulnerabilidades y puertos", "SecurityAuditor"),
     ("agendá una rutina diaria necesaria", "RoutineGovernor"),
+    ("revisá la red, el servidor quedó inaccesible", "SystemOperator"),
 ])
 def test_task_router_picks_the_expert(text, expected):
     assert crew.TaskRouter().classify(text)[0] == expected

@@ -237,7 +237,7 @@ class TaskRouter(SubAgentBase):
         "LearningCurator": ["aprendé", "aprende", "cuaderno", "estudio", "quiz", "flashcards", "repaso", "currícula", "plan de estudio", "tema nuevo"],
         "WebExtractor": ["scrape", "raspá", "raspa", "extraé datos", "extrae datos", "sacá la info", "saca la info", "sacá los", "precios", "lista de", "extraé", "extraer", "extracción", "scraping", "datos de la página", "get the", "scrape this", "scrapear"],
         "QualityCritic": ["revisá", "revisa", "corrección", "revisión", "calidad", "verificá", "chequeá", "mejorá esto"],
-        "AccessibilityAuditor": ["accesibilidad", "accesible", "lector de pantalla", "wcag", "contraste", "navegación por teclado"],
+        "AccessibilityAuditor": ["accesibilidad", "lector de pantalla", "wcag", "contraste de color", "navegación por teclado"],
         "PerformanceAuditor": ["rendimiento de la web", "rendimiento web", "web lenta", "página lenta", "core web vitals", "lcp", "lighthouse", "pagespeed"],
         "TestEngineer": ["pruebas unitarias", "tests unitarios", "escribí pruebas", "escribí tests", "casos de prueba", "estrategia de pruebas", "cobertura de pruebas", "cobertura de tests"],
         "ActionGuard": ["cuidado con", "aproba esta acción", "es seguro", "bloqueá", "protegé", "aprobá", "custodiá", "es peligroso", "confirmá antes"],
@@ -1081,9 +1081,13 @@ def _expert_review(agent: str, persona: str, request: str) -> str:
     request = str(request or "").strip()
     if not request:
         return f"No se pudo revisar: {agent} no recibió qué revisar."
+    if len(request) > _REVIEW_MAX_CHARS:
+        request = (request[:_REVIEW_MAX_CHARS]
+                   + f"\n\n[Pedido recortado: solo ves los primeros {_REVIEW_MAX_CHARS} de "
+                     f"{len(request)} caracteres. Decilo en el informe y no des por revisado el resto.]")
     try:
         from core.model_router import quick_chat
-        out = str(quick_chat(request[:_REVIEW_MAX_CHARS], system=persona, task="agent") or "").strip()
+        out = str(quick_chat(request, system=persona, task="agent") or "").strip()
     except Exception as e:
         return f"No se pudo revisar con {agent}: {type(e).__name__}: {e}"
     return out or f"No se pudo revisar con {agent}: el modelo no respondió."
