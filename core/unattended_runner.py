@@ -48,12 +48,26 @@ def _load() -> list[dict]:
     return data if isinstance(data, list) else []
 
 
+def _capped(tasks: list[dict]) -> list[dict]:
+    """Keep every queued or running task; drop the oldest finished ones past MAX_TASKS."""
+    extra = len(tasks) - MAX_TASKS
+    if extra <= 0:
+        return tasks
+    kept = []
+    for t in tasks:
+        if extra > 0 and t.get("state") not in ("queued", "running"):
+            extra -= 1
+            continue
+        kept.append(t)
+    return kept
+
+
 def _save(tasks: list[dict]) -> None:
     TASKS_FILE.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=str(TASKS_FILE.parent), suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(tasks[-MAX_TASKS:], fh, indent=2, ensure_ascii=False)
+            json.dump(_capped(tasks), fh, indent=2, ensure_ascii=False)
         os.replace(tmp, TASKS_FILE)
     except Exception:
         try:

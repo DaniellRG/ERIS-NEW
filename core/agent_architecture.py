@@ -1073,8 +1073,10 @@ def _effect_of(name: str, args) -> str | None:
 
 
 def _owner_can_decide(result: str) -> bool:
-    """A denial the owner could still approve (not a policy block or a repeat)."""
-    return "denied_by_policy" not in result and "same_effect_pending" not in result
+    """A denial the owner could still approve (not a policy block, a repeat or
+    the workspace guard, which no approval lifts)."""
+    return not any(mark in result for mark in
+                   ("denied_by_policy", "same_effect_pending", "fuera del workspace"))
 
 
 _PLAN_SYS = (

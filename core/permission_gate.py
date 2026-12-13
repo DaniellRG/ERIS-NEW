@@ -364,6 +364,16 @@ class PermissionGate:
         if risk_rule == "deny":
             return True, "critical", f"Bloqueada por tool_risk.json: {tool_name}"
 
+        # ── 0.3) ERIS's own permission files: changing them is the owner's call,
+        #    even over a tool_risk "safe" (the model must not loosen its gate).
+        try:
+            from core.standing_permissions import permission_config_change
+            config_desc = permission_config_change(tool_name, params)
+        except Exception:
+            config_desc = "Cambiar permisos de ERIS: no se pudo comprobar"
+        if config_desc:
+            return True, "high", config_desc
+
         # ── 0.5) ZONA (diseño §6): fail-safe, gana al "safe"/"allow" del dueño. ──
         #    SO / datos personales / red de casa → SIEMPRE pide OK. Un 'deny'
         #    explícito ya salió arriba; una excepción se agrega en

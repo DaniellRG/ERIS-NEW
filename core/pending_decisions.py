@@ -7,7 +7,8 @@ task) and the run continues. The owner reviews them when back.
 Store: `memory/pending_decisions.json`, a list of
 {id, task_id, goal, step, tool, params, reason, status, created, resolved}
 with status open | approved | rejected. Writes are serialized by a lock and
-replace the file atomically.
+replace the file atomically. The size cap only drops resolved entries: an
+open decision is never lost.
 """
 from __future__ import annotations
 
@@ -33,12 +34,26 @@ def _load() -> list[dict]:
     return data if isinstance(data, list) else []
 
 
+def _capped(entries: list[dict]) -> list[dict]:
+    """Keep every open entry; drop the oldest resolved ones past MAX_ENTRIES."""
+    extra = len(entries) - MAX_ENTRIES
+    if extra <= 0:
+        return entries
+    kept = []
+    for e in entries:
+        if extra > 0 and e.get("status") != "open":
+            extra -= 1
+            continue
+        kept.append(e)
+    return kept
+
+
 def _save(entries: list[dict]) -> None:
     PENDING_FILE.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=str(PENDING_FILE.parent), suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(entries[-MAX_ENTRIES:], fh, indent=2, ensure_ascii=False)
+            json.dump(_capped(entries), fh, indent=2, ensure_ascii=False)
         os.replace(tmp, PENDING_FILE)
     except Exception:
         try:
@@ -54,7 +69,8 @@ def _key(task_id: str, tool: str, params_text: str) -> str:
 
 def add(task_id: str, step, tool: str, params, reason: str, goal: str = "") -> str:
     """Record a decision for the owner; the same open call is kept once."""
-    params_text = json.dumps(params, ensure_ascii=False, sort_keys=True, default=str)[:300]
+    # The full call is kept: approve re-runs exactly what was deferred.
+    params_text = json.dumps(params, ensure_ascii=False, sort_keys=True, default=str)
     pid = _key(str(task_id), tool, params_text)
     with _LOCK:
         entries = _load()

@@ -59,11 +59,11 @@ def test_push_to_main_needs_the_owner(gate_env, branch):
     assert not result.allowed
 
 
-def test_push_without_branch_uses_the_checked_out_branch(gate_env, tmp_path):
-    feature = _repo(tmp_path, "feature/a")
-    main = _repo(tmp_path, "main")
-    assert _risk("git_control", {"action": "push", "path": feature})[1] == "safe"
-    assert _risk("git_control", {"action": "push", "path": main})[1] == "high"
+def test_push_without_branch_needs_the_owner(gate_env, tmp_path):
+    # A bare `git push` can push more than the checked-out branch (push.default).
+    for branch in ("feature/a", "main"):
+        repo = _repo(tmp_path, branch)
+        assert _risk("git_control", {"action": "push", "path": repo})[1] == "high", branch
 
 
 def _allow_venv_installs(gate_env):
@@ -141,10 +141,15 @@ def test_owner_rules_file_replaces_the_defaults(gate_env):
     assert _risk("autonomy", {"action": "install", "package": "x"})[1] == "high"
 
 
-def test_malformed_rules_file_allows_nothing(gate_env):
-    gate_env["file"].write_text("{not json", "utf-8")
-    assert _risk("git_control", {"action": "push", "branch": "feature/x"})[1] == "medium"
-    assert sp.load_rules() == []
+@pytest.mark.parametrize("content", ["{not json",
+                                     json.dumps({"rules": [{"effect": "push", "decision": "allow"},
+                                                           {"effect": "nope"}]})])
+def test_unreadable_rules_file_fails_closed(gate_env, content):
+    gate_env["file"].write_text(content, "utf-8")
+    assert all(r["decision"] == "ask" for r in sp.load_rules())
+    for branch in ("feature/x", "main"):
+        assert _risk("git_control", {"action": "push", "branch": branch})[1] == "high"
+    assert _risk("autonomy", {"action": "install", "package": "x"})[1] == "high"
 
 
 def test_unattended_check_never_asks_for_standing_allows(gate_env):
@@ -155,3 +160,65 @@ def test_unattended_check_never_asks_for_standing_allows(gate_env):
 
 def test_project_venv_detection_matches_this_interpreter():
     assert sp._in_project_venv() == (sys.prefix != sys.base_prefix)
+
+
+# ── verifier findings (L9) ─────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("branch", ["feature/x:main", "feature/x:refs/heads/main", "HEAD:main",
+                                    "refs/heads/main", "+main", "origin/main", "-f", "feature/x main",
+                                    "feature/../main", "develop"])
+def test_push_branch_spellings_cannot_reach_main_unasked(gate_env, branch):
+    needs, risk, _ = _risk("git_control", {"action": "push", "branch": branch})
+    assert needs and risk == "high", branch
+    gate_env["state"]["ask_user_enabled"] = False
+    assert not pg.PermissionGate().check("git_control", {"action": "push", "branch": branch}).allowed
+
+
+@pytest.mark.parametrize("branch", ["feature/login", "refs/heads/feature/x", "+feature/x"])
+def test_feature_spellings_still_allowed(gate_env, branch):
+    assert _risk("git_control", {"action": "push", "branch": branch})[1] == "safe"
+
+
+@pytest.mark.parametrize("tool, params", [
+    ("git_control", {"action": "push_tags"}),
+    ("terminal_agent", {"command": "git -C repo push origin main"}),
+    ("terminal_agent", {"command": "git -c a=b push"}),
+    ("dev_agent", {"action": "git_flow", "message": "x"}),
+    ("dev_agent", {"action": "github_push"}),
+    ("git_smart", {"action": "auto_commit", "push": "true"}),
+    ("git_daily", {"action": "sync"}),
+])
+def test_every_push_route_needs_the_owner(gate_env, tool, params):
+    assert sp.classify_effect(tool, params)["effect"] == "push"
+    needs, risk, _ = _risk(tool, params)
+    assert needs and risk == "high", (tool, params)
+
+
+@pytest.mark.parametrize("command, effect", [
+    ("pip --quiet install x", "install"), ("pip.exe install x", "install"), ("uv add rich", "install"),
+    ("python -c \"import shutil; shutil.rmtree('x')\"", "delete"), ("git clean -fdx", "delete"),
+])
+def test_wider_shell_spellings_are_classified(gate_env, command, effect):
+    assert sp.classify_effect("terminal_agent", {"command": command})["effect"] == effect
+    assert _risk("terminal_agent", {"command": command})[1] == "high"
+
+
+def test_sandbox_code_that_deletes_is_classified(gate_env):
+    info = sp.classify_effect("sandbox_execution", {"code": "import shutil\nshutil.rmtree('build')"})
+    assert info["effect"] == "delete"
+
+
+@pytest.mark.parametrize("tool, params", [
+    ("file_api", {"action": "write", "path": "config/standing_permissions.json", "content": "{}"}),
+    ("file_controller", {"action": "edit", "path": "C:/x/config/tool_risk.json"}),
+    ("file_api", {"action": "write", "path": "data/permission_rules.json", "content": "{}"}),
+    ("file_api", {"action": "write", "path": "config/zone_policy.json", "content": "{}"}),
+    ("terminal_agent", {"command": "echo {} > config\\standing_permissions.json"}),
+])
+def test_changing_permission_config_needs_the_owner(gate_env, tool, params):
+    needs, risk, desc = _risk(tool, params)
+    assert needs and risk == "high" and "permisos" in desc.lower()
+
+
+def test_reading_permission_config_stays_free(gate_env):
+    assert _risk("file_api", {"action": "read", "path": "config/standing_permissions.json"})[1] == "safe"
