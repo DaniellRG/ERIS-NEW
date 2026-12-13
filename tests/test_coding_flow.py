@@ -490,3 +490,21 @@ def test_run_checks_rejects_dash_paths_after_normalizing(tmp_path):
     from actions.run_checks import run_checks
     out = run_checks({"kind": "test", "workspace": str(_ws(tmp_path)), "paths": "./-x"})
     assert out.startswith("[ERROR]")
+
+
+@pytest.mark.parametrize("args", [{"action": "read", "path": "calc.py"},
+                                  {"action": "list", "path": "."},
+                                  {"action": "grep", "path": "src", "pattern": "x"}])
+def test_relative_reads_resolve_inside_the_workspace(loop_env, monkeypatch, ws, args):
+    # Found in a live run: the model read `calc.py`, the tool looked in ERIS's
+    # own folder and answered "no existe".
+    ran, run_tool = _recorder({"file_api": "contenido"})
+    _loop(monkeypatch, [("file_api", args)], run_tool, workspace=str(ws))
+    assert ran[0][1]["path"] == str(ws / args["path"])
+
+
+def test_reads_without_workspace_keep_their_path(loop_env, monkeypatch, tmp_path):
+    ran, run_tool = _recorder({"file_api": "contenido"})
+    monkeypatch.delenv("ERIS_WORKSPACE", raising=False)
+    _loop(monkeypatch, [("file_api", {"action": "read", "path": "calc.py"})], run_tool)
+    assert ran[0][1]["path"] == "calc.py"

@@ -687,14 +687,16 @@ def _outside_workspace(name: str, args, workspace: str) -> list[str]:
 
 
 def _in_workspace_args(name: str, args, workspace: str):
-    """Write-like call args with relative paths made absolute under `workspace`,
-    so the tool writes where the guard looked (tools resolve against the cwd)."""
-    if not workspace or not isinstance(args, dict) or not _changed_paths(name, args):
+    """Call args with relative paths made absolute under `workspace`: tools
+    resolve against ERIS's cwd, so a read of `calc.py` would look in the wrong
+    folder and a write would land where the guard did not look. URLs are kept."""
+    if not workspace or not isinstance(args, dict):
         return args
     fixed = dict(args)
     for key in _PATH_KEYS:
         value = fixed.get(key)
-        if isinstance(value, str) and value.strip() and not Path(value).expanduser().is_absolute():
+        if (isinstance(value, str) and value.strip() and "://" not in value
+                and not Path(value).expanduser().is_absolute()):
             fixed[key] = str(Path(workspace) / value)
     return fixed
 

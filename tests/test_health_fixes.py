@@ -84,3 +84,25 @@ class _FakeProc:
 
     def communicate(self, *a, **k):
         return (b"", b"")
+
+
+# ── found in the first live agent run ─────────────────────────────────────────
+
+def test_skill_match_is_by_word_not_by_substring():
+    from core.skill_recommender import _score_skill
+    malware = {"name": "malware-analysis", "dir_name": "malware-analysis",
+               "description": "Análisis de malware en la PC", "tags": ["seguridad", "malware"],
+               "category": "security"}
+    # "la función está mal": "mal" must not match "malware"
+    assert _score_skill(malware, ["mal", "suma", "calc"]) == 0
+    assert _score_skill(malware, ["malware"]) > 0
+    # stems still match ("tests" ~ "test")
+    qa = {"name": "qa", "dir_name": "qa", "description": "run tests", "tags": ["test"], "category": ""}
+    assert _score_skill(qa, ["tests"]) > 0
+
+
+def test_coding_goal_does_not_get_the_malware_skill():
+    from core.skill_recommender import recommend_skills
+    goal = ("En calc.py la función suma está mal y el test tests/test_calc.py falla. "
+            "Corré los tests con run_checks, arreglá calc.py con file_api.")
+    assert "malware-analysis" not in [s["name"] for s in recommend_skills(goal)]
