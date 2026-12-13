@@ -1625,6 +1625,22 @@ TOOL_DECLARATIONS = [
         }
     },
     {
+        "name": "code_graph",
+        "description": "Queries a local knowledge graph of a code workspace built with graphify (tree-sitter, no model). Use it before reading files blindly: def (where a symbol is defined, file:line), callers, callees, importers, tests (test files that exercise a symbol), outline (a file's symbols), affected (what a change to X impacts), explain, path/chain (how two things connect), query (free question), god_nodes (architectural hubs). action=build creates or refreshes graphify-out/ first. The answer starts with '[GRAPH] action=... returncode=N'; returncode 4 means no match, 3 an ambiguous name.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "build | def | callers | callees | importers | tests | outline | affected | explain | path | chain | query | god_nodes"},
+                "workspace": {"type": "STRING", "description": "Project directory (default ERIS_WORKSPACE or the current directory)"},
+                "name": {"type": "STRING", "description": "Symbol, Class.method, file path or module (every action except build, query and god_nodes)"},
+                "to": {"type": "STRING", "description": "Second node for path and chain"},
+                "query": {"type": "STRING", "description": "Free-form question for action=query"},
+                "timeout": {"type": "INTEGER", "description": "Seconds, 5-1800 (default 600)"},
+            },
+            "required": ["action"],
+        }
+    },
+    {
         "name": "parallel_agents",
         "description": "Ejecuta varias tareas en paralelo con subagentes independientes (threads). Params: tasks (lista de tareas o texto con una por línea), max_workers (default 3), max_iter (iteraciones por subagente, default 6).",
         "parameters": {

@@ -500,6 +500,12 @@ class PermissionGate:
                 return True, "medium", f"Git {action}"
             return False, "safe", ""
 
+        # ── code_graph: build rewrites graphify-out/; every lookup only reads ──
+        if tool_name == "code_graph":
+            if str(params.get("action", "")).strip().lower() == "build":
+                return True, "medium", "Construir el grafo de código (escribe graphify-out/ en el workspace)"
+            return False, "safe", ""
+
         # Tools destructivas (borran/fuerzan) → SIEMPRE alto: siguen pidiendo OK
         # aunque el riesgo medio se auto-permita, sosteniendo "no se borra sin
         # OK explícito". (elevated/shell_execute/shutdown_eris ya salen arriba

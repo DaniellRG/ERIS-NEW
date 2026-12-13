@@ -58,7 +58,7 @@ AGENT_TOOL_NAMES = [
     "document_generator", "text_summarizer", "save_everywhere",
     # Código / dev
     "code_helper", "code_analyzer", "codebase", "git_control", "sandbox_execution",
-    "code_generator", "dev_agent", "file_api", "run_checks",
+    "code_generator", "dev_agent", "file_api", "run_checks", "code_graph",
     # Productividad
     "task_planner", "task_queue", "reminder", "notifications", "db_tasks",
     # Comunicación
@@ -606,6 +606,9 @@ _PATH_KEYS = ("path", "file_path", "filepath", "save_path", "output_path",
 _READ_ONLY_ACTIONS = {"read", "list", "grep", "glob", "info", "backups", "undo_list",
                       "list_undo", "historial_undo", "status", "search", "find",
                       "exists", "stat"}
+# Tools that take the whole `workspace` as their target: agent_loop fills it in
+# and denies one outside the task workspace.
+_WORKSPACE_TOOLS = ("run_checks", "code_graph")
 # Undo rewrites paths recorded earlier, which the workspace guard cannot see.
 _UNDO_ACTIONS = {"deshacer", "undo", "restore_undo"}
 
@@ -689,7 +692,7 @@ def _outside_workspace(name: str, args, workspace: str) -> list[str]:
     action = str(args.get("action") or "").lower()
     if action in _UNDO_ACTIONS:
         return [f"{action} (restaura rutas fuera de control del workspace)"]
-    if name == "run_checks":
+    if name in _WORKSPACE_TOOLS:
         raw = args.get("workspace")
         return [str(raw)] if isinstance(raw, str) and raw.strip() \
             and escapes(resolve(raw, root)) else []
@@ -1384,7 +1387,7 @@ def _execute_step(goal: str, step: dict, plan_summary: str, messages: list,
         })
         for tc in tcs:
             tool_start = time.time()
-            if workspace and tc["name"] == "run_checks" and isinstance(tc["arguments"], dict) \
+            if workspace and tc["name"] in _WORKSPACE_TOOLS and isinstance(tc["arguments"], dict) \
                     and not tc["arguments"].get("workspace"):
                 tc["arguments"]["workspace"] = workspace
             tc["arguments"] = _in_workspace_args(tc["name"], tc["arguments"], workspace)
