@@ -363,6 +363,12 @@ def test_run_checks_defaults_to_the_loop_workspace(loop_env, monkeypatch, ws):
     assert ran[0][1]["workspace"] == str(ws.resolve())
 
 
+def test_code_graph_defaults_to_the_loop_workspace(loop_env, monkeypatch, ws):
+    ran, run_tool = _recorder()
+    _loop(monkeypatch, [("code_graph", {"action": "def", "name": "f"})], run_tool, workspace=str(ws))
+    assert ran[0][1]["workspace"] == str(ws.resolve())
+
+
 def _git(cwd, *args):
     import subprocess
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)

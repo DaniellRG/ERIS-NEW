@@ -71,12 +71,52 @@ def test_every_model_key_and_endpoint_is_removed(ws, runs, monkeypatch):
     for key in ("DEEPSEEK_API_KEY", "GRAPHIFY_API_KEY", "AZURE_OPENAI_API_KEY",
                 "OLLAMA_BASE_URL", "GRAPHIFY_BACKEND"):
         monkeypatch.setenv(key, "x")
-    monkeypatch.setenv("PATH_KEEP_ME", "1")
+    monkeypatch.setenv("TEMP", "C:/tmp-keep")
     cg.code_graph({"action": "god_nodes", "workspace": str(ws)})
     env = runs["calls"][0]["env"]
     assert not {"DEEPSEEK_API_KEY", "GRAPHIFY_API_KEY", "AZURE_OPENAI_API_KEY",
                 "OLLAMA_BASE_URL", "GRAPHIFY_BACKEND"} & set(env)
-    assert env["PATH_KEEP_ME"] == "1"
+    assert env["TEMP"] == "C:/tmp-keep"
+
+
+def test_only_allowlisted_environment_reaches_graphify(ws, runs, monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "s")
+    monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", "c")
+    cg.code_graph({"action": "god_nodes", "workspace": str(ws)})
+    env = runs["calls"][0]["env"]
+    assert set(env) <= set(cg._ENV_ALLOW) | {"PYTHONIOENCODING"}
+    assert env["PYTHONIOENCODING"] == "utf-8"
+    assert "PATH" in env or "Path" in env
+
+
+def test_lookups_get_a_short_timeout_and_build_a_long_one(ws, runs):
+    cg.code_graph({"action": "def", "name": "f", "workspace": str(ws)})
+    cg.code_graph({"action": "build", "workspace": str(ws)})
+    cg.code_graph({"action": "def", "name": "f", "workspace": str(ws), "timeout": 30})
+    assert [c["timeout"] for c in runs["calls"]] == [cg.LOOKUP_TIMEOUT_DEFAULT, cg.TIMEOUT_DEFAULT, 30]
+
+
+def test_graphify_is_found_on_path_or_in_the_uv_tool_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(cg.shutil, "which", lambda name: None)
+    monkeypatch.setattr(cg.Path, "home", classmethod(lambda cls: tmp_path))
+    assert cg._graphify_exe() is None
+    exe = tmp_path / ".local" / "bin" / "graphify.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("", encoding="utf-8")
+    assert cg._graphify_exe() == str(exe)
+    monkeypatch.setattr(cg.shutil, "which", lambda name: "C:/tools/graphify.exe")
+    assert cg._graphify_exe() == "C:/tools/graphify.exe"
+
+
+def test_an_unrunnable_graphify_is_an_error(ws, monkeypatch):
+    monkeypatch.setattr(cg, "_graphify_exe", lambda: "graphify")
+
+    def boom(argv, **kw):
+        raise OSError("access denied")
+    monkeypatch.setattr(cg.subprocess, "run", boom)
+    out = cg.code_graph({"action": "god_nodes", "workspace": str(ws)})
+    assert out == "[ERROR] code_graph: no se pudo ejecutar graphify: access denied"
 
 
 def test_nul_in_a_value_is_refused(ws, runs):
