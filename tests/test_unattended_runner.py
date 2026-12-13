@@ -137,3 +137,98 @@ def test_tool_is_registered_declared_and_offered_in_chat():
     assert "unattended_tasks" in get_all_tool_names()
     assert "unattended_tasks" in {d["name"] for d in TOOL_DECLARATIONS}
     assert "unattended_tasks" in _CORE_TOOLS
+
+
+# ── S5: report on return ───────────────────────────────────────────────────────
+
+import core.pending_decisions as pd  # noqa: E402
+
+
+@pytest.fixture
+def report_env(queue, tmp_path, monkeypatch):
+    monkeypatch.setattr(pd, "PENDING_FILE", tmp_path / "pending.json")
+    ur.add_tasks(["arreglar login", "subir a main", "migrar base", "documentar"])
+    tasks = ur.list_tasks()
+    aa._store_loop_record({
+        "task_id": "L1", "id": "L1", "goal": "arreglar login", "state": "completed",
+        "tools_called": [{"tool": "file_api", "outcome": "ok"}, {"tool": "run_checks", "outcome": "ok"}],
+        "checks": [{"check": "run_checks", "kind": "test", "passed": True, "returncode": 0,
+                    "timed_out": False}],
+        "artifacts_changed": ["C:/ws/login.py"],
+        "diff": {"stat": " login.py | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)"},
+        "pending_decisions": [], "alternatives": []})
+    pid = pd.add("L2", 1, "git_control", {"action": "push", "branch": "main"},
+                 "[PERMISO DENEGADO] git_control: deferred: riesgo high: push a main", goal="subir a main")
+    aa._store_loop_record({
+        "task_id": "L2", "id": "L2", "goal": "subir a main", "state": "waiting_for_user",
+        "tools_called": [], "checks": [], "artifacts_changed": [],
+        "pending_decisions": [{"id": pid, "step": 1, "tool": "git_control",
+                               "params": '{"action": "push", "branch": "main"}', "reason": "push a main"}],
+        "alternatives": [{"step": 1, "choice": "commit local — reversible"}]})
+    aa._store_loop_record({"task_id": "L3", "id": "L3", "goal": "migrar base", "state": "failed",
+                           "tools_called": [], "checks": [], "artifacts_changed": [],
+                           "pending_decisions": [], "alternatives": []})
+    for task, (loop, state, result) in zip(tasks[:3], [
+            ("L1", "completed", "..."), ("L2", "waiting_for_user", "..."),
+            ("L3", "failed", "Estado final: FAILED\nSin verificar: verificación test falló (returncode 1)")]):
+        task.update(loop_id=loop, state=state, result=result)
+    queue["file"].write_text(json.dumps(tasks), "utf-8")
+    return {"pid": pid}
+
+
+def test_report_summarizes_every_task(report_env):
+    from actions.unattended_tasks import unattended_tasks
+    out = unattended_tasks({"action": "report"})
+    assert "1 hechas, 1 esperan tu OK, 1 fallaron, 1 sin terminar" in out
+    done = out.split("arreglar login", 1)[1]
+    assert "HECHA" in done.splitlines()[0]
+    assert "test: pasó" in done and "login.py" in done and "1 file changed" in done
+    waiting = out.split("subir a main", 1)[1]
+    assert "ESPERA TU OK" in waiting.splitlines()[0]
+    assert report_env["pid"] in waiting and "push a main" in waiting
+    assert "commit local — reversible" in waiting
+    assert f"action=approve id={report_env['pid']}" in waiting
+    failed = out.split("migrar base", 1)[1]
+    assert "FALLÓ" in failed.splitlines()[0] and "returncode 1" in failed
+    assert "documentar" in out and "en cola" in out
+
+
+def test_report_without_tasks(queue):
+    from actions.unattended_tasks import unattended_tasks
+    assert "No hay tareas" in unattended_tasks({"action": "report"})
+
+
+def test_reject_closes_the_pending_decision(report_env):
+    from actions.unattended_tasks import unattended_tasks
+    out = unattended_tasks({"action": "reject", "id": report_env["pid"]})
+    assert "descartada" in out.lower() and pd.list_open() == []
+
+
+def test_approve_runs_the_call_through_the_gate(report_env, monkeypatch):
+    from actions.unattended_tasks import unattended_tasks
+    ran = []
+    monkeypatch.setattr(aa, "_run_tool", lambda name, args, player=None, **k: ran.append((name, args, k)) or "pushed")
+    out = unattended_tasks({"action": "approve", "id": report_env["pid"]})
+    assert ran == [("git_control", {"action": "push", "branch": "main"}, {})]
+    assert "pushed" in out and pd.list_open() == []
+
+
+def test_approve_refused_while_unattended(report_env, monkeypatch):
+    import core.permission_gate as pg
+    from actions.unattended_tasks import unattended_tasks
+    monkeypatch.setattr(aa, "_run_tool", lambda *a, **k: pytest.fail("must not run"))
+    with pg.unattended_mode():
+        out = unattended_tasks({"action": "approve", "id": report_env["pid"]})
+    assert out.startswith("Error") and len(pd.list_open()) == 1
+
+
+def test_approve_unknown_id(report_env):
+    from actions.unattended_tasks import unattended_tasks
+    assert unattended_tasks({"action": "approve", "id": "nope"}).startswith("Error")
+
+
+def test_chat_prompts_route_done_questions_to_the_report():
+    from pathlib import Path
+    for name in ("prompt.txt", "prompt_compact.txt"):
+        text = Path("core", name).read_text("utf-8")
+        assert "unattended_tasks" in text and "action=report" in text, name
