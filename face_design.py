@@ -88,7 +88,6 @@ _EXPRESSIONS = {
     "hot":             dict(sweat=1.0, tongue=1.0, blush=0.8, eye_open=0.25, mouth_curve=0.3, mouth_open=0.5),
     "cold":            dict(shiver=True, teeth=True, eye_open=1.1, mouth_curve=0.0, mouth_open=0.3, brow=0.2),
     "party":           dict(party=True, mouth_open=0.7, mouth_curve=0.8, eye_open=0.5, blush=0.4),
-    "cool":            dict(glasses=True, mouth_curve=0.2, mouth_open=0.15, eye_open=0.8, brow=-0.1),
     "astonished":      dict(round_mouth=True, mouth_open=0.95, eye_open=1.2, brow=0.6, brow_lift=0.4),
     "flushed":         dict(blush=0.9, round_mouth=True, mouth_open=0.4, eye_open=1.1, sweat=0.3, brow=0.3),
     "pleading":        dict(eye_open=1.15, brow=0.55, brow_lift=0.2, hands="plead",

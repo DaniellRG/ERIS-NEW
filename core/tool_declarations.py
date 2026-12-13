@@ -3771,7 +3771,6 @@ TOOL_DECLARATIONS = [
                 "filename": {"type": "STRING", "description": "Output filename"},
             },
             "required": ["action"],
-            "required": ["title", "headers", "data"],
         }
     },
     {
@@ -7956,7 +7955,6 @@ TOOL_DECLARATIONS.extend([
             "region": {"type": "STRING", "description": "Region de grabacion (x,y w x h)"},
             "x": {"type": "INTEGER"}, "y": {"type": "INTEGER"},
             "w": {"type": "INTEGER"}, "h": {"type": "INTEGER"},
-            "audio": {"type": "BOOLEAN", "description": "Grabar con audio (record)"},
             "audio_device": {"type": "STRING", "description": "Dispositivo de audio (record)"},
             "fps": {"type": "INTEGER", "description": "FPS (record/gif)"},
             "codec": {"type": "STRING", "description": "Codec (record)"},
@@ -7964,7 +7962,7 @@ TOOL_DECLARATIONS.extend([
             "start": {"type": "STRING", "description": "Inicio del trim (ej 00:01:30)"},
             "duration": {"type": "STRING", "description": "Duracion del trim"},
             "video": {"type": "STRING", "description": "Video para merge"},
-            "audio": {"type": "STRING", "description": "Audio para merge"},
+            "audio": {"type": "STRING", "description": "record: 'true' para grabar con audio; merge: ruta del archivo de audio"},
             "source": {"type": "STRING", "description": "Fuente de audio (default)"},
         }, "required": ["action"]},
     },

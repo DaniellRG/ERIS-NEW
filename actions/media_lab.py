@@ -59,6 +59,11 @@ def _ffprobe(path: str) -> str:
         return f"Error parseando: {e}"
 
 
+def _truthy(value) -> bool:
+    """A yes/no parameter that may arrive as a bool or as text ("false" is no)."""
+    return value is True or str(value or "").strip().lower() in ("true", "1", "si", "sí", "yes")
+
+
 def media_lab(parameters: dict | None = None, player=None) -> str:
     """Laboratorio multimedia. Acciones: record, stop_record, info, convert,
     trim, gif, audio_record, merge, screenshot."""
@@ -87,7 +92,7 @@ def media_lab(parameters: dict | None = None, player=None) -> str:
         cmd = ["wf-recorder"]
         if geo:
             cmd += ["-g", geo]
-        if parameters.get("audio"):
+        if _truthy(parameters.get("audio")):
             dev = parameters.get("audio_device")
             cmd += ["-a" + (dev or "")]
         if parameters.get("fps"):
