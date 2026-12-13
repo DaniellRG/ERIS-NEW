@@ -273,3 +273,29 @@ def test_waiting_task_also_shows_what_failed(report_env):
     out = unattended_tasks({"action": "report"})
     waiting = out.split("subir a main", 1)[1].split("- migrar base", 1)[0]
     assert "pasos sin completar: [2]" in waiting
+
+
+# ── done criterion (odd/tasks/eris-agent-loop-and-video.md, S4) ───────────────
+
+def test_done_when_is_stored_and_passed_to_the_agent(queue):
+    ur.add_tasks(["arreglar login"], workspace="C:/ws", done_when="cuando pasen las pruebas")
+    saved = json.loads(queue["file"].read_text("utf-8"))
+    assert saved[0]["done_when"] == "cuando pasen las pruebas"
+    ur.run_pending()
+    assert queue["calls"][0]["done_when"] == "cuando pasen las pruebas"
+
+
+def test_task_without_done_when_runs_as_before(queue):
+    ur.add_tasks(["uno"])
+    ur.run_pending()
+    assert "done_when" not in queue["calls"][0]
+    assert ur.list_tasks()[0]["done_when"] is None
+
+
+def test_tool_add_carries_done_when_to_every_task(queue, monkeypatch):
+    from actions.unattended_tasks import unattended_tasks
+    monkeypatch.setattr(ur, "start", lambda: True)
+    out = unattended_tasks({"action": "add", "goals": "arreglar login\nescribir informe",
+                            "done_when": "cuando todas las pruebas pasen"})
+    assert [t["done_when"] for t in ur.list_tasks()] == ["cuando todas las pruebas pasen"] * 2
+    assert "cuando todas las pruebas pasen" in out
