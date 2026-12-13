@@ -149,6 +149,7 @@ _TOOLS = {
     "multi_search":          ("actions.multi_search", "multi_search"),
     "code_validator":        ("actions.code_validator", "code_validator"),
     "run_checks":            ("actions.run_checks", "run_checks"),
+    "unattended_tasks":      ("actions.unattended_tasks", "unattended_tasks"),
     "parallel_agents":       ("actions.parallel_agents", "parallel_agents"),
     "workflow_runner":       ("actions.workflow_runner", "workflow_runner"),
     "youtube_video":         ("actions.youtube_video", "youtube_video"),
