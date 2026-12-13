@@ -166,6 +166,25 @@ def _score_skill(skill: dict, keywords: list[str]) -> float:
     return score
 
 
+# Skills that cover the same topic (vendored from different sources). Only the
+# best-scoring member of a family is recommended, so two near-duplicates never
+# fill both slots with redundant or conflicting advice.
+_FAMILY_MEMBERS = {
+    "tdd": ("tdd", "test-driven-development"),
+    "spec": ("spec-driven", "spec-driven-development"),
+    "subagents": ("subagent-driven", "subagent-driven-development",
+                  "dispatching-parallel-agents", "exploracion-paralela"),
+    "verification": ("verification", "verification-before-completion"),
+    "code-review": ("code-review", "code-review-and-quality", "requesting-code-review", "review"),
+    "debugging": ("diagnosing-bugs", "systematic-debugging", "debugging-and-error-recovery",
+                  "depuracion-playbook"),
+    "planning": ("writing-plans", "planning-and-task-breakdown"),
+    "ideation": ("brainstorming", "idea-refine", "interview-me", "grilling"),
+    "skill-usage": ("using-superpowers", "using-agent-skills"),
+}
+SKILL_FAMILIES = {name: family for family, names in _FAMILY_MEMBERS.items() for name in names}
+
+
 def recommend_skills(query: str, top_n: int = 3, min_score: float = 2.0) -> list[dict]:
     """Recomienda skills relevantes para una tarea dada.
 
@@ -202,7 +221,18 @@ def recommend_skills(query: str, top_n: int = 3, min_score: float = 2.0) -> list
             })
 
     scored.sort(key=lambda x: x["score"], reverse=True)
-    return scored[:top_n]
+    picked: list[dict] = []
+    families: set[str] = set()
+    for item in scored:
+        family = SKILL_FAMILIES.get(item["name"])
+        if family:
+            if family in families:
+                continue
+            families.add(family)
+        picked.append(item)
+        if len(picked) >= top_n:
+            break
+    return picked
 
 
 def format_recommendation(recommendations: list[dict]) -> str:
