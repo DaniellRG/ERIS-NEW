@@ -1,0 +1,36 @@
+{
+  "$comment": "Standing permissions: delicate actions ERIS may take without asking (allow) or that need the owner's OK (ask; deferred to their return when unattended). First matching rule wins. effect: push | install | delete. match.branch: glob list; match.venv: true/false. See core/standing_permissions.py. Installs default to ask (supply-chain risk); to allow them into ERIS's virtualenv add {\"id\": \"install-venv\", \"effect\": \"install\", \"match\": {\"venv\": true}, \"decision\": \"allow\"} before the install rule.",
+  "rules": [
+    {
+      "id": "push-main",
+      "effect": "push",
+      "match": {
+        "branch": [
+          "main",
+          "master"
+        ]
+      },
+      "decision": "ask"
+    },
+    {
+      "id": "push-feature",
+      "effect": "push",
+      "match": {
+        "branch": [
+          "feature/*"
+        ]
+      },
+      "decision": "allow"
+    },
+    {
+      "id": "install",
+      "effect": "install",
+      "decision": "ask"
+    },
+    {
+      "id": "delete",
+      "effect": "delete",
+      "decision": "ask"
+    }
+  ]
+}

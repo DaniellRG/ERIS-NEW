@@ -352,6 +352,19 @@ class PermissionGate:
         if risk_rule in ("safe", "allow"):
             return False, "safe", ""
 
+        # ── 0.7) Standing permissions (config/standing_permissions.json): the
+        #    owner decided once whether a push/install/delete may run unattended.
+        try:
+            from core.standing_permissions import standing_decision
+            standing = standing_decision(tool_name, params)
+        except Exception:
+            standing = None
+        if standing:
+            decision, standing_desc = standing
+            if decision == "allow":
+                return False, "safe", ""
+            return True, "high", standing_desc
+
         # Loosening the policy itself (trust a session, allow a tool, reset
         # owner denials) is high risk: the model must not grant itself
         # permissions. Reading or tightening the policy stays free.
@@ -365,6 +378,10 @@ class PermissionGate:
             a_action = str(params.get("action") or "status").strip().lower()
             if a_action in ("install", "auto_repair"):
                 return True, "high", f"Instalar paquetes: autonomy {a_action} {params.get('package', '')}".strip()
+        if tool_name == "dependency_manager":
+            d_action = str(params.get("action") or "").strip().lower()
+            if d_action in ("install", "auto"):
+                return True, "high", f"Instalar paquetes: dependency_manager {d_action} {params.get('package', '')}".strip()
 
         if tool_name in self._auto_approve:
             return False, "safe", ""
