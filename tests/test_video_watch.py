@@ -201,3 +201,27 @@ def test_vision_key_travels_in_a_header_not_the_url(vision_http):
     va._gemini_vision([{"text": "x"}])
     assert "test-key" not in calls[0]["url"]
     assert calls[0]["headers"] == {"x-goog-api-key": "test-key"}
+
+
+# ── verifier advisories (L5) ───────────────────────────────────────────────────
+
+def test_info_without_duration_does_not_crash(store, monkeypatch):
+    monkeypatch.setattr(va, "_get_video_info", lambda url: {"title": "Clip", "duration": None})
+    out = va.video_analyzer({"action": "info", "url": TIKTOK})
+    assert "Clip" in out and "0:00" in out
+
+
+def test_watch_ignores_leftovers_of_a_failed_download(store, seen, monkeypatch, sample_video):
+    key, _ = va._video_ref(TIKTOK)
+    workdir = store / "video_cache" / key / "watch"
+    workdir.mkdir(parents=True)
+    (workdir / "video.f137.mp4").write_bytes(b"broken fragment")
+
+    def download(url, wd):
+        assert not list(wd.glob("video.*")), "leftovers must be cleared before downloading"
+        target = wd / "video.mp4"
+        shutil.copy(sample_video, target)
+        return target
+    monkeypatch.setattr(va, "_download_video", download)
+    out = va.video_analyzer({"action": "watch", "url": TIKTOK})
+    assert "Tarjeta CHAT" in out

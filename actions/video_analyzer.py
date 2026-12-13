@@ -262,7 +262,7 @@ def _generate_summary(transcript: str, info: dict) -> str:
     """Generate a structured summary from transcript."""
     title = info.get("title", "Unknown")
     uploader = info.get("uploader", "Unknown")
-    duration = info.get("duration", 0)
+    duration = int(info.get("duration") or 0)
     mins = duration // 60
     secs = duration % 60
 
@@ -546,6 +546,13 @@ def _watch(url: str, file_path: str, params: dict) -> str:
             return f"Error: {info['error']}"
     workdir = VIDEO_CACHE / key / "watch"
     workdir.mkdir(parents=True, exist_ok=True)
+    if not file_path:
+        # A failed earlier download can leave fragments that would be mistaken for the video.
+        for leftover in workdir.glob("video.*"):
+            try:
+                leftover.unlink()
+            except OSError:
+                pass
 
     video = source if file_path else _download_video(fetch_url, workdir)
     if isinstance(video, str):
@@ -706,7 +713,7 @@ def video_analyzer(parameters: dict, player=None) -> str:
             return f"Error: {info['error']}"
         result += f"**Title:** {info.get('title', '?')}\n"
         result += f"**Channel:** {info.get('uploader', '?')}\n"
-        duration = info.get('duration', 0)
+        duration = int(info.get('duration') or 0)
         result += f"**Duration:** {duration // 60}:{duration % 60:02d}\n"
         result += f"**Views:** {info.get('view_count', 0):,}\n"
         result += f"**Upload date:** {info.get('upload_date', '?')}\n"
@@ -797,7 +804,7 @@ def video_analyzer(parameters: dict, player=None) -> str:
         desc = info.get("description", "")[:300]
         result += f"**Title:** {title}\n"
         result += f"**Channel:** {info.get('uploader', '?')}\n"
-        result += f"**Duration:** {info.get('duration', 0) // 60}:{info.get('duration', 0) % 60:02d}\n\n"
+        result += f"**Duration:** {int(info.get('duration') or 0) // 60}:{int(info.get('duration') or 0) % 60:02d}\n\n"
 
         result += "**Description:**\n"
         result += f"{desc}\n\n"
@@ -831,7 +838,7 @@ def video_analyzer(parameters: dict, player=None) -> str:
         result += "## Video Info\n"
         result += f"**Title:** {info.get('title', '?')}\n"
         result += f"**Channel:** {info.get('uploader', '?')}\n"
-        duration = info.get('duration', 0)
+        duration = int(info.get('duration') or 0)
         result += f"**Duration:** {duration // 60}:{duration % 60:02d}\n"
         result += f"**Views:** {info.get('view_count', 0):,}\n\n"
 
