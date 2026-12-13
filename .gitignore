@@ -140,3 +140,6 @@ data/eris.pid
 data/_test_*.mp3
 /.*_done
 .atl/.skill-registry.cache.json
+
+# graphify knowledge graph (rebuilt by code_graph action=build)
+graphify-out/
