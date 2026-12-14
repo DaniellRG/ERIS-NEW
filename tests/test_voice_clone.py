@@ -310,7 +310,7 @@ def test_a_server_started_through_the_venv_launcher_is_ours(monkeypatch, tmp_pat
     cfg, stopped, launched = _stuck_server(
         monkeypatch, tmp_path, {"ok": True, "ready": False, "error": "x", "pid": 90, "ppid": 77}, 10)
     vc.ensure_server(cfg)
-    assert stopped == [90, 77] and len(launched) == 1
+    assert stopped == [90] and len(launched) == 1  # never the launcher pid: it may be reused
 
 
 def test_a_loading_server_from_an_older_state_file_is_restarted(monkeypatch, tmp_path):
