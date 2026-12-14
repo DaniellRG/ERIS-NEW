@@ -3,10 +3,22 @@ Tests for actions/vm_lab.py — contratos P5.
 Corre con: .venv/Scripts/python.exe -m pytest tests/test_vm_lab.py -q --tb=short
 """
 import subprocess
+
+import pytest
 from unittest.mock import MagicMock, patch
 
 
 # ── 1. vm_status retorna dict con key "state" ────────────────────────────────
+
+
+@pytest.fixture(autouse=True)
+def _no_host_firewall_lookup(monkeypatch):
+    """Never ask the real Windows firewall or VirtualBox network: both count as set."""
+    import actions.vm_lab as vm_lab
+    monkeypatch.setattr(vm_lab, "_host_firewall_ok", lambda: True)
+    # Network protection has its own tests (test_vm_lab_isolation.py).
+    monkeypatch.setattr(vm_lab, "_protect", lambda target, mode: "")
+    monkeypatch.setattr(vm_lab, "_desktop_ready", lambda target, timeout=120: True)
 
 def test_vm_status_returns_dict():
     """vm_status siempre retorna un dict con key 'state'."""

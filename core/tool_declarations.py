@@ -8363,10 +8363,11 @@ TOOL_DECLARATIONS.extend([
     # ── VM Lab: control de VirtualBox (P1) ──
     {
         "name": "vm_snapshot_restore",
-        "description": "Restaura una VM del laboratorio (windows o kali) a su copia limpia eris_lab_limpio y la arranca sin ventana en una red aislada (sin internet ni acceso a la PC o la red de casa; ahí vm_exec corre cualquier comando sin pedir permiso). Usá para empezar de cero antes de practicar, o después de romper algo: dentro de la VM se puede hacer cualquier cosa y volver acá todas las veces que haga falta.",
+        "description": "Restaura una VM del laboratorio (windows o kali) a su copia limpia eris_lab_limpio y la arranca sin ventana, sin acceso a la PC ni a la red de casa: con internet (por defecto) para descargar e instalar programas, o aislada para practicar ataques. Ahí vm_exec corre cualquier comando sin pedir permiso, salvo descargas de fuentes no confiables y, con internet, herramientas de ataque. Usá para empezar de cero antes de practicar, o después de romper algo: dentro de la VM se puede hacer cualquier cosa y volver acá todas las veces que haga falta.",
         "parameters": {
             "type": "OBJECT",
-            "properties": {"vm": {"type": "STRING", "description": "VM del laboratorio: windows (WINDOWS 11, por defecto) o kali (kalilinux12)"}},
+            "properties": {"vm": {"type": "STRING", "description": "VM del laboratorio: windows (WINDOWS 11, por defecto) o kali (kalilinux12)"},
+                           "network": {"type": "STRING", "description": "Red de la VM: internet (por defecto: puede descargar e instalar de fuentes confiables, sin ver la PC ni la red de casa) o aislada (sin internet, para practicar herramientas de ataque)"}},
             "required": [],
         }
     },
@@ -8447,6 +8448,7 @@ TOOL_DECLARATIONS.extend([
                 "max_attempts": {"type": "INTEGER", "description": "Intentos máximos, cada uno desde la VM limpia (default 3, máximo 10)"},
                 "max_steps": {"type": "INTEGER", "description": "Pasos por intento (default 8, máximo 20)"},
                 "keep_running": {"type": "BOOLEAN", "description": "Dejar la VM encendida al terminar (default false)"},
+                "network": {"type": "STRING", "description": "Red de la VM: internet (por defecto: puede descargar e instalar de fuentes confiables, sin ver la PC ni la red de casa) o aislada (sin internet, para practicar herramientas de ataque)"},
             },
             "required": ["goal", "check"],
         }

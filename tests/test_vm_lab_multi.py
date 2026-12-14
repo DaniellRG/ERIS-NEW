@@ -48,6 +48,8 @@ def fake(monkeypatch, tmp_path):
     }}), encoding="utf-8")
     monkeypatch.setattr(vm, "_CONFIG_PATH", cfg)
     monkeypatch.setattr(vm.time, "sleep", lambda s: None)
+    monkeypatch.setattr(vm, "_host_firewall_ok", lambda: True)  # never ask the real firewall
+    monkeypatch.setattr(vm, "_protect", lambda target, mode: "")  # covered by test_vm_lab_isolation.py
     return box
 
 
