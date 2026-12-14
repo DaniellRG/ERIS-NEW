@@ -2580,6 +2580,47 @@ class ErisLive:
             else:
                 self.ui.set_state("LISTENING")
 
+    def _make_clone_speaker(self):
+        """Speak a Gemini Live reply with the cloned voice, sentence by sentence.
+
+        Each finished sentence of the transcript is synthesized while the rest
+        is still arriving, so the voice starts about one sentence after the
+        reply does. The orb shows SPEAKING from the first sentence until the
+        player has drained the audio; then the turn is marked done.
+        """
+        from core import voice_clone_client
+        loop = self._loop
+        queue_ = self.audio_in_queue
+
+        def put(chunk: bytes) -> None:
+            loop.call_soon_threadsafe(queue_.put_nowait, chunk)
+
+        def say(sentence: str) -> bool:
+            if self._stop_requested.is_set():
+                return True
+            return voice_clone_client.feed_queue(sentence, put)
+
+        def fallback(sentence: str) -> None:
+            from core.tts_engine import synthesize
+            pcm = asyncio.run(synthesize(sentence, backend="edge"))
+            if pcm and len(pcm) > 100:
+                put(pcm)
+
+        def on_end() -> None:
+            deadline = time.time() + 120
+            while not queue_.empty() and time.time() < deadline:
+                time.sleep(0.05)
+            time.sleep(0.3)  # the last chunk is still in the speaker
+            if self._is_speaking:
+                self.set_speaking(False)
+            event = self._turn_done_event
+            if event is not None:
+                loop.call_soon_threadsafe(event.set)
+
+        return voice_clone_client.LiveSpeaker(
+            say=say, on_start=lambda: self.set_speaking(True),
+            on_end=on_end, fallback=fallback)
+
     def speak(self, text: str):
         if not self._loop or not self.session:
             return
@@ -3920,6 +3961,7 @@ class ErisLive:
         self.session._ws.recv = _patched_recv
         out_buf, in_buf = [], []
         out_full = ""            # acumulador O(n) de la respuesta (sin joins por chunk)
+        _clone_spk = None        # cloned voice: speaks each sentence as it arrives
         _mobile_buf = []         # batch para broadcast mobile (flush por frase)
         _first_chunk   = True
         _last_tool     = None   # track which tool was executing when error hit
@@ -3995,6 +4037,13 @@ class ErisLive:
                                     else:
                                         out_full = frag.strip()
                                     self.ui.stream_eris_chunk(frag)
+                                    if _cached_tts_backend == "qwen_clone" and not self._stop_requested.is_set():
+                                        try:
+                                            if _clone_spk is None:
+                                                _clone_spk = self._make_clone_speaker()
+                                            _clone_spk.update(out_full)
+                                        except Exception as _ecs:
+                                            print(f"[ERIS] Cloned voice error: {_ecs}")
                                     # ── FIX #5: Debounce express_emotion (max 1x per 2s) ──
                                     if not hasattr(self, '_last_emo_time') or (time.time() - getattr(self, '_last_emo_time', 0)) > 2.0:
                                         self.ui.express_emotion(out_full)
@@ -4237,23 +4286,18 @@ class ErisLive:
                                 threading.Thread(target=_kokoro_play, daemon=True).start()
                                 print(f"[ERIS] 🎙️ {_cached_tts_backend}: {out_full[:60]}...")
                             # ── Cloned voice: stream the local Qwen3-TTS server into the player ──
-                            elif _cached_tts_backend == "qwen_clone" and out_full.strip():
-                                def _clone_play(_txt=out_full):
-                                    try:
-                                        from core import voice_clone_client
-                                        _q = self.audio_in_queue
-                                        if not voice_clone_client.feed_queue(_txt, _q.put_nowait):
-                                            from core.tts_engine import synthesize
-                                            _pcm = asyncio.run(synthesize(_txt, backend="edge"))
-                                            if _pcm and len(_pcm) > 100:
-                                                _q.put_nowait(_pcm)
-                                    except Exception as _ecl:
-                                        print(f"[ERIS] Cloned voice error: {_ecl}")
-                                    finally:
-                                        if self._turn_done_event:
-                                            self._turn_done_event.set()
-                                threading.Thread(target=_clone_play, daemon=True).start()
-                                print(f"[ERIS] 🎙️ voz clonada: {out_full[:60]}...")
+                            elif _cached_tts_backend == "qwen_clone":
+                                try:
+                                    if _clone_spk is None:
+                                        _clone_spk = self._make_clone_speaker()
+                                    _clone_spk.finish(out_full)
+                                except Exception as _ecl:
+                                    print(f"[ERIS] Cloned voice error: {_ecl}")
+                                    if self._turn_done_event:
+                                        self._turn_done_event.set()
+                                _clone_spk = None
+                                if out_full.strip():
+                                    print(f"[ERIS] 🎙️ voz clonada: {out_full[:60]}...")
                             # ── SAPI local (Windows, 100% offline): sintetizar con Windows SAPI ──
                             elif _cached_tts_backend == "sapi" and out_full.strip():
                                 def _sapi_play(_txt=out_full):

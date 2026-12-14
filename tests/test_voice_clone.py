@@ -299,3 +299,71 @@ def test_voice_fallback_keeps_the_cloned_voice(monkeypatch, tmp_path):
     logs = []
     ctl.Controller().voice_resilient_fallback(logs.append)
     assert json.loads(cfg.read_text(encoding="utf-8"))["tts_backend"] == "qwen_clone"
+
+
+# ── LiveSpeaker: speak Gemini Live replies sentence by sentence ──
+
+def _live_speaker(say_result=True):
+    said, events, fell_back = [], [], []
+
+    def say(sentence):
+        said.append(sentence)
+        events.append("say")
+        return say_result
+
+    speaker = vc.LiveSpeaker(
+        say=say,
+        on_start=lambda: events.append("start"),
+        on_end=lambda: events.append("end"),
+        fallback=fell_back.append,
+    )
+    return speaker, said, events, fell_back
+
+
+def test_live_speaker_speaks_each_sentence_as_soon_as_it_is_complete():
+    speaker, said, events, _ = _live_speaker()
+    speaker.update("Hola. Soy Eris")
+    assert speaker.wait_idle(2)
+    assert said == ["Hola."]
+    speaker.update("Hola. Soy Eris, tu asistente. ¿Te")
+    assert speaker.wait_idle(2)
+    assert said == ["Hola.", "Soy Eris, tu asistente."]
+    speaker.finish("Hola. Soy Eris, tu asistente. ¿Te gustó?")
+    assert speaker.join(2)
+    assert said == ["Hola.", "Soy Eris, tu asistente.", "¿Te gustó?"]
+    assert events == ["start", "say", "say", "say", "end"]
+
+
+def test_live_speaker_keeps_an_unfinished_sentence_until_the_turn_ends():
+    speaker, said, _, _ = _live_speaker()
+    speaker.update("En un mundo de neón")
+    assert speaker.wait_idle(2)
+    assert said == []
+    speaker.finish("En un mundo de neón máquinas que susurraban")
+    assert speaker.join(2)
+    assert said == ["En un mundo de neón máquinas que susurraban"]
+
+
+def test_live_speaker_falls_back_when_the_cloned_voice_cannot_speak():
+    speaker, said, _, fell_back = _live_speaker(say_result=False)
+    speaker.finish("Hola. Chau.")
+    assert speaker.join(2)
+    assert said == ["Hola.", "Chau."]
+    assert fell_back == ["Hola.", "Chau."]
+
+
+def test_live_speaker_ends_even_without_text():
+    speaker, said, events, _ = _live_speaker()
+    speaker.finish("   ")
+    assert speaker.join(2)
+    assert said == []
+    assert events == ["end"]
+
+
+def test_live_speaker_cancel_drops_what_was_not_spoken():
+    speaker, said, events, _ = _live_speaker()
+    speaker.cancel()
+    speaker.finish("Hola. Chau.")
+    assert speaker.join(2)
+    assert said == []
+    assert events == ["end"]
