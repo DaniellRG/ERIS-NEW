@@ -139,6 +139,7 @@ DANGEROUS_TOOLS = {
     "shutdown_eris": "Apagar ERIS",
     "vm_snapshot_restore": "Restaurar el snapshot de la VM (descarta su estado)",
     "training_start": "Entrenamiento autónomo en background (ejecuta comandos en la VM)",
+    "vm_practice": "Práctica en la VM del laboratorio (restaura la VM y ejecuta comandos adentro)",
     "run_checks": "Ejecutar tests, lint o compilación del workspace (corre código del proyecto)",
 }
 

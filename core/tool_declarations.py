@@ -8363,19 +8363,20 @@ TOOL_DECLARATIONS.extend([
     # ── VM Lab: control de VirtualBox (P1) ──
     {
         "name": "vm_snapshot_restore",
-        "description": "Restaura la VM de laboratorio 'WINDOWS 11' al snapshot 'baseline_limpio' y la arranca. Usá para resetear el entorno antes de un experimento o pentest.",
+        "description": "Restaura una VM del laboratorio (windows o kali) a su copia limpia eris_lab_limpio y la arranca sin ventana. Usá para empezar de cero antes de practicar, o después de romper algo: dentro de la VM se puede hacer cualquier cosa y volver acá todas las veces que haga falta.",
         "parameters": {
             "type": "OBJECT",
-            "properties": {},
+            "properties": {"vm": {"type": "STRING", "description": "VM del laboratorio: windows (WINDOWS 11, por defecto) o kali (kalilinux12)"}},
             "required": [],
         }
     },
     {
         "name": "vm_exec",
-        "description": "Ejecuta un comando de Windows dentro de la VM de laboratorio vía guestcontrol. Retorna stdout, stderr y exit_code.",
+        "description": "Ejecuta un comando dentro de una VM del laboratorio vía guestcontrol: cmd.exe en windows, /bin/sh en kali (el usuario eris tiene sudo sin contraseña). Retorna stdout, stderr y exit_code.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
+                "vm": {"type": "STRING", "description": "VM del laboratorio: windows (WINDOWS 11, por defecto) o kali (kalilinux12)"},
                 "cmd": {"type": "STRING", "description": "Comando a ejecutar (ej: 'dir C:\\\\', 'ipconfig', 'whoami')"},
                 "timeout": {"type": "INTEGER", "description": "Segundos de espera máxima (default 30)"},
             },
@@ -8387,7 +8388,7 @@ TOOL_DECLARATIONS.extend([
         "description": "Toma una captura de pantalla de la VM de laboratorio y la guarda como PNG en data/training/screenshots/.",
         "parameters": {
             "type": "OBJECT",
-            "properties": {},
+            "properties": {"vm": {"type": "STRING", "description": "VM del laboratorio: windows (WINDOWS 11, por defecto) o kali (kalilinux12)"}},
             "required": [],
         }
     },
@@ -8397,6 +8398,7 @@ TOOL_DECLARATIONS.extend([
         "parameters": {
             "type": "OBJECT",
             "properties": {
+                "vm": {"type": "STRING", "description": "VM del laboratorio: windows (WINDOWS 11, por defecto) o kali (kalilinux12)"},
                 "path": {"type": "STRING", "description": "Ruta dentro de la VM (ej: 'C:\\\\test\\\\archivo.txt')"},
             },
             "required": ["path"],
@@ -8408,6 +8410,7 @@ TOOL_DECLARATIONS.extend([
         "parameters": {
             "type": "OBJECT",
             "properties": {
+                "vm": {"type": "STRING", "description": "VM del laboratorio: windows (WINDOWS 11, por defecto) o kali (kalilinux12)"},
                 "process_name": {"type": "STRING", "description": "Nombre del ejecutable (ej: 'notepad.exe', 'chrome.exe')"},
             },
             "required": ["process_name"],
@@ -8418,8 +8421,34 @@ TOOL_DECLARATIONS.extend([
         "description": "Retorna el estado actual de la VM de laboratorio: running, paused u off, junto con el puerto VRDE y el snapshot activo.",
         "parameters": {
             "type": "OBJECT",
-            "properties": {},
+            "properties": {"vm": {"type": "STRING", "description": "VM del laboratorio: windows (WINDOWS 11, por defecto) o kali (kalilinux12)"}},
             "required": [],
+        }
+    },
+    {
+        "name": "vm_power_off",
+        "description": "Apaga una VM del laboratorio (windows o kali) para liberar memoria. Lo hecho adentro queda hasta el próximo vm_snapshot_restore.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {"vm": {"type": "STRING", "description": "VM del laboratorio: windows (WINDOWS 11, por defecto) o kali (kalilinux12)"}},
+            "required": [],
+        }
+    },
+    {
+        "name": "vm_practice",
+        "description": "Practicar en el laboratorio hasta lograrlo: ERIS trabaja el objetivo dentro de una VM (windows o kali) con sus herramientas de VM; un comando de chequeo dentro de la VM decide si lo logró; si no, la VM vuelve a su copia limpia y lo intenta de nuevo con lo aprendido. Adentro puede hacer cualquier cosa. Al terminar apaga la VM (salvo keep_running).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "goal": {"type": "STRING", "description": "Qué tiene que lograr dentro de la VM"},
+                "check": {"type": "STRING", "description": "Comando dentro de la VM que sale con código 0 cuando el objetivo está logrado (ej: 'test -f /tmp/ok' en kali, 'if exist C:\\x\\y.txt (exit 0) else (exit 1)' en windows)"},
+                "expect": {"type": "STRING", "description": "Texto que además debe aparecer en la salida del chequeo (opcional)"},
+                "vm": {"type": "STRING", "description": "VM del laboratorio: windows (por defecto) o kali"},
+                "max_attempts": {"type": "INTEGER", "description": "Intentos máximos, cada uno desde la VM limpia (default 3, máximo 10)"},
+                "max_steps": {"type": "INTEGER", "description": "Pasos por intento (default 8, máximo 20)"},
+                "keep_running": {"type": "BOOLEAN", "description": "Dejar la VM encendida al terminar (default false)"},
+            },
+            "required": ["goal", "check"],
         }
     },
     {

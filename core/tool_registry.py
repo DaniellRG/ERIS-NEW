@@ -692,6 +692,8 @@ _TOOLS = {
     "vm_file_exists":          ("actions.vm_lab", "vm_file_exists"),
     "vm_process_running":      ("actions.vm_lab", "vm_process_running"),
     "vm_status":               ("actions.vm_lab", "vm_status"),
+    "vm_power_off":            ("actions.vm_lab", "vm_power_off"),
+    "vm_practice":             ("actions.vm_practice", "vm_practice"),
 
     # ── Árbitro de entrenamiento (P2b) ──
     "arbiter_verify":         ("actions.training_arbiter", "arbiter_verify"),
