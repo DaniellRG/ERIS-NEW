@@ -207,3 +207,10 @@ def test_run_switches_to_the_cascade_before_opening_gemini_live():
     switch = body.index("if self._cascade_voice_enabled():")
     assert switch < body.index("client.aio.live.connect")
     assert switch < body.index("_api_key = get_api_key()")
+
+
+def test_a_cascade_that_cannot_start_falls_back_to_gemini_live():
+    src = (Path(__file__).resolve().parent.parent / "main.py").read_text(encoding="utf-8")
+    body = src[src.index("    async def run(self):"):]
+    switch = body[body.index("if self._cascade_voice_enabled():"):body.index("_api_key = get_api_key()")]
+    assert "except Exception" in switch and "return" in switch
