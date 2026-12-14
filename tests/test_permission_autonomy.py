@@ -20,7 +20,7 @@ def cfg(monkeypatch):
     monkeypatch.setattr(pg.PermissionGate, "_log_decision", lambda *a, **k: None)
     # Never read the real VirtualBox: a lab VM counts as not isolated here
     # (tests/test_vm_lab_isolation.py covers the isolated case).
-    monkeypatch.setattr(pg, "_lab_vm_isolated", lambda params: False)
+    monkeypatch.setattr(pg, "_lab_vm_network", lambda params: None)
     return state
 
 

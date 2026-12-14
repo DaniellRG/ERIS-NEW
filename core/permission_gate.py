@@ -185,13 +185,15 @@ def _dangerous_command(cmd: str) -> str | None:
     return None
 
 
-def _lab_vm_isolated(params: dict) -> bool:
-    """True only when the lab VM is on the isolated lab network (fail-closed)."""
+def _lab_vm_network(params: dict) -> str | None:
+    """"internet" or "isolated" when the lab VM cannot reach the host or the
+    home network, else None (fail-closed)."""
     try:
-        from actions.vm_lab import lab_isolated
-        return bool(lab_isolated(params.get("vm")))
+        from actions.vm_lab import lab_network
+        mode = lab_network(params.get("vm"))
     except Exception:
-        return False
+        return None
+    return mode if mode in ("internet", "isolated") else None
 
 
 def _is_safe_command(cmd: str) -> bool:
@@ -373,12 +375,13 @@ class PermissionGate:
         except Exception:
             return None
 
-    def _isolated_lab_call(self, tool_name: str, params: dict) -> bool:
-        """vm_exec on a lab VM that sits on the isolated lab network, with no
-        owner rule (permission_rules.json) asking for or denying it."""
-        return (tool_name == "vm_exec"
-                and self._match_rule(tool_name, params) not in ("deny", "ask")
-                and _lab_vm_isolated(params))
+    def _lab_call_network(self, tool_name: str, params: dict) -> str | None:
+        """The lab network mode for vm_exec on a lab VM that cannot reach the
+        host or the home network, with no owner rule (permission_rules.json)
+        asking for or denying it; else None."""
+        if tool_name != "vm_exec" or self._match_rule(tool_name, params) in ("deny", "ask"):
+            return None
+        return _lab_vm_network(params)
 
     def assess_risk(self, tool_name: str, params: dict) -> tuple[bool, str, str]:
         """
@@ -402,12 +405,18 @@ class PermissionGate:
         if config_desc:
             return True, "high", config_desc
 
-        # ── 0.4) Lab VM on the isolated network: the command runs inside a
-        #    disposable VM that cannot reach the host or the home network, so
+        # ── 0.4) Lab VM that cannot reach the host or the home network (with or
+        #    without internet): the command runs inside a disposable VM, so
         #    the host rules (zones, standing permissions, shell patterns) do not
         #    apply. An owner deny (above or in permission_rules.json) or ask still wins;
         #    a VM that is not isolated falls through to the host rules.
-        if risk_rule != "ask" and self._isolated_lab_call(tool_name, params):
+        lab_network = self._lab_call_network(tool_name, params) if risk_rule != "ask" else None
+        if lab_network:
+            from core.lab_sources import lab_command_rule
+            cmd = params.get("cmd") or params.get("command") or ""
+            lab_rule = lab_command_rule(cmd, lab_network)
+            if lab_rule:
+                return True, "high", lab_rule
             return False, "safe", ""
 
         # ── 0.5) ZONA (diseño §6): fail-safe, gana al "safe"/"allow" del dueño. ──
@@ -582,7 +591,7 @@ class PermissionGate:
         autonomous = unattended or _autonomy_enabled()
         refused = "deferred" if unattended else "deny_autonomous"
         # A command inside the isolated lab VM never touches a host zone.
-        lab_call = self._isolated_lab_call(tool_name, params)
+        lab_call = self._lab_call_network(tool_name, params)
         zona = None if lab_call else _zona_desc(tool_name, params)
         if zona:
             if autonomous:

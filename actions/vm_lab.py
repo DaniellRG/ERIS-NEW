@@ -200,6 +200,24 @@ def _guest_ready(target: dict | None = None, timeout: int = 180) -> bool:
     return False
 
 
+def _desktop_ready(target: dict, timeout: int = 120) -> bool:
+    """Windows: the lab user's desktop is open (explorer.exe runs as that user).
+    Until then winget and other per-user apps cannot run ("El sistema no puede
+    ejecutar el programa especificado"). Linux needs no desktop: always True."""
+    if target["os"] == "linux":
+        return True
+    user, _pw = _guest_credentials(target)
+    probe = f'tasklist /FI "IMAGENAME eq explorer.exe" /FI "USERNAME eq {user}" /NH'
+    for _ in range(max(1, int(timeout // 5))):
+        try:
+            if "explorer.exe" in (_guest_run(target, probe, timeout=30).stdout or "").lower():
+                return True
+        except Exception:
+            pass
+        time.sleep(5)
+    return False
+
+
 def _shut_down(target: dict) -> str:
     """Power the VM off: ACPI button, then a shutdown from inside (Linux login
     screens ignore the button), then a hard power off. "" when it is off."""
@@ -241,50 +259,154 @@ def _empty_missing_media(target: dict) -> None:
               "--type", "dvddrive", "--medium", "emptydrive", timeout=30)
 
 
-# ── Isolation: the lab VMs live on their own internal network ───────────────
+# ── Lab network: the VMs never reach the host or the home network ───────────
+#
+# Two modes. "internet" (default): NAT, so ERIS can download and install, with
+# the host's own services unreachable (no localhost, no port forwards) and the
+# host firewall rules ERIS-Lab-NoLAN-* blocking VirtualBox from private
+# addresses (home LAN, Tailscale, link-local). "isolated": internal network
+# `eris_lab`, no internet at all (attack practice).
 
 LAB_NETWORK = "eris_lab"
 _OTHER_NICS = ("nic2", "nic3", "nic4", "nic5", "nic6", "nic7", "nic8")
+_NETWORK_MODES = {
+    "internet": "internet", "con internet": "internet", "online": "internet", "nat": "internet",
+    "isolated": "isolated", "aislada": "isolated", "aislado": "isolated", "sin internet": "isolated",
+    "offline": "isolated", "intnet": "isolated",
+}
+FIREWALL_RULES = ("ERIS-Lab-NoLAN-Headless", "ERIS-Lab-NoLAN-VM")
+# `modifyvm --nat-localhostreachable1 off` does not survive a reload on VMs whose
+# settings file predates VirtualBox 7 (the .vbox keeps localhost-reachable="true"),
+# so the NAT engine is told through extradata, which is always saved and is not
+# part of a snapshot.
+_NIC_DEVICES = {"82540EM": "e1000", "82543GC": "e1000", "82545EM": "e1000", "virtio": "virtio-net",
+                "Am79C970A": "pcnet", "Am79C973": "pcnet", "Am79C960": "pcnet"}
 
 
-def _isolate(target: dict) -> str:
-    """Put the VM on the internal lab network (no host, no home network, no
-    internet) with clipboard and drag-and-drop off. Returns an error or ""."""
-    args = ["modifyvm", target["name"], "--nic1", "intnet", "--intnet1", LAB_NETWORK,
-            "--cable-connected1", "on", "--clipboard-mode", "disabled", "--drag-and-drop", "disabled"]
+LOCALHOST_KEY_E1000 = "VBoxInternal/Devices/e1000/0/LUN#0/Config/LocalhostReachable"
+
+
+def _localhost_key(info: dict) -> str | None:
+    device = _NIC_DEVICES.get(info.get("nictype1", ""))
+    return f"VBoxInternal/Devices/{device}/0/LUN#0/Config/LocalhostReachable" if device else None
+
+
+def _localhost_blocked(target: dict, info: dict) -> bool:
+    key = _localhost_key(info)
+    if not key:
+        return False
+    r = _vbox("getextradata", target["name"], key, timeout=15)
+    return r.returncode == 0 and (r.stdout or "").strip() == "Value: 0"
+_FIREWALL_CACHE: dict = {}
+_FIREWALL_TTL = 60.0
+
+
+def _network_mode(parameters: dict) -> str | None:
+    raw = str(parameters.get("network") or parameters.get("red") or "internet").strip().lower()
+    return _NETWORK_MODES.get(raw)
+
+
+def _host_firewall_ok() -> bool:
+    """True when both host firewall rules exist, are enabled, block and are
+    outbound (cached 60 s; any doubt answers False)."""
+    now = time.monotonic()
+    cached = _FIREWALL_CACHE.get("ok")
+    if cached and now - cached[1] < _FIREWALL_TTL:
+        return cached[0]
+    names = ",".join(f"'{n}'" for n in FIREWALL_RULES)
+    script = (f"@(Get-NetFirewallRule -Name {names} -ErrorAction SilentlyContinue | "
+              "Where-Object { $_.Enabled -eq 'True' -and $_.Action -eq 'Block' -and $_.Direction -eq 'Outbound' }).Count")
+    ok = False
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                           capture_output=True, text=True, timeout=20,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        ok = r.returncode == 0 and (r.stdout or "").strip() == str(len(FIREWALL_RULES))
+    except Exception:
+        ok = False
+    _FIREWALL_CACHE["ok"] = (ok, now)
+    return ok
+
+
+def _protect(target: dict, mode: str) -> str:
+    """Set the lab network on a powered-off VM. Returns an error or ""."""
+    if mode == "internet":
+        if not _host_firewall_ok():
+            return ("No le doy internet a la VM: faltan las reglas del firewall de Windows "
+                    f"({', '.join(FIREWALL_RULES)}) que le impiden llegar a tu red de casa. "
+                    "Usá network='aislada' o pedile al dueño que las cree.")
+        args = ["modifyvm", target["name"], "--nic1", "nat", "--nat-localhostreachable1", "off"]
+    else:
+        args = ["modifyvm", target["name"], "--nic1", "intnet", "--intnet1", LAB_NETWORK]
+    args += ["--cable-connected1", "on", "--clipboard-mode", "disabled", "--drag-and-drop", "disabled"]
     for nic in ("--nic2", "--nic3", "--nic4"):
         args += [nic, "none"]
     r = _vbox(*args, timeout=30)
     if r.returncode != 0:
-        return "No pude aislar la red de la VM: {}".format((r.stderr or "").strip()[:300])
+        return "No pude preparar la red de la VM: {}".format((r.stderr or "").strip()[:300])
+    info = _vm_info(target)
+    if mode == "internet":
+        for key, value in info.items():
+            if key.startswith("Forwarding("):
+                _vbox("modifyvm", target["name"], "--nat-pf1", "delete", value.split(",", 1)[0], timeout=30)
+        key = _localhost_key(info)
+        if not key:
+            return f"No sé bloquear el acceso a tu PC con la placa de red {info.get('nictype1')!r} de la VM."
+        _vbox("setextradata", target["name"], key, "0", timeout=15)
+    # Read the result back: never start a VM that did not end up protected.
+    if _network_of(target) != mode:
+        return "La red de la VM no quedó protegida; no la arranco."
     return ""
 
 
-def lab_isolated(vm: str | None) -> bool:
-    """True only when the lab VM can reach nothing but the lab network: first
-    adapter on the internal `eris_lab` network, no other adapter, no shared
-    folder, clipboard and drag-and-drop off. Any doubt answers False."""
-    target = _target({"vm": vm})
-    if target is None:
-        return False
-    try:
-        r = _vbox("showvminfo", target["name"], "--machinereadable", timeout=15)
-    except Exception:
-        return False
+def _vm_info(target: dict) -> dict:
+    r = _vbox("showvminfo", target["name"], "--machinereadable", timeout=15)
     if r.returncode != 0:
-        return False
+        raise RuntimeError("showvminfo failed")
     info = {}
     for line in (r.stdout or "").splitlines():
         key, sep, value = line.partition("=")
         if sep:
             info[key.strip().strip('"')] = value.strip().strip('"')
-    if info.get("nic1") != "intnet" or info.get("intnet1") != LAB_NETWORK:
-        return False
+    return info
+
+
+def lab_network(vm: str | None) -> str | None:
+    """"internet" or "isolated" when the lab VM can reach neither the host nor
+    the home network, else None. Common to both: no other adapter, no shared
+    folder, clipboard and drag-and-drop off. Internet: NAT with the host's
+    services unreachable, no port forwards and the host firewall rules in
+    place. Isolated: internal network `eris_lab`. Any doubt answers None."""
+    target = _target({"vm": vm})
+    return None if target is None else _network_of(target)
+
+
+def _network_of(target: dict) -> str | None:
+    try:
+        info = _vm_info(target)
+    except Exception:
+        return None
     if any(info.get(nic, "none") != "none" for nic in _OTHER_NICS):
-        return False
+        return None
     if any(key.startswith("SharedFolder") for key in info):
-        return False
-    return info.get("clipboard") == "disabled" and info.get("draganddrop") == "disabled"
+        return None
+    if info.get("clipboard") != "disabled" or info.get("draganddrop") != "disabled":
+        return None
+    nic1 = info.get("nic1")
+    if nic1 == "intnet" and info.get("intnet1") == LAB_NETWORK:
+        return "isolated"
+    try:
+        if nic1 == "nat" and not any(key.startswith("Forwarding(") for key in info) \
+                and _localhost_blocked(target, info) and _host_firewall_ok():
+            return "internet"
+    except Exception:
+        return None
+    return None
+
+
+def lab_isolated(vm: str | None) -> bool:
+    """True when the lab VM cannot reach the host or the home network."""
+    return lab_network(vm) is not None
 
 
 # ── vm_snapshot_restore ─────────────────────────────────────────────────────
@@ -296,6 +418,10 @@ def vm_snapshot_restore(parameters: dict, player=None) -> dict:
     if target is None:
         return {"ok": False, "msg": _unknown_vm(parameters)}
     snapshot = target["snapshot"]
+    mode = _network_mode(parameters)
+    if mode is None:
+        return {"ok": False, "msg": "Red desconocida: usá network='internet' (descargar e instalar) "
+                                    "o network='aislada' (sin internet, para practicar ataques)."}
     try:
         err = _shut_down(target)
         if err:
@@ -304,7 +430,7 @@ def vm_snapshot_restore(parameters: dict, player=None) -> dict:
         if r.returncode != 0:
             return {"ok": False, "msg": f"Error al restaurar: {r.stderr.strip()}"}
         _empty_missing_media(target)
-        err = _isolate(target)
+        err = _protect(target, mode)
         if err:
             return {"ok": False, "msg": err}
         r2 = _vbox("startvm", target["name"], "--type", "headless", timeout=60)
@@ -314,7 +440,12 @@ def vm_snapshot_restore(parameters: dict, player=None) -> dict:
             return {"ok": False,
                     "msg": "La VM arrancó pero el guest no responde a guestcontrol "
                            "(revisá usuario y contraseña en vm_lab_credentials de config/api_keys.json)"}
-        return {"ok": True, "vm": target["name"], "msg": f"VM {target['name']} restaurada a {snapshot}, guest listo"}
+        red = ("con internet (sin acceso a tu PC ni a tu red de casa)" if mode == "internet"
+               else "aislada, sin internet")
+        listo = "guest listo" if _desktop_ready(target) else \
+            "guest listo, pero el escritorio del usuario todavía no abrió (winget puede fallar un rato)"
+        return {"ok": True, "vm": target["name"], "network": mode,
+                "msg": f"VM {target['name']} restaurada a {snapshot}, red {red}, {listo}"}
     except subprocess.TimeoutExpired:
         return {"ok": False, "msg": "Timeout al restaurar/arrancar la VM"}
     except FileNotFoundError:

@@ -115,3 +115,38 @@ def test_the_model_is_told_never_to_disguise_a_denied_command(lab):
     vp._chat = spy
     vp.vm_practice({"goal": "x", "check": "CHECK"})
     assert "no lo disfraces" in captured[0]
+
+
+def _system_prompt(fake, monkeypatch):
+    captured = []
+    real_chat = fake.chat
+    def spy(messages, tools=None, max_tokens=2048):
+        captured.append(messages[0]["content"])
+        return real_chat(messages, tools, max_tokens)
+    monkeypatch.setattr(vp, "_chat", spy)
+    return captured
+
+
+def test_practice_has_internet_by_default_and_is_told_to_use_official_sources(lab, monkeypatch):
+    fake = lab([0], [])
+    captured = _system_prompt(fake, monkeypatch)
+    vp.vm_practice({"goal": "instalar git", "check": "CHECK", "vm": "kali"})
+    restore = next(args for name, args in fake.calls if name == "vm_snapshot_restore")
+    assert restore == {"vm": "kali", "network": "internet"}
+    assert "internet" in captured[0] and "oficial" in captured[0] and "winget" in captured[0]
+
+
+@pytest.mark.parametrize("value", ["aislada", "sin internet", "isolated"])
+def test_practice_can_run_without_internet(lab, monkeypatch, value):
+    fake = lab([0], [])
+    captured = _system_prompt(fake, monkeypatch)
+    vp.vm_practice({"goal": "escanear la otra VM", "check": "CHECK", "network": value})
+    restore = next(args for name, args in fake.calls if name == "vm_snapshot_restore")
+    assert restore["network"] == "isolated"
+    assert "sin internet" in captured[0]
+
+
+def test_an_unknown_network_is_refused_before_touching_the_vm(lab):
+    fake = lab([], [])
+    out = vp.vm_practice({"goal": "x", "check": "CHECK", "network": "bridged"})
+    assert out.startswith("Error: red desconocida") and fake.calls == []

@@ -27,14 +27,29 @@ _LOG_KEEP = 200
 
 _SYSTEM = (
     "Estás en tu laboratorio: una máquina virtual descartable ({vm}). Podés hacer lo que quieras "
-    "adentro: instalar, romper, borrar, probar. Nada sale de la VM y después vuelve a su copia limpia. "
-    "La VM está en una red aislada: no tiene internet ni ve tu PC, así que no descargues nada; "
-    "usá lo que ya está instalado. "
+    "adentro: instalar, desinstalar, romper, borrar, probar. Nada sale de la VM y después vuelve a su "
+    "copia limpia. {network} "
     "Trabajá solo con las herramientas que tenés; cada comando corre dentro de la VM "
     "({shell}). Si un permiso deniega un comando, no lo disfraces ni lo reescribas para esquivar el "
     "control (nada de s\\udo, concatenar texto o ejecutarlo desde otro intérprete): usá otro camino "
     "permitido o explicá qué faltó. Cuando termines, respondé con un resumen corto que empiece con FINALIZADO."
 )
+
+_NETWORK_TEXT = {
+    "internet": (
+        "La VM tiene internet pero no ve tu PC ni tu red de casa. Podés descargar e instalar lo que "
+        "haga falta, siempre de fuentes confiables: primero un gestor de paquetes (winget en Windows, "
+        "apt en Kali, pip, npm), y si no está ahí, la página oficial del programa (python.org, "
+        "code.visualstudio.com, netbeans.apache.org, github.com del proyecto...). Nunca de sitios de "
+        "descargas de terceros, acortadores o espejos raros: el control los rechaza. Instalá sin "
+        "ventanas (winget --silent --accept-package-agreements --accept-source-agreements, apt -y) y "
+        "comprobá que quedó instalado. Las herramientas de ataque (nmap, hydra, sqlmap...) no corren "
+        "con internet: se practican con la red aislada."),
+    "isolated": (
+        "La VM está en una red aislada, sin internet: no ve internet, tu PC ni tu red de casa. No "
+        "descargues nada; usá lo que ya está instalado. Acá sí podés practicar herramientas de ataque, "
+        "solo contra las VMs del laboratorio."),
+}
 
 
 def _as_dict(result) -> dict:
@@ -61,14 +76,14 @@ def _lab_tools() -> list:
     return [_to_openai_tool(d) for d in TOOL_DECLARATIONS if d["name"] in _LAB_TOOLS]
 
 
-def _attempt(goal: str, vm: str, lessons: list, max_steps: int, player) -> tuple[list, str]:
+def _attempt(goal: str, vm: str, network: str, lessons: list, max_steps: int, player) -> tuple[list, str]:
     """One attempt: the model works until it stops or runs out of steps.
     Returns (commands run, the model's last words or error)."""
     shell = "/bin/sh, con sudo sin contraseña" if vm == "kali" else "cmd.exe de Windows"
     task = f"Objetivo: {goal}"
     if lessons:
         task += "\n\nIntentos anteriores que NO pasaron el chequeo (aprendé de ellos):\n" + "\n".join(lessons)
-    messages = [{"role": "system", "content": _SYSTEM.format(vm=vm, shell=shell)},
+    messages = [{"role": "system", "content": _SYSTEM.format(vm=vm, shell=shell, network=_NETWORK_TEXT[network])},
                 {"role": "user", "content": task}]
     tools = _lab_tools()
     commands, last = [], ""
@@ -128,17 +143,22 @@ def vm_practice(parameters: dict = None, player=None) -> str:
     max_attempts = max(1, min(int(params.get("max_attempts") or 3), 10))
     max_steps = max(1, min(int(params.get("max_steps") or 8), 20))
     keep_running = bool(params.get("keep_running"))
+    from actions.vm_lab import _network_mode
+    network = _network_mode(params)
+    if network is None:
+        return ("Error: red desconocida. Usá network='internet' (descargar e instalar) o "
+                "network='aislada' (sin internet, para practicar ataques).")
 
     lessons, commands, outcome, passed, attempt = [], [], "", False, 0
     started = time.time()
     try:
         for attempt in range(1, max_attempts + 1):
-            restored = _as_dict(_run_tool("vm_snapshot_restore", {"vm": vm}, player))
+            restored = _as_dict(_run_tool("vm_snapshot_restore", {"vm": vm, "network": network}, player))
             if not restored.get("ok"):
                 outcome = f"No pude preparar la VM: {restored.get('msg') or restored.get('stderr') or restored}"
                 attempt -= 1
                 break
-            commands, last = _attempt(goal, vm, lessons, max_steps, player)
+            commands, last = _attempt(goal, vm, network, lessons, max_steps, player)
             verdict = _as_dict(_run_tool("vm_exec", {"vm": vm, "cmd": check, "timeout": 120}, player))
             out = (verdict.get("stdout") or "") + (verdict.get("stderr") or "")
             passed = verdict.get("exit_code") == 0 and (not expect or expect in out)
@@ -154,7 +174,7 @@ def vm_practice(parameters: dict = None, player=None) -> str:
         if not keep_running:
             _run_tool("vm_power_off", {"vm": vm}, player)
 
-    _record({"goal": goal, "check": check, "vm": vm, "passed": passed, "attempts": attempt,
+    _record({"goal": goal, "check": check, "vm": vm, "network": network, "passed": passed, "attempts": attempt,
              "commands": commands, "lessons": lessons, "seconds": round(time.time() - started),
              "at": time.strftime("%Y-%m-%d %H:%M:%S")})
     lines = [outcome]
