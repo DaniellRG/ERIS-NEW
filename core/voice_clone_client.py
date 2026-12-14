@@ -406,12 +406,9 @@ def ensure_server(cfg: Optional[dict] = None) -> str:
                 return ("La voz clonada no responde y no es un proceso que yo haya iniciado: "
                         "cerrá ERIS y volvé a abrirla.")
             try:
-                _terminate(int(health.get("pid") or pid))  # the real server, not the launcher
-                if health.get("pid") not in (None, pid):
-                    try:
-                        _terminate(int(pid))
-                    except Exception:
-                        pass  # the launcher usually exits with its child
+                # Only the server that answered: the launcher exits with it, and its pid
+                # may already belong to another program.
+                _terminate(int(health.get("pid") or pid))
             except Exception as exc:
                 return f"No pude reiniciar la voz clonada: {exc}"
             deadline = time.time() + STOP_WAIT  # a new server cannot bind while the old one answers
