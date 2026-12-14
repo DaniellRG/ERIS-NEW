@@ -343,3 +343,31 @@ def test_cascade_passes_barge_in_to_the_voice():
     src = (Path(__file__).resolve().parent.parent / "main.py").read_text(encoding="utf-8")
     body = src.split("async def _run_cascade_voice", 1)[1].split("\n    def ", 1)[0]
     assert "interrupt=" in body and "_cascade_interrupt" in body
+
+
+def test_a_short_follow_up_is_never_taken_for_her_echo():
+    from core.cascade_voice import is_echo
+    reply = ("Para eso sirve la herramienta: es todo lo que necesitás saber, "
+             "no hay nada más que hacer con eso por ahora. ") * 3
+    for heard in ("para qué sirve eso", "no, eso no", "eso es todo"):
+        assert not is_echo(heard, reply), heard
+
+
+def test_a_late_stop_never_cuts_the_next_reply():
+    interrupted = []
+    voice = CascadeVoice(transcribe=lambda audio: "para", respond=lambda t: "", speak=lambda t: None,
+                         interrupt=lambda: interrupted.append(1))
+    voice._speaking = "second reply"
+    voice._barge(b"x", "first reply")  # heard during the first reply, judged after it ended
+    assert interrupted == []
+    reply = voice._speaking
+    voice._barge(b"x", reply)
+    assert interrupted == [1]
+
+
+def test_a_stop_before_the_live_turn_ends_cancels_the_cloned_voice():
+    src = (Path(__file__).resolve().parent.parent / "main.py").read_text(encoding="utf-8")
+    turn = src.split("if sc.turn_complete:", 1)[1]
+    assert turn.index("_stopped_turn = self._stop_requested.is_set()") < turn.index("self._stop_requested.clear()")
+    branch = turn.split('elif _cached_tts_backend == "qwen_clone" and _stopped_turn:', 1)[1].split("elif ", 1)[0]
+    assert "_clone_spk.cancel()" in branch and "finish(" not in branch
