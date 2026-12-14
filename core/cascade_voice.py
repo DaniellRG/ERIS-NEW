@@ -202,10 +202,12 @@ def play_blocks(blocks: list[str], *, feed: Callable[[str, Callable[[bytes], Non
     """
     chunks: "queue.Queue[Optional[bytes]]" = queue.Queue()
     done = threading.Event()
+    delivered = [False]  # audio of the current block already queued
 
     def put(chunk: bytes) -> None:
         if hush.is_set() or done.is_set():
             raise _Stopped()
+        delivered[0] = True
         chunks.put(chunk)
 
     def produce() -> None:
@@ -213,17 +215,22 @@ def play_blocks(blocks: list[str], *, feed: Callable[[str, Callable[[bytes], Non
             for block in blocks:
                 if hush.is_set() or done.is_set():
                     return
+                delivered[0] = False
                 try:
                     ok = feed(block, put)
                 except _Stopped:
                     return
                 except Exception as exc:
                     print(f"[ERIS] Voice block failed: {type(exc).__name__}: {exc}")
-                    ok = False
+                    ok = delivered[0]  # never repeat audio already queued
                 if hush.is_set() or done.is_set():
                     return
                 if not ok:
-                    pcm = fallback(block)
+                    try:
+                        pcm = fallback(block)
+                    except Exception as exc:  # skip this block, keep the rest of the reply
+                        print(f"[ERIS] Voice fallback failed: {type(exc).__name__}: {exc}")
+                        pcm = b""
                     if pcm:
                         chunks.put(pcm)
         finally:
@@ -231,7 +238,10 @@ def play_blocks(blocks: list[str], *, feed: Callable[[str, Callable[[bytes], Non
 
     def stream() -> Iterator[bytes]:
         while not hush.is_set():
-            chunk = chunks.get()
+            try:
+                chunk = chunks.get(timeout=0.05)  # notice a hush while a block is generating
+            except queue.Empty:
+                continue
             if chunk is None or hush.is_set():
                 return
             yield chunk
