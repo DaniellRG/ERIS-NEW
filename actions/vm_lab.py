@@ -298,7 +298,7 @@ def _localhost_blocked(target: dict, info: dict) -> bool:
     r = _vbox("getextradata", target["name"], key, timeout=15)
     return r.returncode == 0 and (r.stdout or "").strip() == "Value: 0"
 _FIREWALL_CACHE: dict = {}
-_FIREWALL_TTL = 60.0
+_FIREWALL_TTL = 15.0
 
 
 def _network_mode(parameters: dict) -> str | None:
@@ -306,22 +306,58 @@ def _network_mode(parameters: dict) -> str | None:
     return _NETWORK_MODES.get(raw)
 
 
+_VBOX_DIR = r"C:\Program Files\Oracle\VirtualBox"
+_FIREWALL_PROGRAMS = {"ERIS-Lab-NoLAN-Headless": _VBOX_DIR + r"\VBoxHeadless.exe",
+                      "ERIS-Lab-NoLAN-VM": _VBOX_DIR + r"\VirtualBoxVM.exe"}
+# Private ranges the rules must block, as Windows reports them.
+_FIREWALL_RANGES = {"10.0.0.0/255.0.0.0", "172.16.0.0/255.240.0.0", "192.168.0.0/255.255.0.0",
+                    "169.254.0.0/255.255.0.0", "100.64.0.0/255.192.0.0", "fc00::/7", "fe80::/10"}
+_FIREWALL_SCRIPT = (
+    "$r = @(Get-NetFirewallRule -Name {names} -ErrorAction SilentlyContinue | ForEach-Object {{ "
+    "[pscustomobject]@{{ Name=$_.Name; Enabled=[string]$_.Enabled; Action=[string]$_.Action; "
+    "Direction=[string]$_.Direction; Program=[string]($_ | Get-NetFirewallApplicationFilter).Program; "
+    "Remote=@(($_ | Get-NetFirewallAddressFilter).RemoteAddress) }} }}); "
+    "$p = @(Get-NetFirewallProfile | ForEach-Object {{ [string]$_.Enabled }}); "
+    "ConvertTo-Json -Compress -Depth 4 @{{ rules=$r; profiles=$p }}"
+)
+
+
+def _firewall_report_ok(report: dict) -> bool:
+    """Both rules enabled, outbound, blocking, on the right VirtualBox program
+    and covering every private range; every firewall profile on."""
+    rules = {r.get("Name"): r for r in report.get("rules") or [] if isinstance(r, dict)}
+    profiles = report.get("profiles") or []
+    if not profiles or any(str(p) != "True" for p in profiles):
+        return False
+    for name, program in _FIREWALL_PROGRAMS.items():
+        rule = rules.get(name)
+        if not rule or rule.get("Enabled") != "True" or rule.get("Action") != "Block" \
+                or rule.get("Direction") != "Outbound":
+            return False
+        if str(rule.get("Program") or "").lower() != program.lower():
+            return False
+        remote = rule.get("Remote") or []
+        remote = {remote} if isinstance(remote, str) else set(remote)
+        if not _FIREWALL_RANGES <= remote:
+            return False
+    return True
+
+
 def _host_firewall_ok() -> bool:
-    """True when both host firewall rules exist, are enabled, block and are
-    outbound (cached 60 s; any doubt answers False)."""
+    """True when the host firewall keeps VirtualBox away from private addresses
+    (see _firewall_report_ok). A True answer is cached 15 s; any doubt is False."""
     now = time.monotonic()
     cached = _FIREWALL_CACHE.get("ok")
-    if cached and now - cached[1] < _FIREWALL_TTL:
-        return cached[0]
+    if cached and cached[0] and now - cached[1] < _FIREWALL_TTL:
+        return True
     names = ",".join(f"'{n}'" for n in FIREWALL_RULES)
-    script = (f"@(Get-NetFirewallRule -Name {names} -ErrorAction SilentlyContinue | "
-              "Where-Object { $_.Enabled -eq 'True' -and $_.Action -eq 'Block' -and $_.Direction -eq 'Outbound' }).Count")
     ok = False
     try:
-        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-                           capture_output=True, text=True, timeout=20,
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                            _FIREWALL_SCRIPT.format(names=names)],
+                           capture_output=True, text=True, timeout=30,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        ok = r.returncode == 0 and (r.stdout or "").strip() == str(len(FIREWALL_RULES))
+        ok = r.returncode == 0 and _firewall_report_ok(json.loads(r.stdout or "{}"))
     except Exception:
         ok = False
     _FIREWALL_CACHE["ok"] = (ok, now)
