@@ -4726,8 +4726,12 @@ class ErisLive:
                 self.ui.write_log("SYS: \U0001f7e2 Internet restaurado. Conectando a Gemini...")
 
         if self._cascade_voice_enabled():
-            await self._run_cascade_voice()
-            return
+            try:
+                await self._run_cascade_voice()
+                return
+            except Exception as _casc_e:  # never leave ERIS deaf: use Gemini Live
+                print(f"[ERIS] Cascade voice could not start ({type(_casc_e).__name__}: {_casc_e}); using Gemini Live")
+                self.ui.write_log("SYS: ⚠️ No pude iniciar la voz en cascada; uso Gemini Live.")
 
         _api_key = get_api_key()
         if not _api_key:
