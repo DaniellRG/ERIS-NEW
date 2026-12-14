@@ -160,33 +160,57 @@ def _play_with_sounddevice(chunks: Iterable[bytes]) -> None:
             out.write(chunk)
 
 
+class _Counted:
+    """Iterate PCM chunks and remember whether any reached the caller."""
+
+    def __init__(self, chunks: Iterable[bytes]) -> None:
+        self._chunks = iter(chunks)
+        self.delivered = False
+
+    def __iter__(self) -> "_Counted":
+        return self
+
+    def __next__(self) -> bytes:
+        chunk = next(self._chunks)
+        self.delivered = True
+        return chunk
+
+
 def speak(text: str, player: Optional[Callable[[Iterable[bytes]], None]] = None) -> bool:
-    """Play `text` with the cloned voice as it is generated. False: caller must fall back."""
+    """Play `text` with the cloned voice as it is generated.
+
+    False only when no audio was played: the caller then falls back to another
+    voice. A failure after part of the text was heard is not repeated.
+    """
     with _SPEAK_LOCK:  # replies never overlap; wait before asking for audio
         try:
-            chunks = stream_pcm(text)
+            chunks = _Counted(stream_pcm(text))
         except VoiceCloneUnavailable:
             return False
         try:
             (player or _play_with_sounddevice)(chunks)
         except Exception as exc:
             print(f"[voice] playback failed: {exc}")
-            return False
+            return chunks.delivered
     return True
 
 
 def feed_queue(text: str, put: Callable[[bytes], None]) -> bool:
     """Stream the cloned voice into ERIS's own audio player (`put` per PCM chunk).
 
-    False when the server cannot speak; the caller then uses another voice.
+    False only when no audio was delivered; the caller then uses another voice.
     """
     with _SPEAK_LOCK:
         try:
-            chunks = stream_pcm(text)
+            chunks = _Counted(stream_pcm(text))
         except VoiceCloneUnavailable:
             return False
-        for chunk in chunks:
-            put(chunk)
+        try:
+            for chunk in chunks:
+                put(chunk)
+        except Exception as exc:
+            print(f"[voice] stream failed: {exc}")
+            return chunks.delivered
     return True
 
 
@@ -345,14 +369,44 @@ class LiveSpeaker:
                 self._done.set()
 
 
+# A healthy server loads in ~35 s; one still loading after this is stuck.
+LOAD_TIMEOUT = 300.0
+
+
+def _terminate(pid: int) -> None:
+    import signal
+    os.kill(pid, signal.SIGTERM)  # TerminateProcess on Windows
+
+
 def ensure_server(cfg: Optional[dict] = None) -> str:
-    """Start the voice server unless the one recorded in the state file already answers."""
+    """Start the voice server unless the one recorded in the state file already answers.
+
+    A recorded server that failed to load the model, or is still loading after
+    ``LOAD_TIMEOUT``, is stopped and started again, but only when its health
+    reports the pid ERIS launched: a process ERIS did not start is never stopped.
+    """
     cfg = _config() if cfg is None else cfg
     if _connection() is not None:
         if is_ready():
             return "La voz clonada ya está lista."
-        if _server_alive():  # a second server would overwrite the token and lock ERIS out
-            return "La voz clonada todavía está cargando el modelo."
+        health = _health()
+        if health is not None:  # a second server would overwrite the token and lock ERIS out
+            import time
+            state = _load_state()
+            try:
+                started = float(state.get("started"))
+            except (TypeError, ValueError):
+                started = time.time()
+            if not health.get("error") and time.time() - started < LOAD_TIMEOUT:
+                return "La voz clonada todavía está cargando el modelo."
+            pid = state.get("pid")
+            if not pid or health.get("pid") != pid:
+                return ("La voz clonada no responde y no es un proceso que yo haya iniciado: "
+                        "cerrá ERIS y volvé a abrirla.")
+            try:
+                _terminate(int(pid))
+            except Exception as exc:
+                return f"No pude reiniciar la voz clonada: {exc}"
     python = Path(str(cfg.get("voice_clone_python") or ""))
     ref_audio = Path(str(cfg.get("voice_clone_ref_audio") or ""))
     if not python.is_file() or not ref_audio.is_file():
@@ -382,5 +436,7 @@ def ensure_server(cfg: Optional[dict] = None) -> str:
     except Exception as exc:
         return f"No se pudo iniciar la voz clonada: {exc}"
     _STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    _STATE_FILE.write_text(json.dumps({"port": port, "token": token, "pid": proc.pid}), encoding="utf-8")
+    import time
+    _STATE_FILE.write_text(json.dumps({"port": port, "token": token, "pid": proc.pid,
+                                       "started": time.time()}), encoding="utf-8")
     return f"Voz clonada iniciándose en 127.0.0.1:{port} (tarda ~40 s la primera vez)."
