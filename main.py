@@ -2543,6 +2543,8 @@ class ErisLive:
         queue_ = self.audio_in_queue
 
         def put(chunk: bytes) -> None:
+            if self._stop_requested.is_set():  # stopped: drop the rest of the sentence
+                return
             loop.call_soon_threadsafe(queue_.put_nowait, chunk)
 
         def say(sentence: str) -> bool:
@@ -3983,7 +3985,10 @@ class ErisLive:
                                 if frag:
                                     out_buf.append(frag)
                                     self.ui.stream_eris_chunk(frag)
-                                    if _cached_tts_backend == "qwen_clone" and not self._stop_requested.is_set():
+                                    if _cached_tts_backend == "qwen_clone" and self._stop_requested.is_set():
+                                        if _clone_spk is not None:
+                                            _clone_spk.cancel()  # stopped: drop what was not said
+                                    elif _cached_tts_backend == "qwen_clone":
                                         try:
                                             if _clone_spk is None:
                                                 _clone_spk = self._make_clone_speaker()
