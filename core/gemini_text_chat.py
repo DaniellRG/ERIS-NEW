@@ -261,6 +261,19 @@ def _rank_tools(user_text: str) -> list[dict]:
     return [decl for _, _, decl in scored]
 
 
+def _fold_accents(text: str) -> str:
+    import unicodedata
+    text = unicodedata.normalize("NFKD", str(text).lower())
+    return "".join(c for c in text if not unicodedata.combining(c))
+
+
+def _detect_domains(user_text: str) -> list[str]:
+    """Tool domains named in the message; accents never matter ("código" = "codigo")."""
+    text = _fold_accents(user_text)
+    return [domain for domain, keywords in _DOMAIN_KEYWORDS.items()
+            if any(_fold_accents(kw) in text for kw in keywords)]
+
+
 def _select_tools_for_intent(user_text: str, max_tools: int = 80) -> list:
     """Selecciona dinámicamente las tools más relevantes para el intent del usuario.
 
@@ -268,13 +281,7 @@ def _select_tools_for_intent(user_text: str, max_tools: int = 80) -> list:
     Detecta dominios presentes en user_text y agrega sus tools.
     Respeta max_tools como techo.
     """
-    text_lower = user_text.lower()
-
-    # Detectar dominios presentes en el mensaje
-    detected_domains: list[str] = []
-    for domain, keywords in _DOMAIN_KEYWORDS.items():
-        if any(kw in text_lower for kw in keywords):
-            detected_domains.append(domain)
+    detected_domains = _detect_domains(user_text)
 
     # Si no detecta nada específico, incluir dominios generales
     if not detected_domains:
