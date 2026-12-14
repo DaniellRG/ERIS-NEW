@@ -77,17 +77,27 @@ def _fit(text: str) -> str:
     return head[: ends[-1]] if ends else head
 
 
-def is_ready(timeout: float = 0.5) -> bool:
+def _health(timeout: float = 0.5) -> Optional[dict]:
     conn_info = _connection()
     if conn_info is None:
-        return False
+        return None
     try:
         conn = http.client.HTTPConnection("127.0.0.1", conn_info[0], timeout=timeout)
         conn.request("GET", "/health")
         resp = conn.getresponse()
-        return resp.status == 200 and bool(json.loads(resp.read()).get("ready"))
+        data = json.loads(resp.read())
+        return data if resp.status == 200 and isinstance(data, dict) else None
     except Exception:
-        return False
+        return None
+
+
+def is_ready(timeout: float = 0.5) -> bool:
+    return bool((_health(timeout) or {}).get("ready"))
+
+
+def _server_alive() -> bool:
+    """The recorded server answers, ready or still loading the model."""
+    return _health() is not None
 
 
 def stream_pcm(text: str, chunk_bytes: int = 4800) -> Iterator[bytes]:
@@ -152,23 +162,27 @@ def _play_with_sounddevice(chunks: Iterable[bytes]) -> None:
 
 def speak(text: str, player: Optional[Callable[[Iterable[bytes]], None]] = None) -> bool:
     """Play `text` with the cloned voice as it is generated. False: caller must fall back."""
-    try:
-        chunks = stream_pcm(text)
-    except VoiceCloneUnavailable:
-        return False
-    with _SPEAK_LOCK:  # replies never overlap
+    with _SPEAK_LOCK:  # replies never overlap; wait before asking for audio
+        try:
+            chunks = stream_pcm(text)
+        except VoiceCloneUnavailable:
+            return False
         try:
             (player or _play_with_sounddevice)(chunks)
         except Exception as exc:
             print(f"[voice] playback failed: {exc}")
+            return False
     return True
 
 
 def ensure_server(cfg: Optional[dict] = None) -> str:
     """Start the voice server unless the one recorded in the state file already answers."""
     cfg = _config() if cfg is None else cfg
-    if _connection() is not None and is_ready():
-        return "La voz clonada ya está lista."
+    if _connection() is not None:
+        if is_ready():
+            return "La voz clonada ya está lista."
+        if _server_alive():  # a second server would overwrite the token and lock ERIS out
+            return "La voz clonada todavía está cargando el modelo."
     python = Path(str(cfg.get("voice_clone_python") or ""))
     ref_audio = Path(str(cfg.get("voice_clone_ref_audio") or ""))
     if not python.is_file() or not ref_audio.is_file():

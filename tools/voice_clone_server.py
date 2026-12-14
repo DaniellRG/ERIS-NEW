@@ -46,7 +46,10 @@ def build_server(engine, token: str, host: str = "127.0.0.1", port: int = 0) -> 
         def do_GET(self):
             if self.path != "/health":
                 return self._json(404, {"error": "not found"})
-            self._json(200, {"ok": True, "ready": bool(engine.ready)})
+            health = {"ok": True, "ready": bool(engine.ready)}
+            if getattr(engine, "error", None):
+                health["error"] = str(engine.error)
+            self._json(200, health)
 
         def do_POST(self):
             if self.path != "/speak":
@@ -99,15 +102,20 @@ class QwenCloneEngine:
 
     def __init__(self, ref_audio: str, ref_text: str, language: str, model_id: str):
         self.ready = False
+        self.error = None
         self._args = (ref_audio, ref_text, language, model_id)
         threading.Thread(target=self._load, daemon=True).start()
 
     def _load(self) -> None:
-        from faster_qwen3_tts import FasterQwen3TTS  # only in the voice environment
-        ref_audio, ref_text, language, model_id = self._args
-        self._model = FasterQwen3TTS.from_pretrained(model_id)
-        for _ in self._gen("Hola, ya estoy lista."):  # capture CUDA graphs, cache the voice
-            pass
+        try:
+            from faster_qwen3_tts import FasterQwen3TTS  # only in the voice environment
+            self._model = FasterQwen3TTS.from_pretrained(self._args[3])
+            for _ in self._gen("Hola, ya estoy lista."):  # capture CUDA graphs, cache the voice
+                pass
+        except Exception as exc:  # /health reports it; ERIS keeps using Edge
+            self.error = f"{type(exc).__name__}: {exc}"[:300]
+            print(f"[voice] model failed to load: {self.error}", file=sys.stderr, flush=True)
+            return
         self.ready = True
         print("[voice] ready", flush=True)
 
