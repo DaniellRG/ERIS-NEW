@@ -414,3 +414,33 @@ def test_live_speaker_splits_a_long_sentence_at_a_comma():
     speaker.update("Tengo un cuaderno de estudio abierto sobre la mesa, y también quiero")
     assert speaker.wait_idle(2)
     assert said == ["Tengo un cuaderno de estudio abierto sobre la mesa,"]
+
+
+def test_live_speaker_waits_a_cushion_before_the_first_piece():
+    import time
+    said_at = []
+    speaker = vc.LiveSpeaker(say=lambda s: said_at.append(time.monotonic()) or True,
+                             on_start=lambda: None, on_end=lambda: None,
+                             start_delay=0.4)
+    t0 = time.monotonic()
+    speaker.update("¡Qué buena pregunta! Soy Eris, tu asistente. Y")
+    speaker.update("¡Qué buena pregunta! Soy Eris, tu asistente. Y también")
+    deadline = time.time() + 2
+    while len(said_at) < 2 and time.time() < deadline:
+        time.sleep(0.02)
+    assert len(said_at) == 2
+    assert said_at[0] - t0 >= 0.35
+    speaker.finish("¡Qué buena pregunta! Soy Eris, tu asistente. Y también")
+    assert speaker.join(2)
+
+
+def test_live_speaker_skips_the_cushion_when_the_reply_is_complete():
+    import time
+    said_at = []
+    speaker = vc.LiveSpeaker(say=lambda s: said_at.append(time.monotonic()) or True,
+                             on_start=lambda: None, on_end=lambda: None,
+                             start_delay=5)
+    t0 = time.monotonic()
+    speaker.finish("Hola, soy Eris.")
+    assert speaker.join(2)
+    assert said_at and said_at[0] - t0 < 1

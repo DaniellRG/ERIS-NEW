@@ -2567,9 +2567,14 @@ class ErisLive:
             if event is not None:
                 loop.call_soon_threadsafe(event.set)
 
+        try:  # cushion of text before speaking: fewer pauses, later start
+            start_delay = float(json.loads(API_CONFIG_PATH.read_text(encoding="utf-8"))
+                                .get("voice_clone_start_delay", 1.5))
+        except Exception:
+            start_delay = 1.5
         return voice_clone_client.LiveSpeaker(
             say=say, on_start=lambda: self.set_speaking(True),
-            on_end=on_end, fallback=fallback)
+            on_end=on_end, fallback=fallback, start_delay=start_delay)
 
     def speak(self, text: str):
         if not self._loop or not self.session:
