@@ -277,3 +277,25 @@ def test_health_reports_why_the_model_did_not_load():
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_feed_queue_streams_into_the_eris_player(client_on):
+    got = []
+    assert vc.feed_queue("Hola", got.append) is True
+    assert b"".join(got) == b"\x01\x00" * 100 + b"\x02\x00" * 50
+
+
+def test_feed_queue_reports_unavailable(monkeypatch):
+    monkeypatch.setattr(vc, "_connection", lambda: None)
+    assert vc.feed_queue("Hola", lambda c: pytest.fail("nothing to play")) is False
+
+
+def test_voice_fallback_keeps_the_cloned_voice(monkeypatch, tmp_path):
+    import core.controller as ctl
+    cfg = tmp_path / "api_keys.json"
+    cfg.write_text(json.dumps({"tts_backend": "qwen_clone"}), encoding="utf-8")
+    monkeypatch.setattr(ctl, "CONFIG_PATH", cfg)
+    monkeypatch.setattr(ctl.Controller, "tts_backend_works", lambda self, b: True)
+    logs = []
+    ctl.Controller().voice_resilient_fallback(logs.append)
+    assert json.loads(cfg.read_text(encoding="utf-8"))["tts_backend"] == "qwen_clone"

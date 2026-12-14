@@ -111,18 +111,30 @@ def test_controller_proactive_reminders_no_events():
 
 
 def test_controller_voice_resilient_fallback_no_local_tts():
-    from core.controller import Controller
-    c = Controller()
-    logs = []
-    # Sin token ni TTS local configurado -> no persiste backend, no lanza.
-    # El print con emoji de este entorno embebido (cp1252) se reemplaza para
-    # no fallar por codificación de consola; la lógica bajo prueba es que no
-    # se persiste backend inexistente.
-    import io, contextlib
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        c.voice_resilient_fallback(lambda m: logs.append(m), remember_cb=lambda m: logs.append(m))
+    import contextlib
+    import io
+    import json
+    import tempfile
+    from pathlib import Path
 
+    import core.controller as ctl
+    from core.controller import Controller
+    # Never touch the owner's config/api_keys.json: this test used to rewrite
+    # its tts_backend to "sapi".
+    with tempfile.TemporaryDirectory() as tmp:
+        cfg = Path(tmp) / "api_keys.json"
+        cfg.write_text(json.dumps({"tts_backend": "gemini"}), encoding="utf-8")
+        old_path, old_works = ctl.CONFIG_PATH, Controller.tts_backend_works
+        ctl.CONFIG_PATH = cfg
+        Controller.tts_backend_works = lambda self, backend: False
+        try:
+            logs = []
+            # Without a working local TTS the backend is not persisted and nothing raises.
+            with contextlib.redirect_stdout(io.StringIO()):
+                Controller().voice_resilient_fallback(logs.append, remember_cb=logs.append)
+            assert json.loads(cfg.read_text(encoding="utf-8")) == {"tts_backend": "gemini"}
+        finally:
+            ctl.CONFIG_PATH, Controller.tts_backend_works = old_path, old_works
 
 if __name__ == "__main__":
     import traceback
