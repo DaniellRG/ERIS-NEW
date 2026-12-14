@@ -9,8 +9,11 @@ from pathlib import Path
 
 from core.tool_declarations import TOOL_DECLARATIONS
 
-_MAX_RETRIES = 3
-_RETRY_DELAYS = [30, 60, 120]
+# A 429 (quota) gets one quick retry, then the turn goes to the next provider:
+# waiting minutes left the voice deaf and silent while the owner talked.
+_MAX_RETRIES = 2
+_RETRY_DELAYS = [2]
+_GEMINI_TIMEOUT_MS = 60_000  # a hung request must not silence ERIS forever
 
 # ── Compactación de contexto (patrón compact de opencode) ──
 # Cuando el historial supera _COMPACT_THRESHOLD turnos, los turnos viejos se
@@ -610,7 +613,7 @@ class GeminiTextChat:
             api_key = _get_api_key()
             if api_key:
                 from google import genai
-                self._client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
+                self._client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta", "timeout": _GEMINI_TIMEOUT_MS})
                 self._use_gemini = True
             else:
                 self._client = None
@@ -1601,6 +1604,8 @@ class GeminiTextChat:
                     last_error = e
                     err_str = str(e)
                     if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                        if _attempt + 1 >= _MAX_RETRIES:
+                            break
                         delay = _RETRY_DELAYS[min(_attempt, len(_RETRY_DELAYS) - 1)]
                         print(f"[GeminiText] Rate limit. Reintentando en {delay}s... ({_attempt+1}/{_MAX_RETRIES})")
                         time.sleep(delay)
@@ -1610,7 +1615,8 @@ class GeminiTextChat:
             if response is None:
                 err_str = str(last_error)
                 if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
-                    return "Se agotó la cuota de Gemini. Esperá un minuto y probá de nuevo."
+                    print("[GeminiText] Cuota de Gemini agotada: paso al siguiente proveedor.")
+                    return "Error de Gemini: cuota agotada (429)"
                 return f"Error de Gemini: {last_error}"
 
             text_parts = []
