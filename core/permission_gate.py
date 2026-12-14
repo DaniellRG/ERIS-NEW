@@ -174,6 +174,26 @@ _SAFE_PREFIXES = (
 )
 
 
+def _dangerous_command(cmd: str) -> str | None:
+    """Description of the first dangerous pattern the command matches, as
+    written or with its shell disguises removed (s\\udo, 's'+'udo', r^m)."""
+    from core.shell_unmask import variants
+    for text in variants(cmd):
+        for pattern, desc in DANGEROUS_COMMANDS:
+            if pattern.search(text):
+                return desc
+    return None
+
+
+def _lab_vm_isolated(params: dict) -> bool:
+    """True only when the lab VM is on the isolated lab network (fail-closed)."""
+    try:
+        from actions.vm_lab import lab_isolated
+        return bool(lab_isolated(params.get("vm")))
+    except Exception:
+        return False
+
+
 def _is_safe_command(cmd: str) -> bool:
     """True si el comando es de solo lectura y no tiene operadores ni expansión."""
     c = (cmd or "").strip()
@@ -353,6 +373,13 @@ class PermissionGate:
         except Exception:
             return None
 
+    def _isolated_lab_call(self, tool_name: str, params: dict) -> bool:
+        """vm_exec on a lab VM that sits on the isolated lab network, with no
+        owner rule (permission_rules.json) asking for or denying it."""
+        return (tool_name == "vm_exec"
+                and self._match_rule(tool_name, params) not in ("deny", "ask")
+                and _lab_vm_isolated(params))
+
     def assess_risk(self, tool_name: str, params: dict) -> tuple[bool, str, str]:
         """
         Assess risk of a tool call.
@@ -374,6 +401,14 @@ class PermissionGate:
             config_desc = "Cambiar permisos de ERIS: no se pudo comprobar"
         if config_desc:
             return True, "high", config_desc
+
+        # ── 0.4) Lab VM on the isolated network: the command runs inside a
+        #    disposable VM that cannot reach the host or the home network, so
+        #    the host rules (zones, standing permissions, shell patterns) do not
+        #    apply. An owner deny (above or in permission_rules.json) or ask still wins;
+        #    a VM that is not isolated falls through to the host rules.
+        if risk_rule != "ask" and self._isolated_lab_call(tool_name, params):
+            return False, "safe", ""
 
         # ── 0.5) ZONA (diseño §6): fail-safe, gana al "safe"/"allow" del dueño. ──
         #    SO / datos personales / red de casa → SIEMPRE pide OK. Un 'deny'
@@ -451,9 +486,9 @@ class PermissionGate:
             cmd = params.get("command", "") or params.get("cmd", "")
             if not isinstance(cmd, str) or not cmd.strip():
                 return False, "safe", ""
-            for pattern, desc in DANGEROUS_COMMANDS:
-                if pattern.search(cmd):
-                    return True, "high", f"{desc}: {cmd[:80]}"
+            desc = _dangerous_command(cmd)
+            if desc:
+                return True, "high", f"{desc}: {cmd[:80]}"
             if _is_safe_command(cmd):
                 return False, "safe", ""
             return True, "medium", f"Comando shell a confirmar: {cmd[:80]}"
@@ -469,9 +504,9 @@ class PermissionGate:
             if isinstance(cmd, str) and cmd.strip() and (actions is None or action in actions):
                 if persistent:
                     return True, "high", f"Programar comando shell ({tool_name}): {cmd[:80]}"
-                for pattern, desc in DANGEROUS_COMMANDS:
-                    if pattern.search(cmd):
-                        return True, "high", f"{desc} ({tool_name}): {cmd[:80]}"
+                desc = _dangerous_command(cmd)
+                if desc:
+                    return True, "high", f"{desc} ({tool_name}): {cmd[:80]}"
                 if _is_safe_command(cmd):
                     return False, "safe", ""
                 return True, "medium", f"Comando shell ({tool_name}): {cmd[:80]}"
@@ -546,7 +581,9 @@ class PermissionGate:
         unattended = is_unattended()
         autonomous = unattended or _autonomy_enabled()
         refused = "deferred" if unattended else "deny_autonomous"
-        zona = _zona_desc(tool_name, params)
+        # A command inside the isolated lab VM never touches a host zone.
+        lab_call = self._isolated_lab_call(tool_name, params)
+        zona = None if lab_call else _zona_desc(tool_name, params)
         if zona:
             if autonomous:
                 self._log_decision(tool_name, params, False, "zona_protegida_autonomous")
