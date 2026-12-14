@@ -13,7 +13,8 @@ import re
 
 _CONCAT = re.compile(r"""['"]\s*\+\s*['"]""")          # 's' + 'udo' (Python/JS concatenation)
 _IFS = re.compile(r"\$\{?IFS\}?")                        # su${IFS}do -> word break
-_EMPTY_EXPANSION = re.compile(r"\$(?:@|\*|''|\"\")")     # su$@do, su$''do
+_EMPTY_EXPANSION = re.compile(r"\$(?:@|\*|''|\"\"|\(\))")  # su$@do, su$''do, su$()do
+_ANSI_C_QUOTE = re.compile(r"\$(?=')")                    # s$'u'do (bash $'...' quoting)
 _ESCAPED_CHAR = re.compile(r"\\(?=[A-Za-z0-9_-])")       # s\udo
 _STRIP = str.maketrans("", "", "'\"^`")                  # quotes, cmd ^ and PowerShell ` escapes
 
@@ -24,6 +25,7 @@ def unmask(command: str) -> str:
     text = _CONCAT.sub("", text)
     text = _IFS.sub(" ", text)
     text = _EMPTY_EXPANSION.sub("", text)
+    text = _ANSI_C_QUOTE.sub("", text)
     text = _ESCAPED_CHAR.sub("", text)
     return text.translate(_STRIP)
 

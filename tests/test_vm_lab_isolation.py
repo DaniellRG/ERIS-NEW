@@ -145,6 +145,8 @@ def test_the_owner_can_still_forbid_vm_exec(cfg, monkeypatch):
     ("shell_executor", "r^m -rf build"),
     ("shell_executor", "python3 -c \"import os; os.system('s' + 'udo id')\""),
     ("terminal_agent", "r\\m -r ~/docs"),
+    ("shell_session", "s$'u'do id"),
+    ("shell_session", "su$()do id"),
 ])
 def test_a_disguised_dangerous_command_is_judged_like_the_plain_one(cfg, monkeypatch, tool, cmd):
     monkeypatch.setattr(pg, "_zona_desc", _REAL_ZONE)
