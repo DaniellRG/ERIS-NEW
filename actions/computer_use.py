@@ -206,6 +206,8 @@ def _start(goal: str, vm: str, params: dict) -> str:
         steps, outcome = _run(goal, vm, _bounded_steps(params.get("max_steps")), refine)
     except _console_errors() as e:
         steps, outcome = [], f"No lo logré: {e}"
+    except Exception as e:  # never lose the record of a run that broke
+        steps, outcome = [], f"No lo logré: error inesperado ({type(e).__name__}: {e})"
     _record({"goal": goal, "vm": vm, "steps": steps, "outcome": outcome, "seconds": round(time.time() - started),
              "at": time.strftime("%Y-%m-%d %H:%M:%S")})
     return outcome

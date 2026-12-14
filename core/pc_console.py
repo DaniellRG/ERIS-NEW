@@ -20,6 +20,17 @@ _CORNER_PX = 8          # this close to a screen corner means "stop"
 _TAKEOVER_PX = 30       # the cursor moved this far from where ERIS left it
 _GLIDE_STEPS = 24
 _GLIDE_PAUSE = 0.008
+_TYPE_CHUNK = 20        # characters typed between two safety checks
+# Keys that never put text into a field. Anything else (characters, space, numpad,
+# AltGr = ctrl+alt combos, pastes, redo/undo) counts as writing in a password field.
+_SAFE_KEYS = ({"enter", "tab", "esc", "up", "down", "left", "right", "home", "end", "pageup", "pagedown",
+               "backspace", "delete", "capslock", "numlock", "printscreen", "shift", "shiftleft", "shiftright",
+               "ctrl", "ctrlleft", "ctrlright", "alt", "altleft", "altright", "winleft", "winright", "apps"}
+              | {f"f{i}" for i in range(1, 25)})
+_CTRL = {"ctrl", "ctrlleft", "ctrlright"}
+_ALT = {"alt", "altleft", "altright"}
+_CTRL_WRITES = {"v", "y", "z"}  # paste, redo, undo can put text back
+_NO_TYPING = "No escribo ahí: es un campo de contraseña o no pude comprobar que no lo sea."
 _KEY_ALIASES = {"win": "winleft", "windows": "winleft", "super": "winleft", "control": "ctrl",
                 "return": "enter", "escape": "esc", "del": "delete", "pgup": "pageup",
                 "pgdn": "pagedown", "ins": "insert", "spacebar": "space"}
@@ -265,19 +276,44 @@ def press(keys: str, vm=None) -> None:
     if not names or bad:
         raise PCConsoleError(f"Tecla desconocida: {', '.join(bad) or keys}")
     _guard()
-    pressed = []
+    if _writes(names) and _focused_is_password() is not False:
+        raise PCConsoleError(_NO_TYPING)
+    pressed, error = [], None
     try:
         for name in names:
             _key(name, True)
             pressed.append(name)
-    finally:
-        for name in reversed(pressed):
+    except PCConsoleError as e:
+        error = e
+    for name in reversed(pressed):  # release everything, even if one release fails
+        try:
             _key(name, False)
+        except PCConsoleError as e:
+            error = error or e
+    if error:
+        raise error
+
+
+def _writes(names: list[str]) -> bool:
+    """Could this key combination put text into the focused field? Unsure counts as yes."""
+    keys = set(names)
+    if keys <= _SAFE_KEYS:
+        return False
+    rest = keys - _SAFE_KEYS
+    if keys & {"winleft", "winright"}:
+        return bool(rest & {"v", ".", ";"})  # clipboard history and emoji panel can insert text
+    if keys & _CTRL and not keys & _ALT and all(len(k) == 1 and k.isalpha() for k in rest):
+        return bool(rest & _CTRL_WRITES)  # ctrl+letter is a command, except paste/redo/undo
+    return True
 
 
 def type_text(text: str, vm=None) -> None:
     """Type text into the focused field; never into a password field."""
+    text = str(text)
     _guard()
     if _focused_is_password() is not False:
-        raise PCConsoleError("No escribo ahí: es un campo de contraseña o no pude comprobar que no lo sea.")
-    _send_unicode(str(text))
+        raise PCConsoleError(_NO_TYPING)
+    for i in range(0, len(text), _TYPE_CHUNK):
+        if i:
+            _guard()  # the owner may grab the mouse while a long text is typed
+        _send_unicode(text[i:i + _TYPE_CHUNK])
