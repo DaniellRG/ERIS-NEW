@@ -8454,6 +8454,20 @@ TOOL_DECLARATIONS.extend([
         }
     },
     {
+        "name": "computer_use",
+        "description": "Usar una VM del laboratorio como una persona: ERIS mira la pantalla, mueve el mouse con fluidez, hace clic, doble clic, clic derecho, arrastra, hace scroll, escribe y usa atajos, y comprueba el resultado de cada paso antes del siguiente, hasta lograr el objetivo. Solo en VMs protegidas y encendidas; no toca el mouse ni la pantalla de la PC.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "goal": {"type": "STRING", "description": "Qué tiene que lograr en la pantalla de la VM (ej: 'abrir el Bloc de notas y escribir hola')"},
+                "vm": {"type": "STRING", "description": "VM del laboratorio: windows (por defecto) o kali"},
+                "max_steps": {"type": "INTEGER", "description": "Pasos máximos (default 15, máximo 40)"},
+                "refine": {"type": "BOOLEAN", "description": "Segunda mirada ampliada para afinar el punto exacto de cada clic (default true)"},
+            },
+            "required": ["goal"],
+        }
+    },
+    {
         "name": "arbiter_verify",
         "description": "Arbitro de entrenamiento: verifica si ERIS completo un ejercicio del curriculum, chequeando los hechos en la VM (no la palabra de ERIS).",
         "parameters": {
