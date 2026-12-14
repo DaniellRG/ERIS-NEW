@@ -237,3 +237,43 @@ def test_settings_menus_offer_the_cloned_voice():
     for rel in ("ui.py", "gui/widgets/settings.py"):
         source = (ROOT / rel).read_text(encoding="utf-8")
         assert '"qwen_clone"' in source.split("self._tts.addItems(", 1)[1].split(")", 1)[0], rel
+
+
+def test_ensure_server_does_not_relaunch_a_server_that_is_still_loading(monkeypatch, tmp_path):
+    monkeypatch.setattr(vc, "_STATE_FILE", tmp_path / "state.json")
+    (tmp_path / "state.json").write_text(json.dumps({"port": 8799, "token": "t", "pid": 1}), encoding="utf-8")
+    monkeypatch.setattr(vc, "is_ready", lambda: False)
+    monkeypatch.setattr(vc, "_server_alive", lambda: True)
+    monkeypatch.setattr(vc.subprocess, "Popen", lambda *a, **k: pytest.fail("must not launch"))
+    assert "cargando" in vc.ensure_server({"voice_clone_python": "x", "voice_clone_ref_audio": "y"})
+
+
+def test_speak_waits_its_turn_before_opening_the_stream(monkeypatch):
+    seen = []
+
+    def fake_stream(text):
+        seen.append(vc._SPEAK_LOCK.locked())
+        return iter([b"\x00\x00"])
+    monkeypatch.setattr(vc, "stream_pcm", fake_stream)
+    assert vc.speak("Hola", player=lambda chunks: list(chunks)) is True
+    assert seen == [True]
+
+
+def test_speak_reports_a_playback_failure_so_the_caller_falls_back(client_on):
+    def broken_player(chunks):
+        raise OSError("no output device")
+    assert vc.speak("Hola", player=broken_player) is False
+
+
+def test_health_reports_why_the_model_did_not_load():
+    engine = FakeEngine(ready=False)
+    engine.error = "CUDA out of memory"
+    srv = server_mod.build_server(engine, TOKEN, port=0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
+        conn.request("GET", "/health")
+        assert json.loads(conn.getresponse().read()) == {"ok": True, "ready": False, "error": "CUDA out of memory"}
+    finally:
+        srv.shutdown()
+        srv.server_close()
