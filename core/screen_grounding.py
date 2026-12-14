@@ -16,7 +16,7 @@ _POINTED = ("click", "double_click", "right_click", "move", "drag", "scroll")
 _SCHEMA = (
     '{"thought": "breve razonamiento", "action": "click|double_click|right_click|move|drag|scroll|type|key|wait|done|fail", '
     '"point": [y, x], "point2": [y, x], "text": "...", "keys": "ctrl+s", "scroll": 3, '
-    '"expect": "qué debería verse después de la acción"}'
+    '"expect": "el cambio inmediato que produce solo esta acción, no el objetivo final"}'
 )
 
 
@@ -174,6 +174,7 @@ def refine_point(goal_hint: str, png: bytes, width: int, height: int, point: tup
 def verify(expect: str, before_png: bytes, after_png: bytes) -> tuple[bool, str]:
     """Is the expected effect visible in the second picture?"""
     prompt = (f"Primera imagen: antes de la acción. Segunda: después. Efecto esperado: {expect}. "
+              "Juzgá solo ese efecto inmediato de la acción, no si el objetivo general ya se cumplió. "
               '¿Se ve ese efecto en la segunda imagen? Responde solo JSON {"ok": true|false, "why": "motivo breve"}.')
     data = _ask_json([{"text": prompt}, _image_part(before_png), _image_part(after_png)])
     if not isinstance(data.get("ok"), bool):

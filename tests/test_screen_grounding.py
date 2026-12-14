@@ -128,3 +128,17 @@ def test_the_model_is_taught_to_switch_strategy_when_a_path_fails(monkeypatch):
     sg.next_action("abrir Notepad", b"png", 100, 100, [])
     text = seen[0]
     assert "inglés" in text and "Win+R" in text and "estrategia" in text
+
+
+def test_expect_and_verify_are_about_the_immediate_effect_only(monkeypatch):
+    prompts = []
+
+    def ask(parts):
+        prompts.append(parts[0]["text"])
+        return {"action": "wait", "expect": "x"} if len(prompts) == 1 else {"ok": True, "why": ""}
+
+    monkeypatch.setattr(sg, "_ask_json", ask)
+    sg.next_action("g", b"png", 100, 100, [])
+    sg.verify("x", b"a", b"b")
+    assert "solo esta acción" in prompts[0]
+    assert "inmediato" in prompts[1] and "objetivo general" in prompts[1]

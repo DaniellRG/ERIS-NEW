@@ -26,6 +26,7 @@ _LOG_LOCK = threading.Lock()
 _LOG_KEEP = 200
 _DEFAULT_STEPS, _MAX_STEPS = 15, 40
 _SETTLE_SECONDS = 1.0
+_RECHECK_SECONDS = 2.5  # apps and pages can take a moment to show up
 _CLICKS = {"click": ("left", False), "double_click": ("left", True), "right_click": ("right", False)}
 _REFINED = ("click", "double_click", "right_click", "drag")
 
@@ -89,6 +90,10 @@ def _check(act: dict, before: bytes, vm: str) -> tuple[bool, str, bytes]:
         return True, "", after
     try:
         ok, why = sg.verify(act["expect"], before, after)
+        if not ok:  # look once more: the effect may still be loading
+            _sleep(_RECHECK_SECONDS)
+            after = vc.screenshot(vm)[0]
+            ok, why = sg.verify(act["expect"], before, after)
     except sg.GroundingError as e:
         return False, f"no pude verificar: {e}", after
     return ok, why, after
