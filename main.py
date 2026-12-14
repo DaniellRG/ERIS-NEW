@@ -4605,6 +4605,112 @@ class ErisLive:
 
         await _audio_loop()
 
+    # ── Cascade voice: mic -> Whisper -> text chat -> cloned voice ──────────
+
+    def _cascade_voice_enabled(self) -> bool:
+        """``voice_pipeline: "cascade"`` replaces Gemini Live for voice."""
+        try:
+            cfg = json.loads(API_CONFIG_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            return False
+        return cfg.get("voice_pipeline") == "cascade" and self._gemini_text_chat is not None
+
+    def _cascade_accept(self, text: str):
+        """Wake-word mode on the transcript: answer only inside a conversation."""
+        if not self._wake_mode:
+            return text
+        now = time.time()
+        if self._wake_gate_open and now - self._wake_last_activity > _WAKE_CONVO_TIMEOUT:
+            self._close_wake_gate()
+        if not self._wake_gate_open:
+            if not _has_wake_word(text):
+                return None
+            self._open_wake_gate()
+        self._wake_last_activity = now
+        if self._is_end_conversation(text):
+            self._close_wake_gate()
+        return text
+
+    def _cascade_speak(self, text: str) -> None:
+        """Speak a whole reply with the cloned voice (Edge if it cannot)."""
+        from core import voice_clone_client
+        from core.cascade_voice import split_for_voice
+        from core.audio_config import resolve_speaker
+
+        def player(chunks):
+            with sd.RawOutputStream(samplerate=24000, channels=1, dtype="int16",
+                                    device=resolve_speaker()) as out:
+                for chunk in chunks:
+                    arr = np.frombuffer(chunk, dtype=np.int16)
+                    if arr.size:
+                        rms = float(np.sqrt(np.mean((arr.astype(np.float32) / 32768.0) ** 2)))
+                        self.ui.set_audio_level(min(1.0, rms * 12))
+                    out.write(chunk)
+
+        self.set_speaking(True)
+        try:
+            for block in split_for_voice(text):
+                if voice_clone_client.speak(block, player=player):
+                    continue
+                from core.tts_engine import synthesize
+                pcm = asyncio.run(synthesize(block, backend="edge"))
+                if pcm and len(pcm) > 100:
+                    player([pcm])
+        finally:
+            self.ui.set_audio_level(0)
+            self.set_speaking(False)
+
+    def _cascade_transcriber(self):
+        """faster-whisper on CPU (``cascade_stt_model``, default ``base``)."""
+        from faster_whisper import WhisperModel
+        try:
+            size = json.loads(API_CONFIG_PATH.read_text(encoding="utf-8")).get("cascade_stt_model", "base")
+        except Exception:
+            size = "base"
+        model = WhisperModel(size, device="cpu", compute_type="int8")
+
+        def transcribe(pcm: bytes) -> str:
+            audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+            segments, _ = model.transcribe(audio, language="es", beam_size=1, vad_filter=True,
+                                           condition_on_previous_text=False)
+            return " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6).strip()
+        return transcribe
+
+    async def _run_cascade_voice(self):
+        from core.cascade_voice import CascadeVoice
+        self.ui.write_log("SYS: 🎙️ Voz en cascada: te escucho y respondo con mi voz.")
+        transcribe = await asyncio.to_thread(self._cascade_transcriber)
+        voice = CascadeVoice(transcribe=transcribe, respond=self._gemini_get_response,
+                             speak=self._cascade_speak, accept=self._cascade_accept,
+                             is_muted=lambda: bool(getattr(self.ui, "muted", False)))
+        voice.start()
+        try:
+            mic_device = resolve_mic()
+        except Exception:
+            mic_device = None
+        mic_rate = mic_opened_rate() if mic_device is not None else SEND_SAMPLE_RATE
+
+        def callback(indata, frames, time_info, status):
+            try:
+                data = resample_int16(indata, mic_rate, SEND_SAMPLE_RATE)
+                voice.feed_mic(np.asarray(data, dtype=np.int16).reshape(-1).tobytes())
+            except Exception:
+                pass
+
+        kw = dict(samplerate=mic_rate, channels=CHANNELS, dtype="int16",
+                  blocksize=int(mic_rate * 0.02), callback=callback)
+        try:
+            stream = sd.InputStream(device=mic_device, **kw)
+        except Exception as exc:
+            print(f"[ERIS] ⚠️ Mic '{mic_device}' falló ({exc}); usando default")
+            stream = sd.InputStream(device=None, **kw)
+        print(f"[ERIS] 🎙️ Voz en cascada activa (mic {mic_device}, {mic_rate} Hz)")
+        if not (self._wake_mode and not self._wake_gate_open):
+            self.ui.set_state("LISTENING")
+        with stream:
+            while True:
+                await asyncio.sleep(3600)
+
     async def run(self):
         if self._connectivity:
             if not self._connectivity.is_online():
@@ -4618,6 +4724,10 @@ class ErisLive:
                     await asyncio.sleep(2)
                 print("[ERIS] \U0001f7e2 Internet restaurado. Conectando a Gemini...")
                 self.ui.write_log("SYS: \U0001f7e2 Internet restaurado. Conectando a Gemini...")
+
+        if self._cascade_voice_enabled():
+            await self._run_cascade_voice()
+            return
 
         _api_key = get_api_key()
         if not _api_key:
