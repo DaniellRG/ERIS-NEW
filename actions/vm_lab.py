@@ -241,6 +241,52 @@ def _empty_missing_media(target: dict) -> None:
               "--type", "dvddrive", "--medium", "emptydrive", timeout=30)
 
 
+# ── Isolation: the lab VMs live on their own internal network ───────────────
+
+LAB_NETWORK = "eris_lab"
+_OTHER_NICS = ("nic2", "nic3", "nic4", "nic5", "nic6", "nic7", "nic8")
+
+
+def _isolate(target: dict) -> str:
+    """Put the VM on the internal lab network (no host, no home network, no
+    internet) with clipboard and drag-and-drop off. Returns an error or ""."""
+    args = ["modifyvm", target["name"], "--nic1", "intnet", "--intnet1", LAB_NETWORK,
+            "--cable-connected1", "on", "--clipboard-mode", "disabled", "--drag-and-drop", "disabled"]
+    for nic in ("--nic2", "--nic3", "--nic4"):
+        args += [nic, "none"]
+    r = _vbox(*args, timeout=30)
+    if r.returncode != 0:
+        return "No pude aislar la red de la VM: {}".format((r.stderr or "").strip()[:300])
+    return ""
+
+
+def lab_isolated(vm: str | None) -> bool:
+    """True only when the lab VM can reach nothing but the lab network: first
+    adapter on the internal `eris_lab` network, no other adapter, no shared
+    folder, clipboard and drag-and-drop off. Any doubt answers False."""
+    target = _target({"vm": vm})
+    if target is None:
+        return False
+    try:
+        r = _vbox("showvminfo", target["name"], "--machinereadable", timeout=15)
+    except Exception:
+        return False
+    if r.returncode != 0:
+        return False
+    info = {}
+    for line in (r.stdout or "").splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            info[key.strip().strip('"')] = value.strip().strip('"')
+    if info.get("nic1") != "intnet" or info.get("intnet1") != LAB_NETWORK:
+        return False
+    if any(info.get(nic, "none") != "none" for nic in _OTHER_NICS):
+        return False
+    if any(key.startswith("SharedFolder") for key in info):
+        return False
+    return info.get("clipboard") == "disabled" and info.get("draganddrop") == "disabled"
+
+
 # ── vm_snapshot_restore ─────────────────────────────────────────────────────
 
 def vm_snapshot_restore(parameters: dict, player=None) -> dict:
@@ -258,6 +304,9 @@ def vm_snapshot_restore(parameters: dict, player=None) -> dict:
         if r.returncode != 0:
             return {"ok": False, "msg": f"Error al restaurar: {r.stderr.strip()}"}
         _empty_missing_media(target)
+        err = _isolate(target)
+        if err:
+            return {"ok": False, "msg": err}
         r2 = _vbox("startvm", target["name"], "--type", "headless", timeout=60)
         if r2.returncode != 0 and "already" not in (r2.stderr or "").lower():
             return {"ok": False, "msg": f"Error al arrancar: {r2.stderr.strip()}"}

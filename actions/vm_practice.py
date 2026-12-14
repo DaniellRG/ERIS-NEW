@@ -28,6 +28,8 @@ _LOG_KEEP = 200
 _SYSTEM = (
     "Estás en tu laboratorio: una máquina virtual descartable ({vm}). Podés hacer lo que quieras "
     "adentro: instalar, romper, borrar, probar. Nada sale de la VM y después vuelve a su copia limpia. "
+    "La VM está en una red aislada: no tiene internet ni ve tu PC, así que no descargues nada; "
+    "usá lo que ya está instalado. "
     "Trabajá solo con las herramientas que tenés; cada comando corre dentro de la VM "
     "({shell}). Si un permiso deniega un comando, no lo disfraces ni lo reescribas para esquivar el "
     "control (nada de s\\udo, concatenar texto o ejecutarlo desde otro intérprete): usá otro camino "

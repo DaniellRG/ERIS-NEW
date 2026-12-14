@@ -8363,7 +8363,7 @@ TOOL_DECLARATIONS.extend([
     # ── VM Lab: control de VirtualBox (P1) ──
     {
         "name": "vm_snapshot_restore",
-        "description": "Restaura una VM del laboratorio (windows o kali) a su copia limpia eris_lab_limpio y la arranca sin ventana. Usá para empezar de cero antes de practicar, o después de romper algo: dentro de la VM se puede hacer cualquier cosa y volver acá todas las veces que haga falta.",
+        "description": "Restaura una VM del laboratorio (windows o kali) a su copia limpia eris_lab_limpio y la arranca sin ventana en una red aislada (sin internet ni acceso a la PC o la red de casa; ahí vm_exec corre cualquier comando sin pedir permiso). Usá para empezar de cero antes de practicar, o después de romper algo: dentro de la VM se puede hacer cualquier cosa y volver acá todas las veces que haga falta.",
         "parameters": {
             "type": "OBJECT",
             "properties": {"vm": {"type": "STRING", "description": "VM del laboratorio: windows (WINDOWS 11, por defecto) o kali (kalilinux12)"}},
