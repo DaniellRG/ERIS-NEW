@@ -4644,13 +4644,14 @@ class ErisLive:
         return text
 
     def _cascade_speak(self, text: str) -> None:
-        """Speak a whole reply with the cloned voice (Edge if it cannot).
+        """Speak a whole reply with the cloned voice (Edge for a block it cannot say).
 
-        ``_cascade_interrupt()`` (barge-in) stops it: the playing block is cut
-        and the remaining blocks are skipped.
+        The reply goes out in short blocks (``VOICE_BLOCK_CHARS``): the next one is
+        generated while the current one plays, in one output stream.
+        ``_cascade_interrupt()`` (barge-in) cuts the stream and skips the rest.
         """
         from core import voice_clone_client
-        from core.cascade_voice import split_for_voice
+        from core.cascade_voice import VOICE_BLOCK_CHARS, play_blocks, split_for_voice
         from core.audio_config import resolve_speaker
 
         hush = self._cascade_hush
@@ -4660,25 +4661,21 @@ class ErisLive:
             with sd.RawOutputStream(samplerate=24000, channels=1, dtype="int16",
                                     device=resolve_speaker()) as out:
                 for chunk in chunks:
-                    if hush.is_set():
-                        break
                     arr = np.frombuffer(chunk, dtype=np.int16)
                     if arr.size:
                         rms = float(np.sqrt(np.mean((arr.astype(np.float32) / 32768.0) ** 2)))
                         self.ui.set_audio_level(min(1.0, rms * 12))
                     out.write(chunk)
 
+        def edge(block: str) -> bytes:
+            from core.tts_engine import synthesize
+            pcm = asyncio.run(synthesize(block, backend="edge"))
+            return pcm if pcm and len(pcm) > 100 else b""
+
         self.set_speaking(True)
         try:
-            for block in split_for_voice(text):
-                if hush.is_set():
-                    break
-                if voice_clone_client.speak(block, player=player) or hush.is_set():
-                    continue
-                from core.tts_engine import synthesize
-                pcm = asyncio.run(synthesize(block, backend="edge"))
-                if pcm and len(pcm) > 100:
-                    player([pcm])
+            play_blocks(split_for_voice(text, VOICE_BLOCK_CHARS), feed=voice_clone_client.feed_queue,
+                        fallback=edge, play=player, hush=hush)
         finally:
             self.ui.set_audio_level(0)
             self.set_speaking(False)
