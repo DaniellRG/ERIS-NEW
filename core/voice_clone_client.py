@@ -190,7 +190,7 @@ def feed_queue(text: str, put: Callable[[bytes], None]) -> bool:
     return True
 
 
-_SENTENCE_END = re.compile(r"[.!?\u2026]+[\"')\]]*(?=\s)|\n")
+_SENTENCE_END = re.compile(r"[.!?\u2026]+[\"')\]]*(?=\s|$)|\n")
 
 
 class LiveSpeaker:
@@ -199,15 +199,24 @@ class LiveSpeaker:
     Gemini Live sends the transcript of its answer at speaking pace. Waiting for
     the whole answer before speaking means a silence as long as the answer, so
     each finished sentence is handed to ``say`` as soon as it is complete, on a
-    worker thread, in order. ``on_start`` runs once before the first sentence,
+    worker thread, in order. Text that stops arriving for ``idle_flush``
+    seconds is spoken too, so the last words never wait for the turn to end.
+    ``on_start`` runs once before the first sentence,
     ``on_end`` once after the last (also when nothing was said), and
     ``fallback(sentence)`` runs when ``say`` returns False.
     """
 
     def __init__(self, say: Callable[[str], bool], on_start: Callable[[], None],
                  on_end: Callable[[], None],
-                 fallback: Optional[Callable[[str], None]] = None) -> None:
+                 fallback: Optional[Callable[[str], None]] = None,
+                 idle_flush: float = 1.0) -> None:
         import queue
+        import time
+        self._clock = time.monotonic
+        self._idle_flush = idle_flush
+        self._lock = threading.Lock()
+        self._latest = ""
+        self._last_update = self._clock()
         self._say = say
         self._on_start = on_start
         self._on_end = on_end
@@ -231,23 +240,35 @@ class LiveSpeaker:
 
     def update(self, full_text: str) -> None:
         """Queue every sentence of ``full_text`` finished since the last call."""
-        if self._finished:
-            return
-        last_end = None
-        for match in _SENTENCE_END.finditer(full_text, self._spoken_upto):
-            last_end = match.end()
-            self._push(full_text[self._spoken_upto:last_end])
-            self._spoken_upto = last_end
+        with self._lock:
+            if self._finished:
+                return
+            self._latest = full_text
+            self._last_update = self._clock()
+            for match in _SENTENCE_END.finditer(full_text, self._spoken_upto):
+                self._push(full_text[self._spoken_upto:match.end()])
+                self._spoken_upto = match.end()
+
+    def _flush_rest(self, full_text: str) -> None:
+        self._push(full_text[self._spoken_upto:])
+        self._spoken_upto = max(self._spoken_upto, len(full_text))
 
     def finish(self, full_text: str) -> None:
         """Queue the rest of the reply and end the turn."""
-        if self._finished:
-            return
+        with self._lock:
+            if self._finished:
+                return
         self.update(full_text)
-        self._push(full_text[self._spoken_upto:])
-        self._spoken_upto = len(full_text)
-        self._finished = True
-        self._queue.put(None)
+        with self._lock:
+            self._flush_rest(full_text)
+            self._finished = True
+            self._queue.put(None)
+
+    def _flush_if_stalled(self) -> None:
+        with self._lock:
+            if (not self._finished and self._spoken_upto < len(self._latest)
+                    and self._clock() - self._last_update >= self._idle_flush):
+                self._flush_rest(self._latest)
 
     def cancel(self) -> None:
         """Drop every sentence not spoken yet."""
@@ -262,8 +283,13 @@ class LiveSpeaker:
     def _run(self) -> None:
         started = False
         try:
+            import queue
             while True:
-                sentence = self._queue.get()
+                try:
+                    sentence = self._queue.get(timeout=min(0.2, self._idle_flush))
+                except queue.Empty:
+                    self._flush_if_stalled()
+                    continue
                 if sentence is None:
                     break
                 if not self._cancelled.is_set():
