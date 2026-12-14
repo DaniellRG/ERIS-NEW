@@ -209,6 +209,9 @@ class LiveSpeaker:
     each finished sentence is handed to ``say`` as soon as it is complete, on a
     worker thread, in order. Text that stops arriving for ``idle_flush``
     seconds is spoken too, so the last words never wait for the turn to end.
+    The first piece waits ``start_delay`` seconds after the reply began (or
+    until the reply is complete): that cushion of text lets the voice speak on
+    without pauses while the rest arrives at speaking pace.
     ``on_start`` runs once before the first sentence,
     ``on_end`` once after the last (also when nothing was said), and
     ``fallback(sentence)`` runs when ``say`` returns False.
@@ -217,7 +220,7 @@ class LiveSpeaker:
     def __init__(self, say: Callable[[str], bool], on_start: Callable[[], None],
                  on_end: Callable[[], None],
                  fallback: Optional[Callable[[str], None]] = None,
-                 idle_flush: float = 1.0) -> None:
+                 idle_flush: float = 1.0, start_delay: float = 0.0) -> None:
         import queue
         import time
         self._clock = time.monotonic
@@ -225,6 +228,8 @@ class LiveSpeaker:
         self._lock = threading.Lock()
         self._latest = ""
         self._last_update = self._clock()
+        self._start_delay = max(0.0, float(start_delay))
+        self._began: Optional[float] = None
         self._say = say
         self._on_start = on_start
         self._on_end = on_end
@@ -253,6 +258,8 @@ class LiveSpeaker:
                 return
             self._latest = full_text
             self._last_update = self._clock()
+            if self._began is None and full_text.strip():
+                self._began = self._last_update
             ends = sorted(
                 [(m.end(), MIN_PIECE_CHARS) for m in _SENTENCE_END.finditer(full_text, self._spoken_upto)]
                 + [(m.end(), CLAUSE_MIN_CHARS) for m in _CLAUSE_END.finditer(full_text, self._spoken_upto)])
@@ -276,6 +283,15 @@ class LiveSpeaker:
             self._flush_rest(full_text)
             self._finished = True
             self._queue.put(None)
+
+    def _wait_cushion(self) -> None:
+        import time
+        while not self._cancelled.is_set():
+            with self._lock:
+                began = self._began if self._began is not None else self._clock()
+                if self._finished or self._clock() - began >= self._start_delay:
+                    return
+            time.sleep(0.02)
 
     def _flush_if_stalled(self) -> None:
         with self._lock:
@@ -308,6 +324,7 @@ class LiveSpeaker:
                 if not self._cancelled.is_set():
                     if not started:
                         started = True
+                        self._wait_cushion()
                         self._on_start()
                     try:
                         ok = self._say(sentence)
