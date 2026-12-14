@@ -190,7 +190,15 @@ def feed_queue(text: str, put: Callable[[bytes], None]) -> bool:
     return True
 
 
-_SENTENCE_END = re.compile(r"[.!?\u2026]+[\"')\]]*(?=\s|$)|\n")
+# A sentence ends at "!", "?" or a single "." (an ellipsis is a pause, not an
+# end) before a space or the end of the text; a clause ends at ",", ";" or ":".
+_SENTENCE_END = re.compile(r"(?:[!?]+|(?<!\.)\.(?!\.))[\"')\]\u00bb]*(?=\s|$)|\n")
+_CLAUSE_END = re.compile(r"[,;:](?=\s)")
+# The cloned voice garbles a word or two said alone: shorter pieces wait for
+# the next one. A long sentence is cut at a comma so the voice never falls far
+# behind a transcript that arrives at speaking pace.
+MIN_PIECE_CHARS = 12
+CLAUSE_MIN_CHARS = 40
 
 
 class LiveSpeaker:
@@ -245,9 +253,14 @@ class LiveSpeaker:
                 return
             self._latest = full_text
             self._last_update = self._clock()
-            for match in _SENTENCE_END.finditer(full_text, self._spoken_upto):
-                self._push(full_text[self._spoken_upto:match.end()])
-                self._spoken_upto = match.end()
+            ends = sorted(
+                [(m.end(), MIN_PIECE_CHARS) for m in _SENTENCE_END.finditer(full_text, self._spoken_upto)]
+                + [(m.end(), CLAUSE_MIN_CHARS) for m in _CLAUSE_END.finditer(full_text, self._spoken_upto)])
+            for end, min_chars in ends:
+                piece = full_text[self._spoken_upto:end]
+                if end > self._spoken_upto and len(piece.strip()) >= min_chars:
+                    self._push(piece)
+                    self._spoken_upto = end
 
     def _flush_rest(self, full_text: str) -> None:
         self._push(full_text[self._spoken_upto:])
