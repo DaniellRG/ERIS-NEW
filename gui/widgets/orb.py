@@ -101,6 +101,16 @@ class WebGLOrb(QWidget):
             return
         self._view.page().runJavaScript(f"window.updateVolume({level})")
 
+    def set_emotional_color(self, hex_color: str, strength: float = 0.5, emotion: str = ""):
+        """Keep the dominant feeling like ParticleOrb does.
+
+        The WebGL page (assets/sphere.html) has no tint API yet, so the color is
+        only stored; this keeps the emotion update from failing on this orb.
+        """
+        self._emo_hex = hex_color
+        self._emo_strength = max(0.0, min(1.0, float(strength)))
+        self._emo_name = str(emotion or "").lower()
+
     def sync_theme(self):
         if not self._loaded:
             return
