@@ -216,3 +216,40 @@ def test_a_check_that_still_fails_after_looking_again_is_a_failure(world, tmp_pa
     cu.computer_use({"goal": "g", "refine": False})
     step = log(tmp_path)[-1]["steps"][0]
     assert step["ok"] is False and step["why"] == "sigue sin abrirse" and not w.verdicts
+
+
+@pytest.fixture
+def pc_world(world, monkeypatch):
+    def build(actions, verdicts=None):
+        w = world(actions, verdicts, running=False, protected=None)  # the VM checks must not matter
+        monkeypatch.setattr(cu.pc, "screenshot", lambda vm=None: (b"pc", 1920, 1080))
+        for name in ("click", "drag", "scroll", "type_text", "press", "move"):
+            monkeypatch.setattr(cu.pc, name, lambda *a, _n=name, **k: w.calls.append(("pc_" + _n, a, k)))
+        monkeypatch.setattr(cu, "_on_windows", lambda: True)
+        return w
+    return build
+
+
+def test_target_pc_drives_the_real_screen_not_a_vm(pc_world, tmp_path):
+    w = pc_world([{"action": "key", "keys": "win+r", "expect": "Ejecutar"}, {"action": "done"}])
+    out = cu.computer_use({"goal": "abrir ejecutar", "target": "pc"})
+    assert out.startswith("Listo")
+    assert w.calls == [("pc_press", ("win+r",), {"vm": "pc"})]
+    assert log(tmp_path)[-1]["vm"] == "pc"
+
+
+def test_owner_taking_over_stops_the_run(pc_world, monkeypatch, tmp_path):
+    w = pc_world([{"action": "key", "keys": "enter"}, {"action": "done"}])
+
+    def stop(*a, **k):
+        raise cu.pc.PCConsoleError("Paré: moviste el mouse, te dejo el control.")
+
+    monkeypatch.setattr(cu.pc, "press", stop)
+    out = cu.computer_use({"goal": "g", "target": "pc"})
+    assert "moviste el mouse" in out and w.actions == [{"action": "done"}]
+
+
+def test_target_pc_needs_windows(pc_world, monkeypatch):
+    w = pc_world([{"action": "done"}])
+    monkeypatch.setattr(cu, "_on_windows", lambda: False)
+    assert "Windows" in cu.computer_use({"goal": "g", "target": "pc"}) and w.actions

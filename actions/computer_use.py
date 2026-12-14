@@ -1,18 +1,21 @@
-"""computer_use: ERIS uses a lab VM like a person (see -> act -> verify).
+"""computer_use: ERIS uses a lab VM, or the owner's PC, like a person (see -> act -> verify).
 
 Each step: screenshot, one vision request for the next action, perform it
-with a fluid mouse/keyboard through VirtualBox COM, wait for the screen to
+with a fluid mouse/keyboard (VirtualBox COM for a VM, core.pc_console for
+``target="pc"``, which stops when the owner moves the mouse), wait for the screen to
 settle, check the expected effect and feed the result into the next step.
 Runs are recorded in memory/computer_use.json.
 """
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from pathlib import Path
 
 from core import screen_grounding as sg
+from core import pc_console as pc
 from core import vbox_console as vc
 
 try:
@@ -33,6 +36,19 @@ _REFINED = ("click", "double_click", "right_click", "drag")
 
 def _sleep(seconds: float) -> None:
     time.sleep(seconds)
+
+
+def _on_windows() -> bool:
+    return os.name == "nt"
+
+
+def _console(vm: str):
+    """The real PC for vm == "pc", otherwise the lab VM's VirtualBox console."""
+    return pc if vm == "pc" else vc
+
+
+def _console_errors() -> tuple:
+    return (vc.VBoxConsoleError, pc.PCConsoleError)
 
 
 def _vm_running(vm: str) -> bool:
@@ -56,19 +72,20 @@ def _record(entry: dict) -> None:
 
 def _perform(act: dict, vm: str) -> None:
     kind, point = act["action"], act["point"]
+    con = _console(vm)
     if kind in _CLICKS:
         button, double = _CLICKS[kind]
-        vc.click(*point, button=button, double=double, vm=vm)
+        con.click(*point, button=button, double=double, vm=vm)
     elif kind == "move":
-        vc.move(*point, vm=vm)
+        con.move(*point, vm=vm)
     elif kind == "drag":
-        vc.drag(*point, *act["point2"], vm=vm)
+        con.drag(*point, *act["point2"], vm=vm)
     elif kind == "scroll":
-        vc.scroll(*point, act["scroll"], vm=vm)
+        con.scroll(*point, act["scroll"], vm=vm)
     elif kind == "type":
-        vc.type_text(act["text"], vm=vm)
+        con.type_text(act["text"], vm=vm)
     elif kind == "key":
-        vc.press(act["keys"], vm=vm)
+        con.press(act["keys"], vm=vm)
     # "wait" does nothing but let the screen change
 
 
@@ -85,14 +102,14 @@ def _refine(act: dict, goal: str, png: bytes, w: int, h: int) -> None:
 def _check(act: dict, before: bytes, vm: str) -> tuple[bool, str, bytes]:
     """Screenshot after the action and whether the expected effect shows."""
     _sleep(_SETTLE_SECONDS)
-    after = vc.screenshot(vm)[0]
+    after = _console(vm).screenshot(vm)[0]
     if not act["expect"]:
         return True, "", after
     try:
         ok, why = sg.verify(act["expect"], before, after)
         if not ok:  # look once more: the effect may still be loading
             _sleep(_RECHECK_SECONDS)
-            after = vc.screenshot(vm)[0]
+            after = _console(vm).screenshot(vm)[0]
             ok, why = sg.verify(act["expect"], before, after)
     except sg.GroundingError as e:
         return False, f"no pude verificar: {e}", after
@@ -122,7 +139,7 @@ def _history_line(n: int, act: dict, ok: bool, why: str) -> str:
 def _run(goal: str, vm: str, max_steps: int, refine: bool) -> tuple[list, str]:
     steps, history, failures = [], [], []
     for _ in range(max_steps):
-        png, w, h = vc.screenshot(vm)
+        png, w, h = _console(vm).screenshot(vm)
         try:
             act = sg.next_action(goal, png, w, h, _with_alert(history, failures))
         except sg.GroundingError as e:
@@ -138,7 +155,7 @@ def _run(goal: str, vm: str, max_steps: int, refine: bool) -> tuple[list, str]:
         try:
             _perform(act, vm)
             ok, why, _ = _check(act, png, vm)
-        except vc.VBoxConsoleError as e:
+        except _console_errors() as e:
             steps.append(_step_entry(act, False, str(e)))
             return steps, f"No lo logré: {e}"
         steps.append(_step_entry(act, ok, why))
@@ -162,6 +179,11 @@ def computer_use(parameters: dict = None, player=None) -> str:
     goal = str(params.get("goal") or "").strip()
     if not goal:
         return "Error: falta 'goal' (qué tiene que lograr ERIS en la pantalla de la VM)."
+    if str(params.get("target") or "").strip().lower() in ("pc", "host", "mi pc", "real"):
+        if not _on_windows():
+            return "Error: manejar tu PC con el mouse solo funciona en Windows por ahora."
+        pc.begin()
+        return _start(goal, "pc", params)
     if _target is None:
         return "Error: el laboratorio de VMs no está disponible."
     target = _target(params)
@@ -173,12 +195,16 @@ def computer_use(parameters: dict = None, player=None) -> str:
     if lab_network(vm) is None:
         return (f"La VM {target['name']} no está protegida (red aislada o NAT sin acceso al host); "
                 "no la manejo así.")
+    return _start(goal, vm, params)
+
+
+def _start(goal: str, vm: str, params: dict) -> str:
     refine = params.get("refine")
     refine = True if refine is None else str(refine).lower() not in ("false", "0", "no")
     started = time.time()
     try:
         steps, outcome = _run(goal, vm, _bounded_steps(params.get("max_steps")), refine)
-    except vc.VBoxConsoleError as e:
+    except _console_errors() as e:
         steps, outcome = [], f"No lo logré: {e}"
     _record({"goal": goal, "vm": vm, "steps": steps, "outcome": outcome, "seconds": round(time.time() - started),
              "at": time.strftime("%Y-%m-%d %H:%M:%S")})
