@@ -327,12 +327,22 @@ def test_interrupting_her_skips_the_rest_of_the_reply(monkeypatch):
     monkeypatch.setattr(eris, "set_speaking", lambda on: None, raising=False)
     spoken = []
 
-    def fake_speak(block, player=None):
+    def fake_feed(block, put):
         spoken.append(block)
+        put(b"\x00\x00" * 10)
         eris._cascade_interrupt()  # the owner says "para" during the first block
         return True
 
-    monkeypatch.setattr(voice_clone_client, "speak", fake_speak)
+    class _Out:
+        def __init__(self, **kw): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def write(self, chunk): pass
+
+    import core.audio_config as audio_config
+    monkeypatch.setattr(voice_clone_client, "feed_queue", fake_feed)
+    monkeypatch.setattr(main.sd, "RawOutputStream", _Out)
+    monkeypatch.setattr(audio_config, "resolve_speaker", lambda: None)
     eris._cascade_speak(("Primera oración bastante larga. " * 60) + ("Segunda parte. " * 120))
     assert len(spoken) == 1
     eris._cascade_speak("Otra respuesta.")  # a new reply is not silenced
@@ -371,3 +381,69 @@ def test_a_stop_before_the_live_turn_ends_cancels_the_cloned_voice():
     assert turn.index("_stopped_turn = self._stop_requested.is_set()") < turn.index("self._stop_requested.clear()")
     branch = turn.split('elif _cached_tts_backend == "qwen_clone" and _stopped_turn:', 1)[1].split("elif ", 1)[0]
     assert "_clone_spk.cancel()" in branch and "finish(" not in branch
+
+
+# ── Long replies: short blocks, generated ahead, one continuous stream ──
+
+def test_a_long_reply_is_cut_in_short_blocks_for_the_voice():
+    from core.cascade_voice import VOICE_BLOCK_CHARS, split_for_voice
+    story = "Había una vez una niña que soñaba con volar sobre las montañas. " * 40
+    blocks = split_for_voice(story, VOICE_BLOCK_CHARS)
+    assert VOICE_BLOCK_CHARS <= 400  # long requests make the cloned voice drift into noise
+    assert len(blocks) > 1 and all(len(b) <= VOICE_BLOCK_CHARS for b in blocks)
+
+
+def test_blocks_are_played_in_order_as_one_stream_with_fallback():
+    from core.cascade_voice import play_blocks
+    played, streams = [], []
+
+    def feed(block, put):
+        if block == "b2":
+            return False  # cloned voice failed: nothing delivered
+        put(block.encode() + b"-1")
+        put(block.encode() + b"-2")
+        return True
+
+    def play(chunks):
+        streams.append(1)
+        played.extend(chunks)
+
+    play_blocks(["b1", "b2", "b3"], feed=feed, fallback=lambda b: b.encode() + b"-edge",
+                play=play, hush=threading.Event())
+    assert streams == [1]
+    assert played == [b"b1-1", b"b1-2", b"b2-edge", b"b3-1", b"b3-2"]
+
+
+def test_the_next_block_is_generated_while_the_current_one_plays():
+    from core.cascade_voice import play_blocks
+    fed = []
+
+    def play(chunks):
+        for chunk in chunks:
+            if chunk == b"b1":
+                time.sleep(0.3)  # still speaking block 1 ...
+                assert "b2" in fed  # ... and block 2 is already being generated
+
+    play_blocks(["b1", "b2"], feed=lambda b, put: fed.append(b) or put(b.encode()) or True,
+                fallback=lambda b: b"", play=play, hush=threading.Event())
+
+
+def test_hush_stops_the_stream_and_skips_the_rest():
+    from core.cascade_voice import play_blocks
+    hush, fed, played = threading.Event(), [], []
+
+    def play(chunks):
+        for chunk in chunks:
+            played.append(chunk)
+            hush.set()  # the owner says "para" during the first chunk
+
+    def feed(block, put):
+        fed.append(block)
+        if block != "b1":
+            time.sleep(0.2)  # generating takes time
+        put(block.encode())
+        return True
+
+    play_blocks(["b1", "b2", "b3"], feed=feed, fallback=lambda b: b"x", play=play, hush=hush)
+    assert played == [b"b1"]
+    assert "b3" not in fed

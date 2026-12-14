@@ -20,7 +20,7 @@ import threading
 import time
 import unicodedata
 from collections import deque
-from typing import Callable, Optional
+from typing import Callable, Iterator, Optional
 
 import numpy as np
 
@@ -180,6 +180,68 @@ def split_for_voice(text: str, limit: int = 1500) -> list[str]:
     if current:
         blocks.append(current)
     return blocks
+
+
+# The cloned voice drifts (fainter, then noise) on long requests: about 80 s
+# of audio in one request lost most of its level. Short blocks keep it clean.
+VOICE_BLOCK_CHARS = 300
+
+
+class _Stopped(Exception):
+    pass
+
+
+def play_blocks(blocks: list[str], *, feed: Callable[[str, Callable[[bytes], None]], bool],
+                fallback: Callable[[str], bytes], play: Callable[[Iterator[bytes]], None],
+                hush: threading.Event) -> None:
+    """Speak ``blocks`` as one continuous stream.
+
+    A producer thread generates each block (``feed(block, put)``; ``fallback``
+    when it delivered nothing) while ``play`` is still playing the previous
+    one, so short blocks leave no pause. ``hush`` stops both.
+    """
+    chunks: "queue.Queue[Optional[bytes]]" = queue.Queue()
+    done = threading.Event()
+
+    def put(chunk: bytes) -> None:
+        if hush.is_set() or done.is_set():
+            raise _Stopped()
+        chunks.put(chunk)
+
+    def produce() -> None:
+        try:
+            for block in blocks:
+                if hush.is_set() or done.is_set():
+                    return
+                try:
+                    ok = feed(block, put)
+                except _Stopped:
+                    return
+                except Exception as exc:
+                    print(f"[ERIS] Voice block failed: {type(exc).__name__}: {exc}")
+                    ok = False
+                if hush.is_set() or done.is_set():
+                    return
+                if not ok:
+                    pcm = fallback(block)
+                    if pcm:
+                        chunks.put(pcm)
+        finally:
+            chunks.put(None)
+
+    def stream() -> Iterator[bytes]:
+        while not hush.is_set():
+            chunk = chunks.get()
+            if chunk is None or hush.is_set():
+                return
+            yield chunk
+
+    producer = threading.Thread(target=produce, daemon=True, name="eris-voice-blocks")
+    producer.start()
+    try:
+        play(stream())
+    finally:
+        done.set()
 
 
 class CascadeVoice:
