@@ -447,3 +447,38 @@ def test_hush_stops_the_stream_and_skips_the_rest():
     play_blocks(["b1", "b2", "b3"], feed=feed, fallback=lambda b: b"x", play=play, hush=hush)
     assert played == [b"b1"]
     assert "b3" not in fed
+
+
+def test_hush_while_a_block_is_still_generating_stops_at_once():
+    from core.cascade_voice import play_blocks
+    hush = threading.Event()
+    threading.Timer(0.2, hush.set).start()
+    t = time.monotonic()
+    play_blocks(["b1"], feed=lambda b, put: time.sleep(2) or True, fallback=lambda b: b"",
+                play=lambda chunks: list(chunks), hush=hush)
+    assert time.monotonic() - t < 1.0
+
+
+def test_a_failing_fallback_never_drops_the_rest_of_the_reply():
+    from core.cascade_voice import play_blocks
+    played = []
+
+    def fallback(block):
+        raise OSError("no network")
+
+    play_blocks(["b1", "b2"], feed=lambda b, put: b == "b2" and (put(b"b2") or True),
+                fallback=fallback, play=lambda chunks: played.extend(chunks), hush=threading.Event())
+    assert played == [b"b2"]
+
+
+def test_a_feed_that_raises_after_some_audio_is_not_repeated():
+    from core.cascade_voice import play_blocks
+    played = []
+
+    def feed(block, put):
+        put(block.encode())
+        raise OSError("connection reset")
+
+    play_blocks(["b1"], feed=feed, fallback=lambda b: b"again", play=lambda chunks: played.extend(chunks),
+                hush=threading.Event())
+    assert played == [b"b1"]
