@@ -140,7 +140,7 @@ def test_max_steps_is_capped_at_40(world):
 
 def test_failed_verification_is_fed_back_to_the_next_step(world, tmp_path):
     w = world([{"action": "click", "point": (1, 2), "expect": "menú"}, {"action": "done"}],
-              verdicts=[(False, "no se abrió nada")])
+              verdicts=[(False, "no se abrió nada")] * 2)
     cu.computer_use({"goal": "g", "refine": False})
     assert any("no se abrió nada" in line for line in w.histories[1])
     assert log(tmp_path)[-1]["steps"][0]["ok"] is False
@@ -185,7 +185,7 @@ def test_after_two_failed_steps_the_model_is_told_to_change_strategy(world):
     w = world([{"action": "type", "text": "Bloc de notas", "expect": "la app"},
                {"action": "click", "point": (241, 221), "expect": "se abre la app"},
                {"action": "done"}],
-              verdicts=[(False, "solo resultados web"), (False, "se abrió la Store")])
+              verdicts=[(False, "solo resultados web")] * 2 + [(False, "se abrió la Store")] * 2)
     cu.computer_use({"goal": "abrir Notepad", "refine": False})
     assert not any("ALERTA" in line for line in w.histories[1])
     alert = [line for line in w.histories[2] if "ALERTA" in line]
@@ -197,3 +197,22 @@ def test_keys_are_recorded(world, tmp_path):
     world([{"action": "key", "keys": "win+r", "expect": "Ejecutar"}, {"action": "done"}])
     cu.computer_use({"goal": "g", "refine": False})
     assert log(tmp_path)[-1]["steps"][0]["keys"] == "win+r"
+
+
+def test_a_failed_check_looks_again_after_a_longer_wait(world, monkeypatch, tmp_path):
+    waits = []
+    w = world([{"action": "key", "keys": "enter", "expect": "Notepad abierto"}, {"action": "done"}],
+              verdicts=[(False, "todavía no se ve"), (True, "Notepad abierto")])
+    monkeypatch.setattr(cu, "_sleep", waits.append)
+    cu.computer_use({"goal": "g"})
+    step = log(tmp_path)[-1]["steps"][0]
+    assert step["ok"] is True and step["why"] == "Notepad abierto"
+    assert waits == [cu._SETTLE_SECONDS, cu._RECHECK_SECONDS] and not w.verdicts
+
+
+def test_a_check_that_still_fails_after_looking_again_is_a_failure(world, tmp_path):
+    w = world([{"action": "click", "point": (1, 2), "expect": "menú"}, {"action": "done"}],
+              verdicts=[(False, "nada"), (False, "sigue sin abrirse")])
+    cu.computer_use({"goal": "g", "refine": False})
+    step = log(tmp_path)[-1]["steps"][0]
+    assert step["ok"] is False and step["why"] == "sigue sin abrirse" and not w.verdicts
