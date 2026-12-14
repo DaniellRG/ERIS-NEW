@@ -10,126 +10,58 @@ import subprocess
 import webbrowser
 import traceback
 
-def find_executable(app_name: str) -> str:
-    """Scan standard system folders recursively to find executable, desktop link, or document matching name."""
-    app_lower = app_name.lower().strip()
-    
-    # 1. Prioritize scanning shortcut files (.lnk) in Start Menu and Desktop first
+def find_executable(app_name: str) -> str | None:
+    """An installed program or shortcut named like the request, or None.
+
+    Only looks where programs are installed (Start menu and Desktop shortcuts,
+    Program Files, the per-user Programs folder, System32), never in tool caches,
+    documents or scripts. Every word the owner said must be a whole word of the
+    file's name ("word" never matches "antiword"); an exact name wins.
+    """
+    said = _norm(app_name).split()
+    if not said:
+        return None
     try:
         from actions.path_helper import get_desktop_path
         desktop_dir = str(get_desktop_path())
     except Exception:
         desktop_dir = os.path.join(os.path.expanduser("~"), "Desktop")
-
-    start_menu_dirs = [
-        os.path.join(os.environ.get("ProgramData", "C:\\ProgramData"), "Microsoft\\Windows\\Start Menu\\Programs"),
-        os.path.join(os.environ.get("APPDATA", ""), "Microsoft\\Windows\\Start Menu\\Programs"),
-        desktop_dir
-    ]
-    
-    # First pass: Exact match in shortcuts (.lnk)
-    for base_dir in start_menu_dirs:
-        if not base_dir or not os.path.exists(base_dir):
-            continue
-        for root, dirs, files in os.walk(base_dir):
-            for file in files:
-                if file.lower().endswith(".lnk"):
-                    file_name_no_ext = os.path.splitext(file)[0].lower().strip()
-                    if app_lower == file_name_no_ext:
-                        return os.path.join(root, file)
-                        
-    # Second pass: Partial match in shortcuts (.lnk)
-    for base_dir in start_menu_dirs:
-        if not base_dir or not os.path.exists(base_dir):
-            continue
-        for root, dirs, files in os.walk(base_dir):
-            for file in files:
-                if file.lower().endswith(".lnk"):
-                    file_name_no_ext = os.path.splitext(file)[0].lower().strip()
-                    if app_lower in file_name_no_ext:
-                        return os.path.join(root, file)
-                        
-    # 2. If no shortcut found, scan Program Files and standard search dirs
-    exe_search_dirs = [
-        os.path.join(os.environ.get("ProgramFiles", "C:\\Program Files")),
-        os.path.join(os.environ.get("ProgramFiles(x86)", "C:\\Program Files (x86)")),
-        os.path.join(os.environ.get("LocalAppData", ""), "Programs"),
-        os.environ.get("LocalAppData", ""),  # Scan Local AppData (e.g. Discord, WhatsApp)
-        os.environ.get("APPDATA", ""),       # Scan Roaming AppData (e.g. Spotify)
-        "C:\\Windows\\System32"
-    ]
-    
-    # Avoid scanning extremely heavy directories or restricted Windows Store directories
-    excluded_dirs = ["windowsapps", "redist", "uninst", "drivers", "systemvolumeinformation", "temp", "cache"]
-    
-    # First pass: Exact match of executable name (.exe)
-    for base_dir in exe_search_dirs:
-        if not base_dir or not os.path.exists(base_dir):
-            continue
-        for root, dirs, files in os.walk(base_dir):
-            depth = root.count(os.sep) - base_dir.count(os.sep)
-            if depth > 4:
-                dirs.clear()
-                continue
-            dirs[:] = [d for d in dirs if d.lower() not in excluded_dirs]
-            
-            for file in files:
-                if file.lower().endswith(".exe"):
-                    file_name_no_ext = os.path.splitext(file)[0].lower().strip()
-                    if app_lower == file_name_no_ext:
-                        return os.path.join(root, file)
-
-    # Second pass: Partial match of executable name (.exe)
-    for base_dir in exe_search_dirs:
-        if not base_dir or not os.path.exists(base_dir):
-            continue
-        for root, dirs, files in os.walk(base_dir):
-            depth = root.count(os.sep) - base_dir.count(os.sep)
-            if depth > 4:
-                dirs.clear()
-                continue
-            dirs[:] = [d for d in dirs if d.lower() not in excluded_dirs]
-            
-            for file in files:
-                if file.lower().endswith(".exe"):
-                    file_name_no_ext = os.path.splitext(file)[0].lower().strip()
-                    if app_lower in file_name_no_ext:
-                        return os.path.join(root, file)
-
-    # 3. Last resort: scan User Documents/Downloads for matching files
-    try:
-        from actions.path_helper import get_desktop_path, get_documents_path, get_downloads_path
-        desktop_dir = str(get_desktop_path())
-        documents_dir = str(get_documents_path())
-        downloads_dir = str(get_downloads_path())
-    except Exception:
-        desktop_dir = os.path.join(os.path.expanduser("~"), "Desktop")
-        documents_dir = os.path.join(os.path.expanduser("~"), "Documents")
-        downloads_dir = os.path.join(os.path.expanduser("~"), "Downloads")
-
-    doc_search_dirs = [
+    env = os.environ.get
+    shortcut_dirs = [
+        os.path.join(env("ProgramData", "C:\\ProgramData"), "Microsoft", "Windows", "Start Menu", "Programs"),
+        os.path.join(env("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs"),
         desktop_dir,
-        documents_dir,
-        downloads_dir
     ]
-    doc_extensions = [".docx", ".xlsx", ".pptx", ".pdf", ".txt", ".csv", ".zip", ".png", ".jpg", ".mp3", ".mp4", ".py", ".bat", ".vbs"]
-    
-    for base_dir in doc_search_dirs:
-        if not base_dir or not os.path.exists(base_dir):
-            continue
-        for root, dirs, files in os.walk(base_dir):
-            depth = root.count(os.sep) - base_dir.count(os.sep)
-            if depth > 4:
-                dirs.clear()
+    program_dirs = [
+        env("ProgramFiles", "C:\\Program Files"),
+        env("ProgramFiles(x86)", "C:\\Program Files (x86)"),
+        os.path.join(env("LocalAppData", ""), "Programs"),
+        os.path.join(env("SystemRoot", "C:\\Windows"), "System32"),
+    ]
+    skip = {"windowsapps", "redist", "uninst", "drivers", "temp", "cache", "installer"}
+
+    def scan(dirs, ext, max_depth):
+        partial = None
+        for base in dirs:
+            if not base or not os.path.isdir(base):
                 continue
-            for file in files:
-                ext = os.path.splitext(file)[1].lower()
-                if ext in doc_extensions:
-                    file_name_no_ext = os.path.splitext(file)[0].lower().strip()
-                    if app_lower == file_name_no_ext or app_lower in file_name_no_ext:
+            for root, sub, files in os.walk(base):
+                if root.count(os.sep) - base.count(os.sep) >= max_depth:
+                    sub.clear()
+                sub[:] = [d for d in sub if d.lower() not in skip]
+                for file in files:
+                    stem, e = os.path.splitext(file)
+                    if e.lower() != ext:
+                        continue
+                    words = _norm(stem).split()
+                    if words == said:
                         return os.path.join(root, file)
-                        
-    return None
+                    if partial is None and all(w in words for w in said):
+                        partial = os.path.join(root, file)
+        return partial
+
+    return scan(shortcut_dirs, ".lnk", 6) or scan(program_dirs, ".exe", 4)
+
 
 def open_app(parameters: dict, response=None, player=None) -> str:
     """Launch local desktop applications based on user request."""
@@ -252,7 +184,7 @@ import unicodedata
 import difflib
 
 WINDOW_WAIT = 15.0  # seconds to wait for the app's window
-OTHER_WINDOW_GRACE = 3.0  # extra wait for the app's own window when another one appeared
+OTHER_WINDOW_GRACE = 6.0  # extra wait for the app's own window when another one appeared
 _START_APPS_TTL = 600.0
 _start_apps_cache: tuple = (0.0, [])
 
@@ -277,11 +209,12 @@ _ALIASES = {
     "xbox": "xbox", "to do": "microsoft to do", "tareas": "microsoft to do", "teams": "microsoft teams",
     "telefono": "phone link", "enlace movil": "phone link", "paint": "paint", "terminal": "terminal",
     "consola": "terminal", "simbolo del sistema": "command prompt", "cmd": "command prompt",
-    "powershell": "windows powershell", "7zip": "7-zip file manager", "7-zip": "7-zip file manager",
+    "powershell": "windows powershell", "github desktop": "github", "7zip": "7-zip file manager", "7-zip": "7-zip file manager",
 }
 _OFFICE_TWINS = {"word": "LibreOffice Writer", "microsoft word": "LibreOffice Writer",
                  "excel": "LibreOffice Calc", "microsoft excel": "LibreOffice Calc",
-                 "powerpoint": "LibreOffice Impress", "microsoft powerpoint": "LibreOffice Impress"}
+                 "powerpoint": "LibreOffice Impress", "microsoft powerpoint": "LibreOffice Impress",
+                 "chrome": "Microsoft Edge", "google chrome": "Microsoft Edge"}
 _SKIP_WORDS = ("uninstall", "desinstal", "reset preferences", "release notes", "readme", "a prueba de errores",
                "safe mode",
                "documentation", "documentacion", "help", "ayuda", "website", "en la web", "license")
@@ -361,20 +294,64 @@ def _top_windows() -> dict:
     return found
 
 
+_GENERIC_WORDS = {"app", "microsoft", "windows", "media", "player", "studio", "desktop", "manager",
+                  "file", "the", "for", "del", "las", "los", "con", "64 bit"}
+
+
+def _name_words(*names) -> set:
+    """Distinctive words of an app's name, used to recognise its windows."""
+    return {w for n in names for w in _norm(n).split() if len(w) >= 3 and w not in _GENERIC_WORDS}
+
+
+def _window_program(hwnd) -> str:
+    """Executable name (no extension, lowercase) of the process that owns a window, or ""."""
+    if os.name != "nt":
+        return ""
+    try:
+        import ctypes
+        import ctypes.wintypes as wt
+        pid = wt.DWORD()
+        ctypes.windll.user32.GetWindowThreadProcessId(wt.HWND(hwnd), ctypes.byref(pid))
+        if not pid.value:
+            return ""
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ""
+        try:
+            size = wt.DWORD(1024)
+            buf = ctypes.create_unicode_buffer(size.value)
+            if not kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                return ""
+            return os.path.splitext(os.path.basename(buf.value))[0].lower()
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:
+        return ""
+
+
+def _belongs_to(hwnd, title: str, words: set) -> bool:
+    """The window's title or the program that owns it carries a word of the app's name."""
+    if words & set(_norm(title).split()):
+        return True
+    program = _norm(_window_program(hwnd) or "")
+    return bool(program) and any(w in program for w in words)
+
+
 def _wait_new_window(before: dict, names=()) -> str:
     """Title of the window the launch opened. A new window whose title shares a word
     with the app's name wins; any other new window (another app may open late) is
     only accepted when no better one shows up within OTHER_WINDOW_GRACE seconds."""
-    words = {w for n in names for w in _norm(n).split() if len(w) >= 3}
+    words = _name_words(*names)
     deadline = time.time() + WINDOW_WAIT
     other, other_since = "", 0.0
     while time.time() < deadline:
-        new = [t for h, t in _top_windows().items() if h not in before]
-        for title in new:
-            if words & set(_norm(title).split()):
+        new = [(h, t) for h, t in _top_windows().items() if h not in before]
+        for hwnd, title in new:
+            if _belongs_to(hwnd, title, words):
                 return title
         if new and not other:
-            other, other_since = new[0], time.time()
+            other, other_since = new[0][1], time.time()
         if other and time.time() - other_since >= OTHER_WINDOW_GRACE:
             return other
         time.sleep(0.3)
@@ -430,8 +407,8 @@ def _open_windows_app(app_name: str, player=None) -> str:
     title = _wait_new_window(before, (label, app_name))
     if title:
         return f"Abrí {label}. Ventana: {title}."
-    words = {w for n in (label, app_name) for w in _norm(n).split() if len(w) >= 3}
-    if any(words & set(_norm(t).split()) for t in before.values()):
+    words = _name_words(label, app_name)
+    if any(_belongs_to(h, t, words) for h, t in before.items()):
         return f"{label} ya estaba abierta: la dejé al frente."
     return (f"Lancé {label}, pero todavía no veo una ventana nueva: puede estar cargando "
             f"o ya estaba abierta (en ese caso queda al frente).")
