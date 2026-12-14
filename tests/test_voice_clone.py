@@ -322,15 +322,15 @@ def _live_speaker(say_result=True):
 
 def test_live_speaker_speaks_each_sentence_as_soon_as_it_is_complete():
     speaker, said, events, _ = _live_speaker()
-    speaker.update("Hola. Soy Eris")
+    speaker.update("¡Qué buena pregunta! Soy Eris")
     assert speaker.wait_idle(2)
-    assert said == ["Hola."]
-    speaker.update("Hola. Soy Eris, tu asistente. ¿Te")
+    assert said == ["¡Qué buena pregunta!"]
+    speaker.update("¡Qué buena pregunta! Soy Eris, tu asistente. ¿Te")
     assert speaker.wait_idle(2)
-    assert said == ["Hola.", "Soy Eris, tu asistente."]
-    speaker.finish("Hola. Soy Eris, tu asistente. ¿Te gustó?")
+    assert said == ["¡Qué buena pregunta!", "Soy Eris, tu asistente."]
+    speaker.finish("¡Qué buena pregunta! Soy Eris, tu asistente. ¿Te gustó la idea?")
     assert speaker.join(2)
-    assert said == ["Hola.", "Soy Eris, tu asistente.", "¿Te gustó?"]
+    assert said == ["¡Qué buena pregunta!", "Soy Eris, tu asistente.", "¿Te gustó la idea?"]
     assert events == ["start", "say", "say", "say", "end"]
 
 
@@ -346,10 +346,10 @@ def test_live_speaker_keeps_an_unfinished_sentence_until_the_turn_ends():
 
 def test_live_speaker_falls_back_when_the_cloned_voice_cannot_speak():
     speaker, said, _, fell_back = _live_speaker(say_result=False)
-    speaker.finish("Hola. Chau.")
+    speaker.finish("Hola, soy Eris. Hasta mañana.")
     assert speaker.join(2)
-    assert said == ["Hola.", "Chau."]
-    assert fell_back == ["Hola.", "Chau."]
+    assert said == ["Hola, soy Eris.", "Hasta mañana."]
+    assert fell_back == ["Hola, soy Eris.", "Hasta mañana."]
 
 
 def test_live_speaker_ends_even_without_text():
@@ -371,12 +371,12 @@ def test_live_speaker_cancel_drops_what_was_not_spoken():
 
 def test_live_speaker_speaks_a_last_sentence_without_waiting_for_the_turn_end():
     speaker, said, _, _ = _live_speaker()
-    speaker.update("Hola. ¿Cómo estás?")
+    speaker.update("Hola, soy Eris. ¿Cómo estás hoy?")
     assert speaker.wait_idle(2)
-    assert said == ["Hola.", "¿Cómo estás?"]
-    speaker.finish("Hola. ¿Cómo estás?")
+    assert said == ["Hola, soy Eris.", "¿Cómo estás hoy?"]
+    speaker.finish("Hola, soy Eris. ¿Cómo estás hoy?")
     assert speaker.join(2)
-    assert said == ["Hola.", "¿Cómo estás?"]
+    assert said == ["Hola, soy Eris.", "¿Cómo estás hoy?"]
 
 
 def test_live_speaker_speaks_text_that_stopped_arriving():
@@ -393,3 +393,24 @@ def test_live_speaker_speaks_text_that_stopped_arriving():
     speaker.finish("¿Te copa que explore mi lado más creativo")
     assert speaker.join(2)
     assert said == ["¿Te copa que explore mi lado más creativo"]
+
+
+def test_live_speaker_does_not_split_at_an_ellipsis():
+    speaker, said, _, _ = _live_speaker()
+    speaker.update("¿Te copa que explore mi lado más... creativo?")
+    assert speaker.wait_idle(2)
+    assert said == ["¿Te copa que explore mi lado más... creativo?"]
+
+
+def test_live_speaker_joins_a_short_sentence_with_the_next():
+    speaker, said, _, _ = _live_speaker()
+    speaker.update("¡Hola! Soy Eris, tu asistente. Y")
+    assert speaker.wait_idle(2)
+    assert said == ["¡Hola! Soy Eris, tu asistente."]
+
+
+def test_live_speaker_splits_a_long_sentence_at_a_comma():
+    speaker, said, _, _ = _live_speaker()
+    speaker.update("Tengo un cuaderno de estudio abierto sobre la mesa, y también quiero")
+    assert speaker.wait_idle(2)
+    assert said == ["Tengo un cuaderno de estudio abierto sobre la mesa,"]
