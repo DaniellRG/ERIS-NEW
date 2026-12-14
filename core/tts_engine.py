@@ -13,7 +13,7 @@ import json
 
 SUPPORTED_BACKENDS = (
     "gemini", "edge", "system", "kokoro", "pykokoro",
-    "fish", "sapi", "piper", "gtts",
+    "fish", "sapi", "piper", "gtts", "qwen_clone",
 )
 
 
@@ -80,7 +80,9 @@ async def synthesize(text: str, backend: str | None = None, voice: str = "",
     """Synthesize text with the local Edge TTS fallback.
 
     Gemini's own voice is played from the Live response audio and never arrives
-    here. Any configured backend other than "edge" falls back to Edge so
+    here. "qwen_clone" asks the local cloned-voice server
+    (core.voice_clone_client) and uses Edge when it cannot speak.
+    Any other configured backend than "edge" falls back to Edge so
     callers that ask for audio (translator, CLI, local announcements) keep
     producing sound.
     """
@@ -89,7 +91,14 @@ async def synthesize(text: str, backend: str | None = None, voice: str = "",
     if voice is None:
         voice = get_voice()
 
-    if backend == "edge":
+    if backend == "qwen_clone":
+        from core import voice_clone_client
+        pcm = await asyncio.to_thread(voice_clone_client.synthesize_pcm, text)
+        if pcm:
+            return pcm
+        print("[TTS] Cloned voice unavailable; using edge fallback")
+        voice = ""
+    elif backend == "edge":
         if rate is None:
             rate = _rate_from_config()
         mp3 = await _synthesize_edge(text, voice, emotion=emotion,

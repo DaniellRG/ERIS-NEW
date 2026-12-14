@@ -553,7 +553,7 @@ class SettingsDialog(QDialog):
         lbl_eng.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
         hl.addWidget(lbl_eng)
         self._tts = QComboBox()
-        self._tts.addItems(["gemini", "edge"])
+        self._tts.addItems(["gemini", "qwen_clone", "edge"])
         self._tts.setCurrentText(self._cfg.get("tts_backend", "gemini"))
         hl.addWidget(self._tts)
         hl.addStretch()
