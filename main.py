@@ -4637,15 +4637,24 @@ class ErisLive:
         return text
 
     def _cascade_speak(self, text: str) -> None:
-        """Speak a whole reply with the cloned voice (Edge if it cannot)."""
+        """Speak a whole reply with the cloned voice (Edge if it cannot).
+
+        ``_cascade_interrupt()`` (barge-in) stops it: the playing block is cut
+        and the remaining blocks are skipped.
+        """
         from core import voice_clone_client
         from core.cascade_voice import split_for_voice
         from core.audio_config import resolve_speaker
+
+        hush = self._cascade_hush
+        hush.clear()
 
         def player(chunks):
             with sd.RawOutputStream(samplerate=24000, channels=1, dtype="int16",
                                     device=resolve_speaker()) as out:
                 for chunk in chunks:
+                    if hush.is_set():
+                        break
                     arr = np.frombuffer(chunk, dtype=np.int16)
                     if arr.size:
                         rms = float(np.sqrt(np.mean((arr.astype(np.float32) / 32768.0) ** 2)))
@@ -4655,7 +4664,9 @@ class ErisLive:
         self.set_speaking(True)
         try:
             for block in split_for_voice(text):
-                if voice_clone_client.speak(block, player=player):
+                if hush.is_set():
+                    break
+                if voice_clone_client.speak(block, player=player) or hush.is_set():
                     continue
                 from core.tts_engine import synthesize
                 pcm = asyncio.run(synthesize(block, backend="edge"))
@@ -4664,6 +4675,25 @@ class ErisLive:
         finally:
             self.ui.set_audio_level(0)
             self.set_speaking(False)
+
+    @property
+    def _cascade_hush(self) -> threading.Event:
+        hush = getattr(self, "_cascade_hush_event", None)
+        if hush is None:
+            hush = self._cascade_hush_event = threading.Event()
+        return hush
+
+    def _cascade_interrupt(self) -> None:
+        """Barge-in: stop the reply ERIS is speaking now."""
+        print("[ERIS] ✋ Interrumpida por voz")
+        self._cascade_hush.set()
+
+    def _cascade_barge_in_enabled(self) -> bool:
+        try:
+            cfg = json.loads(API_CONFIG_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            return True
+        return bool(cfg.get("cascade_barge_in", True))
 
     def _cascade_transcriber(self):
         """faster-whisper on CPU (``cascade_stt_model``, default ``base``)."""
@@ -4687,7 +4717,9 @@ class ErisLive:
         transcribe = await asyncio.to_thread(self._cascade_transcriber)
         voice = CascadeVoice(transcribe=transcribe, respond=self._gemini_get_response,
                              speak=self._cascade_speak, accept=self._cascade_accept,
-                             is_muted=lambda: bool(getattr(self.ui, "muted", False)))
+                             is_muted=lambda: bool(getattr(self.ui, "muted", False)),
+                             interrupt=(self._cascade_interrupt
+                                        if self._cascade_barge_in_enabled() else None))
         voice.start()
         try:
             mic_device = resolve_mic()

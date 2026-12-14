@@ -214,3 +214,132 @@ def test_a_cascade_that_cannot_start_falls_back_to_gemini_live():
     body = src[src.index("    async def run(self):"):]
     switch = body[body.index("if self._cascade_voice_enabled():"):body.index("_api_key = get_api_key()")]
     assert "except Exception" in switch and "return" in switch
+
+
+# ── Barge-in: interrupt ERIS by voice while she speaks (S1) ──
+
+def test_her_own_words_heard_back_are_echo():
+    from core.cascade_voice import is_echo
+    reply = "Hoy hace un día soleado en Buenos Aires, con veinte grados por la tarde."
+    assert is_echo("un día soleado en Buenos Aires", reply)
+    assert is_echo("veinte grados por la tarde", reply)
+    assert not is_echo("¿Qué hora es ahora?", reply)
+    assert not is_echo("Poné música de rock", reply)
+
+
+def test_stop_phrases_are_recognized():
+    from core.cascade_voice import is_stop_phrase
+    for text in ("Para.", "¡Basta!", "Callate", "silencio", "Espera", "stop", "Eris, para"):
+        assert is_stop_phrase(text), text
+    for text in ("Para qué sirve esto", "Poné música", "Esperá que te cuento algo largo de mi día"):
+        assert not is_stop_phrase(text), text
+
+
+def _barge_voice(barge_text):
+    heard = iter(["Contame del clima", barge_text, "¿Qué hora es?"])
+    responded, interrupted = [], threading.Event()
+    speaking = threading.Event()
+
+    def speak(text):
+        speaking.set()
+        interrupted.wait(3)  # plays until interrupted (or 3 s)
+
+    voice = CascadeVoice(
+        transcribe=lambda audio: next(heard, ""),
+        respond=lambda t: responded.append(t) or "Hoy hace un día soleado en Buenos Aires, con veinte grados.",
+        speak=speak, interrupt=interrupted.set,
+        detector=UtteranceDetector(end_silence_ms=300), echo_tail=0.1)
+    return voice, responded, interrupted, speaking
+
+
+def _say(voice):
+    voice.feed_mic(_silence(300) + _tone(600) + _silence(500))
+
+
+def test_a_stop_phrase_while_she_speaks_stops_her():
+    voice, responded, interrupted, speaking = _barge_voice("Para.")
+    voice.start()
+    try:
+        _say(voice)
+        assert speaking.wait(3)
+        _say(voice)
+        assert interrupted.wait(3)
+        time.sleep(0.3)
+        assert responded == ["Contame del clima"]
+    finally:
+        interrupted.set()
+        voice.stop()
+
+
+def test_a_new_request_while_she_speaks_stops_her_and_is_answered():
+    voice, responded, interrupted, speaking = _barge_voice("¿Qué hora es?")
+    voice.start()
+    try:
+        _say(voice)
+        assert speaking.wait(3)
+        _say(voice)
+        assert interrupted.wait(3)
+        deadline = time.time() + 3
+        while len(responded) < 2 and time.time() < deadline:
+            time.sleep(0.05)
+        assert responded == ["Contame del clima", "¿Qué hora es?"]
+    finally:
+        interrupted.set()
+        voice.stop()
+
+
+def test_her_own_echo_while_she_speaks_does_not_stop_her():
+    voice, responded, interrupted, speaking = _barge_voice("un día soleado en Buenos Aires")
+    voice.start()
+    try:
+        _say(voice)
+        assert speaking.wait(3)
+        _say(voice)
+        time.sleep(0.8)
+        assert not interrupted.is_set()
+        assert responded == ["Contame del clima"]
+    finally:
+        interrupted.set()
+        voice.stop()
+
+
+def _import_main():
+    """Import main without leaving the owner's custom tools in the shared lists."""
+    from core import tool_declarations as decl
+    saved = {name: list(getattr(decl, name)) for name in ("TOOL_DECLARATIONS", "LIVE_TOOL_DECLARATIONS")}
+    try:
+        import main
+    finally:
+        for name, items in saved.items():
+            getattr(decl, name)[:] = items
+    return main
+
+
+def test_interrupting_her_skips_the_rest_of_the_reply(monkeypatch):
+    main = _import_main()
+    from core import voice_clone_client
+
+    class _UI:
+        def set_audio_level(self, level): pass
+
+    eris = object.__new__(main.ErisLive)
+    eris.ui = _UI()
+    monkeypatch.setattr(eris, "set_speaking", lambda on: None, raising=False)
+    spoken = []
+
+    def fake_speak(block, player=None):
+        spoken.append(block)
+        eris._cascade_interrupt()  # the owner says "para" during the first block
+        return True
+
+    monkeypatch.setattr(voice_clone_client, "speak", fake_speak)
+    eris._cascade_speak(("Primera oración bastante larga. " * 60) + ("Segunda parte. " * 120))
+    assert len(spoken) == 1
+    eris._cascade_speak("Otra respuesta.")  # a new reply is not silenced
+    assert spoken[-1] == "Otra respuesta."
+
+
+def test_cascade_passes_barge_in_to_the_voice():
+    src = (Path(__file__).resolve().parent.parent / "main.py").read_text(encoding="utf-8")
+    body = src.split("async def _run_cascade_voice", 1)[1].split("\n    def ", 1)[0]
+    assert "interrupt=" in body and "_cascade_interrupt" in body

@@ -119,6 +119,33 @@ def is_phantom(text: str) -> bool:
     return bool(_PHANTOM_RE.match(plain))
 
 
+_STOP_WORDS = {"para", "basta", "callate", "calla", "silencio", "espera",
+               "espere", "stop", "alto"}
+_STOP_FILLER = {"eris", "ya", "che", "porfa", "ok"}
+
+
+def is_stop_phrase(text: str) -> bool:
+    """True for a short order to stop talking ("para", "basta", "Eris, callate")."""
+    words = _plain(text or "").replace(".", " ").split()
+    if not words or len(words) > 3:
+        return False
+    return (all(w in _STOP_WORDS or w in _STOP_FILLER for w in words)
+            and any(w in _STOP_WORDS for w in words))
+
+
+def _content_words(text: str) -> list[str]:
+    return [w for w in _plain(text or "").replace(".", " ").split() if len(w) >= 3]
+
+
+def is_echo(heard: str, reply: str, share: float = 0.6) -> bool:
+    """True when what the mic heard is ERIS's own reply coming back."""
+    words = _content_words(heard)
+    if not words:
+        return True
+    spoken = set(_content_words(reply))
+    return sum(w in spoken for w in words) / len(words) >= share
+
+
 _SENTENCE_END = re.compile(r"(?<=[.!?…])\s+")
 
 
@@ -153,14 +180,20 @@ def split_for_voice(text: str, limit: int = 1500) -> list[str]:
 
 
 class CascadeVoice:
-    """Answer each utterance: transcribe -> accept -> respond -> speak."""
+    """Answer each utterance: transcribe -> accept -> respond -> speak.
+
+    With ``interrupt``, the mic keeps listening while ERIS speaks (barge-in):
+    her own words heard back are ignored, a short stop phrase only stops her,
+    and anything else stops her and is answered as the next turn.
+    """
 
     def __init__(self, transcribe: Callable[[bytes], str],
                  respond: Callable[[str], str], speak: Callable[[str], None], *,
                  accept: Callable[[str], Optional[str]] = lambda text: text,
                  is_muted: Callable[[], bool] = lambda: False,
                  detector: Optional[UtteranceDetector] = None,
-                 echo_tail: float = 0.6) -> None:
+                 echo_tail: float = 0.6,
+                 interrupt: Optional[Callable[[], None]] = None) -> None:
         self._transcribe = transcribe
         self._respond = respond
         self._speak = speak
@@ -171,12 +204,23 @@ class CascadeVoice:
         self._lock = threading.Lock()
         self._busy = False
         self._deaf_until = 0.0
-        self._queue: "queue.Queue[Optional[bytes]]" = queue.Queue()
+        self._queue: "queue.Queue[Optional[bytes | str]]" = queue.Queue()
         self._thread: Optional[threading.Thread] = None
+        self._interrupt = interrupt
+        self._speaking: Optional[str] = None  # reply being spoken now
+        self._barge_queue: "queue.Queue[Optional[tuple[bytes, str]]]" = queue.Queue()
+        self._barge_thread: Optional[threading.Thread] = None
 
     def feed_mic(self, pcm: bytes) -> None:
         """Mic audio at 16 kHz int16 (any thread). Ignored while ERIS answers."""
         with self._lock:
+            if (self._busy and self._speaking is not None
+                    and self._interrupt is not None and not self._is_muted()):
+                for utterance in self._detector.feed(pcm):
+                    self._detector.reset()
+                    self._barge_queue.put((utterance, self._speaking))
+                    break
+                return
             if self._busy or time.monotonic() < self._deaf_until or self._is_muted():
                 self._detector.reset()
                 return
@@ -195,26 +239,70 @@ class CascadeVoice:
             text = self._accept(text)
             if not text:
                 return None
-            reply = (self._respond(text) or "").strip()
-            if not reply:
-                return None
-            self._speak(reply)
-            return reply
+            return self._answer(text)
         except Exception as exc:  # one bad turn never stops listening
             print(f"[ERIS] Cascade voice error: {type(exc).__name__}: {exc}")
             return None
+
+    def _answer(self, text: str) -> Optional[str]:
+        reply = (self._respond(text) or "").strip()
+        if not reply:
+            return None
+        with self._lock:
+            self._speaking = reply
+            self._detector.reset()
+        try:
+            self._speak(reply)
+        finally:
+            with self._lock:
+                self._speaking = None
+        return reply
+
+    def _barge(self, audio: bytes, reply: str) -> None:
+        """Judge one utterance heard while ERIS was speaking ``reply``."""
+        try:
+            text = (self._transcribe(audio) or "").strip()
+            if is_phantom(text):
+                return
+            if is_stop_phrase(text):
+                self._interrupt()
+                return
+            if is_echo(text, reply):
+                return
+            text = self._accept(text)
+            if not text:
+                return
+            self._queue.put(text)
+            self._interrupt()
+        except Exception as exc:
+            print(f"[ERIS] Cascade barge-in error: {type(exc).__name__}: {exc}")
 
     def start(self) -> None:
         if self._thread is None:
             self._thread = threading.Thread(target=self._run, daemon=True,
                                             name="eris-cascade-voice")
             self._thread.start()
+        if self._interrupt is not None and self._barge_thread is None:
+            self._barge_thread = threading.Thread(target=self._run_barge, daemon=True,
+                                                  name="eris-cascade-barge")
+            self._barge_thread.start()
 
     def stop(self) -> None:
+        if self._barge_thread is not None:
+            self._barge_queue.put(None)
+            self._barge_thread.join(timeout=5)
+            self._barge_thread = None
         if self._thread is not None:
             self._queue.put(None)
             self._thread.join(timeout=5)
             self._thread = None
+
+    def _run_barge(self) -> None:
+        while True:
+            item = self._barge_queue.get()
+            if item is None:
+                return
+            self._barge(*item)
 
     def _run(self) -> None:
         while True:
@@ -222,7 +310,14 @@ class CascadeVoice:
             if audio is None:
                 return
             try:
-                self.handle(audio)
+                if isinstance(audio, str):  # a request heard while she spoke
+                    with self._lock:
+                        self._busy = True
+                    self._answer(audio)
+                else:
+                    self.handle(audio)
+            except Exception as exc:
+                print(f"[ERIS] Cascade voice error: {type(exc).__name__}: {exc}")
             finally:
                 with self._lock:
                     self._busy = False
