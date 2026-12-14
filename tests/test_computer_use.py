@@ -253,3 +253,15 @@ def test_target_pc_needs_windows(pc_world, monkeypatch):
     w = pc_world([{"action": "done"}])
     monkeypatch.setattr(cu, "_on_windows", lambda: False)
     assert "Windows" in cu.computer_use({"goal": "g", "target": "pc"}) and w.actions
+
+
+def test_an_unexpected_error_ends_the_run_and_is_recorded(pc_world, monkeypatch, tmp_path):
+    pc_world([{"action": "done"}])
+
+    def broken(vm=None):
+        raise OSError("screen grab failed")
+
+    monkeypatch.setattr(cu.pc, "screenshot", broken)
+    out = cu.computer_use({"goal": "g", "target": "pc"})
+    assert out.startswith("No lo logré") and "screen grab failed" in out
+    assert log(tmp_path)[-1]["outcome"] == out

@@ -148,3 +148,47 @@ def test_a_new_run_forgets_where_the_last_run_left_the_cursor(desk):
     pc.begin()
     pc.press("enter")
     assert ("key", "enter", True) in desk.events
+
+
+def test_press_releases_every_key_even_when_a_release_fails(desk, monkeypatch):
+    def key(name, down):
+        desk.events.append(("key", name, down))
+        if not down and name == "c":
+            raise pc.PCConsoleError("fail-safe")
+    monkeypatch.setattr(pc, "_key", key)
+    with pytest.raises(pc.PCConsoleError):
+        pc.press("ctrl+c")
+    assert ("key", "ctrl", False) in desk.events
+
+
+@pytest.mark.parametrize("password", [True, None])
+@pytest.mark.parametrize("keys", ["a", "shift+a", "ctrl+v", "shift+insert", "space", "num1", "add", "decimal",
+                                  "altright+q", "ctrlright+altright+q", "ctrl+alt+q", "ctrl+shift+v",
+                                  "ctrl+y", "ctrl+z", "win+v", "win+."])
+def test_keys_that_write_are_refused_in_a_password_field(desk, password, keys):
+    desk.password = password
+    with pytest.raises(pc.PCConsoleError, match="contraseña"):
+        pc.press(keys)
+    assert desk.events == []
+
+
+@pytest.mark.parametrize("keys", ["enter", "tab", "esc", "ctrl+c", "ctrl+a", "win+r", "alt+f4", "alt+tab",
+                                  "ctrl+shift+esc", "backspace", "f5", "down"])
+def test_keys_that_do_not_write_work_in_any_field(desk, keys):
+    desk.password = True
+    pc.press(keys)
+    assert desk.events
+
+
+def test_long_text_stops_when_the_owner_takes_over_midway(desk, monkeypatch):
+    pc.click(10, 20)
+    sent = []
+
+    def send(text):
+        sent.append(text)
+        desk.cursor = (900, 900)  # the owner grabs the mouse while ERIS types
+
+    monkeypatch.setattr(pc, "_send_unicode", send)
+    with pytest.raises(pc.PCConsoleError, match="moviste el mouse"):
+        pc.type_text("x" * (pc._TYPE_CHUNK * 3))
+    assert len(sent) == 1
