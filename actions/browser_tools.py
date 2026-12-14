@@ -68,10 +68,22 @@ async def search_web(query: str) -> str:
         return f"Error searching: {str(e)[:300]}"
 
 
+def _run_coroutine(coro):
+    """asyncio.run, also from a thread whose loop is already running (a chat turn):
+    then the coroutine runs on its own loop in a helper thread."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()
+
+
 def browse_url_sync(url: str, task: str = "") -> str:
     """Synchronous wrapper for browse_url."""
     try:
-        return asyncio.run(browse_url(url, task))
+        return _run_coroutine(browse_url(url, task))
     except Exception as e:
         return f"Error: {str(e)[:300]}"
 
@@ -79,6 +91,6 @@ def browse_url_sync(url: str, task: str = "") -> str:
 def search_web_sync(query: str) -> str:
     """Synchronous wrapper for search_web."""
     try:
-        return asyncio.run(search_web(query))
+        return _run_coroutine(search_web(query))
     except Exception as e:
         return f"Error: {str(e)[:300]}"

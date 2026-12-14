@@ -41,6 +41,7 @@ else:
     _SHELL32 = _ctypes.windll.shell32
     _WINMM = _ctypes.windll.winmm
 
+import shutil
 import subprocess
 import time
 import os
@@ -598,13 +599,23 @@ def _open_app(params: dict) -> str:
     app = params.get("app", "")
     if not app:
         return "Error: se requiere 'app'"
+    if os.name == "nt":
+        # Same launcher as the open_app tool: Start menu apps by name, fixed argv, no shell.
+        from actions.open_app import _open_windows_app
+        result = _open_windows_app(app)
+        _track_action("opened", app, app, result[:60])
+        _log_action("open_app", app, result[:60])
+        return result
     before_hwnds = set()
     for w in _need_gw().getAllWindows():
         hwnd = _get_hwnd(w)
         if hwnd:
             before_hwnds.add(hwnd)
     try:
-        subprocess.Popen([app], shell=True)
+        exe = shutil.which(app)
+        if not exe:
+            return "No encontré '{}' instalado.".format(app)
+        subprocess.Popen([exe])
         window = _wait_for_window(app, before_hwnds=before_hwnds, timeout=5.0)
         if window:
             _track_action("opened", app, window.title, "ventana encontrada")

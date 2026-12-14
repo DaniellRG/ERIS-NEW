@@ -59,6 +59,9 @@ def browser_extension(parameters: dict = None, player=None) -> str:
     return "Acciones: start, stop, status, tabs, active_tab, navigate, get_page, search_history, bookmarks, send_to_eris, execute_js, open_url, get_history"
 
 
+_server_loop = None
+
+
 def _start_server(params: dict) -> str:
     global _server_running
     if _server_running:
@@ -83,8 +86,10 @@ def _start_server(params: dict) -> str:
                 finally:
                     _connections.pop(str(id(websocket)), None)
 
+            global _server_loop
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
+            _server_loop = loop
             start_server = websockets.serve(handler, "localhost", port)
             loop.run_until_complete(start_server)
             loop.run_forever()
@@ -243,9 +248,13 @@ def _send_command(command):
         return
     try:
         import asyncio
+        loop = _server_loop
+        if loop is None or loop.is_closed():
+            return
+        # The sockets belong to the server's loop: send on it, from any thread.
         for conn_id, ws in list(_connections.items()):
             try:
-                asyncio.get_event_loop().run_until_complete(ws.send(json.dumps(command)))
+                asyncio.run_coroutine_threadsafe(ws.send(json.dumps(command)), loop).result(timeout=5)
             except Exception:
                 pass
     except Exception:
