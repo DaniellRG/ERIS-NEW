@@ -175,6 +175,21 @@ def speak(text: str, player: Optional[Callable[[Iterable[bytes]], None]] = None)
     return True
 
 
+def feed_queue(text: str, put: Callable[[bytes], None]) -> bool:
+    """Stream the cloned voice into ERIS's own audio player (`put` per PCM chunk).
+
+    False when the server cannot speak; the caller then uses another voice.
+    """
+    with _SPEAK_LOCK:
+        try:
+            chunks = stream_pcm(text)
+        except VoiceCloneUnavailable:
+            return False
+        for chunk in chunks:
+            put(chunk)
+    return True
+
+
 def ensure_server(cfg: Optional[dict] = None) -> str:
     """Start the voice server unless the one recorded in the state file already answers."""
     cfg = _config() if cfg is None else cfg

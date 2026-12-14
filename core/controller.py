@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 BASE = Path(__file__).resolve().parent.parent  # raíz del repositorio
+CONFIG_PATH = BASE / "config" / "api_keys.json"  # tests point this at a temp copy
 
 LogCb = Callable[[str], None]
 BroadcastCb = Callable[[str], None]
@@ -232,7 +233,7 @@ class Controller:
         import json as _j
         from pathlib import Path as _P
 
-        _cfg_path = _P(__file__).resolve().parent.parent / "config" / "api_keys.json"
+        _cfg_path = CONFIG_PATH
         _cur = "gemini"
         try:
             _all = _j.loads(_cfg_path.read_text(encoding="utf-8"))
@@ -240,7 +241,7 @@ class Controller:
         except Exception:
             _all = {}
 
-        if _cur in ("kokoro", "pykokoro", "edge"):
+        if _cur in ("kokoro", "pykokoro", "edge", "qwen_clone"):
             log_cb("SYS: Voz ya en modo local (resiliente).")
             return
 

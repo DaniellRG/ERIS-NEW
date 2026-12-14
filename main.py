@@ -3941,7 +3941,7 @@ class ErisLive:
 
                     if response.data:
                         if not self._stop_requested.is_set():
-                            if _cached_tts_backend not in ("fish", "kokoro", "pykokoro", "edge", "sapi"):
+                            if _cached_tts_backend not in ("fish", "kokoro", "pykokoro", "edge", "sapi", "qwen_clone"):
                                 self.audio_in_queue.put_nowait(response.data)
                                 self._last_audio_ts = time.time()
 
@@ -4236,6 +4236,24 @@ class ErisLive:
                                             self._turn_done_event.set()
                                 threading.Thread(target=_kokoro_play, daemon=True).start()
                                 print(f"[ERIS] 🎙️ {_cached_tts_backend}: {out_full[:60]}...")
+                            # ── Cloned voice: stream the local Qwen3-TTS server into the player ──
+                            elif _cached_tts_backend == "qwen_clone" and out_full.strip():
+                                def _clone_play(_txt=out_full):
+                                    try:
+                                        from core import voice_clone_client
+                                        _q = self.audio_in_queue
+                                        if not voice_clone_client.feed_queue(_txt, _q.put_nowait):
+                                            from core.tts_engine import synthesize
+                                            _pcm = asyncio.run(synthesize(_txt, backend="edge"))
+                                            if _pcm and len(_pcm) > 100:
+                                                _q.put_nowait(_pcm)
+                                    except Exception as _ecl:
+                                        print(f"[ERIS] Cloned voice error: {_ecl}")
+                                    finally:
+                                        if self._turn_done_event:
+                                            self._turn_done_event.set()
+                                threading.Thread(target=_clone_play, daemon=True).start()
+                                print(f"[ERIS] 🎙️ voz clonada: {out_full[:60]}...")
                             # ── SAPI local (Windows, 100% offline): sintetizar con Windows SAPI ──
                             elif _cached_tts_backend == "sapi" and out_full.strip():
                                 def _sapi_play(_txt=out_full):
