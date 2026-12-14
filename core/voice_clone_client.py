@@ -190,6 +190,105 @@ def feed_queue(text: str, put: Callable[[bytes], None]) -> bool:
     return True
 
 
+_SENTENCE_END = re.compile(r"[.!?\u2026]+[\"')\]]*(?=\s)|\n")
+
+
+class LiveSpeaker:
+    """Speak a streamed reply sentence by sentence while it is still arriving.
+
+    Gemini Live sends the transcript of its answer at speaking pace. Waiting for
+    the whole answer before speaking means a silence as long as the answer, so
+    each finished sentence is handed to ``say`` as soon as it is complete, on a
+    worker thread, in order. ``on_start`` runs once before the first sentence,
+    ``on_end`` once after the last (also when nothing was said), and
+    ``fallback(sentence)`` runs when ``say`` returns False.
+    """
+
+    def __init__(self, say: Callable[[str], bool], on_start: Callable[[], None],
+                 on_end: Callable[[], None],
+                 fallback: Optional[Callable[[str], None]] = None) -> None:
+        import queue
+        self._say = say
+        self._on_start = on_start
+        self._on_end = on_end
+        self._fallback = fallback
+        self._queue: "queue.Queue[Optional[str]]" = queue.Queue()
+        self._spoken_upto = 0
+        self._finished = False
+        self._cancelled = threading.Event()
+        self._idle = threading.Event()
+        self._idle.set()
+        self._done = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True,
+                                        name="eris-live-speaker")
+        self._thread.start()
+
+    def _push(self, sentence: str) -> None:
+        sentence = sentence.strip()
+        if sentence and not self._cancelled.is_set():
+            self._idle.clear()
+            self._queue.put(sentence)
+
+    def update(self, full_text: str) -> None:
+        """Queue every sentence of ``full_text`` finished since the last call."""
+        if self._finished:
+            return
+        last_end = None
+        for match in _SENTENCE_END.finditer(full_text, self._spoken_upto):
+            last_end = match.end()
+            self._push(full_text[self._spoken_upto:last_end])
+            self._spoken_upto = last_end
+
+    def finish(self, full_text: str) -> None:
+        """Queue the rest of the reply and end the turn."""
+        if self._finished:
+            return
+        self.update(full_text)
+        self._push(full_text[self._spoken_upto:])
+        self._spoken_upto = len(full_text)
+        self._finished = True
+        self._queue.put(None)
+
+    def cancel(self) -> None:
+        """Drop every sentence not spoken yet."""
+        self._cancelled.set()
+
+    def wait_idle(self, timeout: float) -> bool:
+        return self._idle.wait(timeout)
+
+    def join(self, timeout: float) -> bool:
+        return self._done.wait(timeout)
+
+    def _run(self) -> None:
+        started = False
+        try:
+            while True:
+                sentence = self._queue.get()
+                if sentence is None:
+                    break
+                if not self._cancelled.is_set():
+                    if not started:
+                        started = True
+                        self._on_start()
+                    try:
+                        ok = self._say(sentence)
+                    except Exception:
+                        ok = False
+                    if not ok and self._fallback and not self._cancelled.is_set():
+                        try:
+                            self._fallback(sentence)
+                        except Exception:
+                            pass
+                if self._queue.empty():
+                    self._idle.set()
+        finally:
+            self._idle.set()
+            try:
+                self._on_end()
+            finally:
+                self._done.set()
+
+
 def ensure_server(cfg: Optional[dict] = None) -> str:
     """Start the voice server unless the one recorded in the state file already answers."""
     cfg = _config() if cfg is None else cfg
