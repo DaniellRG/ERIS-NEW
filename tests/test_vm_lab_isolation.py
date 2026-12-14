@@ -164,14 +164,54 @@ def test_lab_network_fails_closed(monkeypatch):
     assert vm.lab_network("macos") is None
 
 
-def test_host_firewall_check_needs_both_enabled_block_rules(monkeypatch):
+def _report(**changes):
+    rule = lambda name, prog: {"Name": name, "Enabled": "True", "Action": "Block", "Direction": "Outbound",
+                               "Program": prog, "Remote": sorted(vm._FIREWALL_RANGES)}
+    report = {"rules": [rule(n, p) for n, p in vm._FIREWALL_PROGRAMS.items()],
+              "profiles": ["True", "True", "True"]}
+    for key, value in changes.items():
+        if key == "profiles":
+            report["profiles"] = value
+        else:
+            report["rules"][0][key] = value
+    return report
+
+
+def test_the_real_rules_pass_the_firewall_check():
+    assert vm._firewall_report_ok(_report()) is True
+
+
+@pytest.mark.parametrize("changes", [
+    {"Enabled": "False"}, {"Action": "Allow"}, {"Direction": "Inbound"},
+    {"Program": "C:\\Windows\\notepad.exe"}, {"Program": "Any"},
+    {"Remote": ["10.0.0.0/255.0.0.0"]}, {"Remote": "Any"},
+    {"profiles": ["True", "False", "True"]}, {"profiles": []},
+])
+def test_a_weakened_firewall_rule_fails_the_check(changes):
+    assert vm._firewall_report_ok(_report(**changes)) is False
+
+
+def test_a_missing_rule_fails_the_check():
+    report = _report()
+    report["rules"] = report["rules"][:1]
+    assert vm._firewall_report_ok(report) is False
+
+
+def test_firewall_check_reads_powershell_json_and_never_caches_a_failure(monkeypatch):
+    import json as _json
     vm._FIREWALL_CACHE.clear()
-    answers = iter(["2\r\n", "1\r\n"])
-    monkeypatch.setattr(vm.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, next(answers), ""))
-    monkeypatch.setattr(vm, "os", vm.os)
-    assert vm._host_firewall_ok() is True
-    vm._FIREWALL_CACHE.clear()
+    answers = iter([_json.dumps(_report(Enabled="False")), _json.dumps(_report()), "not json"])
+    calls = []
+    def run(*a, **k):
+        calls.append(a)
+        return subprocess.CompletedProcess(a, 0, next(answers), "")
+    monkeypatch.setattr(vm.subprocess, "run", run)
     assert vm._host_firewall_ok() is False
+    assert vm._host_firewall_ok() is True     # a failure was not cached
+    assert vm._host_firewall_ok() is True     # a success is cached for a moment
+    assert len(calls) == 2
+    vm._FIREWALL_CACHE.clear()
+    assert vm._host_firewall_ok() is False    # bad output is a failure
     vm._FIREWALL_CACHE.clear()
 
 
