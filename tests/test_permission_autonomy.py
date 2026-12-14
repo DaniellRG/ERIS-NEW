@@ -261,3 +261,10 @@ def test_vm_state_and_background_training_need_medium_risk(tool):
 def test_vm_read_only_tools_stay_safe(tool):
     from core.permission_gate import PermissionGate
     assert PermissionGate().assess_risk(tool, {})[1] == "safe"
+
+
+def test_computer_use_on_the_real_pc_is_high_risk():
+    gate = pg.PermissionGate()
+    needs, risk, reason = gate.assess_risk("computer_use", {"goal": "g", "target": "pc"})
+    assert needs and risk == "high" and "tu PC" in reason
+    assert gate.assess_risk("computer_use", {"goal": "g", "vm": "windows"})[1] == "medium"

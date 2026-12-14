@@ -552,6 +552,11 @@ class PermissionGate:
                 return True, "medium", "Construir el grafo de código (escribe graphify-out/ en el workspace)"
             return False, "safe", ""
 
+        # ── computer_use: a lab VM is medium; the owner's real PC is high ──
+        if tool_name == "computer_use" and str(params.get("target") or "").strip().lower() in (
+                "pc", "host", "mi pc", "real"):
+            return True, "high", "Manejar el mouse y el teclado de tu PC real mirando tu pantalla"
+
         # ── skill_proposals: only approve installs a skill ──
         if tool_name == "skill_proposals":
             if str(params.get("action", "")).strip().lower() == "approve":
