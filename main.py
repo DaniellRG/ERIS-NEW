@@ -390,6 +390,8 @@ def _looks_like_domain_query(text: str) -> bool:
     return any(cue in t for cue in _QUERY_CUES)
 
 
+from core.live_transcript import append_chunk as append_live_chunk
+
 def _clean_transcript(text: str) -> str:    
     text = _CTRL_RE.sub("", text)
     text = re.sub(r"[\x00-\x08\x0b-\x1f]", "", text)
@@ -401,58 +403,6 @@ def _clean_transcript(text: str) -> str:
     if len(letters) < 2:
         return ""
     return text
-
-_RE_NORM = re.compile(r"[^a-z0-9áéíóúüñ]", re.IGNORECASE)
-
-def _norm_text(s: str) -> str:
-    """Normaliza para comparar transcripciones ignorando espacios/puntuación."""
-    return _RE_NORM.sub("", s.lower())
-
-def _is_sig(ch: str) -> bool:
-    """True si el char cuenta en la comparación normalizada (letra/número)."""
-    return bool(ch) and not _RE_NORM.match(ch)
-
-def _overlap_index(accum: str, new: str) -> int:
-    """Devuelve el índice RAW (chars originales) dentro de `new` donde empieza
-    el contenido que NO estaba ya en `accum`.
-
-    Gemini Live entrega output_transcription ACUMULATIVO: cada chunk trae todo
-    lo dicho hasta el momento. Sin este recorte, concatenar los chunks duplica
-    la frase 2-3 veces. Calculamos el solape normalizado (sin espacios) entre
-    la cola de lo acumulado y la cabeza de lo nuevo, y saltamos esa porción.
-    """
-    na = _norm_text(accum)
-    nb = _norm_text(new)
-    best = 0
-    for k in range(min(len(na), len(nb)), 0, -1):
-        if na[-k:] == nb[:k]:
-            best = k
-            break
-    if best == 0:
-        return 0
-    # mapear `best` chars normalizados de vuelta a índice raw en `new`
-    idx = 0
-    count = 0
-    while idx < len(new) and count < best:
-        if _is_sig(new[idx]):
-            count += 1
-        idx += 1
-    return idx
-
-def _new_fragment(accum: str, new: str) -> str:
-    """Solo la parte NUEVA de `new` respecto a lo ya acumulado. Si `new` ya
-    estaba completo (chunk duplicado) devuelve "". Si no hay solape (o empieza
-    turno nuevo) devuelve `new` tal cual."""
-    new = new.strip()
-    if not new:
-        return ""
-    if not accum:
-        return new
-    i = _overlap_index(accum, new)
-    if i >= len(new):
-        return ""
-    frag = new[i:].rstrip()
-    return frag
 
 _SELF_IMPROV_LOCK = threading.Lock()
 _SELF_IMPROV_LAST = 0.0
@@ -4022,20 +3972,11 @@ class ErisLive:
                                     if self._first_transcript_time:
                                         now = time.time()
                                         print(f"[TIMING] ✅ First response chunk: +{now - self._first_transcript_time:.1f}s | text: {txt}")
-                                frag = _new_fragment(out_full, txt)
+                                # Chunks arrive without spaces and sometimes repeated:
+                                # join them with every letter and a space between words.
+                                out_full, frag = append_live_chunk(out_full, txt)
                                 if frag:
                                     out_buf.append(frag)
-                                    if out_full:
-                                        # Ensure space between fragments if missing
-                                        if out_full and frag and out_full[-1] not in ' \n\t.,;:!?)]' and frag[0] not in ' \n\t.,;:!?)]':
-                                            out_full = out_full + " " + frag
-                                        elif out_full and frag and out_full[-1] in ' \n\t' and frag[0] in ' \n\t':
-                                            out_full = (out_full + frag).strip()
-                                        else:
-                                            out_full = out_full + frag
-                                        out_full = out_full.strip()
-                                    else:
-                                        out_full = frag.strip()
                                     self.ui.stream_eris_chunk(frag)
                                     if _cached_tts_backend == "qwen_clone" and not self._stop_requested.is_set():
                                         try:

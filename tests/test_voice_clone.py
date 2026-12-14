@@ -367,3 +367,29 @@ def test_live_speaker_cancel_drops_what_was_not_spoken():
     assert speaker.join(2)
     assert said == []
     assert events == ["end"]
+
+
+def test_live_speaker_speaks_a_last_sentence_without_waiting_for_the_turn_end():
+    speaker, said, _, _ = _live_speaker()
+    speaker.update("Hola. ¿Cómo estás?")
+    assert speaker.wait_idle(2)
+    assert said == ["Hola.", "¿Cómo estás?"]
+    speaker.finish("Hola. ¿Cómo estás?")
+    assert speaker.join(2)
+    assert said == ["Hola.", "¿Cómo estás?"]
+
+
+def test_live_speaker_speaks_text_that_stopped_arriving():
+    import time
+    said = []
+    speaker = vc.LiveSpeaker(say=lambda s: said.append(s) or True,
+                             on_start=lambda: None, on_end=lambda: None,
+                             idle_flush=0.1)
+    speaker.update("¿Te copa que explore mi lado más creativo")
+    deadline = time.time() + 2
+    while not said and time.time() < deadline:
+        time.sleep(0.02)
+    assert said == ["¿Te copa que explore mi lado más creativo"]
+    speaker.finish("¿Te copa que explore mi lado más creativo")
+    assert speaker.join(2)
+    assert said == ["¿Te copa que explore mi lado más creativo"]
