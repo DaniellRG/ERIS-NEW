@@ -43,7 +43,13 @@ def _get_manager():
 def _open_with_system_browser(url: str) -> str:
     import subprocess
     import shutil
-    # Try common browsers/openers
+    import webbrowser
+    # The owner's default browser (Windows, macOS and Linux), then common openers
+    try:
+        if webbrowser.open(url):
+            return f"Abierto en el navegador: {url}"
+    except Exception:
+        pass
     for cmd in [
         ["xdg-open", url],
         ["gio", "open", url],

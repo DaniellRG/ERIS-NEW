@@ -44,9 +44,7 @@ class BrowserManager:
             from playwright.sync_api import sync_playwright
             self._pw = sync_playwright().start()
             self._headless = headless
-            self._browser = self._pw.chromium.launch(
-                headless=headless,
-                args=[
+            self._browser = self._launch(headless, [
                     "--disable-blink-features=AutomationControlled",
                     "--disable-infobars",
                     "--no-first-run",
@@ -58,8 +56,7 @@ class BrowserManager:
                     "--disable-background-timer-throttling",
                     "--disable-backgrounding-occluded-windows",
                     "--disable-renderer-backgrounding",
-                ],
-            )
+                ])
             self._context = self._browser.new_context(
                 user_agent=self._user_agent,
                 viewport={"width": 1920, "height": 1080},
@@ -81,7 +78,34 @@ class BrowserManager:
             return True
         except Exception as e:
             print(f"[BrowserManager] Start failed: {e}")
+            # A Playwright left running keeps its event loop on this thread and
+            # every later start fails with "Sync API inside the asyncio loop".
+            try:
+                if self._pw:
+                    self._pw.stop()
+            except Exception:
+                pass
+            self._pw = self._browser = self._context = None
             return False
+
+    # Playwright's own Chromium may not be downloaded: the browsers already
+    # installed on the PC work through their channel.
+    _CHANNELS = (None, "msedge", "chrome")
+
+    def _launch(self, headless: bool, args: list):
+        last = None
+        for channel in self._CHANNELS:
+            try:
+                kw = {"headless": headless, "args": args}
+                if channel:
+                    kw["channel"] = channel
+                browser = self._pw.chromium.launch(**kw)
+                if channel:
+                    print(f"[BrowserManager] Using the installed {channel}")
+                return browser
+            except Exception as exc:
+                last = exc
+        raise last
 
     def stop(self):
         try:
@@ -467,10 +491,54 @@ class BrowserManager:
         }
 
 
-def get_browser_manager() -> BrowserManager:
+class _ThreadPinned:
+    """Run every method of ``target`` on one dedicated thread.
+
+    Playwright's sync API binds its objects to the thread that created them and
+    refuses a thread with a running asyncio loop. Tools run on pool threads and
+    a voice turn runs inside an event loop, so all browser calls go through here.
+    """
+
+    _TIMEOUT = 180.0
+
+    def __init__(self, target) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+        object.__setattr__(self, "_target", target)
+        object.__setattr__(self, "_executor",
+                           ThreadPoolExecutor(max_workers=1, thread_name_prefix="eris-browser"))
+        object.__setattr__(self, "_thread_id", None)
+
+    def _on_thread(self) -> bool:
+        return threading.get_ident() == object.__getattribute__(self, "_thread_id")
+
+    def _run(self, fn, *args, **kwargs):
+        if self._on_thread():
+            return fn(*args, **kwargs)
+
+        def call():
+            object.__setattr__(self, "_thread_id", threading.get_ident())
+            return fn(*args, **kwargs)
+
+        return self._executor.submit(call).result(timeout=self._TIMEOUT)
+
+    def __getattr__(self, name):
+        target = object.__getattribute__(self, "_target")
+        attr = getattr(target, name)
+        if not callable(attr):
+            return attr
+
+        def pinned(*args, **kwargs):
+            return self._run(attr, *args, **kwargs)
+        return pinned
+
+    def __setattr__(self, name, value) -> None:
+        setattr(object.__getattribute__(self, "_target"), name, value)
+
+
+def get_browser_manager() -> "_ThreadPinned":
     global _instance
     if _instance is None:
         with _lock:
             if _instance is None:
-                _instance = BrowserManager()
+                _instance = _ThreadPinned(BrowserManager())
     return _instance
