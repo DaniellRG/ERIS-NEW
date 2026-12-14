@@ -1,0 +1,239 @@
+"""Cloned voice: local voice server + ERIS client (no GPU, no model: fake engine)."""
+from __future__ import annotations
+
+import asyncio
+import http.client
+import importlib.util
+import json
+import threading
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+_spec = importlib.util.spec_from_file_location("voice_clone_server", ROOT / "tools" / "voice_clone_server.py")
+server_mod = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(server_mod)
+
+from core import voice_clone_client as vc  # noqa: E402
+
+TOKEN = "test-token"
+
+
+class FakeEngine:
+    def __init__(self, ready=True, fail=False):
+        self.ready = ready
+        self.fail = fail
+        self.texts = []
+
+    def stream(self, text):
+        if self.fail:
+            raise RuntimeError("gpu on fire")
+        self.texts.append(text)
+        yield b"\x01\x00" * 100
+        yield b"\x02\x00" * 50
+
+
+@pytest.fixture
+def server():
+    engine = FakeEngine()
+    srv = server_mod.build_server(engine, TOKEN, port=0)
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    yield srv, engine
+    srv.shutdown()
+    srv.server_close()
+
+
+def _post(srv, body, headers=None):
+    conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
+    base = {"Content-Type": "application/json", "X-ERIS-Voice-Token": TOKEN}
+    base.update(headers or {})
+    conn.request("POST", "/speak", body=body if isinstance(body, bytes) else json.dumps(body).encode(),
+                 headers={k: v for k, v in base.items() if v is not None})
+    resp = conn.getresponse()
+    return resp.status, resp.read()
+
+
+# ── server ──
+
+def test_server_binds_localhost_and_reports_health(server):
+    srv, _ = server
+    assert srv.server_address[0] == "127.0.0.1"
+    conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
+    conn.request("GET", "/health")
+    resp = conn.getresponse()
+    assert resp.status == 200 and json.loads(resp.read()) == {"ok": True, "ready": True}
+
+
+def test_server_streams_the_engine_pcm(server):
+    srv, engine = server
+    status, body = _post(srv, {"text": "Hola, soy Eris."})
+    assert status == 200
+    assert body == b"\x01\x00" * 100 + b"\x02\x00" * 50
+    assert engine.texts == ["Hola, soy Eris."]
+
+
+@pytest.mark.parametrize("headers, body, status", [
+    ({"X-ERIS-Voice-Token": None}, {"text": "hola"}, 401),
+    ({"X-ERIS-Voice-Token": "wrong"}, {"text": "hola"}, 401),
+    ({"Origin": "http://evil.example"}, {"text": "hola"}, 403),
+    ({"Content-Type": "text/plain"}, {"text": "hola"}, 415),
+    ({}, {"text": ""}, 400),
+    ({}, {"text": 5}, 400),
+    ({}, {"text": "a" * (server_mod.MAX_TEXT_CHARS + 1)}, 400),
+    ({}, b"not json", 400),
+])
+def test_server_refuses_bad_requests(server, headers, body, status):
+    srv, engine = server
+    assert _post(srv, body, headers)[0] == status
+    assert engine.texts == []
+
+
+def test_server_answers_503_while_loading_and_500_on_engine_failure():
+    for engine, expected in ((FakeEngine(ready=False), 503), (FakeEngine(fail=True), 500)):
+        srv = server_mod.build_server(engine, TOKEN, port=0)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            assert _post(srv, {"text": "hola"})[0] == expected
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
+# ── client ──
+
+@pytest.fixture
+def client_on(server, monkeypatch):
+    srv, engine = server
+    monkeypatch.setattr(vc, "_connection", lambda: (srv.server_address[1], TOKEN))
+    return engine
+
+
+def test_client_streams_and_synthesizes(client_on):
+    assert b"".join(vc.stream_pcm("Hola")) == b"\x01\x00" * 100 + b"\x02\x00" * 50
+    assert vc.synthesize_pcm("Hola") == b"\x01\x00" * 100 + b"\x02\x00" * 50
+    assert vc.is_ready() is True
+
+
+def test_client_without_server_is_unavailable(monkeypatch):
+    monkeypatch.setattr(vc, "_connection", lambda: None)
+    with pytest.raises(vc.VoiceCloneUnavailable):
+        vc.stream_pcm("Hola")
+    assert vc.synthesize_pcm("Hola") == b""
+    assert vc.is_ready() is False
+    assert vc.speak("Hola", player=lambda chunks: None) is False
+
+
+def test_client_with_a_dead_port_is_unavailable(monkeypatch):
+    import socket
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    monkeypatch.setattr(vc, "_connection", lambda: (port, TOKEN))
+    assert vc.synthesize_pcm("Hola") == b""
+
+
+def test_speak_plays_every_chunk(client_on):
+    played = []
+    assert vc.speak("Hola", player=lambda chunks: played.extend(chunks)) is True
+    assert b"".join(played) == b"\x01\x00" * 100 + b"\x02\x00" * 50
+
+
+def test_long_text_is_cut_at_a_sentence_before_the_limit(client_on):
+    text = ("Primera frase corta. " * 200).strip()
+    vc.synthesize_pcm(text)
+    sent = client_on.texts[0]
+    assert len(sent) <= vc.MAX_TEXT_CHARS and sent.endswith(".")
+
+
+# ── launching the server ──
+
+def test_ensure_server_needs_its_settings(monkeypatch, tmp_path):
+    monkeypatch.setattr(vc, "_STATE_FILE", tmp_path / "state.json")
+    out = vc.ensure_server({"voice_clone_python": "", "voice_clone_ref_audio": ""})
+    assert out.startswith("No se pudo")
+
+
+def test_ensure_server_launches_a_fixed_argv_with_a_token(monkeypatch, tmp_path):
+    py = tmp_path / "python.exe"
+    ref = tmp_path / "ref.wav"
+    py.write_text("x")
+    ref.write_text("x")
+    calls = {}
+
+    class FakePopen:
+        pid = 4242
+
+        def __init__(self, argv, **kw):
+            calls["argv"], calls["kw"] = argv, kw
+
+    monkeypatch.setattr(vc, "_STATE_FILE", tmp_path / "state.json")
+    monkeypatch.setattr(vc, "is_ready", lambda: False)
+    monkeypatch.setattr(vc.subprocess, "Popen", FakePopen)
+    out = vc.ensure_server({"voice_clone_python": str(py), "voice_clone_ref_audio": str(ref),
+                            "voice_clone_ref_text": "Hola.", "voice_clone_port": 8799})
+    argv, kw = calls["argv"], calls["kw"]
+    assert argv[0] == str(py) and argv[1] == "-I" and argv[2].endswith("voice_clone_server.py")
+    assert argv[argv.index("--ref-audio") + 1] == str(ref)
+    assert argv[argv.index("--port") + 1] == "8799"
+    assert kw.get("shell") in (None, False)
+    token = kw["env"]["ERIS_VOICE_TOKEN"]
+    assert len(token) >= 32 and token not in " ".join(argv)
+    state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
+    assert state == {"port": 8799, "token": token, "pid": 4242}
+    assert "8799" in out
+
+
+def test_ensure_server_reuses_a_running_server(monkeypatch, tmp_path):
+    monkeypatch.setattr(vc, "_STATE_FILE", tmp_path / "state.json")
+    (tmp_path / "state.json").write_text(json.dumps({"port": 8799, "token": "t", "pid": 1}), encoding="utf-8")
+    monkeypatch.setattr(vc, "is_ready", lambda: True)
+    monkeypatch.setattr(vc.subprocess, "Popen", lambda *a, **k: pytest.fail("must not launch"))
+    assert "ya" in vc.ensure_server({"voice_clone_python": "x", "voice_clone_ref_audio": "y"})
+
+
+# ── ERIS wiring ──
+
+def test_tts_engine_uses_the_cloned_voice(monkeypatch):
+    from core import tts_engine
+    monkeypatch.setattr(vc, "synthesize_pcm", lambda text: b"\x05\x00" * 10)
+    assert asyncio.run(tts_engine.synthesize("hola", backend="qwen_clone")) == b"\x05\x00" * 10
+
+
+def test_tts_engine_falls_back_to_edge_when_the_voice_server_is_down(monkeypatch):
+    from core import tts_engine
+    monkeypatch.setattr(vc, "synthesize_pcm", lambda text: b"")
+
+    async def fake_edge(text, voice="", **kw):
+        return b"mp3"
+    monkeypatch.setattr(tts_engine, "_synthesize_edge", fake_edge)
+    monkeypatch.setattr(tts_engine, "mp3_to_pcm_int16", lambda mp3: b"edge-pcm")
+    assert asyncio.run(tts_engine.synthesize("hola", backend="qwen_clone")) == b"edge-pcm"
+
+
+def test_offline_voice_streams_the_cloned_voice(monkeypatch):
+    from core import offline_voice
+    pipeline = offline_voice.OfflineVoicePipeline.__new__(offline_voice.OfflineVoicePipeline)
+    pipeline._tts_backend = None
+    pipeline.set_tts_backend("qwen_clone")
+    assert pipeline._tts_backend == "qwen_clone"
+    spoken = []
+    monkeypatch.setattr(vc, "speak", lambda text: spoken.append(text) or True)
+    pipeline._speak("Hola")
+    assert spoken == ["Hola"]
+
+
+def test_controller_knows_the_backend():
+    from core.controller import Controller
+    from core.tts_engine import SUPPORTED_BACKENDS
+    assert "qwen_clone" in Controller._KNOWN_TTS_BACKENDS
+    assert "qwen_clone" in SUPPORTED_BACKENDS
+
+
+def test_settings_menus_offer_the_cloned_voice():
+    # A settings save writes the combo's text: a missing item would reset tts_backend.
+    for rel in ("ui.py", "gui/widgets/settings.py"):
+        source = (ROOT / rel).read_text(encoding="utf-8")
+        assert '"qwen_clone"' in source.split("self._tts.addItems(", 1)[1].split(")", 1)[0], rel

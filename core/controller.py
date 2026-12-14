@@ -185,7 +185,7 @@ class Controller:
     # Backends válidos reconocidos por tts_engine.synthesize
     _KNOWN_TTS_BACKENDS = frozenset({
         "gemini", "edge", "kokoro", "pykokoro", "piper", "sapi",
-        "gtts", "voicebox", "elevenlabs", "openai", "azure",
+        "gtts", "voicebox", "elevenlabs", "openai", "azure", "qwen_clone",
     })
 
     def tts_backend_works(self, backend: str) -> bool:

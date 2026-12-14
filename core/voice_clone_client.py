@@ -1,0 +1,202 @@
+"""ERIS side of the cloned voice: launch the local voice server and play its audio.
+
+The server (tools/voice_clone_server.py) runs in its own Python environment with
+CUDA torch and faster-qwen3-tts; ERIS never imports those. Settings live in
+config/api_keys.json:
+
+    tts_backend            "qwen_clone" to speak with the cloned voice
+    voice_clone_python     python.exe of the voice environment
+    voice_clone_ref_audio  WAV with the reference voice (a few seconds)
+    voice_clone_ref_text   exact words of that WAV
+    voice_clone_port       default 8771
+    voice_clone_language   default "Spanish"
+
+Every function degrades: when the server is missing, not ready or fails, callers
+get b"" / False / VoiceCloneUnavailable and fall back to Edge.
+"""
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import re
+import secrets
+import subprocess
+import threading
+from pathlib import Path
+from typing import Callable, Iterable, Iterator, Optional
+
+BASE = Path(__file__).resolve().parent.parent
+SERVER_SCRIPT = BASE / "tools" / "voice_clone_server.py"
+_STATE_FILE = BASE / "memory" / "voice_clone_server.json"
+SAMPLE_RATE = 24000
+DEFAULT_PORT = 8771
+MAX_TEXT_CHARS = 1800  # below the server's 2000
+CONNECT_TIMEOUT = 2.0
+READ_TIMEOUT = 30.0
+
+_SPEAK_LOCK = threading.Lock()
+
+
+class VoiceCloneUnavailable(RuntimeError):
+    """The voice server cannot speak right now."""
+
+
+def _config() -> dict:
+    try:
+        from core.audio_config import get_config
+        return get_config() or {}
+    except Exception:
+        return {}
+
+
+def _load_state() -> dict:
+    try:
+        data = json.loads(_STATE_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _connection() -> Optional[tuple[int, str]]:
+    """(port, token) of the server this ERIS launched, or None."""
+    state = _load_state()
+    port, token = state.get("port"), state.get("token")
+    if isinstance(port, int) and isinstance(token, str) and token:
+        return port, token
+    return None
+
+
+def _fit(text: str) -> str:
+    """Trim to MAX_TEXT_CHARS, cutting at the last sentence end when possible."""
+    text = " ".join(str(text or "").split())
+    if len(text) <= MAX_TEXT_CHARS:
+        return text
+    head = text[:MAX_TEXT_CHARS]
+    ends = [m.end() for m in re.finditer(r"[.!?…](?=\s|$)", head)]
+    return head[: ends[-1]] if ends else head
+
+
+def is_ready(timeout: float = 0.5) -> bool:
+    conn_info = _connection()
+    if conn_info is None:
+        return False
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", conn_info[0], timeout=timeout)
+        conn.request("GET", "/health")
+        resp = conn.getresponse()
+        return resp.status == 200 and bool(json.loads(resp.read()).get("ready"))
+    except Exception:
+        return False
+
+
+def stream_pcm(text: str, chunk_bytes: int = 4800) -> Iterator[bytes]:
+    """Open the request now (raises VoiceCloneUnavailable) and return a PCM chunk iterator."""
+    conn_info = _connection()
+    text = _fit(text)
+    if conn_info is None or not text:
+        raise VoiceCloneUnavailable("voice server not started")
+    port, token = conn_info
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=CONNECT_TIMEOUT)
+        conn.request("POST", "/speak", body=json.dumps({"text": text}).encode("utf-8"),
+                     headers={"Content-Type": "application/json", "X-ERIS-Voice-Token": token})
+        if conn.sock is not None:
+            conn.sock.settimeout(READ_TIMEOUT)
+        resp = conn.getresponse()
+    except Exception as exc:
+        raise VoiceCloneUnavailable(f"voice server unreachable: {exc}") from exc
+    if resp.status != 200:
+        resp.read()
+        conn.close()
+        raise VoiceCloneUnavailable(f"voice server answered {resp.status}")
+
+    def chunks() -> Iterator[bytes]:
+        carry = b""
+        try:
+            while True:
+                data = resp.read1(chunk_bytes) if hasattr(resp, "read1") else resp.read(chunk_bytes)
+                if not data:
+                    break
+                data = carry + data
+                cut = len(data) - (len(data) % 2)  # never split an int16 sample
+                carry = data[cut:]
+                if cut:
+                    yield data[:cut]
+        finally:
+            conn.close()
+
+    return chunks()
+
+
+def synthesize_pcm(text: str) -> bytes:
+    """Whole utterance as PCM int16 24 kHz, or b"" when the voice server cannot speak."""
+    try:
+        return b"".join(stream_pcm(text))
+    except Exception:
+        return b""
+
+
+def _play_with_sounddevice(chunks: Iterable[bytes]) -> None:
+    import sounddevice as sd
+    device = None
+    try:
+        from core.audio_config import resolve_speaker
+        device = resolve_speaker()
+    except Exception:
+        device = None
+    with sd.RawOutputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16", device=device) as out:
+        for chunk in chunks:
+            out.write(chunk)
+
+
+def speak(text: str, player: Optional[Callable[[Iterable[bytes]], None]] = None) -> bool:
+    """Play `text` with the cloned voice as it is generated. False: caller must fall back."""
+    try:
+        chunks = stream_pcm(text)
+    except VoiceCloneUnavailable:
+        return False
+    with _SPEAK_LOCK:  # replies never overlap
+        try:
+            (player or _play_with_sounddevice)(chunks)
+        except Exception as exc:
+            print(f"[voice] playback failed: {exc}")
+    return True
+
+
+def ensure_server(cfg: Optional[dict] = None) -> str:
+    """Start the voice server unless the one recorded in the state file already answers."""
+    cfg = _config() if cfg is None else cfg
+    if _connection() is not None and is_ready():
+        return "La voz clonada ya está lista."
+    python = Path(str(cfg.get("voice_clone_python") or ""))
+    ref_audio = Path(str(cfg.get("voice_clone_ref_audio") or ""))
+    if not python.is_file() or not ref_audio.is_file():
+        return ("No se pudo iniciar la voz clonada: configurá voice_clone_python y "
+                "voice_clone_ref_audio con rutas que existan.")
+    try:
+        port = int(cfg.get("voice_clone_port") or DEFAULT_PORT)
+    except (TypeError, ValueError):
+        port = DEFAULT_PORT
+    token = secrets.token_urlsafe(32)
+    argv = [str(python), "-I", str(SERVER_SCRIPT),
+            "--ref-audio", str(ref_audio),
+            "--ref-text", str(cfg.get("voice_clone_ref_text") or ""),
+            "--language", str(cfg.get("voice_clone_language") or "Spanish"),
+            "--port", str(port)]
+    env = {k: v for k, v in os.environ.items()
+           if k.upper() in ("PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "TEMP", "TMP",
+                            "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA",
+                            "PROGRAMDATA", "HOME", "LANG", "CUDA_PATH", "HF_HOME")}
+    env.update(ERIS_VOICE_TOKEN=token, PYTHONIOENCODING="utf-8")
+    kwargs = {"env": env, "stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
+              "stderr": subprocess.DEVNULL, "cwd": str(python.parent)}
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        proc = subprocess.Popen(argv, **kwargs)
+    except Exception as exc:
+        return f"No se pudo iniciar la voz clonada: {exc}"
+    _STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    _STATE_FILE.write_text(json.dumps({"port": port, "token": token, "pid": proc.pid}), encoding="utf-8")
+    return f"Voz clonada iniciándose en 127.0.0.1:{port} (tarda ~40 s la primera vez)."

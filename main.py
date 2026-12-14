@@ -810,6 +810,16 @@ class ErisLive:
         except Exception as _oe:
             print(f"[ERIS] Offline pipeline init: {_oe}")
 
+        # Cloned voice: start the local voice server in the background.
+        try:
+            from core.audio_config import get_config as _vc_cfg
+            if _vc_cfg().get("tts_backend") == "qwen_clone":
+                from core import voice_clone_client
+                threading.Thread(target=lambda: print("[ERIS] " + voice_clone_client.ensure_server()),
+                                 daemon=True).start()
+        except Exception as _vc_e:
+            print(f"[ERIS] Cloned voice init: {_vc_e}")
+
         # Gemini text chat with tools (for when Live mode is unavailable)
         self._gemini_text_chat = None
         try:
@@ -1645,6 +1655,9 @@ class ErisLive:
                 new_backend = cfg.get("tts_backend", "sapi")
                 if new_backend == "gemini":
                     new_backend = "edge"
+                if new_backend == "qwen_clone":
+                    from core import voice_clone_client
+                    threading.Thread(target=voice_clone_client.ensure_server, daemon=True).start()
                 self._offline_pipeline.set_tts_backend(new_backend)
                 print(f"[ERIS] ⚙️ TTS backend changed to: {new_backend}")
         except Exception as _tts_e:
@@ -2208,6 +2221,14 @@ class ErisLive:
         """Send text to Gemini text API with tools, speak the response."""
         response = self._gemini_get_response(text)
         if response:
+            try:
+                from core.audio_config import get_config as _vc_cfg
+                if _vc_cfg().get("tts_backend") == "qwen_clone":
+                    from core import voice_clone_client
+                    if voice_clone_client.speak(response):
+                        return
+            except Exception as _vc_e:
+                print(f"[ERIS] Cloned voice error: {_vc_e}")
             try:
                 if self._offline_pipeline:
                     self._offline_pipeline.speak(response)
