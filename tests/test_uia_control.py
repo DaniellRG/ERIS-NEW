@@ -164,3 +164,30 @@ def test_uia_graceful_on_linux(monkeypatch):
     low = out.lower()
     assert "windows" in low or "uia" in low
     assert "no" in low or "solo" in low or "dispon" in low
+
+
+def _nested_desktop():
+    # Like Windows 11 Notepad: the text area sits inside unnamed panes.
+    doc = _Child("Text editor", "Document", _Rect(14, 97, 770, 702))
+    inner = _Child("", "Pane", _Rect(14, 97, 770, 702), [doc])
+    menu = _Child("File", "MenuItem", _Rect(14, 64, 60, 97))
+    bar = _Child("", "Pane", _Rect(14, 64, 770, 97), [menu])
+    win = _Window("nota.txt - Notepad", [_Child("", "Pane", _Rect(0, 0, 1, 1), [inner]), bar])
+    return _Desktop([win]), doc, menu
+
+
+def test_uia_type_reaches_a_nested_text_area_by_role(monkeypatch):
+    desktop, doc, _menu = _nested_desktop()
+    monkeypatch.setattr(uia, "_get_desktop", lambda: desktop)
+    monkeypatch.setattr(uia, "_IS_WINDOWS", True)
+    out = uia.uia_control({"action": "type", "window": "nota", "control_type": "Document", "text": "hola"})
+    assert doc.typed == [("hola", True)]
+    assert out == "Escribí 'hola' en 'Text editor'."
+
+
+def test_uia_inspect_lists_nested_elements(monkeypatch):
+    desktop, _doc, _menu = _nested_desktop()
+    monkeypatch.setattr(uia, "_get_desktop", lambda: desktop)
+    monkeypatch.setattr(uia, "_IS_WINDOWS", True)
+    out = uia.uia_control({"action": "inspect", "window": "nota"})
+    assert "Text editor | Document" in out and "File | MenuItem" in out
