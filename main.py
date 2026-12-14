@@ -4021,6 +4021,7 @@ class ErisLive:
                                 in_buf.append(txt)
 
                         if sc.turn_complete:
+                            _stopped_turn = self._stop_requested.is_set()
                             self._stop_requested.clear()
                             # NOTE: _turn_done_event.set() moved AFTER TTS synthesis to prevent audio cutoff
                             full_in = " ".join(in_buf).strip()
@@ -4237,6 +4238,12 @@ class ErisLive:
                                 threading.Thread(target=_kokoro_play, daemon=True).start()
                                 print(f"[ERIS] 🎙️ {_cached_tts_backend}: {out_full[:60]}...")
                             # ── Cloned voice: stream the local Qwen3-TTS server into the player ──
+                            elif _cached_tts_backend == "qwen_clone" and _stopped_turn:
+                                if _clone_spk is not None:
+                                    _clone_spk.cancel()  # stopped: never flush the rest
+                                _clone_spk = None
+                                if self._turn_done_event:
+                                    self._turn_done_event.set()
                             elif _cached_tts_backend == "qwen_clone":
                                 try:
                                     if _clone_spk is None:

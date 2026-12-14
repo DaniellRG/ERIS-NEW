@@ -64,7 +64,7 @@ def test_server_binds_localhost_and_reports_health(server):
     conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
     conn.request("GET", "/health")
     resp = conn.getresponse()
-    assert resp.status == 200 and json.loads(resp.read()) == {"ok": True, "ready": True, "pid": os.getpid()}
+    assert resp.status == 200 and json.loads(resp.read()) == {"ok": True, "ready": True, "pid": os.getpid(), "ppid": os.getppid()}
 
 
 def test_server_streams_the_engine_pcm(server):
@@ -255,7 +255,7 @@ def test_ensure_server_does_not_relaunch_a_server_that_is_still_loading(monkeypa
 
 # ── A voice server that failed or got stuck loading is restarted (S3) ──
 
-def _stuck_server(monkeypatch, tmp_path, health, started_ago):
+def _stuck_server(monkeypatch, tmp_path, health, started_ago, dies=True):
     import time as _time
     py, ref = tmp_path / "python.exe", tmp_path / "ref.wav"
     py.write_text("x")
@@ -264,8 +264,10 @@ def _stuck_server(monkeypatch, tmp_path, health, started_ago):
     (tmp_path / "state.json").write_text(json.dumps({"port": 8799, "token": "t", "pid": 77,
                                                       "started": _time.time() - started_ago}), encoding="utf-8")
     monkeypatch.setattr(vc, "is_ready", lambda: False)
-    monkeypatch.setattr(vc, "_health", lambda timeout=0.5: health)
     stopped, launched = [], []
+    # once stopped, the old server stops answering (unless it refuses to die)
+    monkeypatch.setattr(vc, "_health", lambda timeout=0.5: None if stopped and dies else health)
+    monkeypatch.setattr(vc, "STOP_WAIT", 0.3, raising=False)
 
     class FakePopen:
         pid = 4243
@@ -295,6 +297,32 @@ def test_a_server_loading_for_too_long_is_restarted(monkeypatch, tmp_path):
     assert stopped == [77] and len(launched) == 1
 
 
+def test_a_stopped_server_that_still_answers_is_not_launched_twice(monkeypatch, tmp_path):
+    cfg, stopped, launched = _stuck_server(
+        monkeypatch, tmp_path, {"ok": True, "ready": False, "error": "x", "pid": 77}, 10, dies=False)
+    out = vc.ensure_server(cfg)
+    assert stopped == [77] and launched == []  # a second server could not bind the port
+    assert "No pude reiniciar" in out
+
+
+def test_a_server_started_through_the_venv_launcher_is_ours(monkeypatch, tmp_path):
+    # On Windows a venv python.exe is a launcher: the server is its child.
+    cfg, stopped, launched = _stuck_server(
+        monkeypatch, tmp_path, {"ok": True, "ready": False, "error": "x", "pid": 90, "ppid": 77}, 10)
+    vc.ensure_server(cfg)
+    assert stopped == [90, 77] and len(launched) == 1
+
+
+def test_a_loading_server_from_an_older_state_file_is_restarted(monkeypatch, tmp_path):
+    cfg, stopped, launched = _stuck_server(
+        monkeypatch, tmp_path, {"ok": True, "ready": False, "pid": 77}, 10)
+    state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
+    del state["started"]
+    (tmp_path / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    vc.ensure_server(cfg)
+    assert stopped == [77] and len(launched) == 1
+
+
 def test_a_stuck_server_that_is_not_ours_is_never_stopped(monkeypatch, tmp_path):
     cfg, stopped, launched = _stuck_server(
         monkeypatch, tmp_path, {"ok": True, "ready": False, "error": "x", "pid": 5}, 10)
@@ -313,7 +341,8 @@ def test_the_server_health_reports_its_pid():
         _th.Thread(target=srv.serve_forever, daemon=True).start()
         conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
         conn.request("GET", "/health")
-        assert json.loads(conn.getresponse().read())["pid"] == _os.getpid()
+        health = json.loads(conn.getresponse().read())
+        assert health["pid"] == _os.getpid() and health["ppid"] == _os.getppid()
     finally:
         srv.shutdown()
 
@@ -344,7 +373,7 @@ def test_health_reports_why_the_model_did_not_load():
         conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
         conn.request("GET", "/health")
         assert json.loads(conn.getresponse().read()) == {"ok": True, "ready": False, "error": "CUDA out of memory",
-                                                         "pid": os.getpid()}
+                                                         "pid": os.getpid(), "ppid": os.getppid()}
     finally:
         srv.shutdown()
         srv.server_close()

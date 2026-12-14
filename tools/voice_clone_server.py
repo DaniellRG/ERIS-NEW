@@ -46,7 +46,7 @@ def build_server(engine, token: str, host: str = "127.0.0.1", port: int = 0) -> 
         def do_GET(self):
             if self.path != "/health":
                 return self._json(404, {"error": "not found"})
-            health = {"ok": True, "ready": bool(engine.ready), "pid": os.getpid()}
+            health = {"ok": True, "ready": bool(engine.ready), "pid": os.getpid(), "ppid": os.getppid()}
             if getattr(engine, "error", None):
                 health["error"] = str(engine.error)
             self._json(200, health)

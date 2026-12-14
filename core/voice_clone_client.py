@@ -371,6 +371,7 @@ class LiveSpeaker:
 
 # A healthy server loads in ~35 s; one still loading after this is stuck.
 LOAD_TIMEOUT = 300.0
+STOP_WAIT = 10.0  # seconds to wait for a stopped server to free its port
 
 
 def _terminate(pid: int) -> None:
@@ -396,17 +397,28 @@ def ensure_server(cfg: Optional[dict] = None) -> str:
             try:
                 started = float(state.get("started"))
             except (TypeError, ValueError):
-                started = time.time()
+                started = 0.0  # older state file: treat as loading too long
             if not health.get("error") and time.time() - started < LOAD_TIMEOUT:
                 return "La voz clonada todavía está cargando el modelo."
             pid = state.get("pid")
-            if not pid or health.get("pid") != pid:
+            # ERIS launched it when /health is that process or its child (the venv launcher)
+            if not pid or pid not in (health.get("pid"), health.get("ppid")):
                 return ("La voz clonada no responde y no es un proceso que yo haya iniciado: "
                         "cerrá ERIS y volvé a abrirla.")
             try:
-                _terminate(int(pid))
+                _terminate(int(health.get("pid") or pid))  # the real server, not the launcher
+                if health.get("pid") not in (None, pid):
+                    try:
+                        _terminate(int(pid))
+                    except Exception:
+                        pass  # the launcher usually exits with its child
             except Exception as exc:
                 return f"No pude reiniciar la voz clonada: {exc}"
+            deadline = time.time() + STOP_WAIT  # a new server cannot bind while the old one answers
+            while _health() is not None:
+                if time.time() >= deadline:
+                    return "No pude reiniciar la voz clonada: el proceso anterior sigue respondiendo."
+                time.sleep(0.2)
     python = Path(str(cfg.get("voice_clone_python") or ""))
     ref_audio = Path(str(cfg.get("voice_clone_ref_audio") or ""))
     if not python.is_file() or not ref_audio.is_file():

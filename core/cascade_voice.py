@@ -142,6 +142,9 @@ def is_echo(heard: str, reply: str, share: float = 0.6) -> bool:
     words = _content_words(heard)
     if not words:
         return True
+    if len(words) < 5:  # short: only her exact words count ("para qué sirve eso" is not)
+        flat = lambda t: " ".join(_plain(t or "").replace(".", " ").split())
+        return f" {flat(heard)} " in f" {flat(reply)} "
     spoken = set(_content_words(reply))
     return sum(w in spoken for w in words) / len(words) >= share
 
@@ -258,6 +261,10 @@ class CascadeVoice:
                 self._speaking = None
         return reply
 
+    def _still_speaking(self, reply: str) -> bool:
+        with self._lock:
+            return self._speaking is reply
+
     def _barge(self, audio: bytes, reply: str) -> None:
         """Judge one utterance heard while ERIS was speaking ``reply``."""
         try:
@@ -265,7 +272,8 @@ class CascadeVoice:
             if is_phantom(text):
                 return
             if is_stop_phrase(text):
-                self._interrupt()
+                if self._still_speaking(reply):
+                    self._interrupt()
                 return
             if is_echo(text, reply):
                 return
@@ -273,7 +281,8 @@ class CascadeVoice:
             if not text:
                 return
             self._queue.put(text)
-            self._interrupt()
+            if self._still_speaking(reply):
+                self._interrupt()
         except Exception as exc:
             print(f"[ERIS] Cascade barge-in error: {type(exc).__name__}: {exc}")
 
