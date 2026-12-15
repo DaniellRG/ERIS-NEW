@@ -22,6 +22,13 @@ from __future__ import annotations
 TIERS = ("facil", "medio", "dificil", "extra")
 OSES = ("windows", "kali")
 
+# Install commands reused by several exercises.
+_WIN_LIBRE_INSTALL = ("winget install --id TheDocumentFoundation.LibreOffice -e --silent "
+                      "--accept-package-agreements --accept-source-agreements")
+_WIN_LIBRE_CHECK = r'if exist "C:\Program Files\LibreOffice\program\soffice.exe" (exit 0) else (exit 1)'
+_KALI_LIBRE_INSTALL = "sudo apt-get update && sudo apt-get install -y libreoffice-writer libreoffice-calc"
+_KALI_LIBRE_CHECK = "command -v libreoffice"
+
 EXERCISES: list[dict] = [
     # ── Windows, fácil: open an app (verified by it running) ──
     {
@@ -72,6 +79,48 @@ EXERCISES: list[dict] = [
         "check": "grep -q 'Hola, soy ERIS' ~/saludo.txt && cat ~/saludo.txt", "expect": "Hola, soy ERIS",
         "setup": "rm -f ~/saludo.txt",
         "max_steps": 16,
+    },
+    # ── Windows, difícil: install LibreOffice, write and save, verified by content ──
+    {
+        "id": "win-dificil-libre-writer",
+        "os": "windows", "tier": "dificil", "app": "LibreOffice Writer",
+        "goal": ("Abrí LibreOffice Writer, escribí exactamente 'Informe de ERIS' y guardá el documento "
+                 "como informe.txt (formato Texto) en el Escritorio."),
+        "install": _WIN_LIBRE_INSTALL, "app_check": _WIN_LIBRE_CHECK,
+        "check": r'type "%USERPROFILE%\Desktop\informe.txt"', "expect": "Informe de ERIS",
+        "setup": r'del /q "%USERPROFILE%\Desktop\informe.txt" 2>nul & exit /b 0',
+        "max_steps": 26,
+    },
+    {
+        "id": "win-dificil-libre-calc",
+        "os": "windows", "tier": "dificil", "app": "LibreOffice Calc",
+        "goal": ("Abrí LibreOffice Calc, poné 10 en la celda A1, 20 en A2, y en A3 la suma con la fórmula "
+                 "=A1+A2; guardá como datos.csv (formato CSV) en el Escritorio."),
+        "install": _WIN_LIBRE_INSTALL, "app_check": _WIN_LIBRE_CHECK,
+        "check": r'type "%USERPROFILE%\Desktop\datos.csv"', "expect": "30",
+        "setup": r'del /q "%USERPROFILE%\Desktop\datos.csv" 2>nul & exit /b 0',
+        "max_steps": 28,
+    },
+    # ── Kali, difícil: install LibreOffice, write and save, verified by content ──
+    {
+        "id": "kali-dificil-libre-writer",
+        "os": "kali", "tier": "dificil", "app": "LibreOffice Writer",
+        "goal": ("Abrí LibreOffice Writer, escribí exactamente 'Informe de ERIS' y guardá el documento "
+                 "como informe.txt (formato Texto) en la carpeta de inicio (home)."),
+        "install": _KALI_LIBRE_INSTALL, "app_check": _KALI_LIBRE_CHECK,
+        "check": "grep -q 'Informe de ERIS' ~/informe.txt && cat ~/informe.txt", "expect": "Informe de ERIS",
+        "setup": "rm -f ~/informe.txt",
+        "max_steps": 26,
+    },
+    {
+        "id": "kali-dificil-libre-calc",
+        "os": "kali", "tier": "dificil", "app": "LibreOffice Calc",
+        "goal": ("Abrí LibreOffice Calc, poné 10 en A1, 20 en A2, y en A3 la suma con la fórmula =A1+A2; "
+                 "guardá como datos.csv (formato CSV) en la carpeta de inicio (home)."),
+        "install": _KALI_LIBRE_INSTALL, "app_check": _KALI_LIBRE_CHECK,
+        "check": "grep -q 30 ~/datos.csv && cat ~/datos.csv", "expect": "30",
+        "setup": "rm -f ~/datos.csv",
+        "max_steps": 28,
     },
 ]
 
