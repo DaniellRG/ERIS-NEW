@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from core.agent_architecture import _chat, _run_tool, _to_openai_tool
+from core.lab_check import check_task
 
 _BASE = Path(__file__).resolve().parent.parent
 _LOG_PATH = _BASE / "memory" / "vm_practice.json"
@@ -159,14 +160,13 @@ def vm_practice(parameters: dict = None, player=None) -> str:
                 attempt -= 1
                 break
             commands, last = _attempt(goal, vm, network, lessons, max_steps, player)
-            verdict = _as_dict(_run_tool("vm_exec", {"vm": vm, "cmd": check, "timeout": 120}, player))
-            out = (verdict.get("stdout") or "") + (verdict.get("stderr") or "")
-            passed = verdict.get("exit_code") == 0 and (not expect or expect in out)
+            verdict = check_task(vm, check, expect, runner=_run_tool, player=player)
+            passed = verdict["passed"]
             if passed:
                 outcome = f"Logrado en el intento {attempt} de {max_attempts}."
                 break
-            lessons.append(f"- Intento {attempt}: el chequeo falló (exit {verdict.get('exit_code')}, "
-                           f"salida: {_clip(out.strip(), 300)}). Comandos: {_clip('; '.join(commands), 400)}. "
+            lessons.append(f"- Intento {attempt}: el chequeo falló (exit {verdict['exit_code']}, "
+                           f"salida: {_clip(verdict['output'].strip(), 300)}). Comandos: {_clip('; '.join(commands), 400)}. "
                            f"Tu cierre: {_clip(last, 200)}")
         else:
             outcome = f"No lo logré en {max_attempts} intentos."
