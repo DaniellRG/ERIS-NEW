@@ -1,0 +1,208 @@
+"""Telegram channel: owner only, pairing, same brain, token never shown
+(odd/tasks/eris-telegram.md S1-S3, S7)."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+import core.telegram_channel as tc
+
+OWNER = (111, 111)
+TOKEN = "123456789:AAH-abcdefghijklmnopqrstuvwxyz_0123"
+
+
+@pytest.fixture(autouse=True)
+def files(tmp_path, monkeypatch):
+    monkeypatch.setattr(tc, "_STATE_PATH", tmp_path / "telegram_state.json")
+    monkeypatch.setattr(tc, "_KEYS_PATH", tmp_path / "api_keys.json")
+    monkeypatch.setattr(tc, "_CHANNEL", None)
+    return tmp_path
+
+
+class FakeAPI:
+    token = TOKEN
+
+    def __init__(self, updates=None, fail=None):
+        self.calls = []
+        self.updates = list(updates or [])
+        self.fail = fail
+
+    def call(self, method, files=None, http_timeout=40, **params):
+        self.calls.append((method, params))
+        if self.fail and method == self.fail[0]:
+            raise tc.TelegramError(self.fail[1])
+        if method == "getUpdates":
+            return self.updates.pop(0) if self.updates else []
+        return {"ok": True}
+
+    def sent(self):
+        return [p for m, p in self.calls if m == "sendMessage"]
+
+
+def _msg(text, sender=111, chat=111, kind="private", uid=1):
+    return {"update_id": uid, "message": {"text": text, "from": {"id": sender, "first_name": "Dani"},
+                                          "chat": {"id": chat, "type": kind}}}
+
+
+def _channel(api=None, brain=None):
+    brain = brain or (lambda text: f"eco: {text}")
+    return tc.TelegramChannel(api or FakeAPI(), brain=brain, who=OWNER, log=lambda *_: None)
+
+
+# ── S1: only the owner reaches ERIS ─────────────────────────────────────────
+
+@pytest.mark.parametrize("update", [
+    _msg("hola", sender=999, chat=999),                 # a stranger in private
+    _msg("hola", sender=111, chat=-5, kind="group"),    # the owner, but in a group
+    _msg("hola", sender=999, chat=111),                 # someone else in the owner's chat id
+    _msg("hola", sender=111, chat=222),                 # the owner id, another chat
+])
+def test_anyone_but_the_owner_is_ignored_and_never_reaches_the_brain(update):
+    seen = []
+    ch = _channel(brain=lambda t: seen.append(t) or "x")
+    assert ch.handle_update(update) == "ignored"
+    assert ch._inbox.empty() and seen == [] and ch.api.calls == []
+
+
+def test_without_pairing_nobody_is_the_owner():
+    assert tc.is_owner(_msg("hola")["message"]) is False
+
+
+def test_the_owner_is_answered_by_the_brain_in_the_owner_chat():
+    api = FakeAPI()
+    ch = _channel(api)
+    assert ch.handle_update(_msg("abrí la calculadora")) == "queued"
+    kind, payload = ch._inbox.get_nowait()
+    ch.process(kind, payload)
+    assert api.sent() == [{"chat_id": 111, "text": "eco: abrí la calculadora"}]
+
+
+def test_a_brain_failure_is_answered_without_the_token():
+    api = FakeAPI()
+    ch = _channel(api, brain=lambda t: (_ for _ in ()).throw(RuntimeError(f"bot{TOKEN}/x failed")))
+    ch.process("text", "hola")
+    assert TOKEN not in api.sent()[0]["text"] and "<token>" in api.sent()[0]["text"]
+
+
+def test_start_answers_without_the_brain():
+    seen = []
+    ch = _channel(brain=lambda t: seen.append(t) or "x")
+    assert ch.handle_update(_msg("/start")) == "command"
+    assert seen == [] and ch.api.sent()
+
+
+# ── the token never shows ────────────────────────────────────────────────────
+
+class _Boom:
+    def post(self, url, **kw):
+        raise ConnectionError(f"failed to reach {url}")
+
+
+def test_api_errors_never_contain_the_token():
+    api = tc.BotAPI(TOKEN, session=_Boom())
+    with pytest.raises(tc.TelegramError) as err:
+        api.call("getMe")
+    assert TOKEN not in str(err.value) and "<token>" in str(err.value)
+
+
+def test_redact_hides_token_shapes_even_without_the_value():
+    assert TOKEN not in tc.redact(f"https://api.telegram.org/bot{TOKEN}/getMe")
+
+
+def test_save_token_keeps_other_keys_and_writes_no_bom(files):
+    (files / "api_keys.json").write_text(json.dumps({"gemini_api_key": "g"}), encoding="utf-8")
+    tc.save_token(TOKEN)
+    raw = (files / "api_keys.json").read_bytes()
+    assert not raw.startswith(b"\xef\xbb\xbf")
+    data = json.loads(raw.decode("utf-8"))
+    assert data == {"gemini_api_key": "g", "telegram_bot_token": TOKEN}
+    assert tc.get_token() == TOKEN
+
+
+# ── S2: pairing ──────────────────────────────────────────────────────────────
+
+def test_pairing_takes_only_the_exact_code_in_a_private_chat():
+    api = FakeAPI(updates=[[
+        _msg("/start 000000", sender=5, chat=5, uid=1),                     # wrong code
+        _msg("/start 123456", sender=6, chat=-9, kind="group", uid=2),      # right code, group
+        _msg("/start 123456", sender=111, chat=111, uid=3),                 # the owner
+    ]])
+    st = tc.pair(api, "123456")
+    assert st["owner_user_id"] == 111 and st["owner_chat_id"] == 111
+    assert next(p for m, p in api.calls if m == "getUpdates")["timeout"] == 20
+    assert tc.owner() == (111, 111)
+    assert api.sent()[-1]["chat_id"] == 111
+
+
+def test_pairing_gives_up_at_the_deadline():
+    ticks = iter([0, 1, 400])
+    assert tc.pair(FakeAPI(), "123456", deadline_s=300, clock=lambda: next(ticks)) is None
+    assert tc.owner() is None
+
+
+def test_new_codes_are_six_digits():
+    assert all(len(c) == 6 and c.isdigit() for c in (tc.new_code() for _ in range(20)))
+
+
+# ── polling ──────────────────────────────────────────────────────────────────
+
+def test_poll_once_advances_and_saves_the_offset():
+    api = FakeAPI(updates=[[_msg("hola", uid=41), _msg("chau", uid=42)]])
+    ch = _channel(api)
+    assert ch.poll_once(None) == 43
+    assert tc.load_state()["offset"] == 43
+    assert ch._inbox.qsize() == 2
+    params = next(p for m, p in api.calls if m == "getUpdates")
+    assert params["allowed_updates"] == ["message", "callback_query"]
+    assert params["timeout"] == tc._POLL_TIMEOUT  # Telegram's long-poll wait, not the HTTP timeout
+
+
+def test_another_reader_of_the_bot_stops_the_loop():
+    api = FakeAPI(fail=("getUpdates", "getUpdates: 409 Conflict: terminated by other getUpdates"))
+    ch = _channel(api)
+    ch._poll_loop()
+    assert ch._stop.is_set()
+
+
+def test_split_text_keeps_every_word_under_the_limit():
+    text = " ".join(f"palabra{i}" for i in range(2000))
+    parts = tc.split_text(text, limit=500)
+    assert all(len(p) <= 500 for p in parts)
+    assert " ".join(parts).split() == text.split()
+
+
+# ── the dispatcher host never binds the desktop dialog ───────────────────────
+
+def test_remote_host_is_not_global_and_fails_closed_without_an_asker():
+    host = tc.RemoteHost()
+    assert host.gate_global is False and host.ask("¿borrar?") is False
+    assert tc.RemoteHost(ask=lambda q: True).ask("¿?") is True
+    assert tc.RemoteHost(ask=lambda q: 1 / 0).ask("¿?") is False
+
+
+# ── the tool ─────────────────────────────────────────────────────────────────
+
+def test_tool_status_says_how_to_pair():
+    import actions.telegram_bot as tb
+    out = tb.telegram_bot({"action": "status"})
+    assert "detenido" in out and "telegram_pair.py" in out
+
+
+def test_tool_start_refuses_without_pairing():
+    assert "telegram_pair.py" in tc.start()
+
+
+def test_tool_does_not_steal_the_channel_updates():
+    import actions.telegram_bot as tb
+    assert "robaría" in tb.telegram_bot({"action": "read_messages"})
+
+
+def test_tool_message_goes_to_the_owner_by_default(monkeypatch):
+    import actions.telegram_bot as tb
+    tc.save_state(owner_user_id=111, owner_chat_id=111)
+    tc.save_token(TOKEN)
+    api = FakeAPI()
+    monkeypatch.setattr(tc, "BotAPI", lambda token: api)
+    assert tb.telegram_bot({"action": "send_message", "text": "terminé la tarea"}) == "Mensaje enviado a tu Telegram."
+    assert api.sent() == [{"chat_id": 111, "text": "terminé la tarea"}]

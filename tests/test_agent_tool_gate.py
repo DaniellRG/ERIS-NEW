@@ -83,14 +83,6 @@ def test_local_brain_tools_go_through_gate(monkeypatch, tool):
     assert out["ok"] is False and "PERMISO DENEGADO" in out["error"]
 
 
-def test_telegram_bot_tools_go_through_gate(monkeypatch, tool):
-    import actions.telegram_bot as tg
-    _use_gate(monkeypatch, _Gate(allowed=False))
-    out = tg._run_tool("default_api:terminal_agent", {"command": "dir"})
-    assert tool == []
-    assert "PERMISO DENEGADO" in out
-
-
 @pytest.mark.parametrize("bad", [[], "", 0])
 def test_run_tool_refuses_falsy_non_dict_params(monkeypatch, bad):
     """Falsy non-dict params must not be gated as {} while the tool gets the original."""
