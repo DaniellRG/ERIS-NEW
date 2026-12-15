@@ -94,3 +94,9 @@ def test_the_hard_tier_is_seeded_for_both_oses():
 def test_install_exercises_verify_a_saved_file():
     for ex in gc.exercises(tier="dificil"):
         assert ex["expect"] and ex["check"]
+
+
+def test_the_extra_tier_is_seeded_for_both_oses():
+    pairs = {(e["os"], e["tier"]) for e in gc.EXERCISES}
+    for os_ in OSES:
+        assert (os_, "extra") in pairs
