@@ -257,6 +257,13 @@ def test_vm_state_and_background_training_need_medium_risk(tool):
     assert needs and risk == "medium"
 
 
+def test_gui_prepare_app_start_is_medium_and_status_is_safe():
+    from core.permission_gate import PermissionGate
+    gate = PermissionGate()
+    assert gate.assess_risk("gui_prepare_app", {"exercise": "win-dificil-writer"})[:2] == (True, "medium")
+    assert gate.assess_risk("gui_prepare_app", {"action": "status"})[1] == "safe"
+
+
 @pytest.mark.parametrize("tool", ["vm_status", "vm_screenshot", "training_status"])
 def test_vm_read_only_tools_stay_safe(tool):
     from core.permission_gate import PermissionGate

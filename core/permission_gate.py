@@ -558,6 +558,12 @@ class PermissionGate:
                 "pc", "host", "mi pc", "real"):
             return True, "high", "Manejar el mouse y el teclado de tu PC real mirando tu pantalla"
 
+        # ── gui_prepare_app: start installs an app in a lab VM; status only reads ──
+        if tool_name == "gui_prepare_app":
+            if str(params.get("action") or "start").strip().lower() == "status":
+                return False, "safe", ""
+            return True, "medium", "Instalar una app en una VM del laboratorio en segundo plano y guardarla como copia lista"
+
         # ── skill_proposals: only approve installs a skill ──
         if tool_name == "skill_proposals":
             if str(params.get("action", "")).strip().lower() == "approve":

@@ -8481,6 +8481,21 @@ TOOL_DECLARATIONS.extend([
         }
     },
     {
+        "name": "gui_prepare_app",
+        "description": "Preparar en segundo plano una app que un ejercicio necesita (LibreOffice, Blender): la instala una sola vez en la VM del laboratorio, comprueba que quedó y guarda la VM como copia lista (eris_lab_<app>). Responde enseguida; ERIS puede seguir con otra cosa y recibe un aviso cuando termina. Desde ahí gui_train arranca de esa copia sin reinstalar. action='status' muestra cómo van las preparaciones.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "exercise": {"type": "STRING", "description": "Id del ejercicio cuya app preparar (p. ej. win-dificil-libre-writer)"},
+                "os": {"type": "STRING", "description": "windows o kali (si no se da 'exercise')"},
+                "tier": {"type": "STRING", "description": "Nivel (dificil, extra) si no se da 'exercise'"},
+                "action": {"type": "STRING", "description": "start (por defecto) o status"},
+                "force": {"type": "BOOLEAN", "description": "Volver a preparar aunque ya esté lista"},
+            },
+            "required": [],
+        }
+    },
+    {
         "name": "computer_use",
         "description": "Usar una VM del laboratorio como una persona: ERIS mira la pantalla, mueve el mouse con fluidez, hace clic, doble clic, clic derecho, arrastra, hace scroll, escribe y usa atajos, y comprueba el resultado de cada paso antes del siguiente, hasta lograr el objetivo. Por defecto en una VM protegida y encendida; con target='pc' maneja la PC real del dueño (pide permiso, nunca escribe en campos de contraseña, se detiene si el dueño mueve el mouse o lo lleva a una esquina).",
         "parameters": {
