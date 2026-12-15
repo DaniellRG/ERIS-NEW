@@ -124,3 +124,42 @@ def test_internet_network_is_passed_through(run):
 def test_missing_selection_is_an_error(run):
     f = run(EX, [])
     assert "Error" in gt.gui_train({}) and not f.calls
+
+
+def test_lessons_from_a_past_failed_run_seed_the_next_run(run, tmp_path):
+    (tmp_path / "gui_training.json").write_text(json.dumps([
+        {"exercise": EX["id"], "passed": False, "at": "2026-12-14 09:00:00",
+         "tier": EX["tier"], "app": EX["app"], "attempts": 3,
+         "lessons": ["- la vez pasada se abrió la ventana equivocada"]}
+    ]), encoding="utf-8")
+    f = run(EX, [{"exit_code": 0, "stdout": "Hola, soy ERIS"}], cu=["ok"])
+    gt.gui_train({"exercise": EX["id"]})
+    first = [c[1] for c in f.calls if c[0] == "computer_use"][0]
+    assert any("ventana equivocada" in x for x in first["lessons"])
+
+
+def test_xp_is_awarded_on_success(run, tmp_path, monkeypatch):
+    awards = []
+    monkeypatch.setattr(gt, "xp_add", lambda tool, base, attempts, player=None: awards.append((tool, attempts)) or {"xp_earned": base})
+    run(EX, [{"exit_code": 0, "stdout": "Hola, soy ERIS"}], cu=["ok"])
+    gt.gui_train({"exercise": EX["id"]})
+    assert awards and awards[0][1] == 1
+    assert _record(tmp_path).get("xp")
+
+
+def test_no_xp_when_the_task_is_not_achieved(run, tmp_path, monkeypatch):
+    awards = []
+    monkeypatch.setattr(gt, "xp_add", lambda *a, **k: awards.append(a) or {"xp_earned": 0})
+    run(EX, [{"exit_code": 1}] * 3, cu=["no"] * 3)
+    gt.gui_train({"exercise": EX["id"], "max_attempts": 3})
+    assert awards == [] and not _record(tmp_path).get("xp")
+
+
+def test_report_tool_summarizes_the_log(run, tmp_path):
+    (tmp_path / "gui_training.json").write_text(json.dumps([
+        {"exercise": "a", "passed": True, "at": "2026-12-14 10:00:00", "tier": "facil", "app": "Calc", "attempts": 1},
+        {"exercise": "b", "passed": False, "at": "2026-12-14 11:00:00", "tier": "medio", "app": "Notepad", "attempts": 3},
+    ]), encoding="utf-8")
+    run(EX, [])
+    out = gt.gui_training_report({"day": "2026-12-14"})
+    assert "2" in out and "Calc" in out

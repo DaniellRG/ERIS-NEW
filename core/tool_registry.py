@@ -695,6 +695,7 @@ _TOOLS = {
     "vm_power_off":            ("actions.vm_lab", "vm_power_off"),
     "vm_practice":             ("actions.vm_practice", "vm_practice"),
     "gui_train":               ("actions.gui_train", "gui_train"),
+    "gui_training_report":     ("actions.gui_train", "gui_training_report"),
     "computer_use":            ("actions.computer_use", "computer_use"),
 
     # ── Árbitro de entrenamiento (P2b) ──
