@@ -1,0 +1,77 @@
+"""gui_curriculum: graded GUI exercises (visual goal + in-VM check + tier + app + OS)."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from core import gui_curriculum as gc  # noqa: E402
+
+TIERS = ("facil", "medio", "dificil", "extra")
+OSES = ("windows", "kali")
+
+
+def test_every_exercise_is_well_formed():
+    for ex in gc.EXERCISES:
+        assert ex["id"] and ex["os"] in OSES and ex["tier"] in TIERS
+        assert ex["app"] and ex["goal"].strip() and ex["check"].strip()
+        assert isinstance(ex.get("expect", ""), str)
+        assert isinstance(ex.get("setup", ""), str)
+        assert isinstance(ex["max_steps"], int) and 1 <= ex["max_steps"] <= 40
+
+
+def test_ids_are_unique():
+    ids = [ex["id"] for ex in gc.EXERCISES]
+    assert len(ids) == len(set(ids))
+
+
+def test_the_goal_names_its_app():
+    for ex in gc.EXERCISES:
+        assert ex["app"].split()[0].lower() in ex["goal"].lower()
+
+
+def test_both_oses_and_the_two_easy_tiers_are_seeded():
+    pairs = {(ex["os"], ex["tier"]) for ex in gc.EXERCISES}
+    for os_ in OSES:
+        assert (os_, "facil") in pairs and (os_, "medio") in pairs
+
+
+def test_filter_by_os_and_tier():
+    wf = gc.exercises(os="windows", tier="facil")
+    assert wf and all(e["os"] == "windows" and e["tier"] == "facil" for e in wf)
+    assert gc.exercises(os="kali") and all(e["os"] == "kali" for e in gc.exercises(os="kali"))
+
+
+def test_filter_returns_everything_without_arguments():
+    assert gc.exercises() == gc.EXERCISES
+
+
+def test_unknown_os_or_tier_is_rejected():
+    with pytest.raises(ValueError):
+        gc.exercises(os="macos")
+    with pytest.raises(ValueError):
+        gc.exercises(tier="imposible")
+
+
+def test_get_by_id():
+    first = gc.EXERCISES[0]
+    assert gc.get(first["id"]) == first
+    assert gc.get("no-existe") is None
+
+
+def test_windows_checks_are_cmd_and_kali_checks_are_shell():
+    for ex in gc.EXERCISES:
+        if ex["os"] == "windows":
+            assert "/" not in ex["check"].split()[0]  # no unix path as the program
+        else:
+            assert "\\" not in ex["check"]  # no windows backslashes in a shell check
+
+
+def test_a_save_task_checks_file_content_not_just_existence():
+    savers = [e for e in gc.EXERCISES if "saludo" in e["check"]]
+    assert savers
+    for e in savers:
+        assert e["expect"]  # the saved text must be verified, not only that a file exists
