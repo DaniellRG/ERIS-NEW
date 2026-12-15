@@ -116,11 +116,20 @@ def test_every_save_exercise_names_its_file(ex_id, name):
     assert ex["file"] == name and name in ex["check"]
 
 
-def test_locate_command_searches_the_user_folders_per_os():
-    assert gc.locate_command(gc.get("win-dificil-libre-writer")) == 'dir /s /b "%USERPROFILE%\\informe.txt" 2>nul'
+def test_locate_command_prints_the_target_then_searches_per_os():
+    assert gc.locate_command(gc.get("win-dificil-libre-writer")) == (
+        'echo TARGET=%USERPROFILE%\\Desktop\\informe.txt & dir /s /b "%USERPROFILE%\\informe.txt" 2>nul')
     assert gc.locate_command(gc.get("kali-dificil-libre-writer")) == (
-        "find ~ -name 'informe.txt' -not -path '*/.cache/*' 2>/dev/null | head -5")
+        "echo \"TARGET=$HOME/informe.txt\"; find ~ -name 'informe.txt' -not -path '*/.cache/*' 2>/dev/null | head -5")
     assert gc.locate_command(gc.get("win-facil-calc")) is None
+
+
+@pytest.mark.parametrize("ex_id", sorted(SAVES))
+def test_the_target_path_is_where_the_check_looks(ex_id):
+    ex = gc.get(ex_id)
+    target = gc.target_path(ex)
+    looked = target if ex["os"] == "windows" else target.replace("$HOME/", "~/")
+    assert looked in ex["check"]
 
 
 def test_locate_command_refuses_an_unsafe_file_name():

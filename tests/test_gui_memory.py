@@ -63,3 +63,10 @@ def test_summary_without_a_day_covers_everything():
 
 def test_summary_handles_no_runs():
     assert gm.summarize([]) and gm.summarize([], day="2026-12-14")
+
+
+def test_seed_lessons_drops_vision_outages():
+    runs = [{"exercise": "x", "passed": False, "at": "2026-12-15 10:00:00", "lessons": [
+        "- Intento 1: Lo que hizo ERIS: No lo logré: no pude decidir el siguiente paso (ningún modelo de visión respondió: HTTP 429)",
+        "- Intento 2: El archivo quedó en Documentos."]}]
+    assert gm.seed_lessons("x", runs) == ["- Intento 2: El archivo quedó en Documentos."]

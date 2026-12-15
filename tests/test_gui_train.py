@@ -272,25 +272,39 @@ def test_prepare_app_status_reports_each_copy(run):
     assert "LibreOffice en windows: lista" in out and "Blender en kali: falló (sin espacio)" in out
 
 
-def test_a_failed_save_lesson_says_where_the_file_went(run):
-    writer = gc.get("win-dificil-libre-writer")
-    f = run(writer, [], cu=["Listo"])
-    locate = gc.locate_command(writer)
+def _with_locate(f, stdout):
     orig = f.__call__
 
     def call(name, params, player=None):
-        if name == "vm_exec" and params.get("cmd") == locate:
+        if name == "vm_exec" and str(params.get("cmd", "")).startswith("echo TARGET="):
             f.calls.append((name, dict(params)))
-            return {"exit_code": 0, "stdout": "C:\\Users\\eris\\Documents\\informe.txt\r\n", "stderr": ""}
+            return {"exit_code": 0, "stdout": stdout, "stderr": ""}
         return orig(name, params, player)
     gt._run_tool = call
+
+
+def test_a_failed_save_lesson_says_where_the_file_went_and_how_to_aim(run):
+    writer = gc.get("win-dificil-libre-writer")
+    f = run(writer, [], cu=["Listo"])
+    _with_locate(f, "TARGET=C:\\Users\\eris\\Desktop\\informe.txt\r\nC:\\Users\\eris\\Pictures\\informe.txt\r\n")
     out = gt.gui_train({"exercise": writer["id"], "max_attempts": 1})
-    assert "C:\\Users\\eris\\Documents\\informe.txt" in out
-    assert "otra carpeta" in out
+    assert "quedó en: C:\\Users\\eris\\Pictures\\informe.txt" in out
+    assert "ruta completa C:\\Users\\eris\\Desktop\\informe.txt" in out
+    assert "quedó en: TARGET" not in out
 
 
 def test_a_missing_file_lesson_says_it_was_never_saved(run):
     writer = gc.get("win-dificil-libre-writer")
-    run(writer, [], cu=["Listo"])
+    f = run(writer, [], cu=["Listo"])
+    _with_locate(f, "TARGET=C:\\Users\\eris\\Desktop\\informe.txt\r\n")
     out = gt.gui_train({"exercise": writer["id"], "max_attempts": 1})
     assert "No apareció informe.txt" in out
+    assert "ruta completa C:\\Users\\eris\\Desktop\\informe.txt" in out
+
+
+def test_a_vision_outage_teaches_no_lesson(run, tmp_path):
+    outage = ("No lo logré: no pude decidir el siguiente paso (ningún modelo de visión respondió: "
+              "gemini-flash-latest HTTP 429).")
+    run(EX, [], cu=[outage])
+    gt.gui_train({"exercise": EX["id"], "max_attempts": 1})
+    assert _record(tmp_path)["lessons"] == []

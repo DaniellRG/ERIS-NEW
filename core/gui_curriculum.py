@@ -155,16 +155,29 @@ EXERCISES: list[dict] = [
 _SAFE_FILE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
-def locate_command(exercise: dict) -> str | None:
-    """A command that lists where the exercise's file ended up in the user's
-    folders, so a failed save can teach the folder. None when the exercise
-    saves no file (or its name is not a plain file name)."""
+def target_path(exercise: dict) -> str | None:
+    """Where the exercise's file must end up (the folder its check reads):
+    the Desktop on Windows, the home folder on Kali."""
     name = str(exercise.get("file") or "")
     if not _SAFE_FILE.match(name):
         return None
     if exercise.get("os") == "windows":
-        return f'dir /s /b "%USERPROFILE%\\{name}" 2>nul'
-    return f"find ~ -name '{name}' -not -path '*/.cache/*' 2>/dev/null | head -5"
+        return f"%USERPROFILE%\\Desktop\\{name}"
+    return f"$HOME/{name}"
+
+
+def locate_command(exercise: dict) -> str | None:
+    """A command that prints ``TARGET=<expanded target path>`` and then lists
+    where the exercise's file ended up in the user's folders, so a failed save
+    can teach the folder and the exact path to type. None when the exercise
+    saves no file (or its name is not a plain file name)."""
+    target = target_path(exercise)
+    if target is None:
+        return None
+    name = exercise["file"]
+    if exercise.get("os") == "windows":
+        return f'echo TARGET={target} & dir /s /b "%USERPROFILE%\\{name}" 2>nul'
+    return f"echo \"TARGET={target}\"; find ~ -name '{name}' -not -path '*/.cache/*' 2>/dev/null | head -5"
 
 
 def exercises(os: str | None = None, tier: str | None = None) -> list[dict]:
