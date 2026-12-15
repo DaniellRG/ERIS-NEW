@@ -30,6 +30,8 @@ class FakeAPI:
 
     def call(self, method, files=None, http_timeout=40, **params):
         self.calls.append((method, params))
+        if files:
+            self.uploads = getattr(self, "uploads", []) + [(method, params, files)]
         if self.fail and method == self.fail[0]:
             raise tc.TelegramError(self.fail[1])
         if method == "getUpdates":
@@ -38,6 +40,13 @@ class FakeAPI:
 
     def sent(self):
         return [p for m, p in self.calls if m == "sendMessage"]
+
+    def download(self, file_id, timeout=60):
+        self.calls.append(("download", {"file_id": file_id}))
+        return b"OggS-fake-voice"
+
+    def voices(self):
+        return [(p, f) for m, p, f in getattr(self, "uploads", [])]
 
 
 def _msg(text, sender=111, chat=111, kind="private", uid=1):
@@ -206,3 +215,79 @@ def test_tool_message_goes_to_the_owner_by_default(monkeypatch):
     monkeypatch.setattr(tc, "BotAPI", lambda token: api)
     assert tb.telegram_bot({"action": "send_message", "text": "terminé la tarea"}) == "Mensaje enviado a tu Telegram."
     assert api.sent() == [{"chat_id": 111, "text": "terminé la tarea"}]
+
+
+
+# ── S4/S5: voice notes ───────────────────────────────────────────────────────
+
+def _voice(sender=111, chat=111, uid=1):
+    return {"update_id": uid, "message": {"voice": {"file_id": "F1", "duration": 3},
+                                          "from": {"id": sender}, "chat": {"id": chat, "type": "private"}}}
+
+
+def _voice_channel(api, transcript="abrí la calculadora", speaker=None, brain=None):
+    seen = {}
+
+    def transcriber(path):
+        seen["path"] = path
+        seen["bytes"] = open(path, "rb").read()
+        return transcript
+    ch = tc.TelegramChannel(api, brain=brain or (lambda text: f"eco: {text}"), who=OWNER,
+                            log=lambda *_: None, transcriber=transcriber,
+                            speaker=speaker or (lambda text: b"OggS" + text.encode()))
+    return ch, seen
+
+
+def test_a_voice_note_from_the_owner_is_queued():
+    ch, _ = _voice_channel(FakeAPI())
+    assert ch.handle_update(_voice()) == "queued"
+    assert ch._inbox.get_nowait() == ("voice", "F1")
+
+
+def test_a_strangers_voice_note_is_never_downloaded():
+    api = FakeAPI()
+    ch, seen = _voice_channel(api)
+    assert ch.handle_update(_voice(sender=999, chat=999)) == "ignored"
+    assert api.calls == [] and seen == {}
+
+
+def test_a_voice_note_is_transcribed_answered_in_text_and_in_voice(tmp_path):
+    import os
+    api = FakeAPI()
+    ch, seen = _voice_channel(api)
+    ch.process("voice", "F1")
+    assert seen["bytes"] == b"OggS-fake-voice"
+    assert not os.path.exists(seen["path"])  # the downloaded note is deleted
+    assert api.sent()[-1]["text"] == "eco: abrí la calculadora"
+    method, params, files = api.uploads[-1]
+    assert method == "sendVoice" and params["chat_id"] == 111
+    assert files["voice"][1] == b"OggS" + "eco: abrí la calculadora".encode()
+
+
+def test_a_text_message_is_answered_without_voice():
+    api = FakeAPI()
+    ch, _ = _voice_channel(api)
+    ch.process("text", "hola")
+    assert not getattr(api, "uploads", [])
+
+
+def test_an_empty_transcript_asks_to_repeat_and_skips_the_brain():
+    api = FakeAPI()
+    seen = []
+    ch, _ = _voice_channel(api, transcript="  ", brain=lambda t: seen.append(t) or "x")
+    ch.process("voice", "F1")
+    assert seen == [] and "repet" in api.sent()[-1]["text"]
+
+
+def test_a_voice_that_cannot_be_made_still_leaves_the_text_answer():
+    api = FakeAPI()
+    ch, _ = _voice_channel(api, speaker=lambda text: (_ for _ in ()).throw(RuntimeError("tts down")))
+    ch.process("voice", "F1")
+    assert api.sent()[-1]["text"] == "eco: abrí la calculadora"
+    assert not getattr(api, "uploads", [])
+
+
+def test_pcm_becomes_a_telegram_voice_file():
+    silence = b"\x00\x00" * 24000  # one second at 24 kHz
+    ogg = tc.pcm_to_ogg(silence)
+    assert ogg[:4] == b"OggS" and b"OpusHead" in ogg[:200]

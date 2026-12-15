@@ -23,7 +23,11 @@ import asyncio
 import json
 import queue
 import re
+import os
 import secrets
+import shutil
+import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -200,6 +204,64 @@ def pair(api: BotAPI, code: str, deadline_s: float = 300, clock=time.monotonic) 
     return None
 
 
+# ── voice notes ──────────────────────────────────────────────────────────────
+
+_VOICE_CHARS = 1200   # longer replies go as text only; the voice fades on long audio
+_VOICE_BLOCK = 300    # the cloned voice speaks one block per request
+
+
+def _stt_size() -> str:
+    try:
+        return str(json.loads(_KEYS_PATH.read_text(encoding="utf-8")).get("cascade_stt_model") or "base")
+    except Exception:
+        return "base"
+
+
+class Transcriber:
+    """faster-whisper on CPU (the GPU has no CUDA libraries), loaded once."""
+
+    def __init__(self):
+        self._model = None
+        self._lock = threading.Lock()
+
+    def __call__(self, path: str) -> str:
+        with self._lock:
+            if self._model is None:
+                from faster_whisper import WhisperModel
+                self._model = WhisperModel(_stt_size(), device="cpu", compute_type="int8")
+            segments, _info = self._model.transcribe(path, language="es", beam_size=1, vad_filter=True)
+            return " ".join(s.text.strip() for s in segments).strip()
+
+
+def _ffmpeg() -> str:
+    exe = shutil.which("ffmpeg")
+    if exe:
+        return exe
+    import imageio_ffmpeg
+    return imageio_ffmpeg.get_ffmpeg_exe()
+
+
+def pcm_to_ogg(pcm: bytes, rate: int = 24000) -> bytes:
+    """Mono int16 PCM to an OGG/Opus voice note (fixed argv, no shell)."""
+    argv = [_ffmpeg(), "-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", str(rate),
+            "-ac", "1", "-i", "pipe:0", "-c:a", "libopus", "-b:a", "32k", "-f", "ogg", "pipe:1"]
+    r = subprocess.run(argv, input=pcm, capture_output=True, timeout=120)
+    if r.returncode != 0 or not r.stdout:
+        raise RuntimeError(f"ffmpeg: {r.stderr.decode('utf-8', 'replace')[:200]}")
+    return r.stdout
+
+
+def speak_ogg(text: str) -> bytes:
+    """ERIS's configured voice (cloned voice or Edge) as a voice note."""
+    from core import tts_engine
+    from core.cascade_voice import split_for_voice
+    pcm = b"".join(asyncio.run(tts_engine.synthesize(block))
+                   for block in split_for_voice(text[:_VOICE_CHARS], _VOICE_BLOCK))
+    if not pcm:
+        raise RuntimeError("la voz no generó audio")
+    return pcm_to_ogg(pcm)
+
+
 # ── the host the dispatcher talks to ─────────────────────────────────────────
 
 class RemoteHost:
@@ -264,8 +326,11 @@ class Brain:
 # ── the channel ──────────────────────────────────────────────────────────────
 
 class TelegramChannel:
-    def __init__(self, api: BotAPI, brain=None, who: tuple[int, int] | None = None, log=print):
+    def __init__(self, api: BotAPI, brain=None, who: tuple[int, int] | None = None, log=print,
+                 transcriber=None, speaker=None):
         self.api = api
+        self.transcriber = transcriber if transcriber is not None else Transcriber()
+        self.speaker = speaker if speaker is not None else speak_ogg
         self.who = who if who is not None else owner()
         self.brain = brain if brain is not None else Brain(ask=self.ask_owner)
         self.log = log
@@ -292,6 +357,11 @@ class TelegramChannel:
                 return "command"
             self._inbox.put(("text", text))
             return "queued"
+        voice = msg.get("voice") or msg.get("audio")
+        if voice and voice.get("file_id"):
+            self._inbox.put(("voice", voice["file_id"]))
+            return "queued"
+        self.send("Por ahora entiendo texto y audios.")
         return "unsupported"
 
     def _handle_callback(self, cq: dict) -> str:
@@ -299,15 +369,53 @@ class TelegramChannel:
 
     # Work ---------------------------------------------------------------------
     def process(self, kind: str, payload) -> None:
+        self._action("typing")
+        if kind == "voice":
+            try:
+                text = self._transcribe(payload)
+            except Exception as e:
+                self.send(f"No pude escuchar el audio: {redact(e, self.api.token)}")
+                return
+            if not text:
+                self.send("No llegué a entender el audio, ¿me lo repetís?")
+                return
+        else:
+            text = payload
         try:
-            self.api.call("sendChatAction", chat_id=self.who[1], action="typing")
-        except TelegramError:
-            pass
-        try:
-            reply = self.brain(payload)
+            reply = self.brain(text)
         except Exception as e:
             reply = f"Tuve un problema al responder: {redact(e, self.api.token)}"
         self.send(reply)
+        if kind == "voice":
+            self._send_voice(reply)
+
+    def _action(self, action: str) -> None:
+        try:
+            self.api.call("sendChatAction", chat_id=self.who[1], action=action)
+        except TelegramError:
+            pass
+
+    def _transcribe(self, file_id: str) -> str:
+        audio = self.api.download(file_id)
+        fd, path = tempfile.mkstemp(prefix="eris_tg_", suffix=".ogg")
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(audio)
+            return str(self.transcriber(path) or "").strip()
+        finally:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+    def _send_voice(self, reply: str) -> None:
+        self._action("record_voice")
+        try:
+            ogg = self.speaker(reply)
+            self.api.call("sendVoice", files={"voice": ("eris.ogg", ogg, "audio/ogg")},
+                          chat_id=self.who[1])
+        except Exception as e:
+            self.log(f"[Telegram] voice reply failed: {redact(e, self.api.token)}")
 
     def send(self, text: str) -> None:
         for part in split_text(text):
