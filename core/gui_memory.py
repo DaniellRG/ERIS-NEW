@@ -16,6 +16,15 @@ def _at(run: dict) -> str:
     return str(run.get("at") or "")
 
 
+# Lines that report the vision service failing, not a mistake ERIS made.
+_OUTAGE_MARKERS = ("ningún modelo de visión respondió",)
+
+
+def is_outage(text: str) -> bool:
+    """True when ``text`` reports a vision-service outage (nothing to learn)."""
+    return any(m in str(text or "") for m in _OUTAGE_MARKERS)
+
+
 def seed_lessons(exercise_id: str, runs: list, max_lessons: int = 4) -> list:
     """Lessons to start the next run with: the last failed run's lessons, plus a
     hint when this exercise was solved before. Deduped and capped."""
@@ -31,7 +40,7 @@ def seed_lessons(exercise_id: str, runs: list, max_lessons: int = 4) -> list:
     failed = [r for r in mine if not r.get("passed") and r.get("lessons")]
     if failed:
         last = max(failed, key=_at)
-        seeds.extend(str(x) for x in last.get("lessons", []))
+        seeds.extend(str(x) for x in last.get("lessons", []) if not is_outage(x))
     out: list[str] = []
     for s in seeds:
         if s and s not in out:
