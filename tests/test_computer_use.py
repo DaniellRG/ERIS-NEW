@@ -265,3 +265,33 @@ def test_an_unexpected_error_ends_the_run_and_is_recorded(pc_world, monkeypatch,
     out = cu.computer_use({"goal": "g", "target": "pc"})
     assert out.startswith("No lo logré") and "screen grab failed" in out
     assert log(tmp_path)[-1]["outcome"] == out
+
+
+def test_lessons_are_passed_to_the_vision_model(world, monkeypatch):
+    seen = {}
+    w = world([{"action": "done"}])
+
+    def next_action(goal, png, wd, ht, history, lessons=None):
+        seen["lessons"] = lessons
+        w.histories.append(list(history))
+        item = w.actions.pop(0)
+        return dict({"thought": "", "expect": "", "point": None, "point2": None, "text": "",
+                     "keys": "", "scroll": 0}, **item)
+
+    monkeypatch.setattr(cu.sg, "next_action", next_action)
+    cu.computer_use({"goal": "g", "vm": "windows", "lessons": ["Win+R abre Ejecutar", "no uses la Store"]})
+    assert seen["lessons"] == ["Win+R abre Ejecutar", "no uses la Store"]
+
+
+def test_lessons_accept_a_json_string(world, monkeypatch):
+    seen = {}
+    w = world([{"action": "done"}])
+
+    def next_action(goal, png, wd, ht, history, lessons=None):
+        seen["lessons"] = lessons
+        return {"action": "done", "thought": "", "expect": "", "point": None, "point2": None,
+                "text": "", "keys": "", "scroll": 0}
+
+    monkeypatch.setattr(cu.sg, "next_action", next_action)
+    cu.computer_use({"goal": "g", "vm": "windows", "lessons": "[\"una leccion\"]"})
+    assert seen["lessons"] == ["una leccion"]

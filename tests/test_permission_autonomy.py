@@ -249,7 +249,7 @@ def test_autonomy_denies_scheduled_command(cfg):
     assert not r.allowed
 
 
-@pytest.mark.parametrize("tool", ["vm_snapshot_restore", "training_start", "vm_practice", "computer_use"])
+@pytest.mark.parametrize("tool", ["vm_snapshot_restore", "training_start", "vm_practice", "computer_use", "gui_train"])
 def test_vm_state_and_background_training_need_medium_risk(tool):
     """Restoring the VM snapshot discards its state; training_start runs unattended VM commands."""
     from core.permission_gate import PermissionGate

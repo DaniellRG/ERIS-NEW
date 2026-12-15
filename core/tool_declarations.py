@@ -8454,6 +8454,22 @@ TOOL_DECLARATIONS.extend([
         }
     },
     {
+        "name": "gui_train",
+        "description": "Entrenar a ERIS en un ejercicio del curriculum de apps (con el mouse y los ojos): restaura la VM limpia, prepara la condición, ERIS persigue el objetivo visual con computer_use, y un comando dentro de la VM decide si lo logró de verdad; si no, reintenta pasándole la lección a los ojos. Se elige por 'exercise' (id) o por 'os' + 'tier'. Guarda cada corrida en memory/gui_training.json.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "exercise": {"type": "STRING", "description": "Id del ejercicio (ej: 'win-medio-notepad-save'). Si falta, se elige por os y tier."},
+                "os": {"type": "STRING", "description": "Sistema de la VM: windows o kali (si no se da 'exercise')"},
+                "tier": {"type": "STRING", "description": "Nivel: facil, medio, dificil o extra (opcional, junto con os)"},
+                "max_attempts": {"type": "INTEGER", "description": "Intentos máximos, cada uno desde la VM limpia (default 3, máximo 10)"},
+                "network": {"type": "STRING", "description": "Red de la VM: aislada (por defecto) o internet (para instalar lo que falte)"},
+                "keep_running": {"type": "BOOLEAN", "description": "Dejar la VM encendida al terminar (default false)"},
+            },
+            "required": [],
+        }
+    },
+    {
         "name": "computer_use",
         "description": "Usar una VM del laboratorio como una persona: ERIS mira la pantalla, mueve el mouse con fluidez, hace clic, doble clic, clic derecho, arrastra, hace scroll, escribe y usa atajos, y comprueba el resultado de cada paso antes del siguiente, hasta lograr el objetivo. Por defecto en una VM protegida y encendida; con target='pc' maneja la PC real del dueño (pide permiso, nunca escribe en campos de contraseña, se detiene si el dueño mueve el mouse o lo lleva a una esquina).",
         "parameters": {

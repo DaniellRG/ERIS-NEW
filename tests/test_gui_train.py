@@ -1,0 +1,126 @@
+"""gui_train: the runner — restore, setup, computer_use(goal) with lessons, objective check, retry."""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import actions.gui_train as gt  # noqa: E402
+from core import gui_curriculum as gc  # noqa: E402
+
+
+class Fake:
+    """Routes _run_tool calls; check verdicts and computer_use outcomes are scripted per attempt."""
+
+    def __init__(self, exercise, checks, cu=None, restore_ok=True):
+        self.check_cmd = exercise["check"]
+        self.checks = list(checks)            # [{"exit_code":..,"stdout":..}, ...]
+        self.cu = list(cu or [])              # computer_use outcome strings
+        self.restore_ok = restore_ok
+        self.calls = []
+
+    def __call__(self, name, params, player=None):
+        self.calls.append((name, dict(params)))
+        if name == "vm_snapshot_restore":
+            return {"ok": self.restore_ok, "msg": "listo" if self.restore_ok else "falló"}
+        if name == "computer_use":
+            return self.cu.pop(0) if self.cu else "No lo logré: se acabó el presupuesto."
+        if name == "vm_exec":
+            if params.get("cmd") == self.check_cmd:
+                return self.checks.pop(0) if self.checks else {"exit_code": 1, "stdout": "", "stderr": ""}
+            return {"exit_code": 0, "stdout": "", "stderr": ""}  # setup
+        if name == "vm_power_off":
+            return {"ok": True}
+        return {"ok": True}
+
+
+@pytest.fixture
+def run(monkeypatch, tmp_path):
+    def build(exercise, checks, cu=None, restore_ok=True):
+        fake = Fake(exercise, checks, cu, restore_ok)
+        monkeypatch.setattr(gt, "_run_tool", fake)
+        monkeypatch.setattr(gt, "_LOG_PATH", tmp_path / "gui_training.json")
+        return fake
+    return build
+
+
+def _record(tmp_path):
+    return json.loads((tmp_path / "gui_training.json").read_text(encoding="utf-8"))[-1]
+
+
+EX = gc.get("win-medio-notepad-save")
+
+
+def test_success_on_the_first_attempt(run, tmp_path):
+    f = run(EX, [{"exit_code": 0, "stdout": "Hola, soy ERIS", "stderr": ""}], cu=["Listo en 4 pasos"])
+    out = gt.gui_train({"exercise": EX["id"]})
+    assert out.startswith("Logrado")
+    names = [c[0] for c in f.calls]
+    assert names.count("vm_snapshot_restore") == 1
+    assert ("vm_exec", {"vm": "windows", "cmd": EX["setup"], "timeout": 60}) in f.calls
+    assert "vm_power_off" in names
+    rec = _record(tmp_path)
+    assert rec["passed"] is True and rec["attempts"] == 1 and rec["exercise"] == EX["id"]
+
+
+def test_retry_feeds_the_lesson_into_the_next_computer_use(run, tmp_path):
+    f = run(EX, [{"exit_code": 1, "stdout": "", "stderr": ""},
+                 {"exit_code": 0, "stdout": "Hola, soy ERIS", "stderr": ""}],
+            cu=["No lo logré: me perdí", "Listo en 6 pasos"])
+    out = gt.gui_train({"exercise": EX["id"]})
+    assert "intento 2" in out
+    cu_calls = [c[1] for c in f.calls if c[0] == "computer_use"]
+    assert len(cu_calls) == 2
+    assert cu_calls[0]["lessons"] == []            # first attempt has no lessons yet
+    assert cu_calls[1]["lessons"] and any("chequeo" in x.lower() for x in cu_calls[1]["lessons"])
+    assert f.calls.count(("vm_snapshot_restore", {"vm": "windows", "network": "isolated"})) == 2
+
+
+def test_all_attempts_fail(run, tmp_path):
+    f = run(EX, [{"exit_code": 1}] * 3, cu=["no"] * 3)
+    out = gt.gui_train({"exercise": EX["id"], "max_attempts": 3})
+    assert out.startswith("No logré")
+    rec = _record(tmp_path)
+    assert rec["passed"] is False and rec["attempts"] == 3 and len(rec["lessons"]) == 3
+
+
+def test_pick_by_os_and_tier_when_no_id(run):
+    want = gc.exercises(os="kali", tier="facil")[0]
+    f = run(want, [{"exit_code": 0, "stdout": "", "stderr": ""}])
+    out = gt.gui_train({"os": "kali", "tier": "facil"})
+    assert out.startswith("Logrado")
+    assert f.calls[0] == ("vm_snapshot_restore", {"vm": "kali", "network": "isolated"})
+
+
+def test_unknown_exercise_is_refused_without_touching_a_vm(run):
+    f = run(EX, [])
+    out = gt.gui_train({"exercise": "no-existe"})
+    assert "Error" in out and not f.calls
+
+
+def test_a_restore_failure_stops_before_computer_use(run, tmp_path):
+    f = run(EX, [], cu=["x"], restore_ok=False)
+    out = gt.gui_train({"exercise": EX["id"]})
+    assert "No pude preparar" in out
+    assert "computer_use" not in [c[0] for c in f.calls]
+
+
+def test_keep_running_does_not_power_off(run):
+    f = run(EX, [{"exit_code": 0, "stdout": "Hola, soy ERIS"}], cu=["ok"])
+    gt.gui_train({"exercise": EX["id"], "keep_running": True})
+    assert "vm_power_off" not in [c[0] for c in f.calls]
+
+
+def test_internet_network_is_passed_through(run):
+    f = run(EX, [{"exit_code": 0, "stdout": "Hola, soy ERIS"}], cu=["ok"])
+    gt.gui_train({"exercise": EX["id"], "network": "internet"})
+    assert f.calls[0][1]["network"] == "internet"
+
+
+def test_missing_selection_is_an_error(run):
+    f = run(EX, [])
+    assert "Error" in gt.gui_train({}) and not f.calls

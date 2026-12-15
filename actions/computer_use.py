@@ -136,12 +136,22 @@ def _history_line(n: int, act: dict, ok: bool, why: str) -> str:
             + ("verificado" if ok else "NO se verificó") + (f" ({why})" if why else ""))
 
 
-def _run(goal: str, vm: str, max_steps: int, refine: bool) -> tuple[list, str]:
+def _lessons(value) -> list:
+    """A lessons list from previous attempts, accepting a list or a JSON string."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except Exception:
+            return [value] if value.strip() else []
+    return [str(x) for x in value] if isinstance(value, (list, tuple)) else []
+
+
+def _run(goal: str, vm: str, max_steps: int, refine: bool, lessons: list | None = None) -> tuple[list, str]:
     steps, history, failures = [], [], []
     for _ in range(max_steps):
         png, w, h = _console(vm).screenshot(vm)
         try:
-            act = sg.next_action(goal, png, w, h, _with_alert(history, failures))
+            act = sg.next_action(goal, png, w, h, _with_alert(history, failures), lessons=lessons)
         except sg.GroundingError as e:
             return steps, f"No lo logré: no pude decidir el siguiente paso ({e})."
         if act["action"] in ("done", "fail"):
@@ -203,7 +213,8 @@ def _start(goal: str, vm: str, params: dict) -> str:
     refine = True if refine is None else str(refine).lower() not in ("false", "0", "no")
     started = time.time()
     try:
-        steps, outcome = _run(goal, vm, _bounded_steps(params.get("max_steps")), refine)
+        steps, outcome = _run(goal, vm, _bounded_steps(params.get("max_steps")), refine,
+                              _lessons(params.get("lessons")))
     except _console_errors() as e:
         steps, outcome = [], f"No lo logré: {e}"
     except Exception as e:  # never lose the record of a run that broke
