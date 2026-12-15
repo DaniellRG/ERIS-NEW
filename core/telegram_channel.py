@@ -334,6 +334,9 @@ class TelegramChannel:
         self.who = who if who is not None else owner()
         self.brain = brain if brain is not None else Brain(ask=self.ask_owner)
         self.log = log
+        self.approval_timeout = 120  # seconds; no answer means no
+        self._pending: dict[str, dict] = {}
+        self._pending_lock = threading.Lock()
         self._inbox: queue.Queue = queue.Queue()
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
@@ -365,7 +368,29 @@ class TelegramChannel:
         return "unsupported"
 
     def _handle_callback(self, cq: dict) -> str:
-        return "ignored"
+        """A Yes/No button press. Only the owner's press, in the owner's chat,
+        on a question still waiting, counts; each button works once."""
+        sender = (cq.get("from") or {}).get("id")
+        chat = ((cq.get("message") or {}).get("chat") or {})
+        if not self.who or sender != self.who[0] or chat.get("id") != self.who[1]:
+            self.log(f"[Telegram] ignored a button press from {sender} (not the owner)")
+            return "ignored"
+        verb, _, token = str(cq.get("data") or "").partition(":")
+        with self._pending_lock:
+            slot = self._pending.pop(token, None)
+        if slot is None or verb not in ("ok", "no"):
+            self._answer_callback(cq, "Esa pregunta ya no está esperando.")
+            return "stale"
+        slot["answer"] = verb == "ok"
+        slot["event"].set()
+        self._answer_callback(cq, "Hecho" if verb == "ok" else "Cancelado")
+        return "approved" if verb == "ok" else "denied"
+
+    def _answer_callback(self, cq: dict, text: str) -> None:
+        try:
+            self.api.call("answerCallbackQuery", callback_query_id=cq.get("id"), text=text)
+        except TelegramError:
+            pass
 
     # Work ---------------------------------------------------------------------
     def process(self, kind: str, payload) -> None:
@@ -425,7 +450,35 @@ class TelegramChannel:
                 self.log(f"[Telegram] {e}")
 
     def ask_owner(self, question: str) -> bool:
-        return False  # T4 adds the Yes/No buttons
+        """Ask the owner with Yes/No buttons and wait; no answer in time = no."""
+        token = secrets.token_hex(8)
+        slot = {"event": threading.Event(), "answer": False}
+        with self._pending_lock:
+            self._pending[token] = slot
+        try:
+            sent = self.api.call(
+                "sendMessage", chat_id=self.who[1],
+                text=f"Necesito tu permiso:\n\n{question}",
+                reply_markup={"inline_keyboard": [[
+                    {"text": "Sí, dale", "callback_data": f"ok:{token}"},
+                    {"text": "No", "callback_data": f"no:{token}"}]]})
+        except TelegramError as e:
+            with self._pending_lock:
+                self._pending.pop(token, None)
+            self.log(f"[Telegram] could not ask: {e}")
+            return False
+        answered = slot["event"].wait(self.approval_timeout)
+        with self._pending_lock:
+            self._pending.pop(token, None)
+        allowed = bool(slot["answer"]) if answered else False
+        verdict = "Permitido." if allowed else ("Denegado." if answered else "Sin respuesta: no lo hice.")
+        try:
+            self.api.call("editMessageText", chat_id=self.who[1],
+                          message_id=(sent or {}).get("message_id"),
+                          text=f"{question}\n\n{verdict}")
+        except TelegramError:
+            pass
+        return allowed
 
     # Loops ----------------------------------------------------------------------
     def poll_once(self, offset: int | None) -> int | None:
