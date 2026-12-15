@@ -36,6 +36,8 @@ class FakeAPI:
             raise tc.TelegramError(self.fail[1])
         if method == "getUpdates":
             return self.updates.pop(0) if self.updates else []
+        if method == "sendMessage":
+            return {"message_id": len(self.calls)}
         return {"ok": True}
 
     def sent(self):
@@ -291,3 +293,98 @@ def test_pcm_becomes_a_telegram_voice_file():
     silence = b"\x00\x00" * 24000  # one second at 24 kHz
     ogg = tc.pcm_to_ogg(silence)
     assert ogg[:4] == b"OggS" and b"OpusHead" in ogg[:200]
+
+
+
+# ── S6: permission asked on the phone ────────────────────────────────────────
+
+import threading  # noqa: E402
+import time  # noqa: E402
+
+
+def _click(ch, api, verb="ok", sender=111, chat=111, wait=2.0):
+    """Wait for the buttons, then press one as ``sender``; returns what happened."""
+    end = time.time() + wait
+    while time.time() < end:
+        asks = [p for m, p in api.calls if m == "sendMessage" and "reply_markup" in p]
+        if asks:
+            data = asks[-1]["reply_markup"]["inline_keyboard"][0][0 if verb == "ok" else 1]["callback_data"]
+            return ch.handle_update({"update_id": 9, "callback_query": {
+                "id": "cq1", "data": data, "from": {"id": sender},
+                "message": {"message_id": 1, "chat": {"id": chat, "type": "private"}}}})
+        time.sleep(0.01)
+    raise AssertionError("no buttons were sent")
+
+
+def _ask_in_background(ch, question="[RIESGO MEDIO] Escribir un archivo\n\nTool: write\n¿Ejecutar?"):
+    box = {}
+    th = threading.Thread(target=lambda: box.setdefault("answer", ch.ask_owner(question)))
+    th.start()
+    return th, box
+
+
+@pytest.mark.parametrize("verb,expected", [("ok", True), ("no", False)])
+def test_the_owner_answers_with_the_buttons(verb, expected):
+    api = FakeAPI()
+    ch = _channel(api)
+    th, box = _ask_in_background(ch)
+    assert _click(ch, api, verb) == ("approved" if expected else "denied")
+    th.join(2)
+    assert box["answer"] is expected
+    ask = next(p for m, p in api.calls if m == "sendMessage" and "reply_markup" in p)
+    assert ask["chat_id"] == 111 and "Escribir un archivo" in ask["text"]
+    assert any(m == "editMessageText" for m, _ in api.calls)  # the buttons go away
+
+
+def test_nobody_else_can_press_the_owners_buttons():
+    api = FakeAPI()
+    ch = _channel(api)
+    ch.approval_timeout = 0.3
+    th, box = _ask_in_background(ch)
+    assert _click(ch, api, "ok", sender=999, chat=999) == "ignored"
+    th.join(2)
+    assert box["answer"] is False
+
+
+def test_no_answer_in_time_is_a_no():
+    api = FakeAPI()
+    ch = _channel(api)
+    ch.approval_timeout = 0.05
+    assert ch.ask_owner("¿borrar?") is False
+    assert not ch._pending
+
+
+def test_a_button_works_only_once():
+    api = FakeAPI()
+    ch = _channel(api)
+    th, box = _ask_in_background(ch)
+    _click(ch, api, "ok")
+    th.join(2)
+    assert _click(ch, api, "ok") == "stale"
+
+
+def test_if_the_buttons_cannot_be_sent_the_answer_is_no():
+    ch = _channel(FakeAPI(fail=("sendMessage", "sendMessage: 400 bad")))
+    assert ch.ask_owner("¿borrar?") is False
+
+
+def test_the_gate_asks_the_owner_on_the_phone_and_not_the_desktop(monkeypatch):
+    import core.permission_gate as pg
+    import memory.config_manager as cm
+    monkeypatch.setattr(cm, "load_api_keys", lambda: {"ask_user_enabled": True})
+    monkeypatch.setattr(pg, "_reload_tool_risk", lambda: {})
+    monkeypatch.setattr(pg, "_reload_rules", lambda: {})
+    monkeypatch.setattr(pg, "_zona_desc", lambda name, params: None)
+    monkeypatch.setattr(pg.PermissionGate, "_log_decision", lambda *a, **k: None)
+    monkeypatch.setattr(pg, "_lab_vm_network", lambda params: None)
+    gate = pg.PermissionGate()
+    gate.set_ui_callback(lambda q: (_ for _ in ()).throw(AssertionError("desktop asked")))
+    api = FakeAPI()
+    ch = _channel(api)
+    host = tc.RemoteHost(ask=ch.ask_owner)
+    box = {}
+    th = threading.Thread(target=lambda: box.setdefault("r", gate.check("write", {"path": "x"}, ask=host.ask)))
+    th.start()
+    _click(ch, api, "ok")
+    th.join(2)
+    assert box["r"].allowed
