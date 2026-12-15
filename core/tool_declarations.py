@@ -8470,6 +8470,17 @@ TOOL_DECLARATIONS.extend([
         }
     },
     {
+        "name": "gui_training_report",
+        "description": "Resumen de cómo viene ERIS entrenando con las apps (cuántos ejercicios logró, por nivel y app, cuáles se le resisten). Solo lee memory/gui_training.json. Opcional: 'day' (YYYY-MM-DD) para un día puntual.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "day": {"type": "STRING", "description": "Día puntual en formato YYYY-MM-DD (opcional; sin él, todo el historial)"},
+            },
+            "required": [],
+        }
+    },
+    {
         "name": "computer_use",
         "description": "Usar una VM del laboratorio como una persona: ERIS mira la pantalla, mueve el mouse con fluidez, hace clic, doble clic, clic derecho, arrastra, hace scroll, escribe y usa atajos, y comprueba el resultado de cada paso antes del siguiente, hasta lograr el objetivo. Por defecto en una VM protegida y encendida; con target='pc' maneja la PC real del dueño (pide permiso, nunca escribe en campos de contraseña, se detiene si el dueño mueve el mouse o lo lleva a una esquina).",
         "parameters": {

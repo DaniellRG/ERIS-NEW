@@ -18,6 +18,14 @@ from pathlib import Path
 from core.agent_architecture import _run_tool
 from core.lab_check import check_task
 from core import gui_curriculum as gc
+from core import gui_memory as gm
+
+try:
+    from actions.training_xp import xp_add
+except Exception:  # pragma: no cover - xp is best-effort
+    xp_add = None  # type: ignore[assignment]
+
+_XP_BY_TIER = {"facil": 10, "medio": 20, "dificil": 35, "extra": 50}
 
 _BASE = Path(__file__).resolve().parent.parent
 _LOG_PATH = _BASE / "memory" / "gui_training.json"
@@ -54,6 +62,25 @@ def _record(entry: dict) -> None:
         tmp.replace(_LOG_PATH)
 
 
+def _load_runs() -> list:
+    try:
+        data = json.loads(_LOG_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _award_xp(exercise: dict, attempts: int, player=None) -> int:
+    if xp_add is None:
+        return 0
+    try:
+        base = _XP_BY_TIER.get(exercise.get("tier"), 10)
+        result = xp_add(exercise["id"], base, attempts, player)
+        return int((result or {}).get("xp_earned", 0)) if isinstance(result, dict) else 0
+    except Exception:
+        return 0
+
+
 def _resolve(params: dict):
     """The exercise to run: by id, or the first one matching os (+ tier). Str = error."""
     ex_id = str(params.get("exercise") or params.get("id") or "").strip()
@@ -86,7 +113,8 @@ def gui_train(parameters: dict = None, player=None) -> str:
     max_attempts = max(1, min(int(params.get("max_attempts") or 3), 10))
     keep_running = bool(params.get("keep_running"))
 
-    lessons, outcome, passed, attempt = [], "", False, 0
+    lessons = list(gm.seed_lessons(ex["id"], _load_runs()))
+    outcome, passed, attempt, xp = "", False, 0, 0
     started = time.time()
     try:
         for attempt in range(1, max_attempts + 1):
@@ -103,6 +131,7 @@ def gui_train(parameters: dict = None, player=None) -> str:
             verdict = check_task(vm, ex["check"], ex.get("expect", ""), runner=_run_tool, player=player)
             if verdict["passed"]:
                 passed = True
+                xp = _award_xp(ex, attempt, player)
                 outcome = f"Logrado '{ex['id']}' en el intento {attempt} de {max_attempts}."
                 break
             lessons.append(f"- Intento {attempt}: el chequeo falló ({verdict['feedback']}) "
@@ -115,9 +144,18 @@ def gui_train(parameters: dict = None, player=None) -> str:
 
     _record({"exercise": ex["id"], "os": ex["os"], "tier": ex["tier"], "app": ex["app"],
              "goal": ex["goal"], "check": ex["check"], "network": network, "passed": passed,
-             "attempts": attempt, "lessons": lessons, "seconds": round(time.time() - started),
-             "at": time.strftime("%Y-%m-%d %H:%M:%S")})
+             "attempts": attempt, "lessons": lessons, "xp": xp,
+             "seconds": round(time.time() - started), "at": time.strftime("%Y-%m-%d %H:%M:%S")})
     lines = [outcome]
+    if passed and xp:
+        lines.append(f"+{xp} XP.")
     if not passed and lessons:
         lines.append("Lo que pasó:\n" + "\n".join(lessons))
     return "\n".join(lines)
+
+
+def gui_training_report(parameters: dict = None, player=None) -> str:
+    """A recap of ERIS's GUI training, optionally for one day (YYYY-MM-DD)."""
+    params = parameters or {}
+    day = str(params.get("day") or "").strip() or None
+    return gm.summarize(_load_runs(), day)
