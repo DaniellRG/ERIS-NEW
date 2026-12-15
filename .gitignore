@@ -143,3 +143,8 @@ data/_test_*.mp3
 
 # graphify knowledge graph (rebuilt by code_graph action=build)
 graphify-out/
+
+# Agent run markers and stray logs at the root
+/.*_done
+/eris_debug.log
+/eris_error.log

@@ -35,6 +35,9 @@ _DEFAULT_CONFIG = {
     ],
 }
 
+# Never copied: the speech models never change (2.4 GB) and caches rebuild.
+_SKIP = shutil.ignore_patterns("vosk_model*", "__pycache__")
+
 _running = False
 _thread = None
 
@@ -91,7 +94,7 @@ def _do_backup():
         try:
             dst = backup_path / name
             if item_type == "dir" and src.is_dir():
-                shutil.copytree(str(src), str(dst), dirs_exist_ok=True)
+                shutil.copytree(str(src), str(dst), dirs_exist_ok=True, ignore=_SKIP)
             elif item_type == "file" and src.is_file():
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(str(src), str(dst))

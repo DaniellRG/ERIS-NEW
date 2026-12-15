@@ -81,8 +81,9 @@ def _run_builtin(task: dict) -> str:
         stamp = time.strftime("%Y%m%d_%H%M")
         out = BACKUP_DIR / f"workspace_{stamp}.tar.gz"
         r = subprocess.run(
-            ["tar", "-czf", str(out), "--exclude=.venv-linux", "--exclude=__pycache__",
-             "--exclude=.git", "--exclude=backups", "."],
+            ["tar", "-czf", str(out), "--exclude=.venv", "--exclude=.venv-linux", "--exclude=venv",
+             "--exclude=__pycache__", "--exclude=.git", "--exclude=backups",
+             "--exclude=graphify-out", "--exclude=vosk_model*", "."],
             cwd=BASE, capture_output=True, text=True, timeout=900)
         if r.returncode == 0:
             _prune(BACKUP_DIR, "workspace_*.tar.gz", 4)
