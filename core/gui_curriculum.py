@@ -19,6 +19,8 @@ Exercise fields:
 """
 from __future__ import annotations
 
+import re
+
 TIERS = ("facil", "medio", "dificil", "extra")
 OSES = ("windows", "kali")
 
@@ -47,7 +49,7 @@ EXERCISES: list[dict] = [
     },
     # ── Windows, medio: type and save, verified by file content ──
     {
-        "id": "win-medio-notepad-save",
+        "id": "win-medio-notepad-save", "file": "saludo.txt",
         "os": "windows", "tier": "medio", "app": "Notepad",
         "goal": ("Abrí Notepad (el Bloc de notas), escribí exactamente 'Hola, soy ERIS' y guardá el "
                  "archivo como saludo.txt en el Escritorio."),
@@ -72,7 +74,7 @@ EXERCISES: list[dict] = [
     },
     # ── Kali, medio: type and save, verified by file content ──
     {
-        "id": "kali-medio-mousepad-save",
+        "id": "kali-medio-mousepad-save", "file": "saludo.txt",
         "os": "kali", "tier": "medio", "app": "Mousepad",
         "goal": ("Abrí Mousepad, escribí exactamente 'Hola, soy ERIS' y guardá el archivo como "
                  "saludo.txt en la carpeta de inicio (home)."),
@@ -82,7 +84,7 @@ EXERCISES: list[dict] = [
     },
     # ── Windows, difícil: install LibreOffice, write and save, verified by content ──
     {
-        "id": "win-dificil-libre-writer",
+        "id": "win-dificil-libre-writer", "file": "informe.txt",
         "os": "windows", "tier": "dificil", "app": "LibreOffice Writer",
         "goal": ("Abrí LibreOffice Writer, escribí exactamente 'Informe de ERIS' y guardá el documento "
                  "como informe.txt (formato Texto) en el Escritorio."),
@@ -92,7 +94,7 @@ EXERCISES: list[dict] = [
         "max_steps": 26,
     },
     {
-        "id": "win-dificil-libre-calc",
+        "id": "win-dificil-libre-calc", "file": "datos.csv",
         "os": "windows", "tier": "dificil", "app": "LibreOffice Calc",
         "goal": ("Abrí LibreOffice Calc, poné 10 en la celda A1, 20 en A2, y en A3 la suma con la fórmula "
                  "=A1+A2; guardá como datos.csv (formato CSV) en el Escritorio."),
@@ -103,7 +105,7 @@ EXERCISES: list[dict] = [
     },
     # ── Kali, difícil: install LibreOffice, write and save, verified by content ──
     {
-        "id": "kali-dificil-libre-writer",
+        "id": "kali-dificil-libre-writer", "file": "informe.txt",
         "os": "kali", "tier": "dificil", "app": "LibreOffice Writer",
         "goal": ("Abrí LibreOffice Writer, escribí exactamente 'Informe de ERIS' y guardá el documento "
                  "como informe.txt (formato Texto) en la carpeta de inicio (home)."),
@@ -113,7 +115,7 @@ EXERCISES: list[dict] = [
         "max_steps": 26,
     },
     {
-        "id": "kali-dificil-libre-calc",
+        "id": "kali-dificil-libre-calc", "file": "datos.csv",
         "os": "kali", "tier": "dificil", "app": "LibreOffice Calc",
         "goal": ("Abrí LibreOffice Calc, poné 10 en A1, 20 en A2, y en A3 la suma con la fórmula =A1+A2; "
                  "guardá como datos.csv (formato CSV) en la carpeta de inicio (home)."),
@@ -124,7 +126,7 @@ EXERCISES: list[dict] = [
     },
     # ── extra: Blender, the hardest — install, drive a complex app, save a real .blend ──
     {
-        "id": "win-extra-blender",
+        "id": "win-extra-blender", "file": "escena.blend",
         "os": "windows", "tier": "extra", "app": "Blender",
         "goal": ("Abrí Blender. Borrá el cubo que aparece por defecto (seleccionalo y apretá Suprimir/X) "
                  "y guardá el archivo como escena.blend en el Escritorio con File > Save As."),
@@ -137,7 +139,7 @@ EXERCISES: list[dict] = [
         "max_steps": 34,
     },
     {
-        "id": "kali-extra-blender",
+        "id": "kali-extra-blender", "file": "escena.blend",
         "os": "kali", "tier": "extra", "app": "Blender",
         "goal": ("Abrí Blender. Borrá el cubo que aparece por defecto (seleccionalo y apretá X o Suprimir) "
                  "y guardá el archivo como escena.blend en la carpeta de inicio (home) con File > Save As."),
@@ -148,6 +150,21 @@ EXERCISES: list[dict] = [
         "max_steps": 34,
     },
 ]
+
+
+_SAFE_FILE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def locate_command(exercise: dict) -> str | None:
+    """A command that lists where the exercise's file ended up in the user's
+    folders, so a failed save can teach the folder. None when the exercise
+    saves no file (or its name is not a plain file name)."""
+    name = str(exercise.get("file") or "")
+    if not _SAFE_FILE.match(name):
+        return None
+    if exercise.get("os") == "windows":
+        return f'dir /s /b "%USERPROFILE%\\{name}" 2>nul'
+    return f"find ~ -name '{name}' -not -path '*/.cache/*' 2>/dev/null | head -5"
 
 
 def exercises(os: str | None = None, tier: str | None = None) -> list[dict]:

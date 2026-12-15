@@ -100,3 +100,28 @@ def test_the_extra_tier_is_seeded_for_both_oses():
     pairs = {(e["os"], e["tier"]) for e in gc.EXERCISES}
     for os_ in OSES:
         assert (os_, "extra") in pairs
+
+
+# ── Where did the file go? (a failed save teaches the folder) ───────────────
+
+SAVES = {"win-medio-notepad-save": "saludo.txt", "kali-medio-mousepad-save": "saludo.txt",
+         "win-dificil-libre-writer": "informe.txt", "win-dificil-libre-calc": "datos.csv",
+         "kali-dificil-libre-writer": "informe.txt", "kali-dificil-libre-calc": "datos.csv",
+         "win-extra-blender": "escena.blend", "kali-extra-blender": "escena.blend"}
+
+
+@pytest.mark.parametrize("ex_id,name", sorted(SAVES.items()))
+def test_every_save_exercise_names_its_file(ex_id, name):
+    ex = gc.get(ex_id)
+    assert ex["file"] == name and name in ex["check"]
+
+
+def test_locate_command_searches_the_user_folders_per_os():
+    assert gc.locate_command(gc.get("win-dificil-libre-writer")) == 'dir /s /b "%USERPROFILE%\\informe.txt" 2>nul'
+    assert gc.locate_command(gc.get("kali-dificil-libre-writer")) == (
+        "find ~ -name 'informe.txt' -not -path '*/.cache/*' 2>/dev/null | head -5")
+    assert gc.locate_command(gc.get("win-facil-calc")) is None
+
+
+def test_locate_command_refuses_an_unsafe_file_name():
+    assert gc.locate_command({"os": "windows", "file": 'a" & del x'}) is None

@@ -82,6 +82,19 @@ def _award_xp(exercise: dict, attempts: int, player=None) -> int:
         return 0
 
 
+def _where_is(ex: dict, vm: str, player=None) -> str:
+    """After a failed save: where the file really went, as a lesson line."""
+    cmd = gc.locate_command(ex)
+    if not cmd:
+        return ""
+    out = _as_dict(_run_tool("vm_exec", {"vm": vm, "cmd": cmd, "timeout": 60}, player))
+    paths = [p.strip() for p in str(out.get("stdout") or "").splitlines() if p.strip()][:5]
+    if paths:
+        return (f"El archivo {ex['file']} quedó en: {', '.join(paths)}; el objetivo pedía otra carpeta. "
+                "En el diálogo Guardar como, mirá la carpeta de destino antes de guardar.")
+    return f"No apareció {ex['file']} en ninguna carpeta del usuario: no se guardó o quedó con otro nombre."
+
+
 def _resolve(params: dict):
     """The exercise to run: by id, or the first one matching os (+ tier). Str = error."""
     ex_id = str(params.get("exercise") or params.get("id") or "").strip()
@@ -154,8 +167,10 @@ def gui_train(parameters: dict = None, player=None) -> str:
                 xp = _award_xp(ex, attempt, player)
                 outcome = f"Logrado '{ex['id']}' en el intento {attempt} de {max_attempts}."
                 break
+            where = _where_is(ex, vm, player)
             lessons.append(f"- Intento {attempt}: el chequeo falló ({verdict['feedback']}) "
-                           f"Lo que hizo ERIS: {cu_out[:200]}")
+                           + (f"{where} " if where else "")
+                           + f"Lo que hizo ERIS: {cu_out[:200]}")
         else:
             outcome = f"No logré '{ex['id']}' en {max_attempts} intentos."
     finally:

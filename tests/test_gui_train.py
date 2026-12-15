@@ -270,3 +270,27 @@ def test_prepare_app_status_reports_each_copy(run):
     gp._update("kali", "Blender", status="failed", error="sin espacio")
     out = gt.gui_prepare_app({"action": "status"})
     assert "LibreOffice en windows: lista" in out and "Blender en kali: falló (sin espacio)" in out
+
+
+def test_a_failed_save_lesson_says_where_the_file_went(run):
+    writer = gc.get("win-dificil-libre-writer")
+    f = run(writer, [], cu=["Listo"])
+    locate = gc.locate_command(writer)
+    orig = f.__call__
+
+    def call(name, params, player=None):
+        if name == "vm_exec" and params.get("cmd") == locate:
+            f.calls.append((name, dict(params)))
+            return {"exit_code": 0, "stdout": "C:\\Users\\eris\\Documents\\informe.txt\r\n", "stderr": ""}
+        return orig(name, params, player)
+    gt._run_tool = call
+    out = gt.gui_train({"exercise": writer["id"], "max_attempts": 1})
+    assert "C:\\Users\\eris\\Documents\\informe.txt" in out
+    assert "otra carpeta" in out
+
+
+def test_a_missing_file_lesson_says_it_was_never_saved(run):
+    writer = gc.get("win-dificil-libre-writer")
+    run(writer, [], cu=["Listo"])
+    out = gt.gui_train({"exercise": writer["id"], "max_attempts": 1})
+    assert "No apareció informe.txt" in out
