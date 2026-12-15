@@ -152,8 +152,8 @@ def test_pairing_gives_up_at_the_deadline():
     assert tc.owner() is None
 
 
-def test_new_codes_are_six_digits():
-    assert all(len(c) == 6 and c.isdigit() for c in (tc.new_code() for _ in range(20)))
+def test_new_codes_are_eight_digits():
+    assert all(len(c) == 8 and c.isdigit() for c in (tc.new_code() for _ in range(20)))
 
 
 # ── polling ──────────────────────────────────────────────────────────────────
@@ -388,3 +388,82 @@ def test_the_gate_asks_the_owner_on_the_phone_and_not_the_desktop(monkeypatch):
     _click(ch, api, "ok")
     th.join(2)
     assert box["r"].allowed
+
+
+def test_a_bad_button_does_not_spend_the_real_question():
+    api = FakeAPI()
+    ch = _channel(api)
+    th, box = _ask_in_background(ch)
+    end = time.time() + 2
+    while not ch._pending and time.time() < end:
+        time.sleep(0.01)
+    token = next(iter(ch._pending))
+    assert ch.handle_update({"update_id": 9, "callback_query": {
+        "id": "cq0", "data": f"x:{token}", "from": {"id": 111},
+        "message": {"message_id": 1, "chat": {"id": 111, "type": "private"}}}}) == "stale"
+    assert _click(ch, api, "ok") == "approved"
+    th.join(2)
+    assert box["answer"] is True
+
+
+def test_the_gate_asks_the_phone_even_when_the_desktop_session_is_trusted(monkeypatch):
+    import core.permission_gate as pg
+    import memory.config_manager as cm
+    monkeypatch.setattr(cm, "load_api_keys", lambda: {"ask_user_enabled": True})
+    monkeypatch.setattr(pg, "_reload_tool_risk", lambda: {})
+    monkeypatch.setattr(pg, "_reload_rules", lambda: {})
+    monkeypatch.setattr(pg, "_zona_desc", lambda name, params: None)
+    monkeypatch.setattr(pg.PermissionGate, "_log_decision", lambda *a, **k: None)
+    monkeypatch.setattr(pg, "_lab_vm_network", lambda params: None)
+    gate = pg.PermissionGate()
+    gate.trust_session("default")
+    asked = []
+    r = gate.check("write", {"path": "x"}, ask=lambda q: asked.append(q) or False)
+    assert asked and not r.allowed
+    assert gate.check("write", {"path": "x"}).allowed  # the desktop's own trust still works
+
+
+def test_the_poll_thread_survives_an_unexpected_error(monkeypatch):
+    ch = _channel()
+    calls = []
+
+    def boom(offset):
+        calls.append(offset)
+        if len(calls) == 1:
+            raise ValueError("bad json")
+        ch._stop.set()
+        return offset
+
+    monkeypatch.setattr(ch, "poll_once", boom)
+    monkeypatch.setattr(ch._stop, "wait", lambda s=None: None)
+    ch._poll_loop()
+    assert len(calls) == 2
+
+
+def test_the_old_bridge_stays_quiet_once_the_channel_is_paired(monkeypatch):
+    import requests
+    import core.telegram_bridge as tb
+    tc.save_state(owner_user_id=111, owner_chat_id=111)
+    monkeypatch.setattr(tb, "_read_cfg", lambda: {"telegram_enabled": True, "telegram_bot_token": TOKEN})
+    polled = []
+    monkeypatch.setattr(requests, "get", lambda *a, **k: polled.append(a))
+    br = tb.TelegramBridge(lambda t: None)
+    monkeypatch.setattr(br._stop, "wait", lambda s=None: br._stop.set())
+    br._loop()
+    assert polled == []
+
+
+def test_the_old_bridge_never_prints_the_token(monkeypatch, capsys):
+    import requests
+    import core.telegram_bridge as tb
+    monkeypatch.setattr(tb, "_read_cfg", lambda: {"telegram_enabled": True, "telegram_bot_token": TOKEN})
+
+    def fail(url, **k):
+        raise requests.ConnectionError(f"Max retries exceeded with url: {url}")
+
+    monkeypatch.setattr(requests, "get", fail)
+    br = tb.TelegramBridge(lambda t: None)
+    monkeypatch.setattr(br._stop, "wait", lambda s=None: br._stop.set())
+    br._loop()
+    out = capsys.readouterr().out
+    assert "poll error" in out and TOKEN not in out

@@ -179,7 +179,7 @@ def split_text(text: str, limit: int = _LIMIT) -> list[str]:
 # ── pairing ──────────────────────────────────────────────────────────────────
 
 def new_code() -> str:
-    return f"{secrets.randbelow(10**6):06d}"
+    return f"{secrets.randbelow(10**8):08d}"
 
 
 def pair(api: BotAPI, code: str, deadline_s: float = 300, clock=time.monotonic) -> dict | None:
@@ -376,9 +376,11 @@ class TelegramChannel:
             self.log(f"[Telegram] ignored a button press from {sender} (not the owner)")
             return "ignored"
         verb, _, token = str(cq.get("data") or "").partition(":")
-        with self._pending_lock:
-            slot = self._pending.pop(token, None)
-        if slot is None or verb not in ("ok", "no"):
+        slot = None
+        if verb in ("ok", "no"):
+            with self._pending_lock:
+                slot = self._pending.pop(token, None)
+        if slot is None:
             self._answer_callback(cq, "Esa pregunta ya no está esperando.")
             return "stale"
         slot["answer"] = verb == "ok"
@@ -508,6 +510,10 @@ class TelegramChannel:
                     self._stop.set()
                     return
                 self.log(f"[Telegram] {e}")
+                self._stop.wait(delay)
+                delay = min(delay * 2, 60)
+            except Exception as e:
+                self.log(f"[Telegram] poll failed: {redact(e, self.api.token)}")
                 self._stop.wait(delay)
                 delay = min(delay * 2, 60)
 

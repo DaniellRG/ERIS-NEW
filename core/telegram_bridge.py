@@ -29,6 +29,16 @@ _RETRY_SLEEP = 5.0      # ante error de red, no martillar la API
 _ENABLED_DEFAULT = False
 
 
+def _channel_paired() -> bool:
+    """The owner-only channel (core.telegram_channel) replaces this bridge;
+    once it is paired the bridge must never read the same bot."""
+    try:
+        from core import telegram_channel
+        return telegram_channel.owner() is not None
+    except Exception:
+        return True
+
+
 def _read_cfg() -> dict:
     try:
         return json.loads(_CONFIG_PATH.read_text(encoding="utf-8"))
@@ -84,14 +94,14 @@ class TelegramBridge:
             )
             self._pending_chat = False
         except Exception as e:
-            print(f"[TELEGRAM] send error: {e}")
+            print(f"[TELEGRAM] send error: {str(e).replace(token, '<token>')}")
 
     # ── Bucle interno ──────────────────────────────────────────────────────
     def _loop(self):
         import requests
         while not self._stop.is_set():
             cfg = _read_cfg()
-            if not cfg.get("telegram_enabled", _ENABLED_DEFAULT):
+            if not cfg.get("telegram_enabled", _ENABLED_DEFAULT) or _channel_paired():
                 self._pending_chat = False
                 self._stop.wait(_POLL_TIMEOUT)
                 continue
@@ -125,7 +135,7 @@ class TelegramBridge:
                     except Exception as e:
                         print(f"[TELEGRAM] cb error: {e}")
             except Exception as e:
-                print(f"[TELEGRAM] poll error: {e}")
+                print(f"[TELEGRAM] poll error: {str(e).replace(token, '<token>')}")
                 self._stop.wait(_RETRY_SLEEP)
 
 

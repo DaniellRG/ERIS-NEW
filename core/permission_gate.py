@@ -639,7 +639,8 @@ class PermissionGate:
             self._log_decision(tool_name, params, False, "denied_by_policy")
             return PermissionResult(False, "denied_by_policy")
 
-        if self.is_trusted(user):
+        # A remote channel (``ask`` given) never inherits the desktop's trust.
+        if ask is None and self.is_trusted(user):
             self._log_decision(tool_name, params, True, "trusted_session")
             return PermissionResult(True, "trusted_session")
 
