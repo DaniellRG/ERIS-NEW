@@ -1,0 +1,123 @@
+"""gui_train — ERIS trains on a graded GUI exercise in a lab VM.
+
+One exercise per run: restore a clean snapshot, run the optional setup, let
+computer_use pursue the visual goal, then judge the result with a command
+inside the VM (core.lab_check). On failure it keeps the lesson and retries,
+feeding every lesson into the next computer_use so the eyes change strategy.
+Nothing counts as done unless the in-VM check proves it. Runs are recorded in
+memory/gui_training.json.
+"""
+from __future__ import annotations
+
+import ast
+import json
+import threading
+import time
+from pathlib import Path
+
+from core.agent_architecture import _run_tool
+from core.lab_check import check_task
+from core import gui_curriculum as gc
+
+_BASE = Path(__file__).resolve().parent.parent
+_LOG_PATH = _BASE / "memory" / "gui_training.json"
+_LOG_LOCK = threading.Lock()
+_LOG_KEEP = 200
+
+
+def _as_dict(result) -> dict:
+    if isinstance(result, dict):
+        return result
+    text = str(result)
+    for parse in (json.loads, ast.literal_eval):
+        try:
+            value = parse(text)
+            if isinstance(value, dict):
+                return value
+        except Exception:
+            continue
+    return {"ok": False, "stdout": "", "stderr": text, "exit_code": -1}
+
+
+def _record(entry: dict) -> None:
+    with _LOG_LOCK:
+        try:
+            data = json.loads(_LOG_PATH.read_text(encoding="utf-8"))
+            if not isinstance(data, list):
+                data = []
+        except Exception:
+            data = []
+        data.append(entry)
+        _LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _LOG_PATH.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data[-_LOG_KEEP:], ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(_LOG_PATH)
+
+
+def _resolve(params: dict):
+    """The exercise to run: by id, or the first one matching os (+ tier). Str = error."""
+    ex_id = str(params.get("exercise") or params.get("id") or "").strip()
+    if ex_id:
+        ex = gc.get(ex_id)
+        return ex if ex else f"Error: no existe el ejercicio '{ex_id}'."
+    os_ = str(params.get("os") or "").strip().lower() or None
+    tier = str(params.get("tier") or "").strip().lower() or None
+    if os_ is None and tier is None:
+        return "Error: falta 'exercise' (id) o al menos 'os' (windows/kali) y opcional 'tier'."
+    try:
+        matches = gc.exercises(os=os_, tier=tier)
+    except ValueError as e:
+        return f"Error: {e}"
+    return matches[0] if matches else f"Error: no hay ejercicios para os={os_}, tier={tier}."
+
+
+def gui_train(parameters: dict = None, player=None) -> str:
+    """Train on one graded GUI exercise until its in-VM check passes or attempts run out."""
+    params = parameters or {}
+    ex = _resolve(params)
+    if isinstance(ex, str):
+        return ex
+    vm = ex["os"]  # "windows" or "kali"
+    network = str(params.get("network") or "aislada").strip().lower()
+    from actions.vm_lab import _network_mode
+    network = _network_mode({"network": network})
+    if network is None:
+        return "Error: red desconocida. Usá network='aislada' (por defecto) o 'internet'."
+    max_attempts = max(1, min(int(params.get("max_attempts") or 3), 10))
+    keep_running = bool(params.get("keep_running"))
+
+    lessons, outcome, passed, attempt = [], "", False, 0
+    started = time.time()
+    try:
+        for attempt in range(1, max_attempts + 1):
+            restored = _as_dict(_run_tool("vm_snapshot_restore", {"vm": vm, "network": network}, player))
+            if not restored.get("ok"):
+                outcome = f"No pude preparar la VM: {restored.get('msg') or restored.get('stderr') or restored}"
+                attempt -= 1
+                break
+            if ex.get("setup"):
+                _run_tool("vm_exec", {"vm": vm, "cmd": ex["setup"], "timeout": 60}, player)
+            cu_out = str(_run_tool("computer_use",
+                                   {"vm": vm, "goal": ex["goal"], "max_steps": ex["max_steps"],
+                                    "lessons": list(lessons)}, player))
+            verdict = check_task(vm, ex["check"], ex.get("expect", ""), runner=_run_tool, player=player)
+            if verdict["passed"]:
+                passed = True
+                outcome = f"Logrado '{ex['id']}' en el intento {attempt} de {max_attempts}."
+                break
+            lessons.append(f"- Intento {attempt}: el chequeo falló ({verdict['feedback']}) "
+                           f"Lo que hizo ERIS: {cu_out[:200]}")
+        else:
+            outcome = f"No logré '{ex['id']}' en {max_attempts} intentos."
+    finally:
+        if not keep_running:
+            _run_tool("vm_power_off", {"vm": vm}, player)
+
+    _record({"exercise": ex["id"], "os": ex["os"], "tier": ex["tier"], "app": ex["app"],
+             "goal": ex["goal"], "check": ex["check"], "network": network, "passed": passed,
+             "attempts": attempt, "lessons": lessons, "seconds": round(time.time() - started),
+             "at": time.strftime("%Y-%m-%d %H:%M:%S")})
+    lines = [outcome]
+    if not passed and lessons:
+        lines.append("Lo que pasó:\n" + "\n".join(lessons))
+    return "\n".join(lines)
