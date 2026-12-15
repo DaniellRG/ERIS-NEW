@@ -269,10 +269,13 @@ class ToolDispatcher:
             gate = get_permission_gate()
             # ask_user_enabled=false is handled inside gate.check (risk-aware
             # autonomy for every entry point), never as a blanket trust.
-            if hasattr(self.ui, 'ask'):
-                gate.set_ui_callback(self.ui.ask)
+            # A remote channel (gate_global=False) asks its own owner for
+            # this call and never takes over the desktop's dialog.
+            ask = getattr(self.ui, 'ask', None)
+            if ask is not None and getattr(self.ui, 'gate_global', True):
+                gate.set_ui_callback(ask)
             perm = await loop.run_in_executor(
-                None, lambda: gate.check(name, args))
+                None, lambda: gate.check(name, args, ask=ask))
             if not perm.allowed:
                 resilient.task_completed(task_id, f"Permiso denegado: {perm.reason}")
                 return types.FunctionResponse(

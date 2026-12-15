@@ -593,11 +593,16 @@ class PermissionGate:
 
         return False, "safe", ""
 
-    def check(self, tool_name: str, params: dict, user: str = "default") -> PermissionResult:
+    def check(self, tool_name: str, params: dict, user: str = "default",
+              ask: Callable | None = None) -> PermissionResult:
         """
         Check if a tool call needs permission.
         Returns PermissionResult with allowed=True/False.
+
+        ``ask`` asks the person who made this call (a remote channel's owner);
+        when given it replaces the desktop dialog for this call only.
         """
+        callback = ask or self._ui_callback
         # Zona protegida (F4, diseño §6): SIEMPRE pide OK, ni la sesión de
         # confianza la evade. Sin UI → fail-closed.
         unattended = is_unattended()
@@ -610,10 +615,10 @@ class PermissionGate:
             if autonomous:
                 self._log_decision(tool_name, params, False, "zona_protegida_autonomous")
                 return PermissionResult(False, f"{refused}: zona protegida: {zona}")
-            if self._ui_callback:
+            if callback:
                 try:
-                    allowed = self._ui_callback(
-                        f"[ZONA PROTEGIDA] {zona}\n\nTool: {tool_name}\n¿Ejecutar?")
+                    allowed = _coerce_allowed(callback(
+                        f"[ZONA PROTEGIDA] {zona}\n\nTool: {tool_name}\n¿Ejecutar?"))
                     self._log_decision(tool_name, params, allowed,
                                        "zona_protegida_user" if allowed else "zona_protegida_denied")
                     return PermissionResult(allowed, "user" if allowed else "denied_by_user")
@@ -650,10 +655,10 @@ class PermissionGate:
         # ── Autonomía segura (fix 2026-11-12): medio/crítico SIEMPRE piden
         # confirmación al usuario cuando hay UI. Sin UI → fail-closed.
         # Solo bajo (safe) se auto-aprueba sin diálogo.
-        if self._ui_callback and risk in ("medium", "high", "critical"):
+        if callback and risk in ("medium", "high", "critical"):
             try:
                 question = f"[RIESGO {risk.upper()}] {desc}\n\nTool: {tool_name}\n¿Ejecutar?"
-                resp = self._ui_callback(question)
+                resp = callback(question)
                 ok = _coerce_allowed(resp)
                 self._log_decision(tool_name, params, ok, "user" if ok else "user_no")
                 return PermissionResult(ok, "user" if ok else "denied_by_user")
@@ -994,6 +999,7 @@ def _check_with_capabilities(
     tool_name: str,
     params: dict,
     user: str = "default",
+    ask: Callable | None = None,
 ) -> PermissionResult:
     """Wrap check() con verificación de capabilities RBAC."""
     agent_id = params.get("agent_id") or user or "default"
@@ -1005,7 +1011,7 @@ def _check_with_capabilities(
             self._log_decision(tool_name, params, False, "denied_by_capability")
             return PermissionResult(False, f"denied_by_capability: {cap}")
 
-    return _original_check(self, tool_name, params, user)
+    return _original_check(self, tool_name, params, user, ask=ask)
 
 
 PermissionGate.check = _check_with_capabilities
