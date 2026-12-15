@@ -810,17 +810,14 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "telegram_bot",
-        "description": "Integracion con Telegram: enviar mensajes/archivos al telefono del dueno (chat_id ya configurado por defecto, no hace falta pasarlo). Acciones: send_message, send_file, get_updates, list_chats.",
+        "description": "Telegram con el dueño: mandarle un mensaje o un archivo a su celular (por defecto a él; avisale así cuando termines algo), y prender, apagar o ver el canal donde él te escribe y te manda audios. El canal solo le contesta al dueño vinculado (python scripts/telegram_pair.py). Acciones: send_message, send_file, start_bot, stop_bot, status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "send_message, send_file, get_updates, list_chats"},
-                "chat_id": {"type": "STRING", "description": "ID del chat (opcional, ya hay uno por defecto)"},
-                "text": {"type": "STRING", "description": "Texto del mensaje"},
+                "action": {"type": "STRING", "description": "send_message, send_file, start_bot, stop_bot o status"},
+                "text": {"type": "STRING", "description": "Texto del mensaje (o leyenda del archivo)"},
                 "file_path": {"type": "STRING", "description": "Ruta del archivo a enviar"},
-                "limit": {"type": "INTEGER", "description": "Max de actualizaciones a obtener (para get_updates)"},
-                "parse_mode": {"type": "STRING", "description": "Modo de parseo: HTML, Markdown"},
-                "poll_interval": {"type": "INTEGER", "description": "Intervalo de sondeo en segundos (para get_updates)"},
+                "chat_id": {"type": "STRING", "description": "Otro chat (opcional; por defecto el dueño)"},
             },
             "required": ["action"],
         }
