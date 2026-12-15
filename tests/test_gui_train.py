@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import actions.gui_train as gt  # noqa: E402
 from core import gui_curriculum as gc  # noqa: E402
+from core import gui_prepare as gp  # noqa: E402
 
 
 class Fake:
@@ -50,6 +51,8 @@ def run(monkeypatch, tmp_path):
         fake = Fake(exercise, checks, cu, restore_ok, app_checks)
         monkeypatch.setattr(gt, "_run_tool", fake)
         monkeypatch.setattr(gt, "_LOG_PATH", tmp_path / "gui_training.json")
+        monkeypatch.setattr(gp, "_STATE_PATH", tmp_path / "gui_prepared.json")
+        monkeypatch.setattr(gp, "_JOBS", {})
         return fake
     return build
 
@@ -194,3 +197,76 @@ def test_giving_up_when_the_app_cannot_be_installed(run, tmp_path):
     out = gt.gui_train({"exercise": INSTALL_EX["id"]})
     assert "instalada" in out.lower()
     assert "computer_use" not in [c[0] for c in f.calls]
+
+
+# ── C7: prepared copies (install once, in the background) ────────────────────
+
+WRITER = gc.get("win-dificil-libre-writer")
+CALC = gc.get("win-dificil-libre-calc")
+_OK = {"exit_code": 0, "stdout": "Informe de ERIS 42", "stderr": ""}
+
+
+def _restores(fake):
+    return [p for n, p in fake.calls if n == "vm_snapshot_restore"]
+
+
+def test_a_prepared_copy_is_restored_offline_and_nothing_is_installed(run, tmp_path):
+    f = run(WRITER, [_OK], cu=["ok"])
+    gp._update("windows", "LibreOffice", status="ready", snapshot="eris_lab_libreoffice")
+    out = gt.gui_train({"exercise": WRITER["id"]})
+    assert out.startswith("Logrado")
+    assert _restores(f) == [{"vm": "windows", "network": "isolated", "snapshot": "eris_lab_libreoffice"}]
+    assert not any(p.get("cmd") == WRITER["install"] for n, p in f.calls)
+    assert _record(tmp_path)["prepared"] == "eris_lab_libreoffice"
+
+
+def test_writer_and_calc_share_one_prepared_copy(run):
+    f = run(CALC, [_OK], cu=["ok"])
+    gp._update("windows", "LibreOffice", status="ready", snapshot="eris_lab_libreoffice")
+    gt.gui_train({"exercise": CALC["id"]})
+    assert _restores(f)[0]["snapshot"] == "eris_lab_libreoffice"
+
+
+def test_without_a_prepared_copy_it_still_installs_online(run):
+    f = run(WRITER, [_OK], cu=["ok"], app_checks=[1, 0])
+    gt.gui_train({"exercise": WRITER["id"]})
+    assert _restores(f) == [{"vm": "windows", "network": "internet"}]
+    assert any(p.get("cmd") == WRITER["install"] for n, p in f.calls)
+
+
+def test_training_waits_while_the_vm_is_being_prepared(run, monkeypatch):
+    f = run(WRITER, [])
+    monkeypatch.setattr(gp, "busy", lambda vm: vm == "windows")
+    out = gt.gui_train({"exercise": WRITER["id"]})
+    assert "preparando" in out and f.calls == []
+
+
+def test_prepare_app_starts_the_background_job(run, monkeypatch):
+    run(WRITER, [])
+    started = []
+    monkeypatch.setattr(gp, "start", lambda vm, app, install, check, **kw: started.append(
+        (vm, app, install, check)) or "Empecé en segundo plano")
+    assert gt.gui_prepare_app({"exercise": WRITER["id"]}) == "Empecé en segundo plano"
+    assert started == [("windows", "LibreOffice", WRITER["install"], WRITER["app_check"])]
+
+
+def test_prepare_app_does_not_redo_a_ready_copy_unless_forced(run, monkeypatch):
+    run(WRITER, [])
+    gp._update("windows", "LibreOffice", status="ready", snapshot="eris_lab_libreoffice")
+    monkeypatch.setattr(gp, "start", lambda *a, **kw: "restarted")
+    assert "ya está lista" in gt.gui_prepare_app({"exercise": WRITER["id"]})
+    assert gt.gui_prepare_app({"exercise": WRITER["id"], "force": True}) == "restarted"
+
+
+def test_prepare_app_refuses_an_exercise_without_install(run):
+    run(EX, [])
+    assert "no necesita" in gt.gui_prepare_app({"exercise": EX["id"]})
+
+
+def test_prepare_app_status_reports_each_copy(run):
+    run(WRITER, [])
+    assert gt.gui_prepare_app({"action": "status"}) == "No hay apps preparadas todavía."
+    gp._update("windows", "LibreOffice", status="ready", snapshot="eris_lab_libreoffice")
+    gp._update("kali", "Blender", status="failed", error="sin espacio")
+    out = gt.gui_prepare_app({"action": "status"})
+    assert "LibreOffice en windows: lista" in out and "Blender en kali: falló (sin espacio)" in out

@@ -19,6 +19,7 @@ from core.agent_architecture import _run_tool
 from core.lab_check import check_task
 from core import gui_curriculum as gc
 from core import gui_memory as gm
+from core import gui_prepare as gp
 
 try:
     from actions.training_xp import xp_add
@@ -105,7 +106,12 @@ def gui_train(parameters: dict = None, player=None) -> str:
     if isinstance(ex, str):
         return ex
     vm = ex["os"]  # "windows" or "kali"
-    default_net = "internet" if ex.get("install") else "aislada"
+    if gp.busy(vm):
+        return (f"La VM {vm} se está preparando en segundo plano (instalando una app). "
+                "Esperá a que termine: te aviso y ahí entrenamos.")
+    prepared = gp.ready_snapshot(vm, gp.bundle_of(ex)) if ex.get("install") else None
+    # A prepared copy already has the app: no internet needed.
+    default_net = "internet" if ex.get("install") and not prepared else "aislada"
     network = str(params.get("network") or default_net).strip().lower()
     from actions.vm_lab import _network_mode
     network = _network_mode({"network": network})
@@ -119,7 +125,10 @@ def gui_train(parameters: dict = None, player=None) -> str:
     started = time.time()
     try:
         for attempt in range(1, max_attempts + 1):
-            restored = _as_dict(_run_tool("vm_snapshot_restore", {"vm": vm, "network": network}, player))
+            restore = {"vm": vm, "network": network}
+            if prepared:
+                restore["snapshot"] = prepared
+            restored = _as_dict(_run_tool("vm_snapshot_restore", restore, player))
             if not restored.get("ok"):
                 outcome = f"No pude preparar la VM: {restored.get('msg') or restored.get('stderr') or restored}"
                 attempt -= 1
@@ -155,7 +164,7 @@ def gui_train(parameters: dict = None, player=None) -> str:
 
     _record({"exercise": ex["id"], "os": ex["os"], "tier": ex["tier"], "app": ex["app"],
              "goal": ex["goal"], "check": ex["check"], "network": network, "passed": passed,
-             "attempts": attempt, "lessons": lessons, "xp": xp,
+             "attempts": attempt, "lessons": lessons, "xp": xp, "prepared": prepared or "",
              "seconds": round(time.time() - started), "at": time.strftime("%Y-%m-%d %H:%M:%S")})
     lines = [outcome]
     if passed and xp:
@@ -163,6 +172,34 @@ def gui_train(parameters: dict = None, player=None) -> str:
     if not passed and lessons:
         lines.append("Lo que pasó:\n" + "\n".join(lessons))
     return "\n".join(lines)
+
+
+_STATUS_WORDS = {"ready": "lista", "preparing": "preparándose", "failed": "falló",
+                 "interrupted": "interrumpida (ERIS se reinició; volvé a prepararla)"}
+
+
+def gui_prepare_app(parameters: dict = None, player=None) -> str:
+    """Install the app an exercise needs once, in the background, and keep the
+    VM as a ready copy; or report how the preparations are going."""
+    params = parameters or {}
+    if str(params.get("action") or "start").strip().lower() == "status":
+        rows = gp.status()
+        if not rows:
+            return "No hay apps preparadas todavía."
+        return "\n".join(
+            f"- {r['app']} en {r['vm']}: {_STATUS_WORDS.get(r['status'], r['status'])}"
+            + (f" ({r['error']})" if r["error"] and r["status"] == "failed" else "")
+            for r in rows)
+    ex = _resolve(params)
+    if isinstance(ex, str):
+        return ex
+    if not ex.get("install"):
+        return f"'{ex['id']}' no necesita preparar nada: {ex['app']} ya viene en la VM."
+    vm, bundle = ex["os"], gp.bundle_of(ex)
+    if gp.ready_snapshot(vm, bundle) and not params.get("force"):
+        return (f"{bundle} ya está lista en la VM {vm}: los entrenamientos arrancan con la app "
+                "instalada. Usá force=true para volver a prepararla.")
+    return gp.start(vm, bundle, ex["install"], ex["app_check"], runner=_run_tool, player=player)
 
 
 def gui_training_report(parameters: dict = None, player=None) -> str:

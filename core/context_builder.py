@@ -488,6 +488,13 @@ def build_system_prompt(host=None) -> str:
         _proposals = ""
     if _proposals:
         parts.append(_proposals)
+    try:
+        from core.gui_prepare import pending_hint as _prep_hint
+        _prepared = _prep_hint()
+    except Exception:
+        _prepared = ""
+    if _prepared:
+        parts.append(_prepared)
     # ── Contexto de conversación reciente (sobrevive a reconexiones) ──
     _convo_ctx = _g(host, "_convo_ctx", None)
     if _convo_ctx:

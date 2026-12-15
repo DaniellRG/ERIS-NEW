@@ -86,7 +86,7 @@ EXERCISES: list[dict] = [
         "os": "windows", "tier": "dificil", "app": "LibreOffice Writer",
         "goal": ("Abrí LibreOffice Writer, escribí exactamente 'Informe de ERIS' y guardá el documento "
                  "como informe.txt (formato Texto) en el Escritorio."),
-        "install": _WIN_LIBRE_INSTALL, "app_check": _WIN_LIBRE_CHECK,
+        "bundle": "LibreOffice", "install": _WIN_LIBRE_INSTALL, "app_check": _WIN_LIBRE_CHECK,
         "check": r'type "%USERPROFILE%\Desktop\informe.txt"', "expect": "Informe de ERIS",
         "setup": r'del /q "%USERPROFILE%\Desktop\informe.txt" 2>nul & exit /b 0',
         "max_steps": 26,
@@ -96,7 +96,7 @@ EXERCISES: list[dict] = [
         "os": "windows", "tier": "dificil", "app": "LibreOffice Calc",
         "goal": ("Abrí LibreOffice Calc, poné 10 en la celda A1, 20 en A2, y en A3 la suma con la fórmula "
                  "=A1+A2; guardá como datos.csv (formato CSV) en el Escritorio."),
-        "install": _WIN_LIBRE_INSTALL, "app_check": _WIN_LIBRE_CHECK,
+        "bundle": "LibreOffice", "install": _WIN_LIBRE_INSTALL, "app_check": _WIN_LIBRE_CHECK,
         "check": r'type "%USERPROFILE%\Desktop\datos.csv"', "expect": "30",
         "setup": r'del /q "%USERPROFILE%\Desktop\datos.csv" 2>nul & exit /b 0',
         "max_steps": 28,
@@ -107,7 +107,7 @@ EXERCISES: list[dict] = [
         "os": "kali", "tier": "dificil", "app": "LibreOffice Writer",
         "goal": ("Abrí LibreOffice Writer, escribí exactamente 'Informe de ERIS' y guardá el documento "
                  "como informe.txt (formato Texto) en la carpeta de inicio (home)."),
-        "install": _KALI_LIBRE_INSTALL, "app_check": _KALI_LIBRE_CHECK,
+        "bundle": "LibreOffice", "install": _KALI_LIBRE_INSTALL, "app_check": _KALI_LIBRE_CHECK,
         "check": "grep -q 'Informe de ERIS' ~/informe.txt && cat ~/informe.txt", "expect": "Informe de ERIS",
         "setup": "rm -f ~/informe.txt",
         "max_steps": 26,
@@ -117,7 +117,7 @@ EXERCISES: list[dict] = [
         "os": "kali", "tier": "dificil", "app": "LibreOffice Calc",
         "goal": ("Abrí LibreOffice Calc, poné 10 en A1, 20 en A2, y en A3 la suma con la fórmula =A1+A2; "
                  "guardá como datos.csv (formato CSV) en la carpeta de inicio (home)."),
-        "install": _KALI_LIBRE_INSTALL, "app_check": _KALI_LIBRE_CHECK,
+        "bundle": "LibreOffice", "install": _KALI_LIBRE_INSTALL, "app_check": _KALI_LIBRE_CHECK,
         "check": "grep -q 30 ~/datos.csv && cat ~/datos.csv", "expect": "30",
         "setup": "rm -f ~/datos.csv",
         "max_steps": 28,
@@ -128,7 +128,7 @@ EXERCISES: list[dict] = [
         "os": "windows", "tier": "extra", "app": "Blender",
         "goal": ("Abrí Blender. Borrá el cubo que aparece por defecto (seleccionalo y apretá Suprimir/X) "
                  "y guardá el archivo como escena.blend en el Escritorio con File > Save As."),
-        "install": ("winget install --id BlenderFoundation.Blender -e --silent "
+        "bundle": "Blender", "install": ("winget install --id BlenderFoundation.Blender -e --silent "
                     "--accept-package-agreements --accept-source-agreements"),
         "app_check": r'where /r "C:\Program Files\Blender Foundation" blender.exe >nul 2>&1 && exit 0 || exit 1',
         "check": r'findstr /m /b /c:BLENDER "%USERPROFILE%\Desktop\escena.blend" >nul 2>&1 && exit 0 || exit 1',
@@ -141,7 +141,7 @@ EXERCISES: list[dict] = [
         "os": "kali", "tier": "extra", "app": "Blender",
         "goal": ("Abrí Blender. Borrá el cubo que aparece por defecto (seleccionalo y apretá X o Suprimir) "
                  "y guardá el archivo como escena.blend en la carpeta de inicio (home) con File > Save As."),
-        "install": "sudo apt-get update && sudo apt-get install -y blender",
+        "bundle": "Blender", "install": "sudo apt-get update && sudo apt-get install -y blender",
         "app_check": "command -v blender",
         "check": "head -c7 ~/escena.blend | grep -q BLENDER", "expect": "",
         "setup": "rm -f ~/escena.blend",

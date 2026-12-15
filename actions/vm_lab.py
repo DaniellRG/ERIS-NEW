@@ -454,13 +454,69 @@ def lab_isolated(vm: str | None) -> bool:
 
 # ── vm_snapshot_restore ─────────────────────────────────────────────────────
 
+def _is_lab_snapshot(name: str) -> bool:
+    """A snapshot ERIS may create, restore or delete. The clean base
+    (eris_lab_limpio) and prepared copies (eris_lab_<app>) start with
+    "eris_lab"; the owner's own snapshots (baseline_limpio,
+    antes_de_eris_*) never do, so they are never touched."""
+    return str(name or "").strip().startswith("eris_lab")
+
+
+def _snapshot_names(target: dict) -> set[str]:
+    """Every snapshot name the VM currently has (empty on any error)."""
+    try:
+        r = _vbox("snapshot", target["name"], "list", "--machinereadable", timeout=30)
+    except Exception:
+        return set()
+    names = set()
+    for line in (r.stdout or "").splitlines():
+        line = line.strip()
+        if line.startswith("SnapshotName") and "=" in line:
+            _, _, value = line.partition("=")
+            names.add(value.strip().strip('"'))
+    return names
+
+
+def snapshot_take(target: dict, name: str) -> str:
+    """Power the VM off and save its disk as a reusable lab snapshot ``name``
+    (eris_lab_<app>). Replaces a previous copy of the same name. Refuses any
+    name that is not a lab snapshot, and never overwrites the clean base.
+    Returns "" on success, else an error message."""
+    name = str(name or "").strip()
+    if not _is_lab_snapshot(name) or name == _LAB_SNAPSHOT:
+        return (f"No puedo guardar la copia '{name}': solo nombres de laboratorio "
+                f"eris_lab_<app> (nunca {_LAB_SNAPSHOT} ni tus copias propias).")
+    try:
+        err = _shut_down(target)
+        if err:
+            return err
+        if name in _snapshot_names(target):
+            d = _vbox("snapshot", target["name"], "delete", name, timeout=120)
+            if d.returncode != 0:
+                return f"No pude reemplazar la copia '{name}': {(d.stderr or '').strip()[:300]}"
+        r = _vbox("snapshot", target["name"], "take", name, timeout=300)
+        if r.returncode != 0:
+            return f"No pude guardar la copia '{name}': {(r.stderr or '').strip()[:300]}"
+        return ""
+    except subprocess.TimeoutExpired:
+        return f"Timeout al guardar la copia '{name}'"
+    except FileNotFoundError:
+        return f"VBoxManage no encontrado en: {_VBOXMANAGE}"
+    except Exception as e:
+        return str(e)
+
+
 def vm_snapshot_restore(parameters: dict, player=None) -> dict:
-    """Restore the lab snapshot, start the VM headless and wait until the guest
-    runs a command (not a fixed sleep)."""
+    """Restore a lab snapshot, start the VM headless and wait until the guest
+    runs a command (not a fixed sleep). Defaults to the clean base; pass
+    ``snapshot`` to restore a prepared copy (eris_lab_<app>)."""
     target = _target(parameters)
     if target is None:
         return {"ok": False, "msg": _unknown_vm(parameters)}
-    snapshot = target["snapshot"]
+    snapshot = str((parameters or {}).get("snapshot") or "").strip() or target["snapshot"]
+    if not _is_lab_snapshot(snapshot):
+        return {"ok": False, "msg": f"No puedo restaurar '{snapshot}': solo copias de "
+                                    f"laboratorio (eris_lab_*), nunca tus snapshots propios."}
     mode = _network_mode(parameters)
     if mode is None:
         return {"ok": False, "msg": "Red desconocida: usá network='internet' (descargar e instalar) "
