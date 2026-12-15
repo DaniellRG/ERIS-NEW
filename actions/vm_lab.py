@@ -374,6 +374,13 @@ def _protect(target: dict, mode: str) -> str:
         args = ["modifyvm", target["name"], "--nic1", "nat", "--nat-localhostreachable1", "off"]
     else:
         args = ["modifyvm", target["name"], "--nic1", "intnet", "--intnet1", LAB_NETWORK]
+        # The LocalhostReachable extradata is a NAT-only knob. Left over from a
+        # previous internet protection (or carried by the clean snapshot, taken
+        # in internet mode), it is invalid for an internal network and makes the
+        # VM refuse to boot (VERR_CFGM_CONFIG_UNKNOWN_VALUE). Remove it.
+        key = _localhost_key(_vm_info(target))
+        if key:
+            _vbox("setextradata", target["name"], key, timeout=15)
     args += ["--cable-connected1", "on", "--clipboard-mode", "disabled", "--drag-and-drop", "disabled"]
     for nic in ("--nic2", "--nic3", "--nic4"):
         args += [nic, "none"]
