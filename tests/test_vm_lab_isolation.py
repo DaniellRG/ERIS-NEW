@@ -43,7 +43,10 @@ class FakeVBox:
                 if "--intnet1" in a:
                     self.intnet1 = a[a.index("--intnet1") + 1]
         elif args[0] == "setextradata":
-            self.extradata[args[2]] = args[3]
+            if len(args) > 3 and args[3] != "":
+                self.extradata[args[2]] = args[3]
+            else:  # VBoxManage deletes a key when the value is omitted/empty
+                self.extradata.pop(args[2], None)
         elif args[0] == "getextradata":
             value = self.extradata.get(args[2])
             out = f"Value: {value}" if value is not None else "No value set!"
@@ -82,6 +85,17 @@ def test_restore_gives_internet_by_default_without_the_host(box):
     assert m[m.index("--drag-and-drop") + 1] == "disabled"
     assert _started_after_modify(box)
     assert vm.lab_network("kali") == "internet"
+
+
+def test_isolated_restore_clears_the_internet_only_localhost_setting(box):
+    # The clean snapshot was taken in internet mode, so it carries the e1000
+    # LocalhostReachable key. That key is invalid for an internal network and
+    # makes the VM refuse to boot, so isolated protection must remove it.
+    box.extradata[vm.LOCALHOST_KEY_E1000] = "0"
+    out = vm.vm_snapshot_restore({"vm": "windows", "network": "aislada"})
+    assert out["ok"] is True
+    assert vm.LOCALHOST_KEY_E1000 not in box.extradata
+    assert vm.lab_network("windows") == "isolated"
 
 
 @pytest.mark.parametrize("mode", ["aislada", "isolated", "sin internet"])
