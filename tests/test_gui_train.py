@@ -308,3 +308,13 @@ def test_a_vision_outage_teaches_no_lesson(run, tmp_path):
     run(EX, [], cu=[outage])
     gt.gui_train({"exercise": EX["id"], "max_attempts": 1})
     assert _record(tmp_path)["lessons"] == []
+
+
+def test_a_file_in_the_right_place_with_wrong_content_teaches_the_format(run):
+    writer = gc.get("win-dificil-libre-writer")
+    f = run(writer, [{"exit_code": 0, "stdout": "PK\x03\x04 mimetype", "stderr": ""}], cu=["Listo"])
+    _with_locate(f, "TARGET=C:\\Users\\eris\\Desktop\\informe.txt \r\nC:\\Users\\eris\\Desktop\\informe.txt\r\n")
+    out = gt.gui_train({"exercise": writer["id"], "max_attempts": 1})
+    assert "está en el lugar correcto" in out
+    assert "no donde pedía el objetivo" not in out
+    assert "Texto" in out

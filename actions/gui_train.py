@@ -94,6 +94,11 @@ def _where_is(ex: dict, vm: str, player=None) -> str:
     paths = [ln for ln in lines if not ln.startswith("TARGET=")][:5]
     aim = (f" En Guardar como escribí la ruta completa {target} en el cuadro del nombre y apretá Enter."
            if target else " En Guardar como, mirá la carpeta de destino antes de guardar.")
+    if target and any(p.lower() == target.lower() for p in paths):
+        return (f"El archivo {ex['file']} está en el lugar correcto ({target}) pero no tiene lo que pide "
+                "el objetivo: escribí el contenido antes de guardar, y en Guardar como elegí en Tipo el "
+                "formato del nombre (Texto para .txt, Texto CSV para .csv) y confirmá 'Usar formato Texto' "
+                "si LibreOffice lo pregunta.")
     if paths:
         return f"El archivo {ex['file']} quedó en: {', '.join(paths)}, no donde pedía el objetivo." + aim
     return f"No apareció {ex['file']} en ninguna carpeta del usuario: no se guardó o quedó con otro nombre." + aim
