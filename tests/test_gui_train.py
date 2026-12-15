@@ -16,9 +16,12 @@ from core import gui_curriculum as gc  # noqa: E402
 class Fake:
     """Routes _run_tool calls; check verdicts and computer_use outcomes are scripted per attempt."""
 
-    def __init__(self, exercise, checks, cu=None, restore_ok=True):
+    def __init__(self, exercise, checks, cu=None, restore_ok=True, app_checks=None):
         self.check_cmd = exercise["check"]
+        self.app_check_cmd = exercise.get("app_check")
+        self.install_cmd = exercise.get("install")
         self.checks = list(checks)            # [{"exit_code":..,"stdout":..}, ...]
+        self.app_checks = list(app_checks or [])  # exit codes returned by app_check, in order
         self.cu = list(cu or [])              # computer_use outcome strings
         self.restore_ok = restore_ok
         self.calls = []
@@ -30,9 +33,12 @@ class Fake:
         if name == "computer_use":
             return self.cu.pop(0) if self.cu else "No lo logré: se acabó el presupuesto."
         if name == "vm_exec":
-            if params.get("cmd") == self.check_cmd:
+            cmd = params.get("cmd")
+            if cmd == self.check_cmd:
                 return self.checks.pop(0) if self.checks else {"exit_code": 1, "stdout": "", "stderr": ""}
-            return {"exit_code": 0, "stdout": "", "stderr": ""}  # setup
+            if self.app_check_cmd and cmd == self.app_check_cmd:
+                return {"exit_code": self.app_checks.pop(0) if self.app_checks else 0, "stdout": "", "stderr": ""}
+            return {"exit_code": 0, "stdout": "", "stderr": ""}  # setup or install
         if name == "vm_power_off":
             return {"ok": True}
         return {"ok": True}
@@ -40,8 +46,8 @@ class Fake:
 
 @pytest.fixture
 def run(monkeypatch, tmp_path):
-    def build(exercise, checks, cu=None, restore_ok=True):
-        fake = Fake(exercise, checks, cu, restore_ok)
+    def build(exercise, checks, cu=None, restore_ok=True, app_checks=None):
+        fake = Fake(exercise, checks, cu, restore_ok, app_checks)
         monkeypatch.setattr(gt, "_run_tool", fake)
         monkeypatch.setattr(gt, "_LOG_PATH", tmp_path / "gui_training.json")
         return fake
@@ -163,3 +169,28 @@ def test_report_tool_summarizes_the_log(run, tmp_path):
     run(EX, [])
     out = gt.gui_training_report({"day": "2026-12-14"})
     assert "2" in out and "Calc" in out
+
+
+INSTALL_EX = gc.get("win-dificil-libre-writer")
+
+
+def test_a_missing_app_is_installed_then_the_task_runs(run):
+    f = run(INSTALL_EX, [{"exit_code": 0, "stdout": "Informe de ERIS"}], cu=["ok"], app_checks=[1, 0])
+    out = gt.gui_train({"exercise": INSTALL_EX["id"]})
+    assert out.startswith("Logrado")
+    assert ("vm_exec", {"vm": "windows", "cmd": INSTALL_EX["install"], "timeout": 1200}) in f.calls
+    # install needs internet
+    assert f.calls[0][1]["network"] == "internet"
+
+
+def test_a_present_app_is_not_reinstalled(run):
+    f = run(INSTALL_EX, [{"exit_code": 0, "stdout": "Informe de ERIS"}], cu=["ok"], app_checks=[0])
+    gt.gui_train({"exercise": INSTALL_EX["id"]})
+    assert not any(c[0] == "vm_exec" and c[1].get("cmd") == INSTALL_EX["install"] for c in f.calls)
+
+
+def test_giving_up_when_the_app_cannot_be_installed(run, tmp_path):
+    f = run(INSTALL_EX, [], cu=["x"], app_checks=[1, 1])  # missing, and still missing after install
+    out = gt.gui_train({"exercise": INSTALL_EX["id"]})
+    assert "instalada" in out.lower()
+    assert "computer_use" not in [c[0] for c in f.calls]

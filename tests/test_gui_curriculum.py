@@ -75,3 +75,22 @@ def test_a_save_task_checks_file_content_not_just_existence():
     assert savers
     for e in savers:
         assert e["expect"]  # the saved text must be verified, not only that a file exists
+
+
+def test_install_and_app_check_come_together():
+    for ex in gc.EXERCISES:
+        if ex.get("install"):
+            assert ex.get("app_check"), f"{ex['id']} installs but has no app_check"
+        if ex.get("app_check"):
+            assert ex.get("install"), f"{ex['id']} has app_check but no install"
+
+
+def test_the_hard_tier_is_seeded_for_both_oses():
+    pairs = {(e["os"], e["tier"]) for e in gc.EXERCISES}
+    for os_ in OSES:
+        assert (os_, "dificil") in pairs
+
+
+def test_install_exercises_verify_a_saved_file():
+    for ex in gc.exercises(tier="dificil"):
+        assert ex["expect"] and ex["check"]

@@ -105,7 +105,8 @@ def gui_train(parameters: dict = None, player=None) -> str:
     if isinstance(ex, str):
         return ex
     vm = ex["os"]  # "windows" or "kali"
-    network = str(params.get("network") or "aislada").strip().lower()
+    default_net = "internet" if ex.get("install") else "aislada"
+    network = str(params.get("network") or default_net).strip().lower()
     from actions.vm_lab import _network_mode
     network = _network_mode({"network": network})
     if network is None:
@@ -123,6 +124,16 @@ def gui_train(parameters: dict = None, player=None) -> str:
                 outcome = f"No pude preparar la VM: {restored.get('msg') or restored.get('stderr') or restored}"
                 attempt -= 1
                 break
+            if ex.get("app_check"):
+                chk = _as_dict(_run_tool("vm_exec", {"vm": vm, "cmd": ex["app_check"], "timeout": 60}, player))
+                if chk.get("exit_code") != 0 and ex.get("install"):
+                    _run_tool("vm_exec", {"vm": vm, "cmd": ex["install"], "timeout": 1200}, player)
+                    chk = _as_dict(_run_tool("vm_exec", {"vm": vm, "cmd": ex["app_check"], "timeout": 60}, player))
+                if chk.get("exit_code") != 0:
+                    outcome = (f"No pude dejar {ex['app']} instalada en la VM; sin eso no puedo entrenar "
+                               "este ejercicio.")
+                    attempt -= 1
+                    break
             if ex.get("setup"):
                 _run_tool("vm_exec", {"vm": vm, "cmd": ex["setup"], "timeout": 60}, player)
             cu_out = str(_run_tool("computer_use",
