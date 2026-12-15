@@ -122,6 +122,31 @@ EXERCISES: list[dict] = [
         "setup": "rm -f ~/datos.csv",
         "max_steps": 28,
     },
+    # ── extra: Blender, the hardest — install, drive a complex app, save a real .blend ──
+    {
+        "id": "win-extra-blender",
+        "os": "windows", "tier": "extra", "app": "Blender",
+        "goal": ("Abrí Blender. Borrá el cubo que aparece por defecto (seleccionalo y apretá Suprimir/X) "
+                 "y guardá el archivo como escena.blend en el Escritorio con File > Save As."),
+        "install": ("winget install --id BlenderFoundation.Blender -e --silent "
+                    "--accept-package-agreements --accept-source-agreements"),
+        "app_check": r'where /r "C:\Program Files\Blender Foundation" blender.exe >nul 2>&1 && exit 0 || exit 1',
+        "check": r'findstr /m /b /c:BLENDER "%USERPROFILE%\Desktop\escena.blend" >nul 2>&1 && exit 0 || exit 1',
+        "expect": "",
+        "setup": r'del /q "%USERPROFILE%\Desktop\escena.blend" 2>nul & exit /b 0',
+        "max_steps": 34,
+    },
+    {
+        "id": "kali-extra-blender",
+        "os": "kali", "tier": "extra", "app": "Blender",
+        "goal": ("Abrí Blender. Borrá el cubo que aparece por defecto (seleccionalo y apretá X o Suprimir) "
+                 "y guardá el archivo como escena.blend en la carpeta de inicio (home) con File > Save As."),
+        "install": "sudo apt-get update && sudo apt-get install -y blender",
+        "app_check": "command -v blender",
+        "check": "head -c7 ~/escena.blend | grep -q BLENDER", "expect": "",
+        "setup": "rm -f ~/escena.blend",
+        "max_steps": 34,
+    },
 ]
 
 
