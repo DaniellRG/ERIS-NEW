@@ -1,0 +1,418 @@
+"""telegram_channel — the owner talks with ERIS from the phone through a Telegram bot.
+
+Only the paired owner reaches ERIS: an update counts only when both its sender
+(``from.id``) and its chat (``chat.id``) match the owner saved by pairing, in a
+private chat. Anything else is dropped before the brain or any tool sees it.
+
+Pairing (scripts/telegram_pair.py): the owner types the BotFather token hidden,
+it is checked with getMe and saved to config/api_keys.json; ERIS prints a
+one-time code and whoever sends ``/start <code>`` to the bot first becomes the
+owner (saved in data/telegram_state.json).
+
+Messages go to the same brain as the desktop chat (GeminiTextChat with a
+ToolDispatcher), one at a time on a worker thread that keeps the conversation.
+The dispatcher's host has ``gate_global = False``: a tool that needs permission
+asks the owner on Telegram and never takes over the desktop's dialog.
+
+The bot token travels inside every API URL, so it is scrubbed from every error
+this module returns or prints.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import queue
+import re
+import secrets
+import threading
+import time
+from pathlib import Path
+
+_BASE = Path(__file__).resolve().parent.parent
+_KEYS_PATH = _BASE / "config" / "api_keys.json"
+_STATE_PATH = _BASE / "data" / "telegram_state.json"
+_STATE_LOCK = threading.Lock()
+_API = "https://api.telegram.org"
+_LIMIT = 4000
+_POLL_TIMEOUT = 25
+_TOKEN_RE = re.compile(r"\d{5,}:[A-Za-z0-9_-]{20,}")
+
+_ADDITION = (
+    "[CANAL TELEGRAM] Estás hablando con tu dueño desde su celular por Telegram. "
+    "Respondé corto y natural, como en un chat; nada de tablas ni markdown pesado. "
+    "Si una acción necesita su permiso, se lo vas a pedir con botones en el mismo chat."
+)
+
+
+class TelegramError(Exception):
+    pass
+
+
+def redact(text, token: str = "") -> str:
+    """``text`` without the bot token (by value and by shape)."""
+    out = str(text)
+    if token:
+        out = out.replace(token, "<token>")
+    return _TOKEN_RE.sub("<token>", out)
+
+
+class BotAPI:
+    """Minimal Bot API client. ``call`` returns the ``result`` or raises a
+    TelegramError whose message never contains the token."""
+
+    def __init__(self, token: str, session=None):
+        self.token = token
+        self._session = session
+
+    def _http(self):
+        if self._session is None:
+            import requests
+            self._session = requests.Session()
+        return self._session
+
+    def call(self, method: str, files: dict | None = None, http_timeout: int = 40, **params):
+        url = f"{_API}/bot{self.token}/{method}"
+        try:
+            if files:
+                resp = self._http().post(url, data=params, files=files, timeout=http_timeout)
+            else:
+                resp = self._http().post(url, json=params, timeout=http_timeout)
+            data = resp.json()
+        except Exception as e:
+            raise TelegramError(redact(f"{method}: {e}", self.token)) from None
+        if not data.get("ok"):
+            raise TelegramError(redact(f"{method}: {data.get('error_code')} {data.get('description')}",
+                                       self.token))
+        return data.get("result")
+
+    def download(self, file_id: str, timeout: int = 60) -> bytes:
+        info = self.call("getFile", file_id=file_id)
+        url = f"{_API}/file/bot{self.token}/{info['file_path']}"
+        try:
+            resp = self._http().get(url, timeout=timeout)
+            resp.raise_for_status()
+            return resp.content
+        except Exception as e:
+            raise TelegramError(redact(f"download: {e}", self.token)) from None
+
+
+# ── state and keys ───────────────────────────────────────────────────────────
+
+def load_state() -> dict:
+    try:
+        data = json.loads(_STATE_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_state(**fields) -> dict:
+    with _STATE_LOCK:
+        data = load_state()
+        data.update(fields)
+        _STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _STATE_PATH.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(_STATE_PATH)
+        return data
+
+
+def get_token() -> str:
+    try:
+        return str(json.loads(_KEYS_PATH.read_text(encoding="utf-8")).get("telegram_bot_token") or "")
+    except Exception:
+        return ""
+
+
+def save_token(token: str) -> None:
+    """Store the token in config/api_keys.json, keeping every other key
+    (UTF-8 without BOM, atomic replace)."""
+    try:
+        data = json.loads(_KEYS_PATH.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("api_keys.json is not an object")
+    except FileNotFoundError:
+        data = {}
+    data["telegram_bot_token"] = token
+    tmp = _KEYS_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(_KEYS_PATH)
+
+
+def owner() -> tuple[int, int] | None:
+    st = load_state()
+    try:
+        return int(st["owner_user_id"]), int(st["owner_chat_id"])
+    except Exception:
+        return None
+
+
+def is_owner(message: dict, who: tuple[int, int] | None = None) -> bool:
+    """True only for a private-chat message from the paired owner."""
+    who = who if who is not None else owner()
+    if not who or not isinstance(message, dict):
+        return False
+    sender = (message.get("from") or {}).get("id")
+    chat = message.get("chat") or {}
+    return (chat.get("type") == "private" and sender == who[0] and chat.get("id") == who[1])
+
+
+def split_text(text: str, limit: int = _LIMIT) -> list[str]:
+    """Telegram allows 4096 characters per message: split on paragraphs,
+    lines or spaces, never losing text."""
+    text = str(text or "").strip() or "Listo."
+    parts = []
+    while len(text) > limit:
+        cut = max(text.rfind("\n\n", 0, limit), text.rfind("\n", 0, limit), text.rfind(" ", 0, limit))
+        if cut <= 0:
+            cut = limit
+        parts.append(text[:cut].rstrip())
+        text = text[cut:].lstrip()
+    parts.append(text)
+    return parts
+
+
+# ── pairing ──────────────────────────────────────────────────────────────────
+
+def new_code() -> str:
+    return f"{secrets.randbelow(10**6):06d}"
+
+
+def pair(api: BotAPI, code: str, deadline_s: float = 300, clock=time.monotonic) -> dict | None:
+    """Wait for ``/start <code>`` in a private chat; its sender becomes the owner."""
+    end = clock() + deadline_s
+    offset = None
+    while clock() < end:
+        params = {"timeout": 20, "allowed_updates": ["message"]}
+        if offset is not None:
+            params["offset"] = offset
+        for upd in api.call("getUpdates", http_timeout=35, **params) or []:
+            offset = upd["update_id"] + 1
+            msg = upd.get("message") or {}
+            chat = msg.get("chat") or {}
+            if chat.get("type") == "private" and str(msg.get("text") or "").strip() == f"/start {code}":
+                sender = (msg.get("from") or {}).get("id")
+                st = save_state(owner_user_id=sender, owner_chat_id=chat["id"], offset=offset,
+                                owner_name=(msg.get("from") or {}).get("first_name", ""))
+                api.call("sendMessage", chat_id=chat["id"],
+                         text="Listo, ya te reconozco. Desde ahora te contesto solo a vos.")
+                return st
+    return None
+
+
+# ── the host the dispatcher talks to ─────────────────────────────────────────
+
+class RemoteHost:
+    """What ToolDispatcher needs from ERIS, for a remote chat. ``gate_global``
+    keeps it from binding the desktop permission dialog."""
+
+    gate_global = False
+    is_sleeping = False
+    muted = True
+    visual_mode = False
+
+    def __init__(self, ask=None):
+        self.ui = self
+        self._session_id = "telegram"
+        self._ask = ask
+
+    def set_state(self, state):
+        pass
+
+    def write_log(self, msg):
+        pass
+
+    def speak(self, text, **kwargs):
+        pass
+
+    def speak_error(self, text):
+        pass
+
+    def ask(self, question, options=None, timeout=120) -> bool:
+        if self._ask is None:
+            return False  # nobody to ask: fail closed
+        try:
+            return bool(self._ask(question))
+        except Exception:
+            return False
+
+
+class Brain:
+    """ERIS's text chat for one remote conversation, on its own event loop."""
+
+    def __init__(self, ask=None):
+        self._ask = ask
+        self._chat = None
+        self._loop = None
+
+    def _ensure(self):
+        if self._chat is None:
+            from core.gemini_text_chat import GeminiTextChat
+            from core.tool_dispatcher import ToolDispatcher
+            self._loop = asyncio.new_event_loop()
+            self._chat = GeminiTextChat(tool_dispatcher=ToolDispatcher(RemoteHost(self._ask)))
+            try:
+                self._chat.refresh_system_prompt(extra=_ADDITION)
+            except Exception:
+                pass
+
+    def __call__(self, text: str) -> str:
+        self._ensure()
+        return self._loop.run_until_complete(self._chat.chat(text))
+
+
+# ── the channel ──────────────────────────────────────────────────────────────
+
+class TelegramChannel:
+    def __init__(self, api: BotAPI, brain=None, who: tuple[int, int] | None = None, log=print):
+        self.api = api
+        self.who = who if who is not None else owner()
+        self.brain = brain if brain is not None else Brain(ask=self.ask_owner)
+        self.log = log
+        self._inbox: queue.Queue = queue.Queue()
+        self._stop = threading.Event()
+        self._threads: list[threading.Thread] = []
+
+    # Updates ------------------------------------------------------------------
+    def handle_update(self, update: dict) -> str:
+        """Route one update; returns what happened (for logs and tests)."""
+        if "callback_query" in update:
+            return self._handle_callback(update["callback_query"])
+        msg = update.get("message")
+        if not msg:
+            return "skipped"
+        if not is_owner(msg, self.who):
+            sender = (msg.get("from") or {}).get("id")
+            self.log(f"[Telegram] ignored a message from {sender} (not the owner)")
+            return "ignored"
+        text = str(msg.get("text") or "").strip()
+        if text:
+            if text.split()[0].lower() in ("/start", "/help"):
+                self.send("Estoy acá. Escribime lo que necesites y lo hago desde tu PC.")
+                return "command"
+            self._inbox.put(("text", text))
+            return "queued"
+        return "unsupported"
+
+    def _handle_callback(self, cq: dict) -> str:
+        return "ignored"
+
+    # Work ---------------------------------------------------------------------
+    def process(self, kind: str, payload) -> None:
+        try:
+            self.api.call("sendChatAction", chat_id=self.who[1], action="typing")
+        except TelegramError:
+            pass
+        try:
+            reply = self.brain(payload)
+        except Exception as e:
+            reply = f"Tuve un problema al responder: {redact(e, self.api.token)}"
+        self.send(reply)
+
+    def send(self, text: str) -> None:
+        for part in split_text(text):
+            try:
+                self.api.call("sendMessage", chat_id=self.who[1], text=part)
+            except TelegramError as e:
+                self.log(f"[Telegram] {e}")
+
+    def ask_owner(self, question: str) -> bool:
+        return False  # T4 adds the Yes/No buttons
+
+    # Loops ----------------------------------------------------------------------
+    def poll_once(self, offset: int | None) -> int | None:
+        params = {"timeout": _POLL_TIMEOUT, "allowed_updates": ["message", "callback_query"]}
+        if offset is not None:
+            params["offset"] = offset
+        for upd in self.api.call("getUpdates", http_timeout=_POLL_TIMEOUT + 15, **params) or []:
+            offset = upd["update_id"] + 1
+            try:
+                self.handle_update(upd)
+            except Exception as e:
+                self.log(f"[Telegram] update failed: {redact(e, self.api.token)}")
+        if offset is not None:
+            save_state(offset=offset)
+        return offset
+
+    def _poll_loop(self):
+        offset = load_state().get("offset")
+        delay = 2
+        while not self._stop.is_set():
+            try:
+                offset = self.poll_once(offset)
+                delay = 2
+            except TelegramError as e:
+                if " 409 " in f" {e} ":
+                    self.log("[Telegram] another program is reading this bot (409); stopping.")
+                    self._stop.set()
+                    return
+                self.log(f"[Telegram] {e}")
+                self._stop.wait(delay)
+                delay = min(delay * 2, 60)
+
+    def _work_loop(self):
+        while not self._stop.is_set():
+            try:
+                kind, payload = self._inbox.get(timeout=1)
+            except queue.Empty:
+                continue
+            self.process(kind, payload)
+
+    def start(self):
+        for target, name in ((self._poll_loop, "telegram-poll"), (self._work_loop, "telegram-work")):
+            t = threading.Thread(target=target, name=name, daemon=True)
+            t.start()
+            self._threads.append(t)
+
+    def stop(self):
+        self._stop.set()
+
+    def running(self) -> bool:
+        return any(t.is_alive() for t in self._threads) and not self._stop.is_set()
+
+
+# ── module-level control (used by the telegram_bot tool and main.py) ─────────
+
+_CHANNEL: TelegramChannel | None = None
+_CHANNEL_LOCK = threading.Lock()
+
+
+def start() -> str:
+    global _CHANNEL
+    with _CHANNEL_LOCK:
+        if _CHANNEL is not None and _CHANNEL.running():
+            return "El canal de Telegram ya está activo."
+        token = get_token()
+        if not token:
+            return "Falta el token del bot. Corré: python scripts/telegram_pair.py"
+        if owner() is None:
+            return "Falta vincular al dueño. Corré: python scripts/telegram_pair.py"
+        _CHANNEL = TelegramChannel(BotAPI(token))
+        _CHANNEL.start()
+        return "Canal de Telegram activo: te contesto solo a vos."
+
+
+def stop() -> str:
+    with _CHANNEL_LOCK:
+        if _CHANNEL is None or not _CHANNEL.running():
+            return "El canal de Telegram no está activo."
+        _CHANNEL.stop()
+        return "Canal de Telegram detenido."
+
+
+def running() -> bool:
+    return _CHANNEL is not None and _CHANNEL.running()
+
+
+def notify(text: str) -> str:
+    """Send the owner a message (ERIS informing on her own)."""
+    who, token = owner(), get_token()
+    if not who or not token:
+        return "Telegram no está vinculado todavía (python scripts/telegram_pair.py)."
+    api = _CHANNEL.api if _CHANNEL is not None else BotAPI(token)
+    try:
+        for part in split_text(text):
+            api.call("sendMessage", chat_id=who[1], text=part)
+        return "Mensaje enviado a tu Telegram."
+    except TelegramError as e:
+        return f"No pude enviar el mensaje: {e}"
