@@ -37,6 +37,7 @@ def _no_live_llm(monkeypatch):
     AgenticLoop reached Gemini) and spent the owner's daily free-tier quota.
     """
     import core.agent_architecture as aa
+    monkeypatch.setattr(aa, "_openai_key", lambda: "")
     monkeypatch.setattr(aa, "_gemini_key", lambda: "")
     monkeypatch.setattr(aa, "_openrouter_key", lambda: "")
     monkeypatch.setattr(aa, "_ollama_available", lambda: False)

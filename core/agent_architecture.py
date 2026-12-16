@@ -156,6 +156,14 @@ def _gemini_key() -> str:
     return _read_config().get("gemini_api_key", "")
 
 
+def _openai_key() -> str:
+    return _read_config().get("openai_api_key", "")
+
+
+def _openai_model() -> str:
+    return _read_config().get("openai_agent_model", "")
+
+
 def _ollama_cfg() -> dict:
     cfg = _read_config()
     return {
@@ -249,8 +257,16 @@ def _chat(messages: list, tools: list[dict] | None = None, max_tokens: int = 204
         pass
 
     chat_start = time.time()
-    # Same order as the text chat: Gemini first (tool calling included), then
-    # OpenRouter, then a local Ollama.
+    # GPT first when the owner set it up (paid, agent work only), then the
+    # text chat's order: Gemini (tool calling included), OpenRouter, Ollama.
+    if _openai_key() and _openai_model():
+        plain = [{**m, "tool_calls": [{k: v for k, v in tc.items() if k != "thought_signature"}
+                                      for tc in m["tool_calls"]]} if m.get("tool_calls") else m
+                 for m in messages]
+        r = _chat_openai(plain, tools, max_tokens)
+        if r is not None:
+            _track_chat_cost("openai", r, time.time() - chat_start, max_tokens)
+            return r
     if _gemini_key():
         r = _chat_gemini(messages, max_tokens, tools)
         if r is not None:
@@ -310,6 +326,31 @@ def _chat_openrouter(messages: list, tools: list[dict] | None, max_tokens: int) 
         return _normalize_openai_message(msg, "openrouter")
     except Exception:
         return None
+
+
+def _chat_openai(messages: list, tools: list[dict] | None, max_tokens: int) -> dict | None:
+    """GPT through OpenAI's chat/completions. None on any failure (next provider)."""
+    from core.openai_brain import API
+    model = _openai_model()
+    payload = {"model": model, "max_completion_tokens": max_tokens, "messages": messages}
+    if tools:
+        payload["tools"] = tools
+    req = urllib.request.Request(
+        f"{API}/chat/completions", data=json.dumps(payload).encode("utf-8"),
+        headers={"Authorization": f"Bearer {_openai_key()}", "Content-Type": "application/json"},
+        method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        r = _normalize_openai_message(data["choices"][0]["message"], "openai")
+        r["model"] = model
+        r["usage"] = data.get("usage") or {}
+        return r
+    except urllib.error.HTTPError as e:
+        print(f"[ERIS] OpenAI {model}: HTTP {e.code} -> next provider")
+    except Exception as e:
+        print(f"[ERIS] OpenAI {model}: {type(e).__name__} -> next provider")
+    return None
 
 
 def _chat_ollama(messages: list, tools: list[dict] | None, max_tokens: int) -> dict | None:
