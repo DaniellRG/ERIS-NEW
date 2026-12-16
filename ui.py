@@ -3188,48 +3188,132 @@ class OptionDialog(QDialog):
             return self._result
         return self._result
 
-class _FloatingChat(QWidget):
-    def __init__(self, on_command=None, parent=None):
+class _QuickMessage(QWidget):
+    """Small one-line bar to write to ERIS when you cannot talk.
+
+    No chat history: you type, press Enter, and ERIS answers by voice like
+    any other turn. Esc or the x closes it; drag it from its edge.
+    """
+
+    _W, _H = 440, 54
+    SENT_HINT = "Enviado: te contesto por voz"
+    PLACEHOLDER = "Escribile a ERIS..."
+
+    def __init__(self, on_command=None, parent=None, anchor=None):
         super().__init__(parent)
         self._on_command = on_command
-        self.setWindowTitle("Chat - ERIS")
-        self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowCloseButtonHint)
-        self.setFixedSize(360, 480)
-        self.setStyleSheet("background:#0a0a0a;color:#e0e0e0;font-family:'Segoe UI',sans-serif;")
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 12, 12, 12)
-        lay.setSpacing(8)
-        hdr = QLabel("CHAT  ERIS")
-        hdr.setStyleSheet("color:#a0c8ff;font-weight:bold;font-size:13px;")
-        lay.addWidget(hdr)
-        self._log = QTextEdit()
-        self._log.setReadOnly(True)
-        self._log.setStyleSheet("background:#111;border:1px solid #222;border-radius:8px;color:#d0d0d0;font-size:12px;padding:6px;")
-        lay.addWidget(self._log, 1)
-        row = QHBoxLayout()
-        row.setSpacing(6)
+        self._drag = None
+        self.setWindowTitle("Mensaje a ERIS")
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setFixedSize(self._W, self._H)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(20, 9, 9, 9)
+        row.setSpacing(8)
         self._inp = QLineEdit()
-        self._inp.setPlaceholderText("Escribi tu mensaje...")
-        self._inp.setStyleSheet("background:#181818;color:#e0e0e0;border:1px solid #333;border-radius:8px;padding:6px 10px;font-size:13px;")
+        self._inp.setPlaceholderText(self.PLACEHOLDER)
+        self._inp.setStyleSheet(
+            "QLineEdit{background:transparent;border:none;color:#e6ebf5;"
+            "font-family:'Segoe UI';font-size:14px;selection-background-color:#2d6fb0;}"
+        )
         self._inp.returnPressed.connect(self._send)
-        btn = QPushButton("Enviar")
-        btn.setFixedSize(72, 32)
-        btn.setStyleSheet("background:#3060b0;color:#fff;border:none;border-radius:8px;font-weight:bold;font-size:12px;")
-        btn.clicked.connect(self._send)
-        row.addWidget(self._inp)
-        row.addWidget(btn)
-        lay.addLayout(row)
+        self._inp.installEventFilter(self)
+        row.addWidget(self._inp, 1)
+        self._btn = QPushButton("\u27a4")
+        self._btn.setToolTip("Enviar (Enter)")
+        self._btn.setFixedSize(36, 36)
+        self._btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn.setStyleSheet(
+            "QPushButton{background:#1f5f9e;color:#fff;border:none;border-radius:18px;font-size:15px;}"
+            "QPushButton:hover{background:#2b7cc9;}QPushButton:pressed{background:#184a7a;}"
+        )
+        self._btn.clicked.connect(self._send)
+        row.addWidget(self._btn)
+        close = QPushButton("\u00d7")
+        close.setToolTip("Cerrar (Esc)")
+        close.setFixedSize(24, 24)
+        close.setCursor(Qt.CursorShape.PointingHandCursor)
+        close.setStyleSheet(
+            "QPushButton{background:transparent;color:#8792a6;border:none;font-size:17px;}"
+            "QPushButton:hover{color:#ffffff;}"
+        )
+        close.clicked.connect(self.close)
+        row.addWidget(close)
+        QShortcut(QKeySequence("Escape"), self).activated.connect(self.close)
+        self._hint_timer = QTimer(self)
+        self._hint_timer.setSingleShot(True)
+        self._hint_timer.timeout.connect(lambda: self._inp.setPlaceholderText(self.PLACEHOLDER))
+        self._place(anchor)
+
+    def _place(self, anchor):
+        """Above the small orb when it is on screen, else bottom centre."""
         from PyQt6.QtWidgets import QApplication as _QA
-        sg = _QA.primaryScreen().geometry()
-        self.move((sg.width()-self.width())//2, (sg.height()-self.height())//2)
+        area = _QA.primaryScreen().availableGeometry()
+        if anchor is not None:
+            x = anchor.center().x() - self._W // 2
+            y = anchor.top() - self._H + 40
+            if y < area.top():
+                y = anchor.bottom() - 40
+        else:
+            x = area.center().x() - self._W // 2
+            y = area.bottom() - self._H - 40
+        x = max(area.left() + 8, min(x, area.right() - self._W - 8))
+        y = max(area.top() + 8, min(y, area.bottom() - self._H - 8))
+        self.move(x, y)
+
+    def open(self):
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        self._inp.setFocus()
+
     def _send(self):
         text = self._inp.text().strip()
-        if not text: return
+        if not text:
+            return
         self._inp.clear()
-        self._log.append("<b style='color:#a0c8ff'>Tu:</b> " + text)
-        if self._on_command: self._on_command(text)
-    def eris_reply(self, text):
-        self._log.append("<b style='color:#80e8a0'>ERIS:</b> " + text)
+        if self._on_command:
+            self._on_command(text)
+        self._inp.setPlaceholderText(self.SENT_HINT)
+        self._hint_timer.start(2500)
+
+    def eventFilter(self, obj, e):
+        if obj is self._inp and e.type() in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
+            self.update()  # the border lights up while you type
+        return super().eventFilter(obj, e)
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        grad = QLinearGradient(0, 0, 0, self.height())
+        grad.setColorAt(0, QColor(24, 30, 42, 238))
+        grad.setColorAt(1, QColor(10, 13, 20, 238))
+        p.setBrush(grad)
+        focus = self._inp.hasFocus()
+        p.setPen(QPen(QColor(110, 170, 235, 170) if focus else QColor(185, 200, 225, 90), 1.2))
+        radius = rect.height() / 2
+        p.drawRoundedRect(rect, radius, radius)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(110, 170, 235, 220) if focus else QColor(185, 200, 225, 140))
+        p.drawEllipse(QPointF(11, rect.center().y()), 2.5, 2.5)
+        p.end()
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._drag = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
+
+    def mouseMoveEvent(self, e):
+        if self._drag is not None and e.buttons() & Qt.MouseButton.LeftButton:
+            self.move(e.globalPosition().toPoint() - self._drag)
+
+    def mouseReleaseEvent(self, e):
+        self._drag = None
+
 
 class _FloatingTerminal(QWidget):
     def __init__(self, parent=None):
@@ -4205,10 +4289,14 @@ class MainWindow(QMainWindow):
         if self.on_text_command: self.on_text_command(cmd)
 
     def _wheel_chat(self):
-        if hasattr(self, "_chat_panel") and self._chat_panel and self._chat_panel.isVisible():
-            self._chat_panel.raise_(); return
-        self._chat_panel = _FloatingChat(self.on_text_command, parent=None)
-        self._chat_panel.show()
+        bar = getattr(self, "_quick_msg", None)
+        if bar is not None and bar.isVisible():
+            bar.open()
+            return
+        orb = getattr(self, "_float_orb", None)
+        anchor = orb.frameGeometry() if orb is not None and orb.isVisible() else None
+        self._quick_msg = _QuickMessage(self.on_text_command, parent=None, anchor=anchor)
+        self._quick_msg.open()
 
     def _wheel_settings(self):
         self._open_settings()
