@@ -216,7 +216,8 @@ def should_answer(text: str, humans: int) -> bool:
 class Listener:
     """Transcribe -> decide -> brain -> speak, one utterance at a time."""
 
-    def __init__(self, transcribe, brain, say, humans, log=print):
+    def __init__(self, transcribe, brain, say, humans, log=print, command=None):
+        self.command = command  # runs a spoken "join"/"leave"
         self.transcribe = transcribe
         self.brain = brain
         self.say = say
@@ -235,12 +236,20 @@ class Listener:
             self.log(f"[Discord] {name} dijo: {text[:120]} (descifrado: {STATS})")
         if not should_answer(text, self.humans()):
             return
+        from core.discord_voice import voice_command
+        verb = voice_command(text)
+        if verb and self.command is not None:
+            self.log(f"[Discord] orden por voz: {verb}")
+            self.command(verb)
+            return
         try:
             reply = self.brain(f"(por voz) {name}: {text}")
         except Exception as e:
             self.log(f"[Discord] voice brain failed: {e}")
             reply = "Perdón, se me trabó el cerebro. ¿Me lo repetís?"
-        if str(reply or "").strip():
+        reply = str(reply or "").strip()
+        self.log(f"[Discord] respondo: {reply[:120] or '(nada)'}")
+        if reply:
             self.say(reply)
 
     def submit(self, user_id: int, name: str, pcm16: bytes) -> None:

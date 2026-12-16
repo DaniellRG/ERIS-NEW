@@ -77,7 +77,8 @@ def _plain(text: str) -> str:
 
 _PLACE = r"\b(llamada|call|voz|canal|vc|chat de voz)\b"
 _JOIN_RE = re.compile(r"\b(veni|ven|vene|entra|entrar|unite|metete|conectate|sumate)\b.*" + _PLACE)
-_LEAVE_RE = re.compile(r"\b(sali|salite|salir|andate|desconectate|vete|anda|retirate)\b.*" + _PLACE)
+_LEAVE_RE = re.compile(r"\b(sali|salite|salte|salir|andate|desconectate|vete|anda|retirate)\b.*" + _PLACE
+                       + r"|\bdesconectate\b")
 
 
 def voice_command(text: str) -> str | None:
@@ -119,10 +120,12 @@ def synth_pcm(text: str) -> bytes:
 class Speaker:
     """Speaks lines one after another; a line that fails is skipped."""
 
-    def __init__(self, synth=synth_pcm, play=None, log=print):
+    def __init__(self, synth=synth_pcm, play=None, log=print, play_timeout=None):
         self.synth = synth
         self.play = play
         self.log = log
+        # a line never plays longer than its own audio plus a margin
+        self.play_timeout = play_timeout or (lambda pcm: len(pcm) / 192000 + 10)
         self._queue: asyncio.Queue | None = None
         self._task: asyncio.Task | None = None
 
@@ -141,7 +144,11 @@ class Speaker:
             try:
                 pcm = await loop.run_in_executor(None, self.synth, text)
                 if pcm:
-                    await self.play(pcm)
+                    self.log(f"[Discord] hablo ({len(pcm) / 192000:.1f} s)")
+                    try:
+                        await asyncio.wait_for(self.play(pcm), self.play_timeout(pcm))
+                    except asyncio.TimeoutError:
+                        self.log("[Discord] la voz tardó demasiado; sigo con la próxima")
             except asyncio.CancelledError:
                 raise
             except Exception as e:
