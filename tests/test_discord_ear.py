@@ -152,6 +152,42 @@ def test_a_line_whose_playback_never_finishes_does_not_block_the_next():
     assert len(played) == 2 and any("tard" in line for line in logs)
 
 
+def test_a_long_reply_is_spoken_sentence_by_sentence():
+    said = []
+    reply = ("Primera frase bastante larga para que se note el corte. " * 3
+             + "Segunda frase que viene despues. Tercera y ultima.")
+    w = ear.Listener(transcribe=lambda pcm: "eris hola", brain=lambda t: reply,
+                     say=said.append, humans=lambda: 1, log=lambda *_: None)
+    w.handle(7, "Juan", b"\x00" * 3200)
+    assert len(said) > 1 and " ".join(said) == " ".join(reply.split())
+
+
+def test_the_next_line_is_made_while_the_current_one_plays():
+    import core.discord_voice as dv
+    events = []
+
+    def synth(text):
+        events.append(f"synth {text}")
+        return b"\x00" * 3840
+
+    async def play(pcm):
+        events.append("play start")
+        await asyncio.sleep(0.05)
+        events.append("play end")
+
+    async def run():
+        sp = dv.Speaker(synth=synth, play=play, log=lambda *_: None)
+        sp.start()
+        sp.say("uno")
+        sp.say("dos")
+        await asyncio.wait_for(sp.drain(), 2)
+        await sp.close()
+
+    asyncio.run(run())
+    assert events.index("synth dos") < events.index("play end")
+    assert events.count("play start") == 2
+
+
 # DAVE: end-to-end encrypted frames ------------------------------------------
 
 class Session:
