@@ -101,7 +101,18 @@ def _server_alive() -> bool:
 
 
 def stream_pcm(text: str, chunk_bytes: int = 4800) -> Iterator[bytes]:
-    """Open the request now (raises VoiceCloneUnavailable) and return a PCM chunk iterator."""
+    """Open the request now (raises VoiceCloneUnavailable) and return a PCM chunk iterator.
+
+    In game mode (core.game_mode) the voice server is stopped to free the GPU:
+    Gemini's voice says the text instead.
+    """
+    from core import game_mode
+    if game_mode.active():
+        from core import gemini_voice
+        pcm = gemini_voice.synthesize_pcm(_fit(text))
+        if not pcm:
+            raise VoiceCloneUnavailable("game mode: Gemini voice unavailable")
+        return iter([pcm[i:i + chunk_bytes] for i in range(0, len(pcm), chunk_bytes)])
     conn_info = _connection()
     text = _fit(text)
     if conn_info is None or not text:
@@ -386,6 +397,9 @@ def ensure_server(cfg: Optional[dict] = None) -> str:
     ``LOAD_TIMEOUT``, is stopped and started again, but only when its health
     reports the pid ERIS launched: a process ERIS did not start is never stopped.
     """
+    from core import game_mode
+    if game_mode.active():
+        return "La voz clonada espera a que termines de jugar (modo juego)."
     cfg = _config() if cfg is None else cfg
     if _connection() is not None:
         if is_ready():
@@ -449,3 +463,32 @@ def ensure_server(cfg: Optional[dict] = None) -> str:
     _STATE_FILE.write_text(json.dumps({"port": port, "token": token, "pid": proc.pid,
                                        "started": time.time()}), encoding="utf-8")
     return f"Voz clonada iniciándose en 127.0.0.1:{port} (tarda ~40 s la primera vez)."
+
+
+def stop_server() -> str:
+    """Stop the voice server to free the graphics memory (game mode).
+
+    Only the server ERIS launched is stopped: its /health must report the pid in
+    the state file, or that pid as its parent (the venv launcher).
+    """
+    import time
+    health = _health()
+    if health is None:
+        return "La voz clonada no estaba corriendo."
+    pid = _load_state().get("pid")
+    if not pid or pid not in (health.get("pid"), health.get("ppid")):
+        return "La voz clonada no es un proceso que yo haya iniciado: no la detengo."
+    try:
+        _terminate(int(health.get("pid") or pid))
+    except Exception as exc:
+        return f"No pude detener la voz clonada: {exc}"
+    deadline = time.time() + STOP_WAIT
+    while _health() is not None:
+        if time.time() >= deadline:
+            return "No pude detener la voz clonada: sigue respondiendo."
+        time.sleep(0.2)
+    try:
+        _STATE_FILE.unlink()
+    except FileNotFoundError:
+        pass
+    return "Voz clonada detenida: liberé la memoria de la placa de video."
