@@ -56,5 +56,8 @@ def save(key: str, model: str, path: Path | None = None) -> None:
     data["openai_api_key"] = key
     data["openai_agent_model"] = model
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(path)
+    try:
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)  # never leave a copy of the keys behind

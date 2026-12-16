@@ -22,6 +22,7 @@ invocarlo, igual que cualquier otra herramienta de ERIS.
 from __future__ import annotations
 
 import json
+import contextlib
 import logging
 import math
 import os
@@ -156,6 +157,28 @@ def _gemini_key() -> str:
     return _read_config().get("gemini_api_key", "")
 
 
+_AGENT_WORK = threading.local()
+
+
+@contextlib.contextmanager
+def agent_work():
+    """Mark this thread as agent work: only here may the paid GPT brain run.
+
+    Tools a conversation calls (verify, search, review...) also use ``_chat``;
+    outside this block they keep the free providers.
+    """
+    previous = getattr(_AGENT_WORK, "on", False)
+    _AGENT_WORK.on = True
+    try:
+        yield
+    finally:
+        _AGENT_WORK.on = previous
+
+
+def _agent_work() -> bool:
+    return bool(getattr(_AGENT_WORK, "on", False))
+
+
 def _openai_key() -> str:
     return _read_config().get("openai_api_key", "")
 
@@ -259,7 +282,7 @@ def _chat(messages: list, tools: list[dict] | None = None, max_tokens: int = 204
     chat_start = time.time()
     # GPT first when the owner set it up (paid, agent work only), then the
     # text chat's order: Gemini (tool calling included), OpenRouter, Ollama.
-    if _openai_key() and _openai_model():
+    if _agent_work() and _openai_key() and _openai_model():
         plain = [{**m, "tool_calls": [{k: v for k, v in tc.items() if k != "thought_signature"}
                                       for tc in m["tool_calls"]]} if m.get("tool_calls") else m
                  for m in messages]
@@ -347,7 +370,14 @@ def _chat_openai(messages: list, tools: list[dict] | None, max_tokens: int) -> d
         r["usage"] = data.get("usage") or {}
         return r
     except urllib.error.HTTPError as e:
-        print(f"[ERIS] OpenAI {model}: HTTP {e.code} -> next provider")
+        try:
+            detail = e.read().decode("utf-8", "replace")[:200]
+        except Exception:
+            detail = ""
+        key = _openai_key()
+        if key:
+            detail = detail.replace(key, "<key>")
+        print(f"[ERIS] OpenAI {model}: HTTP {e.code} {detail} -> next provider")
     except Exception as e:
         print(f"[ERIS] OpenAI {model}: {type(e).__name__} -> next provider")
     return None
@@ -1146,9 +1176,11 @@ def _delegate(agent: str, request: str, timeout: float) -> dict:
         return {"status": "denied", "elapsed": 0.0, "agent": agent, "result": denied}
     box: dict = {}
     inherit_unattended = _unattended()
+    inherit_agent_work = _agent_work()
 
     def work():
         _DELEGATION.active = True
+        _AGENT_WORK.on = inherit_agent_work
         mode = None
         if inherit_unattended:
             from core.permission_gate import unattended_mode
@@ -1568,6 +1600,12 @@ def _renumbered(steps: list[dict], offset: int) -> list[dict]:
 # ── Ciclo completo ────────────────────────────────────────────────────────────
 
 def agent_loop(parameters: dict = None, player=None) -> str:
+    """Tool entry point: the whole run counts as agent work (see agent_work)."""
+    with agent_work():
+        return _agent_loop(parameters, player)
+
+
+def _agent_loop(parameters: dict = None, player=None) -> str:
     """Tool pública del motor de agente autónomo (registrada como 'agent_loop').
 
     Acciones:
