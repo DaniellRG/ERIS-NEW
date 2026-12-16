@@ -241,3 +241,48 @@ def test_voice_commands_only_count_in_the_owners_server():
     core.voice = FakeVoice()
     run(core.on_message(_msg("eris vení a la llamada", guild_owner=1)))
     assert core.voice.calls == []
+
+
+# While she is in a Discord call the desktop voice stays quiet ----------------
+
+class FakeUI:
+    def __init__(self, muted=False):
+        self.muted = muted
+
+
+def test_the_desktop_is_muted_during_a_call_and_restored_after():
+    ui = FakeUI(muted=False)
+    mute = db.DesktopMute(lambda: ui.muted, lambda v: setattr(ui, "muted", v))
+    mute(True)
+    assert ui.muted is True
+    mute(True)  # moving to another call changes nothing
+    mute(False)
+    assert ui.muted is False
+
+
+def test_a_desktop_the_owner_had_muted_stays_muted_after_the_call():
+    ui = FakeUI(muted=True)
+    mute = db.DesktopMute(lambda: ui.muted, lambda v: setattr(ui, "muted", v))
+    mute(True)
+    mute(False)
+    assert ui.muted is True
+
+
+def test_her_own_voice_state_tells_the_desktop(monkeypatch):
+    seen = []
+    monkeypatch.setattr(db, "_CALL_HOOKS", [seen.append])
+    core, _ = _core()
+    vm = db.VoiceManager(client=None, core=core, log=lambda *_: None)
+    guild = NS(id=77, owner_id=OWNER, voice_client=None)
+    me = NS(id=BOT, display_name="Eris", bot=True, guild=guild)
+    room = NS(id=1, members=[])
+    run(vm.on_voice_state_update(me, NS(channel=None), NS(channel=room)))
+    run(vm.on_voice_state_update(me, NS(channel=room), NS(channel=None)))
+    assert seen == [True, False]
+
+
+def test_a_failing_hook_does_not_break_the_bot(monkeypatch):
+    def boom(active):
+        raise RuntimeError("ui gone")
+    monkeypatch.setattr(db, "_CALL_HOOKS", [boom])
+    db._notify_call(True)  # no exception
