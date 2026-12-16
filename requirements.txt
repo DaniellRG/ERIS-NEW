@@ -45,3 +45,5 @@ faster-whisper
 # faster-whisper 1.2 breaks on PyAV 18+
 av<18
 imageio-ffmpeg
+# Discord bot with DAVE-encrypted voice (pulls PyNaCl and davey)
+discord.py[voice]==2.7.1

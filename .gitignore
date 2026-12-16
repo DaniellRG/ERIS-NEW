@@ -148,3 +148,7 @@ graphify-out/
 /.*_done
 /eris_debug.log
 /eris_error.log
+
+# atomic-write leftovers of secret/state files
+config/*.tmp
+data/*.tmp
