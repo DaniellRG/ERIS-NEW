@@ -31,3 +31,24 @@ def test_the_discord_brain_asks_for_a_chat_without_tools(monkeypatch):
     monkeypatch.setattr(gtc, "GeminiTextChat", FakeChat)
     assert db.Brain()("hola") == "ok"
     assert made["offer_tools"] is False
+
+
+def test_warming_a_brain_builds_its_chat_once(monkeypatch):
+    import core.discord_bot as db
+    made = []
+
+    class FakeChat:
+        def __init__(self, tool_dispatcher=None, offer_tools=True):
+            made.append(self)
+
+        def refresh_system_prompt(self, extra=""):
+            pass
+
+        async def chat(self, text):
+            return "ok"
+
+    monkeypatch.setattr(gtc, "GeminiTextChat", FakeChat)
+    brain = db.Brain()
+    brain.warm()
+    assert len(made) == 1
+    assert brain("hola") == "ok" and len(made) == 1
