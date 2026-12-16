@@ -347,6 +347,21 @@ class VoiceManager:
                 vc = await channel.connect()  # speaks, but cannot listen
         self._listen(channel.guild)
         self._speaker(channel.guild).say("¡Hola! Ya llegué. ¿De qué estamos hablando?")
+        asyncio.get_running_loop().create_task(self._dave_report(channel.guild))
+
+    async def _dave_report(self, guild) -> None:
+        """Diagnostic: how the end-to-end encryption of the call is doing."""
+        for wait in (2, 3, 5, 10, 20):
+            await asyncio.sleep(wait)
+            conn = getattr(self._vc(guild), "_connection", None)
+            ses = getattr(conn, "dave_session", None)
+            try:
+                users = ses.get_user_ids() if ses is not None else None
+            except Exception as e:
+                users = f"? {e}"
+            self.log(f"[Discord] DAVE v{getattr(conn, 'dave_protocol_version', '?')} "
+                     f"session={'none' if ses is None else getattr(ses, 'status', '?')} "
+                     f"ready={getattr(ses, 'ready', None)} users={users}")
 
     def _listen(self, guild) -> None:
         """Hear everyone in the call and answer what is said to her."""

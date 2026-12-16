@@ -35,9 +35,12 @@ def dave_decrypt(vc, packet, data: bytes) -> bytes:
     """Remove the DAVE layer from one Opus frame (after transport decryption)."""
     conn = getattr(vc, "_connection", None)
     session = getattr(conn, "dave_session", None)
-    if session is None or not getattr(conn, "dave_protocol_version", 0) or \
-            not getattr(session, "ready", False):
+    # Only the session and the protocol version decide. davey 0.2.1 keeps
+    # ``ready`` False on an active session that decrypts fine (seen live), so
+    # it is not a gate: a frame that cannot be decrypted fails below instead.
+    if session is None or not getattr(conn, "dave_protocol_version", 0):
         _count("bypass")
+        _count("bypass_" + ("nosession" if session is None else "v0"))
         return data
     if data == OPUS_SILENCE:
         return data
@@ -92,6 +95,52 @@ def guard_decode(original):
     return _decode_packet
 
 
+def signal_transition(original):
+    """discord.py 2.7.1 executes DAVE key transitions without telling the
+    davey session ("in the future, the session should be signaled too"), so
+    the session never builds decryptors for the other people in the call
+    (NoDecryptorForUser). Prepare and execute the transition on the session
+    first, then let discord.py do its own bookkeeping."""
+    async def _execute_transition(self, transition_id):
+        session = getattr(self, "dave_session", None)
+        version = (getattr(self, "dave_pending_transitions", {}) or {}).get(transition_id)
+        if session is not None and version is not None:
+            try:
+                session.prepare_transition(transition_id, version)
+                session.execute_transition(transition_id)
+                _count("transition")
+            except Exception as e:
+                _count("transition_fail")
+                print(f"[Discord] DAVE transition {transition_id} failed: {type(e).__name__}: {e}")
+        return await original(self, transition_id)
+    return _execute_transition
+
+
+_MLS_COMMIT, _MLS_WELCOME = 29, 30
+
+
+def signal_immediate(original):
+    """An MLS commit or welcome with transition id 0 applies at once: discord.py
+    processes it but never switches the davey session's keys, so do it here."""
+    async def received_binary_message(self, msg: bytes):
+        result = await original(self, msg)
+        try:
+            if len(msg) >= 5 and msg[2] in (_MLS_COMMIT, _MLS_WELCOME):
+                import struct
+                tid = struct.unpack_from(">H", msg, 3)[0]
+                conn = getattr(self, "_connection", None)
+                session = getattr(conn, "dave_session", None)
+                if tid == 0 and session is not None:
+                    session.prepare_transition(0, getattr(conn, "dave_protocol_version", 1) or 1)
+                    session.execute_transition(0)
+                    _count("transition_now")
+        except Exception as e:
+            _count("transition_fail")
+            print(f"[Discord] DAVE immediate transition failed: {type(e).__name__}: {e}")
+        return result
+    return received_binary_message
+
+
 _INSTALLED = False
 
 
@@ -113,6 +162,11 @@ def install_dave() -> None:
     vr_reader.AudioReader.__init__ = __init__
     from discord.ext.voice_recv import opus as vr_opus
     vr_opus.PacketDecoder._decode_packet = guard_decode(vr_opus.PacketDecoder._decode_packet)
+    from discord import gateway, voice_state
+    gateway.DiscordVoiceWebSocket.received_binary_message = signal_immediate(
+        gateway.DiscordVoiceWebSocket.received_binary_message)
+    voice_state.VoiceConnectionState._execute_transition = signal_transition(
+        voice_state.VoiceConnectionState._execute_transition)
     _INSTALLED = True
 
 
@@ -178,7 +232,7 @@ class Listener:
             self.log(f"[Discord] could not transcribe: {e}")
             return
         if text:
-            self.log(f"[Discord] {name} dijo: {text[:120]}")
+            self.log(f"[Discord] {name} dijo: {text[:120]} (descifrado: {STATS})")
         if not should_answer(text, self.humans()):
             return
         try:

@@ -137,7 +137,12 @@ def test_an_encrypted_frame_is_decrypted_for_its_speaker():
 def test_without_dave_the_frame_passes_unchanged():
     assert ear.dave_decrypt(_vc(None), NS(ssrc=5), b"opus") == b"opus"
     assert ear.dave_decrypt(_vc(Session(), version=0), NS(ssrc=5), b"opus") == b"opus"
-    assert ear.dave_decrypt(_vc(Session(ready=False)), NS(ssrc=5), b"opus") == b"opus"
+
+
+def test_an_active_session_decrypts_even_when_ready_is_false():
+    # Seen live with davey 0.2.1: status=active, both users in the group, ready=False.
+    s = Session(ready=False)
+    assert ear.dave_decrypt(_vc(s), NS(ssrc=5), b"opus") == b"plain:opus"
 
 
 def test_an_unknown_speaker_or_a_bad_frame_becomes_silence():
@@ -177,3 +182,93 @@ def test_decrypt_outcomes_are_counted():
     ear.dave_decrypt(_vc(Session()), NS(ssrc=5), b"opus")
     ear.dave_decrypt(_vc(Session(fail="bad")), NS(ssrc=5), b"opus")
     assert ear.STATS["ok"] == 1 and ear.STATS["fail"] == 1
+
+
+def test_a_call_key_change_is_signalled_to_the_dave_session():
+    import asyncio
+    calls = []
+
+    class Ses:
+        def prepare_transition(self, tid, version):
+            calls.append(("prepare", tid, version))
+
+        def execute_transition(self, tid):
+            calls.append(("execute", tid))
+            return True
+
+    async def original(self, tid):
+        calls.append(("discord.py", tid, self.dave_pending_transitions.pop(tid, None)))
+
+    state = NS(dave_session=Ses(), dave_pending_transitions={7: 1})
+    asyncio.run(ear.signal_transition(original)(state, 7))
+    assert calls == [("prepare", 7, 1), ("execute", 7), ("discord.py", 7, 1)]
+
+
+def test_a_transition_without_a_session_only_runs_discord_py():
+    import asyncio
+    calls = []
+
+    async def original(self, tid):
+        calls.append(tid)
+    asyncio.run(ear.signal_transition(original)(NS(dave_session=None, dave_pending_transitions={}), 3))
+    assert calls == [3]
+
+
+def test_a_failing_session_signal_does_not_break_the_call():
+    import asyncio
+    calls = []
+
+    class Ses:
+        def prepare_transition(self, tid, version):
+            raise ValueError("bad")
+
+        def execute_transition(self, tid):
+            raise ValueError("bad")
+
+    async def original(self, tid):
+        calls.append(tid)
+    asyncio.run(ear.signal_transition(original)(NS(dave_session=Ses(), dave_pending_transitions={4: 1}), 4))
+    assert calls == [4]
+
+
+def _mls(op, tid):
+    import struct
+    return struct.pack(">H", 1) + bytes([op]) + struct.pack(">H", tid) + b"payload"
+
+
+@pytest.mark.parametrize("op", [29, 30])  # announce commit, welcome
+def test_an_immediate_mls_transition_switches_the_session_keys(op):
+    import asyncio
+    calls = []
+
+    class Ses:
+        def prepare_transition(self, tid, version):
+            calls.append(("prepare", tid, version))
+
+        def execute_transition(self, tid):
+            calls.append(("execute", tid))
+
+    async def original(self, msg):
+        calls.append("discord.py")
+    ws = NS(_connection=NS(dave_session=Ses(), dave_protocol_version=1))
+    asyncio.run(ear.signal_immediate(original)(ws, _mls(op, 0)))
+    assert calls == ["discord.py", ("prepare", 0, 1), ("execute", 0)]
+
+
+def test_a_delayed_mls_transition_waits_for_its_execute_message():
+    import asyncio
+    calls = []
+
+    class Ses:
+        def prepare_transition(self, tid, version):
+            calls.append("prepare")
+
+        def execute_transition(self, tid):
+            calls.append("execute")
+
+    async def original(self, msg):
+        calls.append("discord.py")
+    ws = NS(_connection=NS(dave_session=Ses(), dave_protocol_version=1))
+    asyncio.run(ear.signal_immediate(original)(ws, _mls(30, 5)))
+    asyncio.run(ear.signal_immediate(original)(ws, _mls(25, 0)))  # other opcode
+    assert calls == ["discord.py", "discord.py"]
