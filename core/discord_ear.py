@@ -13,6 +13,7 @@ from __future__ import annotations
 import queue
 import re
 import threading
+import time
 import unicodedata
 
 import numpy as np
@@ -213,6 +214,9 @@ def should_answer(text: str, humans: int) -> bool:
 
 # ── the listener ─────────────────────────────────────────────────────────────
 
+_SPOKEN_PART = 120  # characters per spoken piece; short pieces start sooner
+
+
 class Listener:
     """Transcribe -> decide -> brain -> speak, one utterance at a time."""
 
@@ -227,13 +231,15 @@ class Listener:
         self._thread: threading.Thread | None = None
 
     def handle(self, user_id: int, name: str, pcm16: bytes) -> None:
+        started = time.monotonic()
         try:
             text = str(self.transcribe(pcm16) or "").strip()
         except Exception as e:
             self.log(f"[Discord] could not transcribe: {e}")
             return
         if text:
-            self.log(f"[Discord] {name} dijo: {text[:120]} (descifrado: {STATS})")
+            self.log(f"[Discord] {name} dijo: {text[:120]} "
+                     f"(escuchado en {time.monotonic() - started:.1f} s)")
         if not should_answer(text, self.humans()):
             return
         from core.discord_voice import voice_command
@@ -242,15 +248,19 @@ class Listener:
             self.log(f"[Discord] orden por voz: {verb}")
             self.command(verb)
             return
+        thinking = time.monotonic()
         try:
             reply = self.brain(f"(por voz) {name}: {text}")
         except Exception as e:
             self.log(f"[Discord] voice brain failed: {e}")
             reply = "Perdón, se me trabó el cerebro. ¿Me lo repetís?"
         reply = str(reply or "").strip()
-        self.log(f"[Discord] respondo: {reply[:120] or '(nada)'}")
-        if reply:
-            self.say(reply)
+        self.log(f"[Discord] respondo (pensado en {time.monotonic() - thinking:.1f} s): "
+                 f"{reply[:120] or '(nada)'}")
+        # sentence by sentence: the first one plays while the next is being made
+        from core.cascade_voice import split_for_voice
+        for part in split_for_voice(reply, _SPOKEN_PART):
+            self.say(part)
 
     def submit(self, user_id: int, name: str, pcm16: bytes) -> None:
         self._queue.put((user_id, name, pcm16))

@@ -139,10 +139,17 @@ class Speaker:
 
     async def _run(self):
         loop = asyncio.get_running_loop()
+        ahead = None  # the next line, already being made while this one plays
         while True:
-            text = await self._queue.get()
+            if ahead is None:
+                text = await self._queue.get()
+                made = loop.run_in_executor(None, self.synth, text)
+            else:
+                made, ahead = ahead, None
             try:
-                pcm = await loop.run_in_executor(None, self.synth, text)
+                pcm = await made
+                if pcm and not self._queue.empty():
+                    ahead = loop.run_in_executor(None, self.synth, self._queue.get_nowait())
                 if pcm:
                     self.log(f"[Discord] hablo ({len(pcm) / 192000:.1f} s)")
                     try:
