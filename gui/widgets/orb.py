@@ -46,7 +46,9 @@ class WebGLOrb(QWidget):
 
     states = ("IDLE", "LISTENING", "THINKING", "SPEAKING", "INITIATING", "MUTED", "ERROR")
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, floating: bool = False):
+        """floating=True: transparent background and a sphere that fills the
+        widget, for the small always-on-top orb."""
         super().__init__(parent)
         self.setMinimumSize(200, 200)
         self._state = "IDLE"
@@ -60,6 +62,8 @@ class WebGLOrb(QWidget):
         self._bridge = _OrbBridge(self)
         self._channel.registerObject("pyBridge", self._bridge)
         self._view.page().setWebChannel(self._channel)
+        if floating:
+            self._view.page().setBackgroundColor(Qt.GlobalColor.transparent)
 
         from PyQt6.QtWebEngineCore import QWebEngineSettings  # lazy
         s = self._view.settings()
@@ -71,7 +75,10 @@ class WebGLOrb(QWidget):
 
         html_path = _base_dir() / "assets" / "sphere.html"
         if html_path.exists():
-            self._view.setUrl(QUrl.fromLocalFile(str(html_path.resolve())))
+            url = QUrl.fromLocalFile(str(html_path.resolve()))
+            if floating:
+                url.setFragment("float")
+            self._view.setUrl(url)
         else:
             self._view.setHtml(
                 "<html><body style='background:transparent;color:gold;"
