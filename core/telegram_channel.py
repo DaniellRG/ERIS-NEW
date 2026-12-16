@@ -44,8 +44,26 @@ _TOKEN_RE = re.compile(r"\d{5,}:[A-Za-z0-9_-]{20,}")
 _ADDITION = (
     "[CANAL TELEGRAM] Estás hablando con tu dueño desde su celular por Telegram. "
     "Respondé corto y natural, como en un chat; nada de tablas ni markdown pesado. "
-    "Si una acción necesita su permiso, se lo vas a pedir con botones en el mismo chat."
+    "Si una acción necesita su permiso, se lo vas a pedir con botones en el mismo chat. "
+    "Cuando te pida un audio o tu voz, NO uses ninguna herramienta: tu respuesta escrita "
+    "se le envía sola como nota de voz con tu voz. Nunca digas que enviaste algo que no "
+    "enviaste; si algo falla, decilo."
 )
+
+_VOICE_WORDS = r"(audio|audios|nota de voz|mensaje de voz|voz)"
+_VOICE_ASK = (
+    re.compile(r"\b(mand|envi|respond|contest|habl|grab|dec|dim|quier|hac|haz)\w*\b.{0,40}?\b"
+               + _VOICE_WORDS + r"\b"),
+    re.compile(r"\b(por|con|en)\s+(un\s+|una\s+|tu\s+)?" + _VOICE_WORDS + r"\b"),
+)
+
+
+def wants_voice(text: str) -> bool:
+    """True when a text message asks ERIS to answer with her voice."""
+    import unicodedata
+    plain = unicodedata.normalize("NFKD", str(text or "").lower())
+    plain = "".join(ch for ch in plain if not unicodedata.combining(ch))
+    return any(rx.search(plain) for rx in _VOICE_ASK)
 
 
 class TelegramError(Exception):
@@ -415,6 +433,8 @@ class TelegramChannel:
         self.send(reply)
         if kind == "voice":
             self._send_voice(reply)
+        elif wants_voice(text) and not self._send_voice(reply):
+            self.send("Perdón, no pude grabar el audio esta vez.")
 
     def _action(self, action: str) -> None:
         try:
@@ -435,14 +455,16 @@ class TelegramChannel:
             except OSError:
                 pass
 
-    def _send_voice(self, reply: str) -> None:
+    def _send_voice(self, reply: str) -> bool:
         self._action("record_voice")
         try:
             ogg = self.speaker(reply)
             self.api.call("sendVoice", files={"voice": ("eris.ogg", ogg, "audio/ogg")},
                           chat_id=self.who[1])
+            return True
         except Exception as e:
             self.log(f"[Telegram] voice reply failed: {redact(e, self.api.token)}")
+            return False
 
     def send(self, text: str) -> None:
         for part in split_text(text):
