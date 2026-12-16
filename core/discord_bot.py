@@ -261,6 +261,42 @@ class DiscordCore:
 
 # ── voice calls ──────────────────────────────────────────────────────────────
 
+# Called with True when she enters a Discord call and False when she leaves,
+# so the desktop voice can stay quiet meanwhile (main.py registers it).
+_CALL_HOOKS: list = []
+
+
+def on_call_change(callback) -> None:
+    _CALL_HOOKS.append(callback)
+
+
+def _notify_call(active: bool) -> None:
+    for cb in list(_CALL_HOOKS):
+        try:
+            cb(bool(active))
+        except Exception as e:
+            print(f"[Discord] call hook failed: {e}")
+
+
+class DesktopMute:
+    """Mutes the desktop voice while she is in a call and restores the
+    owner's own choice afterwards."""
+
+    def __init__(self, get_muted, set_muted):
+        self._get = get_muted
+        self._set = set_muted
+        self._saved = None
+
+    def __call__(self, active: bool) -> None:
+        if active:
+            if self._saved is None:
+                self._saved = bool(self._get())
+                self._set(True)
+        elif self._saved is not None:
+            self._set(self._saved)
+            self._saved = None
+
+
 class VoiceManager:
     """Carries out the voice decisions of core.discord_voice on a live client."""
 
@@ -318,6 +354,9 @@ class VoiceManager:
             await vc.disconnect(force=False)
 
     async def on_voice_state_update(self, member, before, after) -> None:
+        if member.id == self.core.bot_id:
+            _notify_call(getattr(after, "channel", None) is not None)
+            return
         vc = self._vc(member.guild)
         here = vc.channel if vc is not None and vc.is_connected() else None
         for act in voice_actions(member, before, after, here,

@@ -717,6 +717,10 @@ class ErisLive:
         try:
             from core import discord_bot as _discord_bot
             if _discord_bot.get_token() and _discord_bot.owner_id() is not None:
+                # While she is in a Discord call the desktop voice stays muted.
+                _discord_bot.on_call_change(_discord_bot.DesktopMute(
+                    lambda: bool(getattr(self.ui, "muted", False)),
+                    lambda v: setattr(self.ui, "muted", v)))
                 print(f"[ERIS] {_discord_bot.start()}")
         except Exception as _dsb:
             print(f"[ERIS] Discord bot start: {_dsb}")
