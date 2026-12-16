@@ -713,6 +713,13 @@ class ErisLive:
             ensure_bot_started()
         except Exception as _tgb:
             print(f"[ERIS] Telegram bot start: {_tgb}")
+        # ── Discord bot: only in servers the owner created, conversation only ──
+        try:
+            from core import discord_bot as _discord_bot
+            if _discord_bot.get_token() and _discord_bot.owner_id() is not None:
+                print(f"[ERIS] {_discord_bot.start()}")
+        except Exception as _dsb:
+            print(f"[ERIS] Discord bot start: {_dsb}")
         self.out_queue      = None
         self._loop          = None
         self._is_speaking   = False

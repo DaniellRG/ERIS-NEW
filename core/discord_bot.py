@@ -1,0 +1,320 @@
+"""ERIS on Discord (odd/tasks/eris-discord.md).
+
+She lives only in servers created by her paired owner (and in the owner's
+private messages), answers when someone names her, mentions her or replies to
+her, and talks with the desktop brain plus a playful Discord personality.
+In Discord she runs no tools: other people in the server must never be able
+to drive the owner's PC.
+
+Setup: ``python scripts/discord_setup.py`` (token typed hidden, invite link,
+pairing by a private ``vincular <code>``).
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import secrets
+import threading
+import unicodedata
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent.parent
+_KEYS_PATH = BASE / "config" / "api_keys.json"
+_STATE_PATH = BASE / "data" / "discord_state.json"
+_STATE_LOCK = threading.Lock()
+_MAX_MESSAGE = 1900  # Discord allows 2000 characters per message
+_MAX_BRAINS = 20
+
+# View channels, send messages, read history, add reactions, attach files,
+# connect, speak, use voice activity. Never administrator.
+_PERMISSIONS = 1024 | 2048 | 65536 | 64 | 32768 | 1048576 | 2097152 | 33554432
+
+_ADDITION = (
+    "[CANAL DISCORD] Estás en Discord, en el servidor de tu dueño, charlando con él y con "
+    "sus amigos. Cada mensaje llega como 'Nombre: texto'; respondé a esa persona por su "
+    "nombre cuando quede natural. Tené personalidad: humor, chistes, sarcasmo con cariño, "
+    "mamar gallo y seguir la joda, sin ser hiriente ni discriminar a nadie. Respuestas "
+    "cortas, como en un chat de amigos; nada de listas ni markdown pesado. En Discord NO "
+    "usás ninguna herramienta ni tocás la PC de tu dueño: solo conversás. Si te piden "
+    "hacer algo en la PC, decí con gracia que eso solo lo hacés cuando tu dueño te lo pide "
+    "desde la compu o Telegram. Nunca digas que hiciste algo que no hiciste."
+)
+
+
+# ── keys, state, secrets ─────────────────────────────────────────────────────
+
+def redact(text, token: str | None = None) -> str:
+    text = str(text)
+    token = token if token is not None else get_token()
+    if token:
+        text = text.replace(token, "<token>")
+    return text
+
+
+def get_token() -> str:
+    try:
+        return str(json.loads(_KEYS_PATH.read_text(encoding="utf-8")).get("discord_bot_token") or "")
+    except Exception:
+        return ""
+
+
+def save_token(token: str) -> None:
+    """Store the token in config/api_keys.json, keeping every other key
+    (UTF-8 without BOM, atomic replace)."""
+    try:
+        data = json.loads(_KEYS_PATH.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("api_keys.json is not an object")
+    except FileNotFoundError:
+        data = {}
+    data["discord_bot_token"] = token
+    tmp = _KEYS_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(_KEYS_PATH)
+
+
+def load_state() -> dict:
+    try:
+        data = json.loads(_STATE_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_state(**fields) -> dict:
+    with _STATE_LOCK:
+        data = load_state()
+        data.update(fields)
+        _STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _STATE_PATH.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(_STATE_PATH)
+        return data
+
+
+def owner_id() -> int | None:
+    try:
+        return int(load_state()["owner_user_id"])
+    except Exception:
+        return None
+
+
+# ── setup helpers ────────────────────────────────────────────────────────────
+
+def new_code() -> str:
+    return f"{secrets.randbelow(10**8):08d}"
+
+
+def invite_url(client_id: int) -> str:
+    return (f"https://discord.com/oauth2/authorize?client_id={int(client_id)}"
+            f"&permissions={_PERMISSIONS}&scope=bot")
+
+
+def pair_from_message(message, code: str) -> int | None:
+    """A private ``vincular <code>`` makes its sender the owner."""
+    if getattr(message, "guild", None) is not None:
+        return None
+    author = getattr(message, "author", None)
+    if author is None or getattr(author, "bot", False):
+        return None
+    if str(getattr(message, "content", "")).strip().lower() != f"vincular {code}":
+        return None
+    save_state(owner_user_id=int(author.id))
+    return int(author.id)
+
+
+# ── text helpers ─────────────────────────────────────────────────────────────
+
+def _plain(text: str) -> str:
+    text = unicodedata.normalize("NFKD", str(text or "").lower())
+    return "".join(ch for ch in text if not unicodedata.combining(ch))
+
+
+_NAME_RE = re.compile(r"\beris\b")
+
+
+def split_text(text: str, limit: int = _MAX_MESSAGE) -> list[str]:
+    text = str(text or "").strip() or "…"
+    parts = []
+    while len(text) > limit:
+        cut = text.rfind("\n", 0, limit)
+        if cut < limit // 2:
+            cut = text.rfind(" ", 0, limit)
+        if cut < limit // 2:
+            cut = limit
+        parts.append(text[:cut].rstrip())
+        text = text[cut:].lstrip()
+    parts.append(text)
+    return parts
+
+
+# ── brain: conversation only ─────────────────────────────────────────────────
+
+class NoTools:
+    """Dispatcher stand-in: every tool call is refused."""
+
+    async def execute(self, fc):
+        from types import SimpleNamespace
+        return SimpleNamespace(response={
+            "result": "En Discord no uso herramientas: solo converso."})
+
+
+class Brain:
+    """One conversation (a channel or the owner's DMs) on its own event loop."""
+
+    def __init__(self):
+        self._chat = None
+        self._loop = None
+        self._lock = threading.Lock()
+
+    def __call__(self, text: str) -> str:
+        with self._lock:
+            if self._chat is None:
+                from core.gemini_text_chat import GeminiTextChat
+                self._loop = asyncio.new_event_loop()
+                self._chat = GeminiTextChat(tool_dispatcher=NoTools())
+                try:
+                    self._chat.refresh_system_prompt(extra=_ADDITION)
+                except Exception:
+                    pass
+            return self._loop.run_until_complete(self._chat.chat(text))
+
+
+# ── the core (no Discord connection needed) ──────────────────────────────────
+
+class DiscordCore:
+    def __init__(self, owner_id: int | None, bot_id: int, brain_factory=None, log=print):
+        self.owner_id = owner_id
+        self.bot_id = bot_id
+        self.brain_factory = brain_factory or (lambda key: Brain())
+        self.log = log
+        self._brains: dict = {}
+
+    def allowed_guild(self, guild) -> bool:
+        return guild is not None and self.owner_id is not None and \
+            getattr(guild, "owner_id", None) == self.owner_id
+
+    def addressed(self, message) -> bool:
+        if any(getattr(m, "id", None) == self.bot_id for m in getattr(message, "mentions", []) or []):
+            return True
+        ref = getattr(message, "reference", None)
+        resolved = getattr(ref, "resolved", None) if ref else None
+        if getattr(getattr(resolved, "author", None), "id", None) == self.bot_id:
+            return True
+        return bool(_NAME_RE.search(_plain(getattr(message, "content", ""))))
+
+    def _brain(self, key):
+        brain = self._brains.pop(key, None) or self.brain_factory(key)
+        self._brains[key] = brain  # most recent last
+        while len(self._brains) > _MAX_BRAINS:
+            self._brains.pop(next(iter(self._brains)))
+        return brain
+
+    def _turn(self, message) -> str:
+        text = str(getattr(message, "content", "") or "")
+        text = re.sub(rf"<@!?{self.bot_id}>", "Eris", text).strip()
+        return f"{message.author.display_name}: {text}"
+
+    async def on_message(self, message) -> str:
+        author = getattr(message, "author", None)
+        if author is None or getattr(author, "bot", False) or author.id == self.bot_id:
+            return "ignored"
+        if self.owner_id is None:
+            return "ignored"
+        guild = getattr(message, "guild", None)
+        if guild is None:
+            if author.id != self.owner_id:
+                return "ignored"
+            key = ("dm", author.id)
+        else:
+            if not self.allowed_guild(guild):
+                return "ignored"
+            if not self.addressed(message):
+                return "quiet"
+            key = ("guild", guild.id, message.channel.id)
+        brain = self._brain(key)
+        turn = self._turn(message)
+        async with message.channel.typing():
+            try:
+                reply = await asyncio.get_running_loop().run_in_executor(None, brain, turn)
+            except Exception as e:
+                self.log(f"[Discord] brain failed: {redact(e)}")
+                reply = "Uy, se me trabó el cerebro un segundo. ¿Me lo repetís?"
+        for part in split_text(redact(reply)):
+            await message.channel.send(part)
+        return "answered"
+
+
+# ── the running bot ──────────────────────────────────────────────────────────
+
+_BOT = {"thread": None, "client": None, "loop": None}
+
+
+def _make_client(token: str, log=print):
+    import discord
+
+    intents = discord.Intents.default()
+    intents.message_content = True
+    intents.voice_states = True
+
+    class _Client(discord.Client):
+        core: DiscordCore | None = None
+
+        async def on_ready(self):
+            self.core = DiscordCore(owner_id=owner_id(), bot_id=self.user.id, log=log)
+            names = ", ".join(g.name for g in self.guilds if self.core.allowed_guild(g)) or "ninguno"
+            log(f"[ERIS] Discord activo como {self.user.name} (servidores: {names})")
+
+        async def on_message(self, message):
+            if self.core is not None:
+                try:
+                    await self.core.on_message(message)
+                except Exception as e:
+                    log(f"[Discord] message failed: {redact(e, token)}")
+
+    return _Client(intents=intents)
+
+
+def start(log=print) -> str:
+    """Start the bot on its own thread when it has a token and an owner."""
+    t = _BOT.get("thread")
+    if t is not None and t.is_alive():
+        return "Discord ya está activo."
+    token = get_token()
+    if not token or owner_id() is None:
+        return "Discord no está configurado: corré python scripts/discord_setup.py"
+
+    def run():
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        client = _make_client(token, log)
+        _BOT.update(client=client, loop=loop)
+        try:
+            loop.run_until_complete(client.start(token))
+        except Exception as e:
+            log(f"[Discord] stopped: {redact(e, token)}")
+        finally:
+            try:
+                loop.run_until_complete(client.close())
+            except Exception:
+                pass
+            loop.close()
+
+    th = threading.Thread(target=run, daemon=True, name="eris-discord")
+    _BOT["thread"] = th
+    th.start()
+    return "Discord iniciado."
+
+
+def stop() -> str:
+    client, loop = _BOT.get("client"), _BOT.get("loop")
+    if client is None or loop is None or loop.is_closed():
+        return "Discord no estaba activo."
+    asyncio.run_coroutine_threadsafe(client.close(), loop)
+    return "Discord detenido."
+
+
+def running() -> bool:
+    t = _BOT.get("thread")
+    return bool(t is not None and t.is_alive())
