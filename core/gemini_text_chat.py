@@ -402,7 +402,28 @@ def _get_openrouter_config() -> dict:
         "base_url": cfg.get("openrouter_base_url", "https://openrouter.ai/api/v1").rstrip("/"),
         "max_tokens": cfg.get("openrouter_max_tokens", 512),
         "use_compact": cfg.get("openrouter_use_compact", True),
+        "fallbacks": _openrouter_fallbacks(cfg),
     }
+
+
+# Free OpenRouter models with tool calling, tried in order when the configured
+# model answers 402 (no credit), 404, 429 (busy) or 5xx. The free list changes
+# over time: override it with `openrouter_fallback_models` (list or comma text).
+_OPENROUTER_FREE_FALLBACKS = (
+    "nvidia/nemotron-3.5-super-vl:free",
+    "z-ai/glm-5.3:free",
+    "google/gemma-4-31b-it:free",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
+)
+_OPENROUTER_RETRY_STATUS = {402, 404, 408, 429, 500, 502, 503, 504}
+
+
+def _openrouter_fallbacks(cfg: dict) -> list[str]:
+    raw = cfg.get("openrouter_fallback_models")
+    if isinstance(raw, str):
+        raw = [m.strip() for m in raw.split(",")]
+    models = [m for m in (raw or _OPENROUTER_FREE_FALLBACKS) if isinstance(m, str) and m.strip()]
+    return models or list(_OPENROUTER_FREE_FALLBACKS)
 
 
 _JSON_SCHEMA_TYPES = {"ARRAY": "array", "BOOLEAN": "boolean", "INTEGER": "integer",
@@ -632,6 +653,7 @@ class GeminiTextChat:
         self._use_openrouter = or_cfg["enabled"] and bool(or_cfg["api_key"])
         self._openrouter_api_key = or_cfg["api_key"]
         self._openrouter_model = or_cfg["model"]
+        self._openrouter_fallbacks = or_cfg.get("fallbacks", [])
         self._openrouter_url = or_cfg["base_url"].rstrip("/") + "/chat/completions"
         self._openrouter_max_tokens = or_cfg.get("max_tokens") or 640
         self._openrouter_use_compact = bool(or_cfg.get("use_compact", True))
@@ -1053,24 +1075,34 @@ class GeminiTextChat:
                 msgs.append({"role": role, "content": text})
         msgs.append({"role": "user", "content": user_text})
 
+        models = [self._openrouter_model]
+        for m in getattr(self, "_openrouter_fallbacks", None) or []:
+            if m not in models:
+                models.append(m)
+
         def _round_response():
-            payload = {
-                "model": self._openrouter_model,
-                "messages": msgs,
-                "tools": or_tools,
-                "max_tokens": self._openrouter_max_tokens or 2048,
-            }
-            r = requests.post(
-                self._openrouter_url,
-                json=payload,
-                headers={
-                    "Authorization": f"Bearer {self._openrouter_api_key}",
-                    "Content-Type": "application/json",
-                },
-                timeout=120,
-            )
-            if r.status_code == 401:
-                return None  # trigger retry con rotacion de key
+            for i, model in enumerate(models):
+                payload = {
+                    "model": model,
+                    "messages": msgs,
+                    "tools": or_tools,
+                    "max_tokens": self._openrouter_max_tokens or 2048,
+                }
+                r = requests.post(
+                    self._openrouter_url,
+                    json=payload,
+                    headers={
+                        "Authorization": f"Bearer {self._openrouter_api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    timeout=120,
+                )
+                if r.status_code == 401:
+                    return None  # trigger retry con rotacion de key
+                if r.status_code in _OPENROUTER_RETRY_STATUS and i + 1 < len(models):
+                    print(f"[ERIS] OpenRouter {model}: {r.status_code} -> next model", file=sys.stderr)
+                    continue
+                break
             r.raise_for_status()
             data = r.json()
             c = data["choices"][0]["message"]
