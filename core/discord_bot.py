@@ -19,6 +19,8 @@ import threading
 import unicodedata
 from pathlib import Path
 
+from core.discord_voice import Speaker, voice_actions, voice_command
+
 BASE = Path(__file__).resolve().parent.parent
 _KEYS_PATH = BASE / "config" / "api_keys.json"
 _STATE_PATH = BASE / "data" / "discord_state.json"
@@ -189,6 +191,7 @@ class DiscordCore:
         self.bot_id = bot_id
         self.brain_factory = brain_factory or (lambda key: Brain())
         self.log = log
+        self.voice = None  # VoiceManager once connected to Discord
         self._brains: dict = {}
 
     def allowed_guild(self, guild) -> bool:
@@ -232,6 +235,16 @@ class DiscordCore:
                 return "ignored"
             if not self.addressed(message):
                 return "quiet"
+            command = voice_command(message.content) if self.voice is not None else None
+            if command == "join":
+                ok = await self.voice.join_member(author)
+                await message.channel.send("¡Voy para allá!" if ok else
+                                           "Primero metete vos en un canal de voz y ahí te sigo.")
+                return "joined"
+            if command == "leave":
+                await self.voice.leave(guild)
+                await message.channel.send("Listo, me voy de la llamada. ¡Chau!")
+                return "left"
             key = ("guild", guild.id, message.channel.id)
         brain = self._brain(key)
         turn = self._turn(message)
@@ -244,6 +257,77 @@ class DiscordCore:
         for part in split_text(redact(reply)):
             await message.channel.send(part)
         return "answered"
+
+
+# ── voice calls ──────────────────────────────────────────────────────────────
+
+class VoiceManager:
+    """Carries out the voice decisions of core.discord_voice on a live client."""
+
+    def __init__(self, client, core: DiscordCore, log=print):
+        self.client = client
+        self.core = core
+        self.log = log
+        self._speakers: dict = {}
+
+    def _vc(self, guild):
+        return getattr(guild, "voice_client", None)
+
+    async def _play(self, guild, pcm: bytes) -> None:
+        import io
+
+        import discord
+        vc = self._vc(guild)
+        if vc is None or not vc.is_connected():
+            return
+        done = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        vc.play(discord.PCMAudio(io.BytesIO(pcm)), after=lambda e: loop.call_soon_threadsafe(done.set))
+        await done.wait()
+
+    def _speaker(self, guild) -> Speaker:
+        sp = self._speakers.get(guild.id)
+        if sp is None:
+            sp = Speaker(play=lambda pcm, g=guild: self._play(g, pcm), log=self.log)
+            sp.start()
+            self._speakers[guild.id] = sp
+        return sp
+
+    async def join(self, channel) -> None:
+        vc = self._vc(channel.guild)
+        if vc is not None and vc.is_connected():
+            if vc.channel.id != channel.id:
+                await vc.move_to(channel)
+        else:
+            await channel.connect()
+        self._speaker(channel.guild).say("¡Hola! Ya llegué. ¿De qué estamos hablando?")
+
+    async def join_member(self, member) -> bool:
+        channel = getattr(getattr(member, "voice", None), "channel", None)
+        if channel is None or not self.core.allowed_guild(getattr(channel, "guild", None)):
+            return False
+        await self.join(channel)
+        return True
+
+    async def leave(self, guild) -> None:
+        sp = self._speakers.pop(guild.id, None)
+        if sp is not None:
+            await sp.close()
+        vc = self._vc(guild)
+        if vc is not None:
+            await vc.disconnect(force=False)
+
+    async def on_voice_state_update(self, member, before, after) -> None:
+        vc = self._vc(member.guild)
+        here = vc.channel if vc is not None and vc.is_connected() else None
+        for act in voice_actions(member, before, after, here,
+                                 owner_id=self.core.owner_id, bot_id=self.core.bot_id):
+            if act[0] == "join":
+                await self.join(act[1])
+            elif act[0] == "say":
+                self._speaker(member.guild).say(act[1])
+            elif act[0] == "leave":
+                await self.leave(member.guild)
 
 
 # ── the running bot ──────────────────────────────────────────────────────────
@@ -263,6 +347,7 @@ def _make_client(token: str, log=print):
 
         async def on_ready(self):
             self.core = DiscordCore(owner_id=owner_id(), bot_id=self.user.id, log=log)
+            self.core.voice = VoiceManager(self, self.core, log=log)
             names = ", ".join(g.name for g in self.guilds if self.core.allowed_guild(g)) or "ninguno"
             log(f"[ERIS] Discord activo como {self.user.name} (servidores: {names})")
 
@@ -272,6 +357,13 @@ def _make_client(token: str, log=print):
                     await self.core.on_message(message)
                 except Exception as e:
                     log(f"[Discord] message failed: {redact(e, token)}")
+
+        async def on_voice_state_update(self, member, before, after):
+            if self.core is not None and self.core.voice is not None:
+                try:
+                    await self.core.voice.on_voice_state_update(member, before, after)
+                except Exception as e:
+                    log(f"[Discord] voice failed: {redact(e, token)}")
 
     return _Client(intents=intents)
 

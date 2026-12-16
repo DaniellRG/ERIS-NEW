@@ -202,3 +202,42 @@ def test_the_invite_link_asks_only_for_what_she_needs():
     assert perms & 0x8 == 0  # never administrator
     for needed in (1024, 2048, 1048576, 2097152):  # view, send, connect, speak
         assert perms & needed
+
+
+# S4: voice commands written in the chat --------------------------------------
+
+class FakeVoice:
+    def __init__(self):
+        self.calls = []
+
+    async def join_member(self, member):
+        self.calls.append(("join", member.id))
+        return True
+
+    async def leave(self, guild):
+        self.calls.append(("leave", guild.id))
+        return True
+
+
+def test_asking_her_to_join_the_call_connects_without_the_brain():
+    core, seen = _core()
+    core.voice = FakeVoice()
+    m = _msg("Eris vení a la llamada", author=42)
+    assert run(core.on_message(m)) == "joined"
+    assert core.voice.calls == [("join", 42)] and seen == []
+    assert m.channel.sent
+
+
+def test_asking_her_to_leave_the_call_disconnects():
+    core, seen = _core()
+    core.voice = FakeVoice()
+    m = _msg("eris salite de la llamada", author=42)
+    assert run(core.on_message(m)) == "left"
+    assert core.voice.calls == [("leave", 77)] and seen == []
+
+
+def test_voice_commands_only_count_in_the_owners_server():
+    core, _ = _core()
+    core.voice = FakeVoice()
+    run(core.on_message(_msg("eris vení a la llamada", guild_owner=1)))
+    assert core.voice.calls == []
