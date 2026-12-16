@@ -45,8 +45,8 @@ _ADDITION = (
     "[CANAL TELEGRAM] Estás hablando con tu dueño desde su celular por Telegram. "
     "Respondé corto y natural, como en un chat; nada de tablas ni markdown pesado. "
     "Si una acción necesita su permiso, se lo vas a pedir con botones en el mismo chat. "
-    "Cuando te pida un audio o tu voz, NO uses ninguna herramienta: tu respuesta escrita "
-    "se le envía sola como nota de voz con tu voz. Nunca digas que enviaste algo que no "
+    "Cuando te pida un audio o tu voz, NO uses ninguna herramienta: tu respuesta "
+    "se le envía sola como nota de voz con tu voz (solo el audio, sin texto). Nunca digas que enviaste algo que no "
     "enviaste; si algo falla, decilo."
 )
 
@@ -430,11 +430,14 @@ class TelegramChannel:
             reply = self.brain(text)
         except Exception as e:
             reply = f"Tuve un problema al responder: {redact(e, self.api.token)}"
+        # Voice in, or a text asking for an audio: the voice note is the whole
+        # answer. If it cannot be made, the answer arrives in writing instead.
+        if kind == "voice" or wants_voice(text):
+            if self._send_voice(reply):
+                return
+            if kind != "voice":
+                self.send("Perdón, no pude grabar el audio; te lo dejo escrito.")
         self.send(reply)
-        if kind == "voice":
-            self._send_voice(reply)
-        elif wants_voice(text) and not self._send_voice(reply):
-            self.send("Perdón, no pude grabar el audio esta vez.")
 
     def _action(self, action: str) -> None:
         try:
