@@ -788,6 +788,14 @@ class ErisLive:
         except Exception as _vc_e:
             print(f"[ERIS] Cloned voice init: {_vc_e}")
 
+        # Game mode: a full-screen game unloads the cloned voice from the GPU.
+        try:
+            from core.game_mode import GameModeWatcher
+            self._game_mode = GameModeWatcher()
+            self._game_mode.start()
+        except Exception as _gm_e:
+            print(f"[ERIS] Game mode init: {_gm_e}")
+
         # Gemini text chat with tools (for when Live mode is unavailable)
         self._gemini_text_chat = None
         try:
