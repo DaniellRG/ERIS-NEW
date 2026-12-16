@@ -24,6 +24,7 @@ class _FakeSphere(QWidget):
         self.floating = floating
         self.radius = radius
         self.wheel = None
+        self.paused = None
         self._state = "IDLE"
 
     def set_state(self, state):
@@ -37,6 +38,9 @@ class _FakeSphere(QWidget):
 
     def set_wheel(self, open_, hover=None):
         self.wheel = (open_, hover)
+
+    def set_paused(self, paused):
+        self.paused = paused
 
 
 @pytest.fixture
@@ -239,9 +243,17 @@ class _SmallOrb:
         self.shown = False
 
 
+class _BigOrb:
+    paused = None
+
+    def set_paused(self, paused):
+        self.paused = paused
+
+
 class _Win:
     def __init__(self, visible, minimized):
         self._float_orb = _SmallOrb()
+        self._orb = _BigOrb()
         self._vrm_avatar = None
         self._v, self._m = visible, minimized
 
@@ -261,3 +273,18 @@ def test_only_one_orb_shows_at_a_time(visible, minimized, small_shown):
     w = _Win(visible, minimized)
     ui.MainWindow._sync_small_orb(w)
     assert w._float_orb.shown is small_shown
+    assert w._orb.paused is small_shown  # the big sphere stops drawing while unseen
+
+
+def test_the_small_orb_stops_drawing_while_hidden(orb):
+    sphere = orb.findChildren(_FakeSphere)[0]
+    orb.show_float()
+    assert sphere.paused is False
+    orb.hide_float()
+    assert sphere.paused is True
+
+
+def test_the_small_orb_timer_stops_when_nothing_moves(orb):
+    orb._anim.start()
+    orb._tick()
+    assert not orb._anim.isActive()

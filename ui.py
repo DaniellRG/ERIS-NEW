@@ -4146,7 +4146,11 @@ class MainWindow(QMainWindow):
         orb = getattr(self, "_float_orb", None)
         if orb is None:
             return
-        if self.isVisible() and not self.isMinimized():
+        big_shown = self.isVisible() and not self.isMinimized()
+        big_orb = getattr(self, "_orb", None)
+        if big_orb is not None and hasattr(big_orb, "set_paused"):
+            big_orb.set_paused(not big_shown)  # never draw an orb nobody sees
+        if big_shown:
             orb.hide_float()
         elif not (self._vrm_avatar and self._vrm_avatar.isVisible()):
             orb.show_float()
