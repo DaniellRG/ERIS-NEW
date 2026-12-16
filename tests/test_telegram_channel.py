@@ -253,14 +253,14 @@ def test_a_strangers_voice_note_is_never_downloaded():
     assert api.calls == [] and seen == {}
 
 
-def test_a_voice_note_is_transcribed_answered_in_text_and_in_voice(tmp_path):
+def test_a_voice_note_is_transcribed_and_answered_only_in_voice(tmp_path):
     import os
     api = FakeAPI()
     ch, seen = _voice_channel(api)
     ch.process("voice", "F1")
     assert seen["bytes"] == b"OggS-fake-voice"
     assert not os.path.exists(seen["path"])  # the downloaded note is deleted
-    assert api.sent()[-1]["text"] == "eco: abrí la calculadora"
+    assert api.sent() == []  # the voice note is the whole answer
     method, params, files = api.uploads[-1]
     assert method == "sendVoice" and params["chat_id"] == 111
     assert files["voice"][1] == b"OggS" + "eco: abrí la calculadora".encode()
@@ -285,7 +285,7 @@ def test_a_voice_that_cannot_be_made_still_leaves_the_text_answer():
     api = FakeAPI()
     ch, _ = _voice_channel(api, speaker=lambda text: (_ for _ in ()).throw(RuntimeError("tts down")))
     ch.process("voice", "F1")
-    assert api.sent()[-1]["text"] == "eco: abrí la calculadora"
+    assert api.sent()[-1]["text"] == "eco: abrí la calculadora"  # falls back to text
     assert not getattr(api, "uploads", [])
 
 
@@ -477,7 +477,7 @@ def test_asking_for_an_audio_in_text_gets_a_voice_note(text):
     api = FakeAPI()
     ch, _ = _voice_channel(api)
     ch.process("text", text)
-    assert api.sent()[-1]["text"] == f"eco: {text}"
+    assert api.sent() == []  # only the voice note, no repeated text
     method, params, files = api.uploads[-1]
     assert method == "sendVoice" and files["voice"][1] == b"OggS" + f"eco: {text}".encode()
 
@@ -494,7 +494,9 @@ def test_a_requested_audio_that_fails_is_admitted_in_the_chat():
     api = FakeAPI()
     ch, _ = _voice_channel(api, speaker=lambda text: (_ for _ in ()).throw(RuntimeError("tts down")))
     ch.process("text", "mandame un audio")
-    assert "no pude" in api.sent()[-1]["text"].lower()
+    texts = [m["text"] for m in api.sent()]
+    assert any("no pude" in t.lower() for t in texts)
+    assert texts[-1] == "eco: mandame un audio"  # the answer still arrives, in writing
 
 
 def test_the_brain_knows_it_must_not_fake_sending_audio():
