@@ -155,3 +155,25 @@ def test_the_reader_patch_wraps_transport_then_dave(monkeypatch):
     reader = NS(voice_client=_vc(s), decryptor=NS(decrypt_rtp=lambda packet: b"opus"))
     ear.attach_dave(reader)
     assert reader.decryptor.decrypt_rtp(NS(ssrc=5, padding=False)) == b"plain:opus"
+
+
+def test_a_frame_opus_cannot_decode_becomes_silence_instead_of_killing_the_listener():
+    from discord.opus import OpusError
+
+    class Corrupted(OpusError):
+        def __init__(self):
+            Exception.__init__(self, "corrupted stream")  # no libopus needed
+
+    def decode(self, packet):
+        raise Corrupted()
+    guarded = ear.guard_decode(decode)
+    packet = NS(sequence=1)
+    out_packet, pcm = guarded(None, packet)
+    assert out_packet is packet and pcm == b"\x00" * 3840
+
+
+def test_decrypt_outcomes_are_counted():
+    ear.STATS.clear()
+    ear.dave_decrypt(_vc(Session()), NS(ssrc=5), b"opus")
+    ear.dave_decrypt(_vc(Session(fail="bad")), NS(ssrc=5), b"opus")
+    assert ear.STATS["ok"] == 1 and ear.STATS["fail"] == 1

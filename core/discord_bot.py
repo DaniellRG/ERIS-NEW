@@ -374,6 +374,8 @@ class VoiceManager:
             old.stop()
         self._listeners[guild.id] = listener
         ear = discord_ear.Ear()
+        heard: set = set()
+        log = self.log
 
         class _EarSink(voice_recv.AudioSink):
             def wants_opus(self) -> bool:
@@ -382,6 +384,9 @@ class VoiceManager:
             def write(self, user, data) -> None:
                 if user is None or getattr(user, "bot", False) or not getattr(data, "pcm", None):
                     return
+                if user.id not in heard:
+                    heard.add(user.id)
+                    log(f"[Discord] oigo a {user.display_name} (descifrado: {discord_ear.STATS})")
                 for uid, name, utt in ear.feed(user.id, user.display_name, data.pcm):
                     listener.submit(uid, name, utt)
 

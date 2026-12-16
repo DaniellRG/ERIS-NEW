@@ -20,6 +20,12 @@ import numpy as np
 from core.cascade_voice import UtteranceDetector, is_phantom
 
 OPUS_SILENCE = b"\xf8\xff\xfe"
+PCM_SILENCE_20MS = b"\x00" * 3840  # 20 ms of 48 kHz stereo int16
+STATS: dict = {}  # decrypt outcomes, logged now and then to diagnose a call
+
+
+def _count(key: str) -> None:
+    STATS[key] = STATS.get(key, 0) + 1
 _NAME_RE = re.compile(r"\beris\b")
 
 
@@ -31,11 +37,13 @@ def dave_decrypt(vc, packet, data: bytes) -> bytes:
     session = getattr(conn, "dave_session", None)
     if session is None or not getattr(conn, "dave_protocol_version", 0) or \
             not getattr(session, "ready", False):
+        _count("bypass")
         return data
     if data == OPUS_SILENCE:
         return data
     user_id = vc._get_id_from_ssrc(packet.ssrc)
     if user_id is None:
+        _count("nouser")
         return OPUS_SILENCE
     try:
         import davey
@@ -43,11 +51,17 @@ def dave_decrypt(vc, packet, data: bytes) -> bytes:
     except Exception:
         media = None
     try:
-        return bytes(session.decrypt(user_id, media, bytes(data)))
+        out = bytes(session.decrypt(user_id, media, bytes(data)))
+        _count("ok")
+        return out
     except Exception as e:
         text = str(e)
         if "Passthrough" in text or "Unencrypted" in text:
+            _count("passthrough")
             return data
+        _count("fail")
+        if STATS["fail"] in (1, 50, 500):
+            print(f"[Discord] DAVE decrypt failed ({STATS['fail']}x): {type(e).__name__}: {text[:120]}")
         return OPUS_SILENCE
 
 
@@ -61,6 +75,21 @@ def attach_dave(reader) -> None:
         return dave_decrypt(reader.voice_client, packet, data)
 
     reader.decryptor.decrypt_rtp = decrypt_rtp
+
+
+def guard_decode(original):
+    """An Opus frame that cannot be decoded becomes 20 ms of silence instead
+    of ending voice-recv's router thread (which would leave her deaf)."""
+    def _decode_packet(self, packet):
+        try:
+            return original(self, packet)
+        except Exception as e:
+            from discord.opus import OpusError
+            if not isinstance(e, OpusError):
+                raise
+            _count("opus_error")
+            return packet, PCM_SILENCE_20MS
+    return _decode_packet
 
 
 _INSTALLED = False
@@ -82,6 +111,8 @@ def install_dave() -> None:
             print(f"[Discord] DAVE listening unavailable: {e}")
 
     vr_reader.AudioReader.__init__ = __init__
+    from discord.ext.voice_recv import opus as vr_opus
+    vr_opus.PacketDecoder._decode_packet = guard_decode(vr_opus.PacketDecoder._decode_packet)
     _INSTALLED = True
 
 
@@ -146,6 +177,8 @@ class Listener:
         except Exception as e:
             self.log(f"[Discord] could not transcribe: {e}")
             return
+        if text:
+            self.log(f"[Discord] {name} dijo: {text[:120]}")
         if not should_answer(text, self.humans()):
             return
         try:
