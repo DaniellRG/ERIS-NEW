@@ -178,7 +178,7 @@ class Brain:
             if self._chat is None:
                 from core.gemini_text_chat import GeminiTextChat
                 self._loop = asyncio.new_event_loop()
-                self._chat = GeminiTextChat(tool_dispatcher=NoTools())
+                self._chat = GeminiTextChat(tool_dispatcher=NoTools(), offer_tools=False)
                 try:
                     self._chat.refresh_system_prompt(extra=_ADDITION)
                 except Exception:

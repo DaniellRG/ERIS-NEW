@@ -622,8 +622,11 @@ class GeminiTextChat:
             return f"ollama:{self._ollama_model}"
         return "none"
 
-    def __init__(self, tool_dispatcher=None):
+    def __init__(self, tool_dispatcher=None, offer_tools: bool = True):
         self._dispatcher = tool_dispatcher
+        # False for a chat that never runs tools (Discord): no declarations are
+        # sent, which makes every request much smaller and faster.
+        self._offer_tools = offer_tools
         self._history = []
         self._system = (
             "Sos Eris, una asistente IA con personalidad cálida, expresiva y expresiva. "
@@ -721,6 +724,16 @@ class GeminiTextChat:
     # Backends with a small local context get the compact prompt.
     _COMPACT_BACKENDS = ("ollama", "groq")
     _LOCAL_CONTEXT_HEAD = 3000
+
+    def _offered_tools(self, user_text: str = "") -> list:
+        return _gemini_tools(user_text) if getattr(self, "_offer_tools", True) else []
+
+    def _gemini_tool_cfg(self, user_text: str = ""):
+        decls = self._offered_tools(user_text)
+        if not decls:
+            return None
+        from google.genai import types as _gt
+        return [_gt.Tool(function_declarations=decls)]
 
     def refresh_system_prompt(self, host=None, extra: str = "", max_age: float = 0) -> str:
         """Load the real ERIS system prompt (memory, RAG, personality) into `_system`.
@@ -953,7 +966,7 @@ class GeminiTextChat:
         # Gemini: 493 tools + prompt completo exceden el contexto en CPU/VRAM).
         ollama_tools = []
         _max_tools = _get_ollama_config().get("max_tools", 40)
-        for t in _gemini_tools(user_text)[:_max_tools]:
+        for t in self._offered_tools(user_text)[:_max_tools]:
             ollama_tools.append({
                 "type": "function",
                 "function": {
@@ -1057,7 +1070,7 @@ class GeminiTextChat:
             pass
 
         or_tools = []
-        for t in _gemini_tools(user_text):
+        for t in self._offered_tools(user_text):
             or_tools.append({
                 "type": "function",
                 "function": {
@@ -1204,7 +1217,7 @@ class GeminiTextChat:
                 return "Error de xKiro: no hay API key disponible."
 
             xk_tools = []
-            for t in _gemini_tools(user_text):
+            for t in self._offered_tools(user_text):
                 xk_tools.append({
                     "type": "function",
                     "function": {
@@ -1312,7 +1325,7 @@ class GeminiTextChat:
 
         # Presupuesto: ~8000 tokens/request (tier gratuito). Fijamos un margen.
         _BUDGET = 7800
-        gq_tools = _groq_tools(limit_tokens=5000)
+        gq_tools = _groq_tools(limit_tokens=5000) if self._offer_tools else []
         system_text = self._system_compact if (self._groq_use_compact and self._system_compact) else self._system
 
         def _estimate(msgs_list: list) -> int:
@@ -1456,7 +1469,7 @@ class GeminiTextChat:
 
         # Presupuesto: ~8000 tokens/request (tier gratuito). Fijamos un margen.
         _BUDGET = 7800
-        gq_tools = _groq_tools(limit_tokens=5000)
+        gq_tools = _groq_tools(limit_tokens=5000) if self._offer_tools else []
         system_text = self._system_compact if (self._groq_use_compact and self._system_compact) else self._system
 
         def _estimate(msgs_list: list) -> int:
@@ -1598,7 +1611,7 @@ class GeminiTextChat:
                             contents=self._history,
                             config=types.GenerateContentConfig(
                                 system_instruction=self._system,
-                                tools=[types.Tool(function_declarations=_gemini_tools(user_text))],
+                                tools=self._gemini_tool_cfg(user_text),
                                 temperature=0.7,
                             ),
                         ):
@@ -1634,7 +1647,7 @@ class GeminiTextChat:
                             contents=self._history,
                             config=types.GenerateContentConfig(
                                 system_instruction=self._system,
-                                tools=[types.Tool(function_declarations=_gemini_tools(user_text))],
+                                tools=self._gemini_tool_cfg(user_text),
                                 temperature=0.7,
                             ),
                         )
