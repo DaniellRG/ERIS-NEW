@@ -713,6 +713,13 @@ class ErisLive:
             ensure_bot_started()
         except Exception as _tgb:
             print(f"[ERIS] Telegram bot start: {_tgb}")
+        # ── Start with Windows (minimized to the tray), on unless turned off ──
+        try:
+            from core import eris_autostart as _eris_autostart
+            from core.audio_config import get_config as _get_cfg
+            _eris_autostart.apply(bool(_get_cfg().get("start_with_windows", True)))
+        except Exception as _eas:
+            print(f"[ERIS] Autostart: {_eas}")
         # ── Discord bot: only in servers the owner created, conversation only ──
         try:
             from core import discord_bot as _discord_bot
@@ -3624,8 +3631,9 @@ class ErisLive:
                                 try:
                                     def _show():
                                         self.ui.show_and_activate()
-                                        self.ui.tray_icon.showMessage("ERIS", "Estoy aqui. Dime.",
-                                            self.ui.tray_icon.icon(), 3000)
+                                        tray = self.ui.tray_icon
+                                        if tray is not None:
+                                            tray.showMessage("ERIS", "Estoy aqui. Dime.", tray.icon(), 3000)
                                     from PyQt6.QtCore import QTimer
                                     QTimer.singleShot(0, _show)
                                 except Exception:

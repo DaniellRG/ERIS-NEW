@@ -498,6 +498,9 @@ class SettingsDialog(QDialog):
             _auto_default = self._cfg.get("ollama_autostart", False)
         self._ollama_autostart.setChecked(bool(_auto_default))
         gb2_layout.addWidget(self._ollama_autostart)
+        self._eris_autostart = QCheckBox("\U0001F680  Iniciar ERIS con Windows (minimizada en la bandeja)")
+        self._eris_autostart.setChecked(bool(self._cfg.get("start_with_windows", True)))
+        gb2_layout.addWidget(self._eris_autostart)
         self._ollama_url = _Field("BASE URL", "http://localhost:11434", default=self._cfg.get("ollama_base_url", "http://localhost:11434"))
         gb2_layout.addWidget(self._ollama_url)
         self._ollama_model = _Field("MODEL", "llama3.2", default=self._cfg.get("ollama_model", "llama3.2"))
@@ -1319,6 +1322,7 @@ class SettingsDialog(QDialog):
             "cerebras_api_key": self._cerebras_key.entry.text(),
             "ollama_enabled": self._ollama_enabled.isChecked(),
             "ollama_autostart": self._ollama_autostart.isChecked(),
+            "start_with_windows": self._eris_autostart.isChecked(),
             "ollama_base_url": self._ollama_url.entry.text(),
             "ollama_model": self._ollama_model.entry.text(),
             "ollama_vision_model": self._ollama_vision.entry.text(),
@@ -1374,6 +1378,11 @@ class SettingsDialog(QDialog):
                 apply_autostart(bool(cfg.get("ollama_autostart", False)))
             except Exception as _e:
                 print(f"[Settings] ollama autostart apply skipped: {_e}")
+            try:
+                from core import eris_autostart
+                eris_autostart.apply(bool(cfg.get("start_with_windows", True)))
+            except Exception as _e:
+                print(f"[Settings] ERIS autostart apply skipped: {_e}")
             self._status_bar.setText("◆  CONFIGURATION COMMITTED  ◆")
             print(f"[Settings] COMMITTED: {len(cfg)} claves | tts={cfg.get('tts_backend')} model={cfg.get('model_for_conversation')} mic={cfg.get('mic_device')} rate={cfg.get('mic_device_rate')}")
             self.saved.emit(cfg)

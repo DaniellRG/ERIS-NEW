@@ -4035,7 +4035,13 @@ class MainWindow(QMainWindow):
         quit_a.triggered.connect(self._quit_app)
         self._tray.setContextMenu(menu)
         self._tray.show()
-        self._tray.activated.connect(lambda r: (self.show(), self.raise_(), self.activateWindow()) if r == QSystemTrayIcon.ActivationReason.DoubleClick else None)
+        self._tray.activated.connect(self._on_tray_activated)
+
+    def _on_tray_activated(self, reason):
+        """One click (or double click) on the tray icon brings ERIS back."""
+        if reason in (QSystemTrayIcon.ActivationReason.Trigger,
+                      QSystemTrayIcon.ActivationReason.DoubleClick):
+            self.show_main()
 
     def _setup_signals(self):
         self._state_sig.connect(self._apply_state)
@@ -4087,12 +4093,25 @@ class MainWindow(QMainWindow):
             self.on_config_saved(cfg)
 
     def _toggle_mute(self):
+        self.toggle_mute_quiet()
+        self.show()
+        self.raise_()
+
+    def toggle_mute_quiet(self):
+        """Mute or unmute without bringing the main window up (orb petal)."""
         self._muted = not self._muted
         self.set_state("MUTED" if self._muted else "IDLE")
         if self.on_mute_command:
             self.on_mute_command(self._muted)
-        self.show()
-        self.raise_()
+
+    def handle_orb_petal(self, name: str):
+        """A petal of the floating orb was clicked."""
+        if name == "mute":
+            MainWindow.toggle_mute_quiet(self)
+            return
+        action = {"chat": "_wheel_chat", "files": "_wheel_files", "terminal": "_wheel_terminal"}.get(name)
+        if action:
+            getattr(self, action)()
 
     def _toggle_terminal(self):
         if hasattr(self, '_term_panel') and self._term_panel:
@@ -4120,8 +4139,7 @@ class MainWindow(QMainWindow):
                 self._splitter.setSizes([1, 1 if term_vis else 0, 1])
 
     def show_main(self):
-        if self._float_orb:
-            self._float_orb.hide_float()
+        # The small orb stays on screen with the window open (always visible).
         if self._vrm_avatar:
             self._vrm_avatar.hide_float()
         self.show()
@@ -4513,14 +4531,22 @@ class ErisUI:
                 )
                 raise
         self._float_orb.show_main_callback = self._orb_clicked
+        if not server_mode:
+            self._float_orb.petal_callback = self._win.handle_orb_petal
         if self._vrm_avatar:
             self._vrm_avatar.show_main_callback = self._orb_clicked
         self._app.processEvents()
         if not server_mode:
-            self._splash.finish(self._win)
-            self._win.show()
-            self._win.raise_()
-            self._win.activateWindow()
+            from core.eris_autostart import start_minimized
+            if start_minimized():
+                # Started with Windows: stay in the tray, only the orb shows.
+                self._splash.close()
+            else:
+                self._splash.finish(self._win)
+                self._win.show()
+                self._win.raise_()
+                self._win.activateWindow()
+            self._float_orb.show_float()  # always on screen
 
         class _RootShim:
             def mainloop(self):
@@ -4535,6 +4561,14 @@ class ErisUI:
             def protocol(self, *a): pass
         self.root = _RootShim()
         self._ready = False
+
+    def show_and_activate(self):
+        """Bring the main window back (used when the wake word is heard)."""
+        self._marshal(self._win.show_main)
+
+    @property
+    def tray_icon(self):
+        return getattr(self._win, "_tray", None)
 
     @property
     def muted(self) -> bool:
