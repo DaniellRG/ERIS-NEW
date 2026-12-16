@@ -35,7 +35,8 @@ def _providers(monkeypatch, openai=None, gemini=None):
 def test_agent_work_asks_gpt_first_when_it_is_set_up(monkeypatch):
     calls = _providers(monkeypatch, openai={"content": "hecho", "tool_calls": [], "provider": "openai"},
                        gemini={"content": "no", "tool_calls": [], "provider": "gemini"})
-    r = aa._chat([{"role": "user", "content": "hola"}])
+    with aa.agent_work():
+        r = aa._chat([{"role": "user", "content": "hola"}])
     assert r["provider"] == "openai" and calls == ["openai"]
 
 
@@ -43,7 +44,8 @@ def test_a_failing_gpt_call_falls_back_to_gemini(monkeypatch):
     calls = _providers(monkeypatch, openai=None,
                        gemini={"content": "ok", "tool_calls": [], "provider": "gemini"})
     monkeypatch.setattr(aa, "_openai_key", lambda: FAKE_KEY)
-    r = aa._chat([{"role": "user", "content": "hola"}])
+    with aa.agent_work():
+        r = aa._chat([{"role": "user", "content": "hola"}])
     assert r["provider"] == "gemini" and calls == ["openai", "gemini"]
 
 
@@ -58,8 +60,29 @@ def test_a_key_without_a_chosen_model_is_not_used(monkeypatch):
     calls = _providers(monkeypatch, openai={"content": "x", "tool_calls": [], "provider": "openai"},
                        gemini={"content": "ok", "tool_calls": [], "provider": "gemini"})
     monkeypatch.setattr(aa, "_openai_model", lambda: "")
-    assert aa._chat([{"role": "user", "content": "hola"}])["provider"] == "gemini"
+    with aa.agent_work():
+        assert aa._chat([{"role": "user", "content": "hola"}])["provider"] == "gemini"
     assert calls == ["gemini"]
+
+
+def test_a_tool_called_from_a_conversation_never_spends_gpt(monkeypatch):
+    calls = _providers(monkeypatch, openai={"content": "x", "tool_calls": [], "provider": "openai"},
+                       gemini={"content": "ok", "tool_calls": [], "provider": "gemini"})
+    assert aa._chat([{"role": "user", "content": "verificá esto"}])["provider"] == "gemini"
+    assert calls == ["gemini"]
+
+
+def test_agent_work_ends_when_its_block_ends():
+    with aa.agent_work():
+        assert aa._agent_work() is True
+    assert aa._agent_work() is False
+
+
+def test_agent_loop_runs_as_agent_work(monkeypatch):
+    seen = []
+    monkeypatch.setattr(aa, "_agent_loop", lambda parameters=None, player=None: seen.append(aa._agent_work()) or "ok")
+    assert aa.agent_loop({"goal": "x"}) == "ok"
+    assert seen == [True] and aa._agent_work() is False
 
 
 # The request itself ------------------------------------------------------------
@@ -165,3 +188,16 @@ def test_a_rejected_key_raises_without_showing_it():
     with pytest.raises(ob.OpenAIError) as e:
         ob.list_chat_models(FAKE_KEY, get=lambda url, headers=None, timeout=0: R())
     assert "401" in str(e.value) and FAKE_KEY not in str(e.value)
+
+
+def test_a_failed_save_leaves_no_copy_of_the_keys(tmp_path, monkeypatch):
+    path = tmp_path / "api_keys.json"
+    path.write_text("{}", encoding="utf-8")
+
+    def boom(self, target):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(type(path), "replace", boom)
+    with pytest.raises(PermissionError):
+        ob.save(FAKE_KEY, "gpt-test", path=path)
+    assert not (tmp_path / "api_keys.tmp").exists()
