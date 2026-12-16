@@ -5,9 +5,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PyQt6.QtCore import QPoint
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QWidget
 
 import ui
+from gui.widgets import floating
 
 
 @pytest.fixture(scope="module")
@@ -15,8 +16,27 @@ def app():
     return QApplication.instance() or QApplication([])
 
 
+class _FakeSphere(QWidget):
+    """Stands in for the Chromium particle sphere, which tests never start."""
+
+    def __init__(self, parent=None, floating=False):
+        super().__init__(parent)
+        self.floating = floating
+        self._state = "IDLE"
+
+    def set_state(self, state):
+        self._state = state
+
+    def set_audio_level(self, level):
+        pass
+
+    def set_emotional_color(self, hex_color, strength=0.5, emotion=""):
+        pass
+
+
 @pytest.fixture
-def orb(app):
+def orb(app, monkeypatch):
+    monkeypatch.setattr(floating, "WebGLOrb", _FakeSphere)
     o = ui.FloatingOrb()
     yield o
     o.close()
@@ -31,8 +51,27 @@ def _petal_point(o, name):
     raise AssertionError(f"no point for {name}")
 
 
-def test_the_orb_is_small(orb):
-    assert orb.orb_diameter() <= 110
+def test_the_orb_is_erises_usual_particle_sphere(orb):
+    spheres = orb.findChildren(_FakeSphere)
+    assert len(spheres) == 1
+    assert spheres[0].floating is True
+    assert spheres[0].width() == orb.orb_diameter()
+    orb.set_state("THINKING")
+    assert spheres[0]._state == "THINKING"
+
+
+def test_without_chromium_it_falls_back_to_the_painted_orb(app, monkeypatch):
+    from gui.widgets.orb import ParticleOrb
+
+    def broken(*a, **k):
+        raise RuntimeError("no web engine")
+
+    monkeypatch.setattr(floating, "WebGLOrb", broken)
+    o = ui.FloatingOrb()
+    try:
+        assert len(o.findChildren(ParticleOrb)) == 1
+    finally:
+        o.close()
 
 
 def test_petals_are_hidden_until_the_orb_is_clicked(orb):

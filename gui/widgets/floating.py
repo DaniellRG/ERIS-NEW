@@ -2,7 +2,8 @@
 """
 gui/widgets/floating.py — ERIS's small always-on-top orb.
 
-FloatingOrb: frameless, always on top, draggable; one click unfolds four
+FloatingOrb: frameless, always on top, draggable. It shows ERIS's own
+particle orb (ParticleOrb, the same design as always); one click unfolds four
 petals (chat, mute, files, terminal), a double click opens the main window,
 and outside the orb clicks pass through to what is below it.
 """
@@ -11,10 +12,11 @@ from __future__ import annotations
 import math
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer
-from PyQt6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QRadialGradient, QRegion
+from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QRegion
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from gui.styles import C
+from gui.widgets.orb import ParticleOrb, WebGLOrb
 
 
 class FloatingOrb(QWidget):
@@ -32,7 +34,7 @@ class FloatingOrb(QWidget):
     _SPAN = 70          # degrees each petal covers
     _GAP = 6            # pixels between orb and petals
     _DEPTH = 40         # petal thickness when fully open
-    _ORB = 92           # orb diameter
+    _ORB = 200          # orb diameter (ERIS's usual particle sphere)
     _LEAVE_MS = 1200    # fold this long after the mouse leaves
 
     def __init__(self, parent=None):
@@ -73,7 +75,19 @@ class FloatingOrb(QWidget):
         self._leave_timer.setSingleShot(True)
         self._leave_timer.setInterval(self._LEAVE_MS)
         self._leave_timer.timeout.connect(self._on_leave_timeout)
+        self._orb = self._make_orb()
+        self._orb.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._orb.setMinimumSize(0, 0)
+        offset = (side - self._ORB) // 2
+        self._orb.setGeometry(offset, offset, self._ORB, self._ORB)
         self._update_mask()
+
+    def _make_orb(self):
+        """ERIS's usual particle sphere; the painted orb if Chromium fails."""
+        try:
+            return WebGLOrb(self, floating=True)
+        except Exception:
+            return ParticleOrb(self)
 
     # ── geometry ──────────────────────────────────────────────────────────
     def orb_diameter(self) -> int:
@@ -193,12 +207,15 @@ class FloatingOrb(QWidget):
     # ── state from ERIS ───────────────────────────────────────────────────
     def set_state(self, state: str):
         self._state = state
+        self._orb.set_state(state)
         self.update()
 
     def set_audio_level(self, level: float):
         self._level = max(0.0, min(1.0, float(level or 0.0)))
+        self._orb.set_audio_level(self._level)
 
     def set_emotional_color(self, hex_color: str, strength: float = 0.5, emotion: str = ""):
+        self._orb.set_emotional_color(hex_color, strength, emotion)
         try:
             color = QColor(hex_color)
             if color.isValid():
@@ -240,35 +257,6 @@ class FloatingOrb(QWidget):
         base = self._state_color()
         if self._progress > 0:
             self._paint_petals(p, c, base)
-        pulse = 0.5 + 0.5 * math.sin(self._phase)
-        r = self._ORB / 2
-        if self._state == "SPEAKING":
-            r *= 1.0 + 0.08 * self._level + 0.02 * pulse
-        elif self._state == "LISTENING":
-            r *= 1.0 + 0.05 * self._level
-        else:
-            r *= 0.97 + 0.03 * pulse
-        halo = QRadialGradient(c, r * 1.15)
-        glow = QColor(base)
-        glow.setAlpha(int(70 + 60 * pulse))
-        halo.setColorAt(0.7, glow)
-        halo.setColorAt(1.0, QColor(0, 0, 0, 0))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QBrush(halo))
-        p.drawEllipse(c, r * 1.15, r * 1.15)
-        core = QRadialGradient(QPointF(c.x() - r * 0.3, c.y() - r * 0.3), r * 1.3)
-        core.setColorAt(0.0, base.lighter(170))
-        core.setColorAt(0.55, base)
-        core.setColorAt(1.0, base.darker(260))
-        p.setBrush(QBrush(core))
-        p.drawEllipse(c, r * 0.9, r * 0.9)
-        if self._state == "THINKING":
-            pen = QPen(base.lighter(180), 3)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            p.setPen(pen)
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            box = QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r)
-            p.drawArc(box, int(-self._phase * 400) % (360 * 16), 100 * 16)
         p.end()
 
     def _paint_petals(self, p: QPainter, c: QPointF, base: QColor):
@@ -282,7 +270,7 @@ class FloatingOrb(QWidget):
             path.arcTo(QRectF(c.x() - outer, c.y() - outer, 2 * outer, 2 * outer), start, self._SPAN)
             path.arcTo(QRectF(c.x() - inner, c.y() - inner, 2 * inner, 2 * inner), start + self._SPAN, -self._SPAN)
             path.closeSubpath()
-            fill = QColor(base.darker(150) if name != self._hover else base)
+            fill = QColor(base) if name == self._hover else QColor(28, 32, 40)
             fill.setAlpha(alpha)
             p.setPen(QPen(QColor(255, 255, 255, int(90 * self._progress)), 1))
             p.setBrush(fill)
