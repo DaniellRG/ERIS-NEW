@@ -173,16 +173,24 @@ class Brain:
         self._loop = None
         self._lock = threading.Lock()
 
+    def _ensure(self) -> None:
+        if self._chat is None:
+            from core.gemini_text_chat import GeminiTextChat
+            self._loop = asyncio.new_event_loop()
+            self._chat = GeminiTextChat(tool_dispatcher=NoTools(), offer_tools=False)
+            try:
+                self._chat.refresh_system_prompt(extra=_ADDITION)
+            except Exception:
+                pass
+
+    def warm(self) -> None:
+        """Build the prompt ahead of time so the first answer is not slow."""
+        with self._lock:
+            self._ensure()
+
     def __call__(self, text: str) -> str:
         with self._lock:
-            if self._chat is None:
-                from core.gemini_text_chat import GeminiTextChat
-                self._loop = asyncio.new_event_loop()
-                self._chat = GeminiTextChat(tool_dispatcher=NoTools(), offer_tools=False)
-                try:
-                    self._chat.refresh_system_prompt(extra=_ADDITION)
-                except Exception:
-                    pass
+            self._ensure()
             return self._loop.run_until_complete(self._chat.chat(text))
 
 
@@ -375,6 +383,8 @@ class VoiceManager:
         loop = asyncio.get_running_loop()
         speaker = self._speaker(guild)
         brain = self.core._brain(("voice", guild.id))
+        if hasattr(brain, "warm"):  # ready before the first question
+            loop.run_in_executor(None, brain.warm)
 
         def humans() -> int:
             ch = getattr(self._vc(guild), "channel", None)
