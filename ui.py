@@ -3909,6 +3909,7 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         super().hideEvent(e)
+        self._sync_small_orb()
 
     def closeEvent(self, e):
         try:
@@ -3961,6 +3962,7 @@ class MainWindow(QMainWindow):
         # Orbe WebGL centrado, ocupa el resto de la ventana
         self._orb = WebGLOrb()
         self._orb.setStyleSheet("background: #000000;")
+        self._orb.wheel_callback = self.handle_orb_petal  # petals of the big orb
         layout.addWidget(self._orb, 1)
 
         # Subtitles with ERIS's latest words (fade when idle)
@@ -3994,7 +3996,7 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+,"), self).activated.connect(self._open_settings)
         QShortcut(QKeySequence("Ctrl+T"), self).activated.connect(self._toggle_terminal)
         QShortcut(QKeySequence("Ctrl+D"), self).activated.connect(self._toggle_deck)
-        QShortcut(QKeySequence("Escape"), self).activated.connect(self.showMinimized)
+        QShortcut(QKeySequence("Escape"), self).activated.connect(self._go_to_orb)
         QShortcut(QKeySequence("F11"), self).activated.connect(self._toggle_fullscreen)
         QShortcut(QKeySequence("Ctrl+Alt+A"), self).activated.connect(self._open_anim_studio)
         QShortcut(QKeySequence("Ctrl+Q"), self).activated.connect(self._quit_app)
@@ -4138,8 +4140,28 @@ class MainWindow(QMainWindow):
                 self._deck_panel.refresh()
                 self._splitter.setSizes([1, 1 if term_vis else 0, 1])
 
+    def _sync_small_orb(self):
+        """One orb at a time: the small orb shows only while this window is
+        hidden or minimized (two particle spheres would double the work)."""
+        orb = getattr(self, "_float_orb", None)
+        if orb is None:
+            return
+        if self.isVisible() and not self.isMinimized():
+            orb.hide_float()
+        elif not (self._vrm_avatar and self._vrm_avatar.isVisible()):
+            orb.show_float()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._sync_small_orb()
+
+    def changeEvent(self, e):
+        super().changeEvent(e)
+        if e.type() == e.Type.WindowStateChange:
+            self._sync_small_orb()
+
     def show_main(self):
-        # The small orb stays on screen with the window open (always visible).
+        # Showing the window hides the small orb (see _sync_small_orb).
         if self._vrm_avatar:
             self._vrm_avatar.hide_float()
         self.show()
@@ -4546,7 +4568,7 @@ class ErisUI:
                 self._win.show()
                 self._win.raise_()
                 self._win.activateWindow()
-            self._float_orb.show_float()  # always on screen
+            self._win._sync_small_orb()  # the small orb shows only without the window
 
         class _RootShim:
             def mainloop(self):

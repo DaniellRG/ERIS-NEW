@@ -19,9 +19,11 @@ def app():
 class _FakeSphere(QWidget):
     """Stands in for the Chromium particle sphere, which tests never start."""
 
-    def __init__(self, parent=None, floating=False):
+    def __init__(self, parent=None, floating=False, radius=0):
         super().__init__(parent)
         self.floating = floating
+        self.radius = radius
+        self.wheel = None
         self._state = "IDLE"
 
     def set_state(self, state):
@@ -32,6 +34,9 @@ class _FakeSphere(QWidget):
 
     def set_emotional_color(self, hex_color, strength=0.5, emotion=""):
         pass
+
+    def set_wheel(self, open_, hover=None):
+        self.wheel = (open_, hover)
 
 
 @pytest.fixture
@@ -55,7 +60,7 @@ def test_the_orb_is_erises_usual_particle_sphere(orb):
     spheres = orb.findChildren(_FakeSphere)
     assert len(spheres) == 1
     assert spheres[0].floating is True
-    assert spheres[0].width() == orb.orb_diameter()
+    assert spheres[0].radius == orb.orb_diameter() // 2
     orb.set_state("THINKING")
     assert spheres[0]._state == "THINKING"
 
@@ -169,3 +174,90 @@ def test_the_mute_petal_mutes_without_opening_the_main_window():
     assert w._muted is True
     assert ("mute_cmd", True) in w.done and ("state", "MUTED") in w.done
     assert "SHOWN" not in w.done
+
+
+# the particle page draws the petals of both orbs ----------------------------------
+
+def test_the_page_draws_the_small_orbs_petals(orb):
+    sphere = orb.findChildren(_FakeSphere)[0]
+    orb.toggle_petals()
+    assert sphere.wheel == (True, None)
+    orb._set_progress(1.0)
+    orb.mouseMoveEvent(_Move(_petal_point(orb, "files")))
+    assert sphere.wheel == (True, "files")
+    orb.toggle_petals()
+    assert sphere.wheel == (False, None)
+
+
+class _Move:
+    def __init__(self, point):
+        self._p = point
+
+    def buttons(self):
+        from PyQt6.QtCore import Qt
+        return Qt.MouseButton.NoButton
+
+    def position(self):
+        return self._p
+
+
+def test_hit_areas_match_the_petals_the_page_draws():
+    import re
+    from pathlib import Path
+
+    page = (Path(ui.__file__).parent / "assets" / "sphere.html").read_text(encoding="utf-8-sig")
+    span, r_in, r_out = re.search(r"SEG_SPAN=Math\.PI\*([0-9.]+),R_IN=([0-9.]+),R_OUT=([0-9.]+)", page).groups()
+    assert float(span) * 360 == pytest.approx(ui.FloatingOrb._SPAN)
+    assert float(r_in) == ui.FloatingOrb._R_IN and float(r_out) == ui.FloatingOrb._R_OUT
+    for action in ("chat", "mute", "files", "terminal"):
+        assert f"action:'{action}'" in page
+
+
+def test_a_petal_of_the_big_orb_reaches_its_window():
+    from gui.widgets.orb import _OrbBridge
+
+    class _Orb:
+        wheel_callback = None
+
+    o = _Orb()
+    got = []
+    o.wheel_callback = got.append
+    _OrbBridge(o).wheel_action("mute")
+    assert got == ["mute"]
+
+
+# one orb at a time ------------------------------------------------------------------
+
+class _SmallOrb:
+    def __init__(self):
+        self.shown = None
+
+    def show_float(self):
+        self.shown = True
+
+    def hide_float(self):
+        self.shown = False
+
+
+class _Win:
+    def __init__(self, visible, minimized):
+        self._float_orb = _SmallOrb()
+        self._vrm_avatar = None
+        self._v, self._m = visible, minimized
+
+    def isVisible(self):
+        return self._v
+
+    def isMinimized(self):
+        return self._m
+
+
+@pytest.mark.parametrize("visible,minimized,small_shown", [
+    (True, False, False),   # big window open: small orb hidden
+    (True, True, True),     # minimized (Esc or the button): small orb shows
+    (False, False, True),   # hidden to the tray: small orb shows
+])
+def test_only_one_orb_shows_at_a_time(visible, minimized, small_shown):
+    w = _Win(visible, minimized)
+    ui.MainWindow._sync_small_orb(w)
+    assert w._float_orb.shown is small_shown

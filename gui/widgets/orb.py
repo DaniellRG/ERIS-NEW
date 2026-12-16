@@ -40,22 +40,32 @@ class _OrbBridge(QObject):
     def request_theme(self):
         self.orb.sync_theme()
 
+    @pyqtSlot(str)
+    def wheel_action(self, action: str):
+        """A petal of the orb's wheel was clicked in the page."""
+        callback = getattr(self.orb, "wheel_callback", None)
+        if callback:
+            callback(action)
+
 
 class WebGLOrb(QWidget):
     """Neural particle sphere via Canvas 2D. Communicates via QWebChannel."""
 
     states = ("IDLE", "LISTENING", "THINKING", "SPEAKING", "INITIATING", "MUTED", "ERROR")
 
-    def __init__(self, parent=None, floating: bool = False):
-        """floating=True: transparent background and a sphere that fills the
-        widget, for the small always-on-top orb."""
+    def __init__(self, parent=None, floating: bool = False, radius: int = 0):
+        """floating=True: transparent background, for the small always-on-top
+        orb, whose window handles the mouse and drives the petals through
+        set_wheel; radius fixes the sphere radius in pixels. Otherwise the page
+        gets the mouse and its petals call wheel_callback(action)."""
         super().__init__(parent)
         self.setMinimumSize(200, 200)
         self._state = "IDLE"
         from PyQt6.QtWebEngineWidgets import QWebEngineView  # lazy: evita cargar Chromium
         self._view = QWebEngineView(self)
         self._view.setStyleSheet("background: transparent; border: none;")
-        self._view.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._view.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, floating)
+        self.wheel_callback = None
 
         # QWebChannel bridge
         self._channel = QWebChannel()
@@ -77,7 +87,7 @@ class WebGLOrb(QWidget):
         if html_path.exists():
             url = QUrl.fromLocalFile(str(html_path.resolve()))
             if floating:
-                url.setFragment("float")
+                url.setFragment(f"float&r={int(radius)}" if radius else "float")
             self._view.setUrl(url)
         else:
             self._view.setHtml(
@@ -107,6 +117,13 @@ class WebGLOrb(QWidget):
         if not self._loaded:
             return
         self._view.page().runJavaScript(f"window.updateVolume({level})")
+
+    def set_wheel(self, open_: bool, hover: str | None = None):
+        """Open or close the page's petals and highlight one of them."""
+        if not self._loaded:
+            return
+        js = f"window.setWheel({'true' if open_ else 'false'}, {json.dumps(hover or '')})"
+        self._view.page().runJavaScript(js)
 
     def set_emotional_color(self, hex_color: str, strength: float = 0.5, emotion: str = ""):
         """Keep the dominant feeling like ParticleOrb does.
