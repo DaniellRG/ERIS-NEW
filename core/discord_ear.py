@@ -1,0 +1,196 @@
+"""ERIS listens in Discord calls (odd/tasks/eris-discord.md S4, T3).
+
+Discord calls are end-to-end encrypted (DAVE). discord-ext-voice-recv only
+removes the transport encryption, so ``attach_dave`` wraps each reader's
+decryptor and also removes the DAVE layer with discord.py's own session
+(approach of voice-recv-dave, MIT, rewritten here). Each person's 48 kHz
+stereo audio is cut into utterances (``Ear``), transcribed with
+faster-whisper and, when the phrase is for her, answered by the brain and
+spoken in the call (``Listener``).
+"""
+from __future__ import annotations
+
+import queue
+import re
+import threading
+import unicodedata
+
+import numpy as np
+
+from core.cascade_voice import UtteranceDetector, is_phantom
+
+OPUS_SILENCE = b"\xf8\xff\xfe"
+_NAME_RE = re.compile(r"\beris\b")
+
+
+# ── DAVE ─────────────────────────────────────────────────────────────────────
+
+def dave_decrypt(vc, packet, data: bytes) -> bytes:
+    """Remove the DAVE layer from one Opus frame (after transport decryption)."""
+    conn = getattr(vc, "_connection", None)
+    session = getattr(conn, "dave_session", None)
+    if session is None or not getattr(conn, "dave_protocol_version", 0) or \
+            not getattr(session, "ready", False):
+        return data
+    if data == OPUS_SILENCE:
+        return data
+    user_id = vc._get_id_from_ssrc(packet.ssrc)
+    if user_id is None:
+        return OPUS_SILENCE
+    try:
+        import davey
+        media = davey.MediaType.audio
+    except Exception:
+        media = None
+    try:
+        return bytes(session.decrypt(user_id, media, bytes(data)))
+    except Exception as e:
+        text = str(e)
+        if "Passthrough" in text or "Unencrypted" in text:
+            return data
+        return OPUS_SILENCE
+
+
+def attach_dave(reader) -> None:
+    transport = reader.decryptor.decrypt_rtp
+
+    def decrypt_rtp(packet):
+        data = transport(packet)
+        if getattr(packet, "padding", False) and data:
+            data = data[: len(data) - data[-1]]
+        return dave_decrypt(reader.voice_client, packet, data)
+
+    reader.decryptor.decrypt_rtp = decrypt_rtp
+
+
+_INSTALLED = False
+
+
+def install_dave() -> None:
+    """Make every voice-recv reader DAVE-aware (call before connecting)."""
+    global _INSTALLED
+    if _INSTALLED:
+        return
+    from discord.ext.voice_recv import reader as vr_reader
+    original = vr_reader.AudioReader.__init__
+
+    def __init__(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        try:
+            attach_dave(self)
+        except Exception as e:
+            print(f"[Discord] DAVE listening unavailable: {e}")
+
+    vr_reader.AudioReader.__init__ = __init__
+    _INSTALLED = True
+
+
+# ── audio ────────────────────────────────────────────────────────────────────
+
+def to_whisper_pcm(pcm48_stereo: bytes) -> bytes:
+    """48 kHz stereo int16 -> 16 kHz mono int16."""
+    usable = len(pcm48_stereo) - len(pcm48_stereo) % 4
+    if usable <= 0:
+        return b""
+    st = np.frombuffer(pcm48_stereo[:usable], dtype=np.int16).reshape(-1, 2).astype(np.float32)
+    mono = st.mean(axis=1)
+    n = len(mono) - len(mono) % 3
+    return mono[:n].reshape(-1, 3).mean(axis=1).astype(np.int16).tobytes()
+
+
+class Ear:
+    """One utterance detector per person in the call."""
+
+    def __init__(self):
+        self._detectors: dict = {}
+        self._lock = threading.Lock()
+
+    def feed(self, user_id: int, name: str, pcm48: bytes) -> list:
+        pcm = to_whisper_pcm(pcm48)
+        with self._lock:
+            det = self._detectors.get(user_id)
+            if det is None:
+                det = self._detectors[user_id] = UtteranceDetector()
+            return [(user_id, name, utt) for utt in det.feed(pcm)]
+
+
+def _plain(text: str) -> str:
+    text = unicodedata.normalize("NFKD", str(text or "").lower())
+    return "".join(ch for ch in text if not unicodedata.combining(ch))
+
+
+def should_answer(text: str, humans: int) -> bool:
+    """Named, or alone with her in the call; never Whisper's noise inventions."""
+    if not str(text or "").strip() or is_phantom(text):
+        return False
+    return humans <= 1 or bool(_NAME_RE.search(_plain(text)))
+
+
+# ── the listener ─────────────────────────────────────────────────────────────
+
+class Listener:
+    """Transcribe -> decide -> brain -> speak, one utterance at a time."""
+
+    def __init__(self, transcribe, brain, say, humans, log=print):
+        self.transcribe = transcribe
+        self.brain = brain
+        self.say = say
+        self.humans = humans
+        self.log = log
+        self._queue: queue.Queue = queue.Queue()
+        self._thread: threading.Thread | None = None
+
+    def handle(self, user_id: int, name: str, pcm16: bytes) -> None:
+        try:
+            text = str(self.transcribe(pcm16) or "").strip()
+        except Exception as e:
+            self.log(f"[Discord] could not transcribe: {e}")
+            return
+        if not should_answer(text, self.humans()):
+            return
+        try:
+            reply = self.brain(f"(por voz) {name}: {text}")
+        except Exception as e:
+            self.log(f"[Discord] voice brain failed: {e}")
+            reply = "Perdón, se me trabó el cerebro. ¿Me lo repetís?"
+        if str(reply or "").strip():
+            self.say(reply)
+
+    def submit(self, user_id: int, name: str, pcm16: bytes) -> None:
+        self._queue.put((user_id, name, pcm16))
+
+    def _run(self):
+        while True:
+            item = self._queue.get()
+            if item is None:
+                return
+            try:
+                self.handle(*item)
+            except Exception as e:
+                self.log(f"[Discord] listener failed: {e}")
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._run, daemon=True, name="eris-discord-ear")
+        self._thread.start()
+
+    def stop(self, wait: bool = False) -> None:
+        self._queue.put(None)
+        if wait and self._thread is not None:
+            self._thread.join(timeout=10)
+
+
+_WHISPER = {"model": None, "lock": threading.Lock()}
+
+
+def whisper_transcribe(pcm16: bytes) -> str:
+    """faster-whisper on CPU, same model setting as the desktop cascade voice."""
+    with _WHISPER["lock"]:
+        if _WHISPER["model"] is None:
+            from faster_whisper import WhisperModel
+
+            from core.telegram_channel import _stt_size
+            _WHISPER["model"] = WhisperModel(_stt_size(), device="cpu", compute_type="int8")
+        model = _WHISPER["model"]
+        audio = np.frombuffer(pcm16, dtype=np.int16).astype(np.float32) / 32768.0
+        segments, _ = model.transcribe(audio, language="es", beam_size=1, vad_filter=True)
+        return " ".join(s.text.strip() for s in segments).strip()
