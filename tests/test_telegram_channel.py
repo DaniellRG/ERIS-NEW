@@ -467,3 +467,36 @@ def test_the_old_bridge_never_prints_the_token(monkeypatch, capsys):
     br._loop()
     out = capsys.readouterr().out
     assert "poll error" in out and TOKEN not in out
+
+
+@pytest.mark.parametrize("text", [
+    "enviame un Audio Eris", "intenta de nuevo, si me puedas enviar un Audio",
+    "mandame una nota de voz", "respondeme con tu voz", "háblame por audio",
+])
+def test_asking_for_an_audio_in_text_gets_a_voice_note(text):
+    api = FakeAPI()
+    ch, _ = _voice_channel(api)
+    ch.process("text", text)
+    assert api.sent()[-1]["text"] == f"eco: {text}"
+    method, params, files = api.uploads[-1]
+    assert method == "sendVoice" and files["voice"][1] == b"OggS" + f"eco: {text}".encode()
+
+
+@pytest.mark.parametrize("text", ["hola", "el audio del video estaba mal", "subí el volumen del audio"])
+def test_ordinary_text_gets_no_voice_note(text):
+    api = FakeAPI()
+    ch, _ = _voice_channel(api)
+    ch.process("text", text)
+    assert not getattr(api, "uploads", [])
+
+
+def test_a_requested_audio_that_fails_is_admitted_in_the_chat():
+    api = FakeAPI()
+    ch, _ = _voice_channel(api, speaker=lambda text: (_ for _ in ()).throw(RuntimeError("tts down")))
+    ch.process("text", "mandame un audio")
+    assert "no pude" in api.sent()[-1]["text"].lower()
+
+
+def test_the_brain_knows_it_must_not_fake_sending_audio():
+    note = tc._ADDITION.lower()
+    assert "nota de voz" in note and "herramienta" in note
