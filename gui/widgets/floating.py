@@ -252,6 +252,8 @@ class FloatingOrb(QWidget):
                 self._progress = self._target
             self._update_mask()
         self._level *= 0.9
+        if self._progress == self._target and self._page_petals():
+            self._anim.stop()  # nothing left to animate here; the page draws the rest
         self.update()
 
     def showEvent(self, e):
@@ -308,9 +310,13 @@ class FloatingOrb(QWidget):
             screen = QApplication.primaryScreen().availableGeometry()
             self.move(screen.right() - self.width() - 20, screen.top() + screen.height() // 3)
             self._placed = True
+        if hasattr(self._orb, "set_paused"):
+            self._orb.set_paused(False)
         self.show()
         self.raise_()
 
     def hide_float(self):
         self._visible = False
+        if hasattr(self._orb, "set_paused"):
+            self._orb.set_paused(True)
         self.hide()

@@ -101,6 +101,8 @@ class WebGLOrb(QWidget):
         if ok:
             self._loaded = True
             self.sync_theme()
+            if getattr(self, "_paused", False):
+                self.set_paused(True)
             if self._pending_state:
                 self.set_state(self._pending_state)
                 self._pending_state = None
@@ -117,6 +119,12 @@ class WebGLOrb(QWidget):
         if not self._loaded:
             return
         self._view.page().runJavaScript(f"window.updateVolume({level})")
+
+    def set_paused(self, paused: bool):
+        """Stop drawing while nobody can see this orb (saves CPU and GPU)."""
+        self._paused = bool(paused)
+        if self._loaded:
+            self._view.page().runJavaScript(f"window.setPaused({'true' if paused else 'false'})")
 
     def set_wheel(self, open_: bool, hover: str | None = None):
         """Open or close the page's petals and highlight one of them."""
