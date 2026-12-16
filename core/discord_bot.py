@@ -40,7 +40,9 @@ _ADDITION = (
     "cortas, como en un chat de amigos; nada de listas ni markdown pesado. En Discord NO "
     "usás ninguna herramienta ni tocás la PC de tu dueño: solo conversás. Si te piden "
     "hacer algo en la PC, decí con gracia que eso solo lo hacés cuando tu dueño te lo pide "
-    "desde la compu o Telegram. Nunca digas que hiciste algo que no hiciste."
+    "desde la compu o Telegram. Nunca digas que hiciste algo que no hiciste. "
+    "Los mensajes que empiezan con '(por voz)' te los dicen en una llamada y tu respuesta "
+    "se lee en voz alta: contestá en una a tres frases, sin emojis ni símbolos."
 )
 
 
@@ -305,6 +307,7 @@ class VoiceManager:
         self.core = core
         self.log = log
         self._speakers: dict = {}
+        self._listeners: dict = {}
 
     def _vc(self, guild):
         return getattr(guild, "voice_client", None)
@@ -335,8 +338,57 @@ class VoiceManager:
             if vc.channel.id != channel.id:
                 await vc.move_to(channel)
         else:
-            await channel.connect()
+            try:
+                from core import discord_ear
+                from discord.ext import voice_recv
+                discord_ear.install_dave()
+                vc = await channel.connect(cls=voice_recv.VoiceRecvClient)
+            except ImportError:
+                vc = await channel.connect()  # speaks, but cannot listen
+        self._listen(channel.guild)
         self._speaker(channel.guild).say("¡Hola! Ya llegué. ¿De qué estamos hablando?")
+
+    def _listen(self, guild) -> None:
+        """Hear everyone in the call and answer what is said to her."""
+        vc = self._vc(guild)
+        if vc is None or not hasattr(vc, "listen") or vc.is_listening():
+            return
+        from discord.ext import voice_recv
+
+        from core import discord_ear
+        loop = asyncio.get_running_loop()
+        speaker = self._speaker(guild)
+        brain = self.core._brain(("voice", guild.id))
+
+        def humans() -> int:
+            ch = getattr(self._vc(guild), "channel", None)
+            return sum(1 for m in getattr(ch, "members", []) if not m.bot)
+
+        listener = discord_ear.Listener(
+            transcribe=discord_ear.whisper_transcribe, brain=brain,
+            say=lambda text: loop.call_soon_threadsafe(speaker.say, text),
+            humans=humans, log=self.log)
+        listener.start()
+        old = self._listeners.pop(guild.id, None)
+        if old is not None:
+            old.stop()
+        self._listeners[guild.id] = listener
+        ear = discord_ear.Ear()
+
+        class _EarSink(voice_recv.AudioSink):
+            def wants_opus(self) -> bool:
+                return False
+
+            def write(self, user, data) -> None:
+                if user is None or getattr(user, "bot", False) or not getattr(data, "pcm", None):
+                    return
+                for uid, name, utt in ear.feed(user.id, user.display_name, data.pcm):
+                    listener.submit(uid, name, utt)
+
+            def cleanup(self) -> None:
+                pass
+
+        vc.listen(voice_recv.SilenceGeneratorSink(_EarSink()))
 
     async def join_member(self, member) -> bool:
         channel = getattr(getattr(member, "voice", None), "channel", None)
@@ -346,6 +398,15 @@ class VoiceManager:
         return True
 
     async def leave(self, guild) -> None:
+        listener = self._listeners.pop(guild.id, None)
+        if listener is not None:
+            listener.stop()
+        vc = self._vc(guild)
+        if vc is not None and hasattr(vc, "stop_listening"):
+            try:
+                vc.stop_listening()
+            except Exception:
+                pass
         sp = self._speakers.pop(guild.id, None)
         if sp is not None:
             await sp.close()
