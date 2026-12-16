@@ -79,6 +79,7 @@ def test_when_the_owner_moves_to_another_call_she_follows():
     ("eris unite a la call", "join"), ("eris salite de la llamada", "leave"),
     ("eris andate del canal de voz", "leave"), ("eris contame un chiste", None),
     ("eris que llamada mas larga", None),
+    ("entonces salte de la llamada", "leave"), ("desconectate eris", "leave"),
 ])
 def test_voice_commands_in_text(text, expected):
     assert dv.voice_command(text) == expected

@@ -1,6 +1,7 @@
 """ERIS listens in Discord calls (odd/tasks/eris-discord.md S4, T3)."""
 from __future__ import annotations
 
+import asyncio
 import queue
 from types import SimpleNamespace as NS
 
@@ -106,6 +107,49 @@ def test_the_listener_works_through_its_queue():
     w.submit(7, "Juan", b"\x00" * 3200)
     w.stop(wait=True)
     assert said == ["hola"]
+
+
+def test_a_spoken_leave_command_runs_it_instead_of_the_brain():
+    said, done = [], []
+    w = ear.Listener(transcribe=lambda pcm: "Eris salite de la llamada",
+                     brain=lambda t: "no", say=said.append, humans=lambda: 1,
+                     log=lambda *_: None, command=done.append)
+    w.handle(7, "Juan", b"\x00" * 3200)
+    assert done == ["leave"] and said == []
+
+
+def test_the_reply_and_skipped_phrases_are_logged():
+    logs = []
+    w = ear.Listener(transcribe=lambda pcm: "eris hola", brain=lambda t: "buenas",
+                     say=lambda t: None, humans=lambda: 2, log=logs.append)
+    w.handle(7, "Juan", b"\x00" * 3200)
+    assert any("respondo" in line and "buenas" in line for line in logs)
+
+
+async def _never(pcm):
+    await asyncio.sleep(3600)
+
+
+def test_a_line_whose_playback_never_finishes_does_not_block_the_next():
+    import core.discord_voice as dv
+    played, logs = [], []
+
+    async def play(pcm):
+        played.append(pcm)
+        if len(played) == 1:
+            await asyncio.sleep(3600)
+
+    async def run():
+        sp = dv.Speaker(synth=lambda t: b"\x00" * 3840, play=play, log=logs.append,
+                        play_timeout=lambda pcm: 0.05)
+        sp.start()
+        sp.say("uno")
+        sp.say("dos")
+        await asyncio.wait_for(sp.drain(), 2)
+        await sp.close()
+
+    asyncio.run(run())
+    assert len(played) == 2 and any("tard" in line for line in logs)
 
 
 # DAVE: end-to-end encrypted frames ------------------------------------------

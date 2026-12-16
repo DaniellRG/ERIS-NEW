@@ -382,7 +382,9 @@ class VoiceManager:
         listener = discord_ear.Listener(
             transcribe=discord_ear.whisper_transcribe, brain=brain,
             say=lambda text: loop.call_soon_threadsafe(speaker.say, text),
-            humans=humans, log=self.log)
+            humans=humans, log=self.log,
+            command=lambda verb: verb == "leave" and asyncio.run_coroutine_threadsafe(
+                self.leave(guild), loop))
         listener.start()
         old = self._listeners.pop(guild.id, None)
         if old is not None:
