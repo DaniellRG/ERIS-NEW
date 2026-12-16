@@ -31,10 +31,11 @@ class FloatingOrb(QWidget):
     PETALS = {"chat": "\U0001F4AC", "mute": "\U0001F3A4", "files": "\U0001F4CE", "terminal": "\u2328"}
     # centre angle of each petal in degrees (0 = right, counter-clockwise)
     _ANGLES = {"mute": 45, "chat": 135, "files": 225, "terminal": 315}
-    _SPAN = 70          # degrees each petal covers
-    _GAP = 6            # pixels between orb and petals
-    _DEPTH = 40         # petal thickness when fully open
-    _ORB = 200          # orb diameter (ERIS's usual particle sphere)
+    _SPAN = 72          # degrees each petal covers (same as assets/sphere.html)
+    _R = 80             # sphere radius in pixels
+    _ORB = 2 * _R       # orb diameter (ERIS's usual particle sphere)
+    _R_IN = 1.12        # petals start at this many radii (sphere.html R_IN)
+    _R_OUT = 1.92       # and end here when fully open (sphere.html R_OUT)
     _LEAVE_MS = 1200    # fold this long after the mouse leaves
 
     def __init__(self, parent=None):
@@ -47,7 +48,7 @@ class FloatingOrb(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setMouseTracking(True)
-        side = 2 * (self._ORB // 2 + self._GAP + self._DEPTH + 8)
+        side = 2 * int(self._R * self._R_OUT * 1.08 + 10)
         self.setFixedSize(side, side)
 
         self._state = "IDLE"
@@ -78,16 +79,28 @@ class FloatingOrb(QWidget):
         self._orb = self._make_orb()
         self._orb.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._orb.setMinimumSize(0, 0)
-        offset = (side - self._ORB) // 2
-        self._orb.setGeometry(offset, offset, self._ORB, self._ORB)
+        if self._page_petals():
+            self._orb.setGeometry(0, 0, side, side)  # the page draws the petals too
+        else:
+            offset = (side - self._ORB) // 2
+            self._orb.setGeometry(offset, offset, self._ORB, self._ORB)
         self._update_mask()
 
     def _make_orb(self):
         """ERIS's usual particle sphere; the painted orb if Chromium fails."""
         try:
-            return WebGLOrb(self, floating=True)
+            return WebGLOrb(self, floating=True, radius=self._R)
         except Exception:
             return ParticleOrb(self)
+
+    def _page_petals(self) -> bool:
+        """True when the particle page draws the petals (same look as the
+        big orb); the painted fallback orb gets petals painted here."""
+        return hasattr(self._orb, "set_wheel")
+
+    def _sync_wheel(self):
+        if self._page_petals():
+            self._orb.set_wheel(self.expanded, self._hover)
 
     # ── geometry ──────────────────────────────────────────────────────────
     def orb_diameter(self) -> int:
@@ -98,11 +111,11 @@ class FloatingOrb(QWidget):
 
     def on_orb(self, pos) -> bool:
         c = self._center()
-        return math.hypot(pos.x() - c.x(), pos.y() - c.y()) <= self._ORB / 2
+        return math.hypot(pos.x() - c.x(), pos.y() - c.y()) <= self._R * 1.05
 
     def _ring(self):
-        inner = self._ORB / 2 + self._GAP
-        return inner, inner + self._DEPTH * self._progress
+        inner = self._R * self._R_IN
+        return inner, inner + (self._R * self._R_OUT - inner) * self._progress
 
     def petal_at(self, pos):
         if self._progress < 0.6:
@@ -122,9 +135,9 @@ class FloatingOrb(QWidget):
     def _update_mask(self):
         c = self._center()
         if self._progress > 0:
-            r = int(self._ring()[1]) + 2
+            r = int(self._ring()[1] * 1.08) + 4
         else:
-            r = self._ORB // 2 + 2
+            r = int(self._R * 1.15)
         self.setMask(QRegion(int(c.x()) - r, int(c.y()) - r, 2 * r, 2 * r, QRegion.RegionType.Ellipse))
 
     # ── petals ────────────────────────────────────────────────────────────
@@ -134,17 +147,22 @@ class FloatingOrb(QWidget):
 
     def toggle_petals(self):
         self._target = 0.0 if self.expanded else 1.0
+        self._hover = None
         self._anim.start()
+        self._sync_wheel()
 
     def _set_progress(self, value: float):
         self._progress = self._target = max(0.0, min(1.0, value))
         self._update_mask()
+        self._sync_wheel()
         self.update()
 
     def _on_leave_timeout(self):
         if self.expanded:
             self._target = 0.0
+            self._hover = None
             self._anim.start()
+            self._sync_wheel()
 
     def petal_icon(self, name: str) -> str:
         if name == "mute" and self._state == "MUTED":
@@ -177,6 +195,7 @@ class FloatingOrb(QWidget):
         hover = self.petal_at(e.position())
         if hover != self._hover:
             self._hover = hover
+            self._sync_wheel()
             self.update()
 
     def mouseReleaseEvent(self, e):
@@ -255,7 +274,7 @@ class FloatingOrb(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         c = self._center()
         base = self._state_color()
-        if self._progress > 0:
+        if self._progress > 0 and not self._page_petals():
             self._paint_petals(p, c, base)
         p.end()
 
