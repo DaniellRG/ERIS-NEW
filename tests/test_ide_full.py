@@ -1,105 +1,78 @@
-import sys, json, os
-os.environ["PYTHONIOENCODING"] = "utf-8"
-sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-sys.path.insert(0, "D:/Eris_Source")
-from actions.ide_integration import (
-    detect_active_ide, read_code_from_editor, edit_find_replace,
-    edit_line, edit_lines, ide_integration
-)
+"""Isolated tests for actions.ide_integration file and editor operations."""
+from __future__ import annotations
 
-FILE = r"/home/soul/ERIS-NEW/TestErrores.cs"
+import json
+from pathlib import Path
 
-print("=" * 60)
-print("TEST COMPLETO DE IDE_INTEGRATION")
-print("=" * 60)
+from actions import ide_integration as ide_mod
+from actions.ide_integration import ide_integration
 
-# TEST 1: Detect
-print("\n--- TEST 1: DETECT ---")
-result = detect_active_ide()
-print(f"  IDE: {result.get('ide_friendly', 'N/A')}")
-print(f"  File: {result.get('file_name', 'N/A')}")
-print(f"  Language: {result.get('language', 'N/A')}")
 
-# TEST 2: Read via tool
-print("\n--- TEST 2: READ via tool ---")
-result = ide_integration({"action": "read", "max_chars": 2000})
-data = json.loads(result)
-print(f"  Source: {data.get('source', 'N/A')}")
-print(f"  Lines: {data.get('line_count', 'N/A')}")
-print(f"  Language: {data.get('language', 'N/A')}")
-if data.get("code"):
-    lines = data["code"].split("\n")
-    print(f"  First 3 lines:")
-    for l in lines[:3]:
-        safe = l.encode("ascii", "replace").decode("ascii")
-        print(f"    {safe}")
+def test_ide_edit_find_replace(tmp_path: Path) -> None:
+    target = tmp_path / "Sample.cs"
+    target.write_text('class Sample {\n    nombre = "Daniel";\n}\n', encoding="utf-8")
 
-# TEST 3: Edit find-replace (CORREGIR ERROR 1)
-print("\n--- TEST 3: EDIT (find-replace) ---")
-result = ide_integration({
-    "action": "edit",
-    "file_path": FILE,
-    "old_text": '            nombre = "Daniel";',
-    "new_text": '            string nombre = "Daniel";'
-})
-data = json.loads(result)
-print(f"  Success: {data.get('success', False)}")
-print(f"  Message: {data.get('message', 'N/A')}")
+    raw = ide_integration({
+        "action": "edit",
+        "file_path": str(target),
+        "old_text": 'nombre = "Daniel";',
+        "new_text": 'string nombre = "Daniel";',
+    })
+    data = json.loads(raw)
 
-# TEST 4: Edit line (CORREGIR ERROR 4)
-print("\n--- TEST 4: EDIT LINE ---")
-result = ide_integration({
-    "action": "edit_line",
-    "file_path": FILE,
-    "line_number": 32,
-    "new_content": '            if (valor == 10)  // COMPARACION correcta'
-})
-data = json.loads(result)
-print(f"  Success: {data.get('success', False)}")
-print(f"  Old: {data.get('old_line', 'N/A')}")
-print(f"  New: {data.get('new_line', 'N/A')}")
+    assert data["success"] is True
+    assert data["changes"] == 1
+    assert 'string nombre = "Daniel";' in target.read_text(encoding="utf-8")
+    assert Path(data["backup"]).exists()
 
-# TEST 5: Edit lines (CORREGIR ERROR 2 - division por cero)
-print("\n--- TEST 5: EDIT LINES (bloque) ---")
-result = ide_integration({
-    "action": "edit_lines",
-    "file_path": FILE,
-    "start_line": 18,
-    "end_line": 23,
-    "new_code": """            int[] numeros = { 10, 20, 0, 40 };
-            for (int i = 0; i < numeros.Length; i++)
-            {
-                if (numeros[i] != 0)  // Proteccion contra division por cero
-                {
-                    int resultado = 100 / numeros[i];
-                    Console.WriteLine(resultado);
-                }
-                else
-                {
-                    Console.WriteLine("No se puede dividir por cero");
-                }"""
-})
-data = json.loads(result)
-print(f"  Success: {data.get('success', False)}")
-print(f"  Lines changed: {data.get('old_lines', 0)} -> {data.get('new_lines', 0)}")
 
-# TEST 6: Verify changes
-print("\n--- TEST 6: VERIFICAR CAMBIOS ---")
-with open(FILE, "r", encoding="utf-8-sig") as f:
-    content = f.read()
-lines = content.split("\n")
-print(f"  Total lines: {len(lines)}")
-# Check error 1 fix
-if "string nombre" in content:
-    print("  [OK] Error 1 corregido: 'string nombre' encontrado")
-else:
-    print("  [FAIL] Error 1 NO corregido")
-# Check error 4 fix
-if "valor == 10" in content:
-    print("  [OK] Error 4 corregido: '==' encontrado")
-else:
-    print("  [FAIL] Error 4 NO corregido")
+def test_ide_edit_line(tmp_path: Path) -> None:
+    target = tmp_path / "Sample.cs"
+    target.write_text("line1\nif (valor = 10)\nline3\n", encoding="utf-8")
 
-print("\n" + "=" * 60)
-print("TESTS COMPLETADOS")
-print("=" * 60)
+    raw = ide_integration({
+        "action": "edit_line",
+        "file_path": str(target),
+        "line_number": 2,
+        "new_content": "if (valor == 10)",
+    })
+    data = json.loads(raw)
+
+    assert data["success"] is True
+    assert data["old_line"] == "if (valor = 10)"
+    assert data["new_line"] == "if (valor == 10)"
+    assert target.read_text(encoding="utf-8").splitlines()[1] == "if (valor == 10)"
+
+
+def test_ide_edit_lines_block(tmp_path: Path) -> None:
+    target = tmp_path / "Sample.cs"
+    target.write_text("a\nb\nc\nd\ne\n", encoding="utf-8")
+
+    raw = ide_integration({
+        "action": "edit_lines",
+        "file_path": str(target),
+        "start_line": 2,
+        "end_line": 4,
+        "new_code": "x\ny",
+    })
+    data = json.loads(raw)
+
+    assert data["success"] is True
+    assert data["old_lines"] == 3
+    assert data["new_lines"] == 2
+    assert target.read_text(encoding="utf-8") == "a\nx\ny\ne\n"
+
+
+def test_ide_read_truncates_and_uses_mocked_reader(monkeypatch) -> None:
+    monkeypatch.setattr(
+        ide_mod,
+        "read_code_from_editor",
+        lambda: {"source": "mock", "language": "python", "code": "x" * 200},
+    )
+
+    raw = ide_integration({"action": "read", "max_chars": 50})
+    data = json.loads(raw)
+
+    assert data["source"] == "mock"
+    assert data["truncated"] is True
+    assert data["code"].startswith("x" * 50)
