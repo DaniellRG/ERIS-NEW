@@ -90,7 +90,7 @@ THEMES = {
         "BG": "#0a0a0a", "BG2": "#141414", "BG3": "#1e1e1e",
         "SURFACE": "#181818", "SURFACE2": "#282828",
         "PRI": "#cccccc", "PRI_LIGHT": "#eeeeee", "PRI_DIM": "#888888",
-        "TEXT": "#cccccc", "TEXT_DIM": "#8a8a8a", "TEXT_BRIGHT": "#ffffff",
+        "TEXT": "#cccccc", "TEXT_DIM": "#888888", "TEXT_BRIGHT": "#ffffff",
         "BORDER": "rgba(200,200,200,0.3)",
         "GLOW": "rgba(200,200,200,0.2)", "GLOW2": "rgba(255,255,255,0.1)",
         "SUCCESS": "#00ff88", "ERROR": "#ff3355", "WARNING": "#ffcc00",

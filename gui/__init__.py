@@ -6,9 +6,7 @@
 #   from gui.eris_ui import ErisUI          ← explícito
 #   from ui import MainWindow, ErisUI        ← legacy (sigue funcionando)
 #
-# Durante la transición, gui/ re-exporta desde ui.py.
-# El refactor completo (mover las clases físicamente) se hace en fases
-# para no romper los 60+ imports existentes en main.py y otros módulos.
+# Las clases viven en gui/widgets/; ui.py las re-exporta por compatibilidad.
 
 from gui.main_window import MainWindow  # noqa: F401
 from gui.eris_ui import ErisUI          # noqa: F401

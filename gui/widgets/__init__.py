@@ -1,6 +1,5 @@
-# gui.widgets package — widgets de la interfaz de ERIS.
-# Durante la transición T4, ui.py sigue siendo el punto de entrada público
-# y re-exporta desde aquí para no romper from ui import X.
+# gui.widgets package — canonical widgets for the ERIS interface.
+# ui.py re-exports these modules for legacy imports.
 
 from gui.widgets.orb import (  # noqa: F401
     _OrbBridge,
@@ -44,8 +43,6 @@ from gui.widgets.options import (  # noqa: F401
     OptionDialog,
 )
 
-# Fase 2 del refactor: MainWindow y ErisUI ahora viven en gui/widgets/
-# y se re-exportan aquí para que `from gui.widgets import MainWindow` funcione.
-# ui.py sigue re-exportándolos para compatibilidad con `from ui import ...`.
+# MainWindow and ErisUI are also available from this package.
 from gui.widgets.main_window import MainWindow  # noqa: F401
 from gui.widgets.eris_ui import ErisUI          # noqa: F401

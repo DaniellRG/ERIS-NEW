@@ -236,9 +236,8 @@ def test_controller_knows_the_backend():
 
 def test_settings_menus_offer_the_cloned_voice():
     # A settings save writes the combo's text: a missing item would reset tts_backend.
-    for rel in ("ui.py", "gui/widgets/settings.py"):
-        source = (ROOT / rel).read_text(encoding="utf-8")
-        assert '"qwen_clone"' in source.split("self._tts.addItems(", 1)[1].split(")", 1)[0], rel
+    source = (ROOT / "gui/widgets/settings.py").read_text(encoding="utf-8")
+    assert '"qwen_clone"' in source.split("self._tts.addItems(", 1)[1].split(")", 1)[0]
 
 
 def test_ensure_server_does_not_relaunch_a_server_that_is_still_loading(monkeypatch, tmp_path):

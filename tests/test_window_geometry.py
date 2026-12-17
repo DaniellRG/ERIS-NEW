@@ -99,13 +99,14 @@ def test_snap_respects_nonzero_origin_taskbar_and_threshold():
 
 def test_patch_ui_config_preserves_existing_keys(tmp_path, monkeypatch):
     import ui
+    from gui import window_geometry
 
     path = tmp_path / "api_keys.json"
     path.write_text(
         json.dumps({"gemini_api_key": "abc", "eris_theme": "gold"}),
         encoding="utf-8",
     )
-    monkeypatch.setattr(ui, "_ui_config_path", lambda: path)
+    monkeypatch.setattr(window_geometry, "_ui_config_path", lambda: path)
 
     assert ui._patch_ui_config({"window_geometry": {"x": 1, "y": 2, "w": 800, "h": 600}})
 
@@ -117,10 +118,11 @@ def test_patch_ui_config_preserves_existing_keys(tmp_path, monkeypatch):
 
 def test_patch_ui_config_never_clobbers_unreadable_file(tmp_path, monkeypatch):
     import ui
+    from gui import window_geometry
 
     path = tmp_path / "api_keys.json"
     path.write_text("{ not valid json", encoding="utf-8")
-    monkeypatch.setattr(ui, "_ui_config_path", lambda: path)
+    monkeypatch.setattr(window_geometry, "_ui_config_path", lambda: path)
 
     assert ui._patch_ui_config({"window_geometry": {"x": 1, "y": 2, "w": 800, "h": 600}}) is False
     assert path.read_text(encoding="utf-8") == "{ not valid json"
