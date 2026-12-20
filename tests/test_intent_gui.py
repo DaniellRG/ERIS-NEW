@@ -23,7 +23,9 @@ MAIN = BASE / "main.py"
 
 
 def _src() -> str:
-    return MAIN.read_text(encoding="utf-8")
+    # T4 moves ErisLive code verbatim into core/runtime/: the hooks live in either.
+    parts = [MAIN] + sorted((BASE / "core" / "runtime").glob("*.py"))
+    return "\n".join(f.read_text(encoding="utf-8") for f in parts)
 
 
 def test_gui_imports_intent_helpers():
