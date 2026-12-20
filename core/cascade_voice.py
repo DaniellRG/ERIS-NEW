@@ -276,8 +276,10 @@ class CascadeVoice:
                  is_muted: Callable[[], bool] = lambda: False,
                  detector: Optional[UtteranceDetector] = None,
                  echo_tail: float = 0.6,
-                 interrupt: Optional[Callable[[], None]] = None) -> None:
+                 interrupt: Optional[Callable[[], None]] = None,
+                 is_owner: Callable[[bytes], Optional[bool]] = lambda audio: None) -> None:
         self._transcribe = transcribe
+        self._is_owner = is_owner
         self._respond = respond
         self._speak = speak
         self._accept = accept
@@ -316,6 +318,9 @@ class CascadeVoice:
     def handle(self, audio: bytes) -> Optional[str]:
         """Answer one utterance; return the reply spoken, or None."""
         try:
+            if self._other_voice(audio):
+                _log("[ERIS] Heard (ignored, otra voz)")
+                return None
             text = (self._transcribe(audio) or "").strip()
             if is_phantom(text):
                 return None
@@ -329,6 +334,13 @@ class CascadeVoice:
         except Exception as exc:  # one bad turn never stops listening
             print(f"[ERIS] Cascade voice error: {type(exc).__name__}: {exc}")
             return None
+
+    def _other_voice(self, audio: bytes) -> bool:
+        """True only when the voice check is sure this is not the owner."""
+        try:
+            return self._is_owner(audio) is False
+        except Exception:
+            return False
 
     def _answer(self, text: str) -> Optional[str]:
         reply = (self._respond(text) or "").strip()
@@ -351,6 +363,8 @@ class CascadeVoice:
     def _barge(self, audio: bytes, reply: str) -> None:
         """Judge one utterance heard while ERIS was speaking ``reply``."""
         try:
+            if self._other_voice(audio):
+                return
             text = (self._transcribe(audio) or "").strip()
             if is_phantom(text):
                 return

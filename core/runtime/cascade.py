@@ -126,15 +126,33 @@ class CascadeMixin:
             pass
         return self._gemini_get_response(text)
 
+    def _cascade_owner_check(self):
+        """Owner-only listening (``voice_owner_only``): another voice is ignored."""
+        from core import speaker_gate
+        try:
+            cfg = json.loads(API_CONFIG_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            cfg = {}
+        gate = speaker_gate.from_config(cfg)
+        if gate is None:
+            return lambda audio: None
+        if gate.enrolled() and gate.warm_up():
+            print("[ERIS] Solo tu voz: activo")
+        elif not gate.enrolled():
+            print("[ERIS] Solo tu voz: sin perfil (python scripts/voice_enroll.py)")
+        return gate.is_owner
+
     async def _run_cascade_voice(self):
         from core.cascade_voice import CascadeVoice
         self.ui.write_log("SYS: 🎙️ Voz en cascada: te escucho y respondo con mi voz.")
         transcribe = await asyncio.to_thread(self._cascade_transcriber)
+        is_owner = await asyncio.to_thread(self._cascade_owner_check)
         voice = CascadeVoice(transcribe=transcribe, respond=self._cascade_respond,
                              speak=self._cascade_speak, accept=self._cascade_accept,
                              is_muted=lambda: bool(getattr(self.ui, "muted", False)),
                              interrupt=(self._cascade_interrupt
-                                        if self._cascade_barge_in_enabled() else None))
+                                        if self._cascade_barge_in_enabled() else None),
+                             is_owner=is_owner)
         voice.start()
         try:
             mic_device = resolve_mic()

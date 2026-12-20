@@ -73,6 +73,9 @@ memory/*.json
 # ===== Binarios gigantes / modelos / caches =====
 android_build/
 data/vosk-model-es/
+data/models/
+# Owner voice profile (biometric data)
+data/voice_profiles/
 data/video_cache/
 data/screenshots/
 snapshots/

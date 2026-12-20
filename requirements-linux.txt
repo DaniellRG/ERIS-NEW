@@ -79,6 +79,8 @@ scrapegraphai
 # Video (video_analyzer watch): download any link, local transcription, frames
 yt-dlp
 faster-whisper
+# Owner-only listening (speaker embeddings; model in data/models/speaker)
+sherpa-onnx
 # faster-whisper 1.2 breaks on PyAV 18+
 av<18
 imageio-ffmpeg
