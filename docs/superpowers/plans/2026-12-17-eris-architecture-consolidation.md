@@ -120,13 +120,32 @@
 ### Task 4: Decompose `ErisLive` in `main.py` Into `core/runtime/` Services
 
 **Files:**
-- Create: `core/runtime/__init__.py`, `core/runtime/daemon_launcher.py`, `core/runtime/live_audio.py`, `core/runtime/proactive_loops.py`, `core/runtime/text_router.py`
-- Modify: `main.py` (shrink from 5,551L to <800L orchestrator facade), `core/app.py` (integrate startup wiring cleanly)
+- Create: `core/runtime/__init__.py`, `core/runtime/eris_live.py`, `core/runtime/daemon_launcher.py`, `core/runtime/live_audio.py`, `core/runtime/proactive_loops.py`, `core/runtime/text_router.py`
+- Modify: `main.py` (shrink from 5,551L to <800L compatibility facade), `core/app.py` (own application startup wiring while preserving lazy UI imports)
 - Test: `tests/test_cascade_voice.py`, `tests/test_game_mode.py`, `tests/test_runtime_decomposition.py` (new unit tests for extracted modules)
 
 **Interfaces:**
 - Consumes: `core.controller.Controller`, `core.cascade_voice`, `core.gemini_text_chat`, `core.tool_dispatcher.ToolDispatcher`, `ui.ErisUI`
-- Produces: `ErisLive` preserving public attributes/methods used by `main_server.py` (`_ws_broadcast_audio`, `_open_wake_gate`, `run`, `speak`, `_cascade_*`).
+- Produces: `main.ErisLive`, `main.main`, and the `ErisLive` attributes/methods used by `main_server.py` (`_ws_broadcast_audio`, `_open_wake_gate`, `run`, `speak`, `_cascade_*`) remain compatible.
+
+**Approaches considered:**
+- Keep only the four originally named line ranges: least movement, but they cover 3,385 of 5,551 lines and cannot meet the `<800L` target.
+- Extract all remaining runtime responsibilities and application startup in staged slices, with `main.py` re-exporting the established entrypoints: more work and concurrency-sensitive, but preserves the agreed size target without a one-shot rewrite. **Selected by the user.**
+
+**Design:**
+- `core/runtime/eris_live.py` owns the `ErisLive` runtime class; `main.py` re-exports it so imports from `main` and the existing server entrypoint continue to work.
+- Keep shared runtime state on the `ErisLive` instance and split behavior into focused mixins in `live_audio.py`, `proactive_loops.py`, and `text_router.py`. This preserves existing bound methods and attribute access while moving implementation to its owning module.
+- `daemon_launcher.py` owns idempotent, failure-isolated startup of optional background services and their shutdown events. Preserve the current startup order and service-specific guards; do not silently make one service failure block unrelated services.
+- Move GUI/process startup from `main.py` into `core/app.py`, keeping UI imports lazy and GPU configuration before QApplication creation. Keep `main.py` as the compatibility entrypoint and retain only legacy aliases that have real callers.
+- Move residual `ErisLive` methods and module-level helpers into the four owning runtime modules as needed; do not leave a second large implementation in `main.py`. Reuse `core.controller.Controller` for behavior it already owns.
+- Implement in reviewable slices: launcher tests and extraction; live audio; proactive loops; text routing; residual runtime methods and application entrypoint. Keep T4 open until `main.py` is below 800 lines and compatibility checks pass.
+
+**Acceptance and checks:**
+- `main.py` is under 800 lines.
+- `main.ErisLive`, `main.main`, `main_server.py`, and `run.py` retain their existing import/entrypoint behavior.
+- `DaemonLauncher` tests prove idempotency and isolation when an optional service fails.
+- Preserve cascade-before-Gemini selection, game-mode voice behavior, and existing `ErisLive` caller behavior.
+- Run focused tests for each slice; at T4 closure run `pytest`, `python test_all.py`, tool validation, compile checks, and import checks for both entrypoints.
 
 - [ ] **Step 1: Write unit tests for `DaemonLauncher` idempotency and failure isolation**
   Verify each daemon thread/server starts safely in isolation without requiring live Gemini/Discord/Telegram connections.
@@ -145,6 +164,9 @@
 
 - [ ] **Step 6: Verify `test_cascade_voice.py`, `test_game_mode.py`, `test_all.py`, and `main_server.py` import check**
   Commit one slice per extracted module (~200-400 lines per commit).
+
+- [ ] **Step 7: Extract residual runtime behavior and entrypoint wiring**
+  Inventory methods outside the original ranges, move each to its owning runtime mixin, and relocate GUI/process startup to `core/app.py`. Keep compatibility aliases in `main.py`; do not close T4 until the facade is below 800 lines.
 
 ---
 
