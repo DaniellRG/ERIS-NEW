@@ -8,6 +8,7 @@ State such as ``_SELF_IMPROV_LAST`` now lives here.
 import re
 import threading
 import time
+import warnings
 
 from core.shared_context import get_shared_context
 
@@ -433,3 +434,20 @@ def _build_agent_router():
     except Exception as e:
         print(f"[AgentRouter] init fallo: {e}")
     return router
+
+
+def _warnings_watchdog():
+    """Restaura los filtros de warnings cada 1s.
+
+    En Linux/Wayland, algo en runtime resetea los filtros y el callback de audio
+    de sounddevice revierte a imprimir DEPRECATION spam por cada bloque (~150/s),
+    saturando un núcleo y volviendo la UI casi inerte (los clics no responden).
+    Re-afirmar el filtro corta el torrente sin importar quién lo pise.
+    """
+    while True:
+        try:
+            warnings.filterwarnings("ignore", message=".*Setting the shape on a NumPy array.*")
+            warnings.filterwarnings("ignore", category=DeprecationWarning, module="sounddevice")
+        except Exception:
+            pass
+        time.sleep(1.0)

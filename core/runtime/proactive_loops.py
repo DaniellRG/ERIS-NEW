@@ -313,7 +313,7 @@ class ProactiveMixin:
 
             # ── Cognitive Cycle: ejecutar cada 5 minutos ──
             try:
-                _cog_state_file = Path(__file__).resolve().parent / "memory" / "_cognitive_cycle_state.json"
+                _cog_state_file = Path(__file__).resolve().parents[2] / "memory" / "_cognitive_cycle_state.json"
                 _cog_state = {}
                 if _cog_state_file.exists():
                     try:
@@ -341,7 +341,7 @@ class ProactiveMixin:
 
             # ── Autonomy Cycle: ejecutar cada 10 minutos ──
             try:
-                _auto_state_file = Path(__file__).resolve().parent / "memory" / "_autonomy_cycle_state.json"
+                _auto_state_file = Path(__file__).resolve().parents[2] / "memory" / "_autonomy_cycle_state.json"
                 _auto_state = {}
                 if _auto_state_file.exists():
                     try:
@@ -373,7 +373,7 @@ class ProactiveMixin:
             import json as _json
             from pathlib import Path as _Path
 
-            _DATA = _Path(__file__).resolve().parent / "data"
+            _DATA = _Path(__file__).resolve().parents[2] / "data"
             _events_file = _DATA / "calendar_events.json"
             _state_file = _DATA / "eris_proactive_state.json"
 
@@ -484,7 +484,7 @@ class ProactiveMixin:
                 _ns_created = 0
 
                 # --- Fuente 1: Episodios (aprendizaje) ---
-                _ep_file = Path(__file__).resolve().parent / "memory" / "episodic.json"
+                _ep_file = Path(__file__).resolve().parents[2] / "memory" / "episodic.json"
                 if _ep_file.exists():
                     _episodes = _cjson.loads(_ep_file.read_text(encoding="utf-8"))
                     if _episodes:
@@ -504,7 +504,7 @@ class ProactiveMixin:
                             _ns_created += 1
 
                 # --- Fuente 2: Working memory (cosas que esta haciendo ahora) ---
-                _wm_file = Path(__file__).resolve().parent / "memory" / "working.json"
+                _wm_file = Path(__file__).resolve().parents[2] / "memory" / "working.json"
                 if _wm_file.exists():
                     _wm = _cjson.loads(_wm_file.read_text(encoding="utf-8"))
                     if isinstance(_wm, dict):
@@ -527,7 +527,7 @@ class ProactiveMixin:
                                         _ns_created += 1
 
                 # --- Fuente 3: Semantic memory (conocimiento acumulado) ---
-                _sm_file = Path(__file__).resolve().parent / "memory" / "semantic.json"
+                _sm_file = Path(__file__).resolve().parents[2] / "memory" / "semantic.json"
                 if _sm_file.exists():
                     _sm = _cjson.loads(_sm_file.read_text(encoding="utf-8"))
                     if isinstance(_sm, dict):

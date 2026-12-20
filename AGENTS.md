@@ -20,7 +20,8 @@ Windows desktop assistant (Python 3.12.10 in `.venv`, PyQt6). **561 tools**, Neu
 
 | File | Role |
 |------|------|
-| `main.py` | GUI entry point (PyQt6, ~5340 lines) |
+| `main.py` | GUI entry point (~550 lines): imports, `ErisLive` (joins the `core/runtime/` mixins), `main()` |
+| `core/runtime/` | `ErisLive` code moved verbatim from main.py (T4): `startup.py` (`__init__`), `run_loop.py` (`run`), `session.py`, `text_router.py`, `proactive_loops.py`, `routines.py`, `live_audio.py`, `cascade.py`, `speech.py`, `wake_gate.py`; shared `helpers.py`, `deps.py` (optional imports), `hardware.py`, `sound.py`. `main` re-exports every old name (`tests/test_main_contract.py`). A path built from `__file__` there uses `parents[2]` (repo root). `main_server.py` sets `core.runtime.live_audio._ws_broadcast_audio`. |
 | `eris_cli.py` | CLI entry point (terminal, chat Ollama/Gemini) |
 | `ui.py` | PyQt6 UI (~4769 lines, ErisUI class; widgets en gui/widgets/) |
 | `core/tool_registry.py` | 561 tool callables |

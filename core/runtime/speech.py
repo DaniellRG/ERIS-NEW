@@ -168,7 +168,7 @@ class SpeechMixin:
         2026-10-12: persistía `edge` sin edge-tts instalado → silencio total."""
         from pathlib import Path as _P
         import json as _j
-        _cfg_path = _P(__file__).resolve().parent / "config" / "api_keys.json"
+        _cfg_path = _P(__file__).resolve().parents[2] / "config" / "api_keys.json"
         _cur = "gemini"
         try:
             _all = _j.loads(_cfg_path.read_text(encoding="utf-8"))

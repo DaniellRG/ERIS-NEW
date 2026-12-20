@@ -68,3 +68,15 @@ def test_server_mode_audio_hook_reaches_the_moved_live_audio_player():
     assert "_live_audio._ws_broadcast_audio = _broadcast_audio_sync" in src
     import core.runtime.live_audio as live_audio
     assert hasattr(live_audio, "_ws_broadcast_audio")
+
+
+def test_moved_code_still_finds_memory_data_and_config_at_the_repo_root():
+    # Code moved from main.py built paths from its own file; in core/runtime/ that
+    # must climb two folders to reach the same memory/, data/ and config/.
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    for f in (root / "core" / "runtime").glob("*.py"):
+        src = f.read_text(encoding="utf-8")
+        assert "(__file__).resolve().parent /" not in src, f.name
+        if "(__file__).resolve().parents[2] /" in src:
+            assert f.resolve().parents[2] == root
