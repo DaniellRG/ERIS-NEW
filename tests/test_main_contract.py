@@ -58,3 +58,13 @@ def test_main_still_exposes(main_module, name):
 @pytest.mark.parametrize("name", ERISLIVE_METHODS)
 def test_erislive_still_has(main_module, name):
     assert hasattr(main_module.ErisLive, name), f"ErisLive.{name} disappeared"
+
+
+def test_server_mode_audio_hook_reaches_the_moved_live_audio_player():
+    # main_server.py streams played audio to the web client through this hook; the
+    # player that reads it moved to core/runtime/live_audio.py.
+    from pathlib import Path
+    src = (Path(__file__).resolve().parent.parent / "main_server.py").read_text(encoding="utf-8")
+    assert "_live_audio._ws_broadcast_audio = _broadcast_audio_sync" in src
+    import core.runtime.live_audio as live_audio
+    assert hasattr(live_audio, "_ws_broadcast_audio")

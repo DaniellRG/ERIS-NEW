@@ -166,6 +166,9 @@ def main():
 
     import main as _main_mod
     _main_mod._ws_broadcast_audio = _broadcast_audio_sync
+    # T4: the Live audio player moved to core/runtime/live_audio.py and reads it there.
+    import core.runtime.live_audio as _live_audio
+    _live_audio._ws_broadcast_audio = _broadcast_audio_sync
 
     # Arranque del loop principal de Eris + WebSocket server
     def ws_server_runner():

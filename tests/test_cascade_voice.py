@@ -15,6 +15,13 @@ from core.cascade_voice import CascadeVoice, UtteranceDetector, is_phantom  # no
 RATE = 16000
 
 
+
+def _eris_source() -> str:
+    """main.py plus core/runtime/ (T4 moved ErisLive code there verbatim)."""
+    base = Path(__file__).resolve().parent.parent
+    parts = [base / "main.py"] + sorted((base / "core" / "runtime").glob("*.py"))
+    return "\n".join(f.read_text(encoding="utf-8") for f in parts)
+
 def _tone(ms: float, level: float = 0.3) -> bytes:
     n = int(RATE * ms / 1000)
     t = np.arange(n) / RATE
@@ -202,7 +209,7 @@ def test_a_sentence_longer_than_the_limit_is_cut_at_a_space():
 
 
 def test_run_switches_to_the_cascade_before_opening_gemini_live():
-    src = (Path(__file__).resolve().parent.parent / "main.py").read_text(encoding="utf-8")
+    src = _eris_source()
     body = src[src.index("    async def run(self):"):]
     switch = body.index("if self._cascade_voice_enabled():")
     assert switch < body.index("client.aio.live.connect")
@@ -210,7 +217,7 @@ def test_run_switches_to_the_cascade_before_opening_gemini_live():
 
 
 def test_a_cascade_that_cannot_start_falls_back_to_gemini_live():
-    src = (Path(__file__).resolve().parent.parent / "main.py").read_text(encoding="utf-8")
+    src = _eris_source()
     body = src[src.index("    async def run(self):"):]
     switch = body[body.index("if self._cascade_voice_enabled():"):body.index("_api_key = get_api_key()")]
     assert "except Exception" in switch and "return" in switch
@@ -350,7 +357,7 @@ def test_interrupting_her_skips_the_rest_of_the_reply(monkeypatch):
 
 
 def test_cascade_passes_barge_in_to_the_voice():
-    src = (Path(__file__).resolve().parent.parent / "main.py").read_text(encoding="utf-8")
+    src = _eris_source()
     body = src.split("async def _run_cascade_voice", 1)[1].split("\n    def ", 1)[0]
     assert "interrupt=" in body and "_cascade_interrupt" in body
 
@@ -376,7 +383,7 @@ def test_a_late_stop_never_cuts_the_next_reply():
 
 
 def test_a_stop_before_the_live_turn_ends_cancels_the_cloned_voice():
-    src = (Path(__file__).resolve().parent.parent / "main.py").read_text(encoding="utf-8")
+    src = _eris_source()
     turn = src.split("if sc.turn_complete:", 1)[1]
     assert turn.index("_stopped_turn = self._stop_requested.is_set()") < turn.index("self._stop_requested.clear()")
     branch = turn.split('elif _cached_tts_backend == "qwen_clone" and _stopped_turn:', 1)[1].split("elif ", 1)[0]
