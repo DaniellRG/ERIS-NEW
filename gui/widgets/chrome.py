@@ -2,7 +2,7 @@
 
 import os
 
-from PyQt6.QtCore import QEvent, QPointF, QRect, QRectF, QTimer, Qt
+from PyQt6.QtCore import QEvent, QPointF, QRect, QRectF, QTimer, Qt, pyqtSignal
 from PyQt6.QtGui import (
     QBrush,
     QColor,
@@ -154,6 +154,15 @@ class _QuickMessage(QWidget):
 
 
 class _FloatingTerminal(QWidget):
+    """Terminal petal: the permission gate judges each command as ``shell_session``.
+
+    Only an allowed command runs (cmd, 15 s timeout). The check and the command
+    run on a worker thread (the gate may ask the owner) and the answer comes
+    back to the window through ``_answered``.
+    """
+
+    _answered = pyqtSignal(str)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Terminal - ERIS")
@@ -187,22 +196,45 @@ class _FloatingTerminal(QWidget):
         from PyQt6.QtWidgets import QApplication as _QA
         sg = _QA.primaryScreen().geometry()
         self.move((sg.width()-self.width())//2+100, (sg.height()-self.height())//2+60)
+        self._answered.connect(self._show_answer)
+
+    @staticmethod
+    def _start(fn):
+        import threading
+        threading.Thread(target=fn, daemon=True, name="eris-terminal-petal").start()
+
+    def _show_answer(self, text):
+        import html
+        text = (text or "").strip() or "sin salida"
+        denied = text.startswith(("[PERMISO DENEGADO]", "[ERROR]"))
+        color = "#ff6666" if denied else "#00ff88"
+        self._out.append(f"<span style='color:{color};white-space:pre-wrap'>"
+                         + html.escape(text) + "</span>")
+        sb = self._out.verticalScrollBar()
+        if sb: sb.setValue(sb.maximum())
+
     def _run(self):
         cmd = self._inp.text().strip()
         if not cmd: return
         self._inp.clear()
-        self._out.append("<span style='color:#88ffcc'>$ " + cmd + "</span>")
-        import subprocess as _sp
-        try:
-            r = _sp.run(cmd, shell=True, capture_output=True, text=True, timeout=15)
-            out = (r.stdout or "").strip(); err = (r.stderr or "").strip()
-            if out: self._out.append("<span style='color:#00ff88'>" + out + "</span>")
-            if err: self._out.append("<span style='color:#ff6666'>" + err + "</span>")
-            if not out and not err: self._out.append("<span style='color:#666'>sin salida</span>")
-        except Exception as ex:
-            self._out.append("<span style='color:#ff4444'>Error: " + str(ex) + "</span>")
-        sb = self._out.verticalScrollBar()
-        if sb: sb.setValue(sb.maximum())
+        import html
+        self._out.append("<span style='color:#88ffcc'>$ " + html.escape(cmd) + "</span>")
+
+        def work():
+            import subprocess
+            from core import agent_architecture
+            denied = agent_architecture._permission_denied(
+                "shell_session", {"action": "run", "command": cmd, "shell": "cmd"})
+            if denied:
+                self._answered.emit(denied)
+                return
+            try:
+                r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=15)
+                answer = "\n".join(x for x in ((r.stdout or "").strip(), (r.stderr or "").strip()) if x)
+            except Exception as ex:
+                answer = f"[ERROR] {ex}"
+            self._answered.emit(answer)
+        self._start(work)
     def append_log(self, text):
         self._out.append("<span style='color:#88ddff'>" + text + "</span>")
         sb = self._out.verticalScrollBar()
