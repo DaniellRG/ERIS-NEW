@@ -2857,6 +2857,24 @@ class ErisLive:
                 pass
             break  # un comentario por tick como mucho
 
+        # ── 3) Small talk: a long quiet while the owner is at the PC (core.presence) ──
+        if not _announced_tick:
+            try:
+                from core import game_mode, presence
+                from core.audio_config import get_config as _pcfg
+                _quiet = time.time() - max(self._last_user_interaction, observer.last_comment_at())
+                if presence.should_small_talk(
+                        quiet_s=_quiet, input_idle_s=presence.system_idle_seconds(),
+                        away=observer.is_away(), muted=bool(getattr(self.ui, "muted", False)),
+                        busy=audio_busy, gaming=game_mode.active(), cfg=_pcfg()):
+                    _line = presence.small_talk_line(time.localtime().tm_hour)
+                    self.ui.write_log("[ERIS al vuelo] " + _line)
+                    self._announce(_line)
+                    observer.record_comment(_line, voice=True)
+                    _announced_tick = True
+            except Exception as _st_e:
+                print(f"[ERIS] Small talk check failed: {_st_e}")
+
         # ── 4) Conciencia del equipo: si la RAM/CPU/disco/batería se disparan,
         #       lo comenta sola (cooldown de 30 min por tipo en core.equipo). ──
         try:
@@ -4744,11 +4762,21 @@ class ErisLive:
             return " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6).strip()
         return transcribe
 
+    def _cascade_respond(self, text: str):
+        """Answer a spoken turn; the owner spoke, so he is present again."""
+        self._last_user_interaction = time.time()
+        try:
+            from core.observer import user_active
+            user_active()
+        except Exception:
+            pass
+        return self._gemini_get_response(text)
+
     async def _run_cascade_voice(self):
         from core.cascade_voice import CascadeVoice
         self.ui.write_log("SYS: 🎙️ Voz en cascada: te escucho y respondo con mi voz.")
         transcribe = await asyncio.to_thread(self._cascade_transcriber)
-        voice = CascadeVoice(transcribe=transcribe, respond=self._gemini_get_response,
+        voice = CascadeVoice(transcribe=transcribe, respond=self._cascade_respond,
                              speak=self._cascade_speak, accept=self._cascade_accept,
                              is_muted=lambda: bool(getattr(self.ui, "muted", False)),
                              interrupt=(self._cascade_interrupt
