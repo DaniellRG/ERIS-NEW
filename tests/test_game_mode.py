@@ -47,6 +47,29 @@ def test_a_full_screen_game_turns_game_mode_on_and_frees_the_voice_server(monkey
     assert calls == ["stop"]
 
 
+def test_app_shutdown_stops_game_watcher_then_voice_server_start_and_server(monkeypatch):
+    events = []
+
+    class Watcher:
+        def stop(self):
+            events.append("watcher")
+
+    class StartupThread:
+        def is_alive(self):
+            return True
+
+        def join(self, timeout=None):
+            events.append("startup_joined")
+
+    monkeypatch.setattr(vc, "begin_shutdown", lambda: events.append("block_starts"))
+    monkeypatch.setattr(vc, "shutdown_server", lambda: events.append("server") or "parada")
+
+    result = game_mode.shutdown(Watcher(), StartupThread())
+
+    assert result == "parada"
+    assert events == ["block_starts", "watcher", "startup_joined", "server"]
+
+
 def test_closing_the_game_turns_it_off_and_brings_the_cloned_voice_back(monkeypatch):
     w, calls = _watcher(["aion2.exe", "aion2.exe", None, None], monkeypatch)
     for _ in range(4):

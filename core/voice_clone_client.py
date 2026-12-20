@@ -29,6 +29,8 @@ from typing import Callable, Iterable, Iterator, Optional
 BASE = Path(__file__).resolve().parent.parent
 SERVER_SCRIPT = BASE / "tools" / "voice_clone_server.py"
 _STATE_FILE = BASE / "memory" / "voice_clone_server.json"
+_LIFECYCLE_LOCK = threading.RLock()
+_SHUTTING_DOWN = threading.Event()
 SAMPLE_RATE = 24000
 DEFAULT_PORT = 8771
 MAX_TEXT_CHARS = 1800  # below the server's 2000
@@ -390,7 +392,7 @@ def _terminate(pid: int) -> None:
     os.kill(pid, signal.SIGTERM)  # TerminateProcess on Windows
 
 
-def ensure_server(cfg: Optional[dict] = None) -> str:
+def _ensure_server(cfg: Optional[dict] = None) -> str:
     """Start the voice server unless the one recorded in the state file already answers.
 
     A recorded server that failed to load the model, or is still loading after
@@ -465,7 +467,20 @@ def ensure_server(cfg: Optional[dict] = None) -> str:
     return f"Voz clonada iniciándose en 127.0.0.1:{port} (tarda ~40 s la primera vez)."
 
 
-def stop_server() -> str:
+def ensure_server(cfg: Optional[dict] = None) -> str:
+    """Start only while the owning ERIS application is still running."""
+    with _LIFECYCLE_LOCK:
+        if _SHUTTING_DOWN.is_set():
+            return "La voz clonada no se inicia porque ERIS se está cerrando."
+        return _ensure_server(cfg)
+
+
+def begin_shutdown() -> None:
+    """Prevent an in-flight game-mode restart from launching a late server."""
+    _SHUTTING_DOWN.set()
+
+
+def _stop_server() -> str:
     """Stop the voice server to free the graphics memory (game mode).
 
     Only the server ERIS launched is stopped: its /health must report the pid in
@@ -492,3 +507,16 @@ def stop_server() -> str:
     except FileNotFoundError:
         pass
     return "Voz clonada detenida: liberé la memoria de la placa de video."
+
+
+def stop_server() -> str:
+    """Stop the owned voice process without racing its startup."""
+    with _LIFECYCLE_LOCK:
+        return _stop_server()
+
+
+def shutdown_server() -> str:
+    """Block future starts and stop the owned process before ERIS exits."""
+    _SHUTTING_DOWN.set()
+    with _LIFECYCLE_LOCK:
+        return _stop_server()

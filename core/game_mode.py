@@ -110,6 +110,7 @@ class GameModeWatcher:
         self._seen = 0
         self._missed = 0
         self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
 
     def tick(self) -> None:
         cfg = _config()
@@ -141,13 +142,34 @@ class GameModeWatcher:
             self._restart(lambda: print("[ERIS] " + voice_clone_client.ensure_server()))
 
     def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop.clear()
+
         def loop() -> None:
             while not self._stop.wait(CHECK_SECONDS):
                 try:
                     self.tick()
                 except Exception as exc:
                     print(f"[ERIS] Game mode check failed: {type(exc).__name__}: {exc}")
-        threading.Thread(target=loop, daemon=True, name="eris-game-watch").start()
+        self._thread = threading.Thread(target=loop, daemon=True, name="eris-game-watch")
+        self._thread.start()
 
     def stop(self) -> None:
         self._stop.set()
+        thread = self._thread
+        if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+            from core.voice_clone_client import STOP_WAIT
+            thread.join(timeout=STOP_WAIT + 2.0)
+
+
+def shutdown(watcher=None, startup_thread=None) -> str:
+    """Stop ERIS's game watcher and cloned voice process during application exit."""
+    from core import voice_clone_client
+    voice_clone_client.begin_shutdown()
+    if watcher is not None:
+        watcher.stop()
+    if startup_thread is not None and startup_thread.is_alive():
+        from core.voice_clone_client import STOP_WAIT
+        startup_thread.join(timeout=STOP_WAIT + 2.0)
+    return voice_clone_client.shutdown_server()

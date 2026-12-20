@@ -783,8 +783,10 @@ class ErisLive:
             from core.audio_config import get_config as _vc_cfg
             if _vc_cfg().get("tts_backend") == "qwen_clone":
                 from core import voice_clone_client
-                threading.Thread(target=lambda: print("[ERIS] " + voice_clone_client.ensure_server()),
-                                 daemon=True).start()
+                self._voice_server_start_thread = threading.Thread(
+                    target=lambda: print("[ERIS] " + voice_clone_client.ensure_server()),
+                    daemon=True, name="eris-voice-server-start")
+                self._voice_server_start_thread.start()
         except Exception as _vc_e:
             print(f"[ERIS] Cloned voice init: {_vc_e}")
 
@@ -5499,6 +5501,19 @@ def main():
 
     threading.Thread(target=runner, daemon=True).start()
     ui.root.mainloop()
+    try:
+        _eris = globals().get("_current_eris")
+        from core import game_mode
+        if _eris is not None:
+            result = game_mode.shutdown(
+                getattr(_eris, "_game_mode", None),
+                getattr(_eris, "_voice_server_start_thread", None),
+            )
+        else:
+            result = game_mode.shutdown()
+        print(f"[ERIS] Servicios de GPU detenidos al cerrar: {result}")
+    except Exception as _shutdown_error:
+        print(f"[ERIS] No pude confirmar el cierre de servicios de GPU: {_shutdown_error}")
     try:
         from core.neuro_spheres import learn_from_sessions
         learn_result = learn_from_sessions()
