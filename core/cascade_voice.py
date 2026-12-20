@@ -254,6 +254,14 @@ def play_blocks(blocks: list[str], *, feed: Callable[[str, Callable[[bytes], Non
         done.set()
 
 
+def _log(line: str) -> None:
+    """Print a diagnostic line; a console that cannot encode it never costs a turn."""
+    try:
+        print(line, flush=True)
+    except Exception:
+        pass
+
+
 class CascadeVoice:
     """Answer each utterance: transcribe -> accept -> respond -> speak.
 
@@ -311,9 +319,12 @@ class CascadeVoice:
             text = (self._transcribe(audio) or "").strip()
             if is_phantom(text):
                 return None
+            heard = text
             text = self._accept(text)
             if not text:
+                _log(f"[ERIS] Heard (ignored, sin 'Eris'): {heard}")
                 return None
+            _log(f"[ERIS] Heard: {text}")
             return self._answer(text)
         except Exception as exc:  # one bad turn never stops listening
             print(f"[ERIS] Cascade voice error: {type(exc).__name__}: {exc}")

@@ -564,9 +564,10 @@ class TextRouterMixin:
             try:
                 from core.audio_config import get_config as _vc_cfg
                 if _vc_cfg().get("tts_backend") == "qwen_clone":
-                    from core import voice_clone_client
-                    if voice_clone_client.speak(response):
-                        return
+                    # Same player as a voice reply: it moves the orb's waves, sets the
+                    # speaking state and falls back to Edge block by block.
+                    self._cascade_speak(response)
+                    return
             except Exception as _vc_e:
                 print(f"[ERIS] Cloned voice error: {_vc_e}")
             try:

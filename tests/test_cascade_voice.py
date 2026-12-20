@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -489,3 +490,24 @@ def test_a_feed_that_raises_after_some_audio_is_not_repeated():
     play_blocks(["b1"], feed=feed, fallback=lambda b: b"again", play=lambda chunks: played.extend(chunks),
                 hush=threading.Event())
     assert played == [b"b1"]
+
+
+def test_the_log_says_what_she_heard_and_why_she_ignored_it(capsys):
+    voice, _ = _voice(transcribe="che, qué hora es", accept=lambda t: None)
+    voice.handle(b"\x00\x01" * 100)
+    out = capsys.readouterr().out
+    assert "che, qué hora es" in out and "sin 'Eris'" in out
+
+
+def test_a_typed_reply_is_spoken_like_a_voice_reply_so_the_orb_moves(monkeypatch):
+    import main
+    from core import audio_config, voice_clone_client
+    eris = object.__new__(main.ErisLive)
+    spoken = []
+    eris._gemini_get_response = lambda text: "Hola, te escuché."
+    eris._cascade_speak = spoken.append
+    monkeypatch.setattr(audio_config, "get_config", lambda *a, **k: {"tts_backend": "qwen_clone"})
+    monkeypatch.setattr(voice_clone_client, "speak",
+                        lambda *a, **k: pytest.fail("plays without moving the orb"))
+    eris._gemini_chat_sync("hola")
+    assert spoken == ["Hola, te escuché."]
