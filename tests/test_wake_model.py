@@ -60,10 +60,13 @@ def test_main_grammar_covers_all_multi_wake_phrases():
 
 
 def _main_phrases():
-    """Read the wake tuples from main.py without importing it (heavy GUI module)."""
+    """Read the wake tuples without importing main (heavy GUI module).
+
+    They moved verbatim from main.py to core/runtime/helpers.py (T4 slice 1).
+    """
     import ast
     from pathlib import Path
-    tree = ast.parse(Path(__file__).resolve().parent.parent.joinpath("main.py").read_text(encoding="utf-8-sig"))
+    tree = ast.parse(Path(__file__).resolve().parent.parent.joinpath("core", "runtime", "helpers.py").read_text(encoding="utf-8-sig"))
     found = {}
     for node in tree.body:
         if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
