@@ -1,7 +1,8 @@
 """Only code travels between the owner's PCs (odd/tasks/eris-sync-update.md, S4).
 
 `.gitignore` is the one rule for what belongs to each PC: memory, ERIS's own
-data and notes, her own skills and tools, and the config she rewrites. Every
+data and notes, her learning notes and own tools, and the config she rewrites.
+Skills under skills/user_created are product content and travel. Every
 upload (the ERIS button, the owner, an AI with plain git) respects it, and an
 update never brings those files. Reads git only; skipped outside a checkout.
 """
@@ -38,7 +39,7 @@ PER_PC = [
     "data/knowledge/eris_inventario_vivo.md",
     "data/knowledge/learning_engine/estudio.md",
     "vault/Ciberseguridad/Escalada-aprender.md",
-    "skills/user_created/mi-skill/SKILL.md",
+    "data/training/screenshots/step_1.png",
     "skills/evolution_learning/x_SKILL.md",
     "skills/skills_index.json",
     "config/api_keys.json",
@@ -58,6 +59,8 @@ SHARED = [
     "data/knowledge/README.md",
     "data/skills/code-review.md",
     "skills/builtin/tdd/SKILL.md",
+    "skills/user_created/review/SKILL.md",
+    "data/training/curriculum.json",
     "skills/skill_registry.py",
     "config/standing_permissions.json",
     "config/tool_risk.json",
@@ -83,3 +86,19 @@ def test_nothing_ignored_is_still_tracked():
     out = _git("ls-files", "-ci", "--exclude-standard").stdout.split("\n")
     tracked_ignored = [p for p in out if p]
     assert tracked_ignored == [], f"{len(tracked_ignored)} ignored files are still tracked, e.g. {tracked_ignored[:5]}"
+
+
+def test_ci_seed_prepares_a_fresh_clone(tmp_path, monkeypatch):
+    """A fresh clone has none of the per-PC folders; ci_seed creates the ones
+    modules make when imported (tests may not create them in real folders)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ci_seed", ROOT / "scripts" / "ci_seed.py")
+    seed = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(seed)
+    monkeypatch.setattr(seed, "BASE", tmp_path)
+    assert seed.main() == 0
+    for rel in ("data/screenshots", "data/backups", "data/workflows", "data/tasks",
+                "memory/htn_plans", "skills/synced"):
+        assert (tmp_path / rel).is_dir(), rel
+    assert (tmp_path / "memory" / "long_term.json").is_file()
+    assert seed.main() == 0  # a second run changes nothing

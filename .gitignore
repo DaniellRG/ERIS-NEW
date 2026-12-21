@@ -159,7 +159,9 @@ data/*.tmp
 # ── Each PC keeps its own (odd/tasks/eris-sync-update.md, S4) ───────────────
 # Only code travels between the owner's PCs. Everything ERIS writes while
 # running stays on the PC that wrote it: an upload never sends it and an
-# update never brings it. tests/test_sync_paths.py pins these rules.
+# update never brings it. Product content travels: data/knowledge (not the
+# *_vivo notes), data/skills, data/training/curriculum.json, skills/builtin and
+# skills/user_created. tests/test_sync_paths.py pins these rules.
 memory/*
 !memory/*.py
 data/*
@@ -167,8 +169,10 @@ data/*
 data/knowledge/*_vivo.md
 data/knowledge/learning_engine/
 !data/skills/
+!data/training/
+data/training/*
+!data/training/curriculum.json
 vault/
-skills/user_created/
 skills/evolution_learning/
 skills/skills_index.json
 config/eris_state.json
