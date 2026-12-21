@@ -119,3 +119,10 @@ def test_other_errors_keep_the_old_behaviour(monkeypatch):
         "m1": RuntimeError("500 INTERNAL"), "m2": "hola", "m3": "no"})
     assert asyncio.run(chat._chat_gemini("hola")).startswith("Error de Gemini: 500")
     assert asked == ["m1"]
+
+
+def test_a_server_error_that_only_mentions_429_does_not_rest_the_model(monkeypatch):
+    chat, asked = _chain_chat(monkeypatch, {
+        "m1": RuntimeError("500 INTERNAL trace 14049 4290"), "m2": "hola", "m3": "no"})
+    assert asyncio.run(chat._chat_gemini("hola")).startswith("Error de Gemini: 500")
+    assert asked == ["m1"] and gtc._MODEL_COOLDOWN == {}

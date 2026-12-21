@@ -404,9 +404,15 @@ def _chat_models() -> list[str]:
 
 
 def _skip_code(err: str) -> str | None:
-    if "429" in err or "RESOURCE_EXHAUSTED" in err:
+    """429/404 from the status the error starts with (or its status word);
+    a number elsewhere in the message (a trace id) does not count."""
+    import re as _re
+    m = _re.match(r"\W*(?:\w+Error:\s*)?(\d{3})\b", err)
+    if m:
+        return m.group(1) if m.group(1) in ("429", "404") else None
+    if "RESOURCE_EXHAUSTED" in err:
         return "429"
-    if "404" in err or "NOT_FOUND" in err:
+    if "NOT_FOUND" in err:
         return "404"
     return None
 
@@ -1711,7 +1717,7 @@ class GeminiTextChat:
 
             if response is None:
                 err_str = str(last_error) if last_error is not None else "429 todos los modelos en pausa"
-                if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                if _skip_code(err_str) == "429":
                     print("[GeminiText] Cuota de Gemini agotada: paso al siguiente proveedor.")
                     return "Error de Gemini: cuota agotada (429)"
                 return f"Error de Gemini: {last_error}"

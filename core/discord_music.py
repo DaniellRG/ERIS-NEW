@@ -71,9 +71,13 @@ _PLAY_QUEUE_RE = re.compile(
     r"\b(reproduci|reproduce|reproducir|pone|pon|poneme|dale|segui|continua|arranca)\b\s+"
     r"(?:con\s+)?(?:(?:la|lo|las|los)\s+)?(?:(?:musica|canciones|cancion|temas)\s+)?"
     r"(?:que (?:esta|estan|hay)\s+)?(?:en\s+)?(?:la\s+)?cola\b")
+_LEAD_PLAIN = r"^\W*(?:(?:che|oye|ey|hey|dale|bueno|porfa|por favor|eris|eres|eri|aeris|heris)\W+)*"
 _PAUSE_RE = re.compile(r"\b(pausa|pausala|pausar|pausen)\b")
 _STOP_RE = re.compile(r"\b(para|parala|frena|frenala|quita|quitala|saca|sacala|apaga|apagala"
-                      r"|corta|cortala|deten|detene)\b.*\b(musica|cancion|tema|video|todo)\b|\bstop\b")
+                      r"|corta|cortala|deten|detene)\b.*\b(musica|cancion|tema)\b|\bstop\b")
+# "Eris, quitá todo / quitá el video": only "quitá/sacá" at the start of the request
+_TAKE_AWAY_RE = re.compile(_LEAD_PLAIN + r"(?:quita|quitala|quitalo|saca|sacala|sacalo)\s+"
+                           r"(?:todo|el video|ese video|la musica|eso que suena)\b")
 _SKIP_RE = re.compile(r"\b(siguiente|skip|salta|saltala|saltea|otra cancion|otro tema)\b"
                       r"|\bcambia(la)? (de )?(cancion|tema)\b|\bpasa(la)? a la (otra|siguiente)\b"
                       r"|\bpasala\b")
@@ -106,9 +110,10 @@ _NOT_SONGS = ("un chiste", "chistes", "atencion", "las pilas", "al dia", "conten
               "feliz", "triste", "a prueba", "de acuerdo", "en orden", "a trabajar", "las cosas",
               "nervioso", "nerviosa", "celoso", "celosa", "un ejemplo", "un nombre", "una nota",
               "una alarma", "la alarma", "un recordatorio", "un timer", "un temporizador",
-              "el despertador", "un despertador", "un mensaje", "una cita", "un evento",
-              "peliculas", "una pelicula", "la pelicula", "pelis", "una peli", "series",
-              "una serie", "la serie")
+              "el despertador", "un despertador", "un mensaje", "una cita", "un evento")
+# "¿puedes reproducir películas o algo así?": a question about movies, not a song
+_MOVIES_RE = re.compile(r"^(?:(?:una|un|la|las|los|unas)\s+)?(?:peliculas?|pelis?|series?|videos?)"
+                        r"(?:\s+(?:o algo|o lo que sea|por el estilo|de cualquier)\b.*)?$")
 
 
 def _music_link(text: str) -> str | None:
@@ -138,7 +143,7 @@ def music_command(text: str) -> tuple[str, object] | None:
         return ("resume", None)
     if _PAUSE_RE.search(plain):
         return ("pause", None)
-    if _STOP_RE.search(plain):
+    if _STOP_RE.search(plain) or _TAKE_AWAY_RE.search(plain):
         return ("stop", None)
     if _SKIP_RE.search(plain):
         return ("skip", None)
@@ -153,7 +158,7 @@ def music_command(text: str) -> tuple[str, object] | None:
     query = _HURRY_TAIL_RE.sub("", query).strip(" ¿?¡!.,")
     while (shorter := _REPEAT_RE.sub("", query, count=1).strip(" ¿?¡!.,")) != query:
         query = shorter
-    if query.startswith(_NOT_SONGS):
+    if query.startswith(_NOT_SONGS) or _MOVIES_RE.match(query):
         return None
     songs = []
     for part in _THEN_RE.split(query):

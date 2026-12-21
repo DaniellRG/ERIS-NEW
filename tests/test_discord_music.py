@@ -624,3 +624,17 @@ def test_asking_whether_she_plays_movies_is_not_a_song():
 @pytest.mark.parametrize("text", ["Eris, quita todo", "Eris, quita el video!", "sacá la música"])
 def test_taking_it_away_stops_the_music(text):
     assert dm.music_command(text) == ("stop", None)
+
+
+# verifier probes (eris-discord-live L5) --------------------------------------
+
+@pytest.mark.parametrize("text,expected", [
+    ("poné música para todo el mundo", ("play", "para todo el mundo")),
+    ("Eris pará con todo eso", None),
+    ("Eris, para el video", None),
+    ("Eris quita eso de tu cabeza", None),
+    ("poné Series de Tiempo", ("play", "series de tiempo")),
+    ("poné la serie de Mozart", ("play", "serie de mozart")),
+])
+def test_stop_and_movie_words_do_not_swallow_other_phrases(text, expected):
+    assert dm.music_command(text) == expected
