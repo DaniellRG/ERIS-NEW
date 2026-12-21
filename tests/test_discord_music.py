@@ -556,3 +556,45 @@ def test_several_tags_in_one_reply_queue_every_song():
 
 def test_a_title_that_starts_with_despues_is_one_song():
     assert dm.music_command("Eris poné Después de ti") == ("play", "despues de ti")
+
+
+# odd/tasks/eris-discord-talk.md S1-S2 ----------------------------------------
+
+@pytest.mark.parametrize("text,expected", [
+    ("Coloca Eris, Coloca el TT de Ryan Castro.", ("play", "tt de ryan castro")),
+    ("Eris, Colócate cualquier canción de Rayancastro, pero ya, ya, pilas.",
+     ("play", "rayancastro")),
+    ("Eris colocate", None),  # no song: her brain picks one
+    ("eris poné poné bad bunny", ("play", "bad bunny")),
+])
+def test_her_name_and_a_repeated_play_word_are_not_part_of_the_song(text, expected):
+    assert dm.music_command(text) == expected
+
+
+def test_a_video_youtube_refuses_is_replaced_by_the_next_result(monkeypatch):
+    tried = []
+
+    def stream(query):
+        tried.append(query)
+        if query == "https://www.youtube.com/watch?v=bad":
+            raise RuntimeError("Sign in to confirm you're not a bot")
+        return "https://audio/" + query[-3:]
+    monkeypatch.setattr(dm, "stream_url", stream)
+    monkeypatch.setattr(dm, "_ytdl", lambda q, flat: {"entries": [
+        {"title": "One More Time", "url": "https://www.youtube.com/watch?v=bad"},
+        {"title": "One More Time (Audio)", "url": "https://www.youtube.com/watch?v=ok1"}]})
+    made = {}
+    dm.open_source(dm.Track("Daft Punk - One More Time", "https://www.youtube.com/watch?v=bad"),
+                   audio_cls=lambda src, **kw: made.update(src=src))
+    assert made["src"] == "https://audio/ok1"
+    assert tried == ["https://www.youtube.com/watch?v=bad", "https://www.youtube.com/watch?v=ok1"]
+
+
+def test_when_no_result_plays_the_first_error_is_kept(monkeypatch):
+    def stream(query):
+        raise RuntimeError("Sign in to confirm you're not a bot")
+    monkeypatch.setattr(dm, "stream_url", stream)
+    monkeypatch.setattr(dm, "_ytdl", lambda q, flat: {"entries": []})
+    with pytest.raises(RuntimeError, match="not a bot"):
+        dm.open_source(dm.Track("x", "https://www.youtube.com/watch?v=bad"),
+                       audio_cls=lambda src, **kw: None)

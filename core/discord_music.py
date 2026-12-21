@@ -85,13 +85,19 @@ _QUEUE_RE = re.compile(r"\b(cola|que sigue|que viene despues|lista de (canciones
 _LEAD = (r"^\W*(?:(?:che|oye|ey|hey|dale|bueno|porfa|por favor|eris|eres|eri|aeris|heris)\W+)*"
          r"(?:(?:me|nos)\s+(?:podes|podrias|puedes)\s+|(?:podes|podrias|puedes|queres)\s+"
          r"|(?:me|nos)\s+(?=pones\b))?")  # "me toca ir al médico" stays out
-_PLAY_RE = re.compile(_LEAD + r"(pone|pones|poneme|ponme|pon|poner|ponenos|reproduci|reproducime"
-                      r"|reproduce|reproducir|toca|tocame|tocar|tocanos|play|coloca|colocame"
-                      r"|colocanos|colocale|colocar|colocas|mete|metele|meteme|metenos)\b\s*(.*)$")
+_PLAY_WORDS = (r"pone|pones|poneme|ponme|pon|poner|ponenos|ponela|ponelo|reproduci|reproducime"
+               r"|reproduce|reproducir|toca|tocame|tocar|tocanos|play|coloca|colocame|colocanos"
+               r"|colocale|colocar|colocas|colocate|colocala|colocalo|mete|metele|meteme|metenos")
+_PLAY_RE = re.compile(_LEAD + r"(" + _PLAY_WORDS + r")\b\s*(.*)$")
+# "Coloca Eris, coloca el TT...": her name and a repeated play word are not the song
+_REPEAT_RE = re.compile(r"^(?:(?:eris|eres|eri|aeris|heris)\b[\W_]*|(?:" + _PLAY_WORDS + r")\b\s*)")
+# "..., pero ya, ya, pilas": hurry words after the song
+_HURRY_RE = re.compile(r"\s*[,.]\s*(?:pero|que|porque|dale|ya|rapido|apurate|pilas|por favor|porfa)\b.*$")
 # "poné una cualquiera": her brain picks the song and starts it with a [MUSICA: ...] tag
 _ANY_SONG_RE = re.compile(r"^(cualquier(a| cosa| cancion| tema)?|que (vos )?quieras|que te guste"
                           r"|lo que (vos )?quieras|lo que te guste|alguna|buena|bueno|nada)?$")
-_FILLER_RE = re.compile(r"^(la|el|los|las|un|una|unos|unas|esta|este|algo de|algo|musica|cancion"
+_FILLER_RE = re.compile(r"^(la|el|los|las|un|una|unos|unas|esta|este|algo de|algo|cualquier|alguna"
+                        r"|alguno|musica|cancion"
                         r"|canciones|tema|temas|temazo|de|del|por favor|porfa)\b\s*")
 # "poneme un chiste" is not a song
 _NOT_SONGS = ("un chiste", "chistes", "atencion", "las pilas", "al dia", "contento", "contenta",
@@ -139,7 +145,9 @@ def music_command(text: str) -> tuple[str, object] | None:
     m = _PLAY_RE.search(plain)
     if not m:
         return None
-    query = m.group(2).strip(" ¿?¡!.,")
+    query = _HURRY_RE.sub("", m.group(2)).strip(" ¿?¡!.,")
+    while (shorter := _REPEAT_RE.sub("", query, count=1).strip(" ¿?¡!.,")) != query:
+        query = shorter
     if query.startswith(_NOT_SONGS):
         return None
     songs = []
@@ -305,12 +313,32 @@ def _ffmpeg() -> str:
         return "ffmpeg"
 
 
+def _playable_url(track: Track) -> str:
+    """The stream of the song; when YouTube refuses that video ("Sign in to
+    confirm you're not a bot"), the next search results for the same song."""
+    try:
+        return stream_url(track.query)
+    except Exception as first:
+        try:
+            info = _ytdl(f"ytsearch4:{track.title}", True)
+        except Exception:
+            raise first
+        for alt in _youtube_tracks(info):
+            if alt.query == track.query:
+                continue
+            try:
+                return stream_url(alt.query)
+            except Exception:
+                continue
+        raise first
+
+
 def open_source(track: Track, audio_cls=None):
     """An ffmpeg stream of the song; the URL is one argv item, never a shell."""
     if audio_cls is None:
         import discord
         audio_cls = discord.FFmpegPCMAudio
-    return audio_cls(stream_url(track.query), executable=_ffmpeg(),
+    return audio_cls(_playable_url(track), executable=_ffmpeg(),
                      # -rw_timeout (microseconds): a stalled stream ends instead of
                      # blocking the mixer, and with it her voice
                      before_options="-nostdin -reconnect 1 -reconnect_streamed 1 "
