@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import actions.uia_control as uia
+from core import background_input as bi
 
 
 class _Rect:
@@ -96,6 +97,8 @@ def test_uia_click_invokes_element(monkeypatch):
     desktop, _win, btn, _edit = _sample_desktop()
     monkeypatch.setattr(uia, "_get_desktop", lambda: desktop)
     monkeypatch.setattr(uia, "_IS_WINDOWS", True)
+    # These fakes expose no UIA pattern: the window is brought to the front first.
+    monkeypatch.setattr(bi, "bring_to_front", lambda hwnd, wait=1.0: True)
 
     out = uia.uia_control({"action": "click", "window": "Bloc", "name": "Guardar"})
 
@@ -108,6 +111,8 @@ def test_uia_type_writes_into_element(monkeypatch):
     desktop, _win, _btn, edit = _sample_desktop()
     monkeypatch.setattr(uia, "_get_desktop", lambda: desktop)
     monkeypatch.setattr(uia, "_IS_WINDOWS", True)
+    # These fakes expose no UIA pattern: the window is brought to the front first.
+    monkeypatch.setattr(bi, "bring_to_front", lambda hwnd, wait=1.0: True)
 
     out = uia.uia_control({"action": "type", "window": "Bloc", "name": "Nombre", "text": "hola"})
 
@@ -180,6 +185,8 @@ def test_uia_type_reaches_a_nested_text_area_by_role(monkeypatch):
     desktop, doc, _menu = _nested_desktop()
     monkeypatch.setattr(uia, "_get_desktop", lambda: desktop)
     monkeypatch.setattr(uia, "_IS_WINDOWS", True)
+    # These fakes expose no UIA pattern: the window is brought to the front first.
+    monkeypatch.setattr(bi, "bring_to_front", lambda hwnd, wait=1.0: True)
     out = uia.uia_control({"action": "type", "window": "nota", "control_type": "Document", "text": "hola"})
     assert doc.typed == [("hola", True)]
     assert out == "Escribí 'hola' en 'Text editor'."

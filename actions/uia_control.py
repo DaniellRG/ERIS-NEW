@@ -179,20 +179,32 @@ def _click(desktop, title: str, name: str, control_type: str = "") -> str:
     el = _find_element(w, name, control_type)
     if el is None:
         return "No encontré el elemento '{}'.".format(name)
-    el.click_input()
-    return "Clic en '{}' ({}).".format(name, _rect_text(el))
+    from core import background_input
+    ok, how = background_input.click(w, el)
+    if not ok:
+        return "No hice clic en '{}': {}.".format(name, how)
+    note = " sin necesitar foco" if how == "background" else ""
+    return "Clic en '{}' ({}){}.".format(name, _rect_text(el), note)
 
 
-def _type(desktop, title: str, name: str, text: str, control_type: str = "") -> str:
+def _type(desktop, title: str, name: str, text: str, control_type: str = "",
+          append: bool = True) -> str:
     w = _find_window(desktop, title)
     if w is None:
         return "No encontré la ventana '{}'.".format(title)
-    el = _find_element(w, name, control_type)
+    from core import background_input
+    if name or control_type:
+        el = _find_element(w, name, control_type)
+    else:  # no element named: the window's text area
+        el = background_input.editable_element(_walk(w))
     if el is None:
         return "No encontré el elemento '{}'.".format(name or control_type)
-    el.type_keys(text, with_spaces=True)
     label = name or str(getattr(el.element_info, "name", "") or "") or control_type
-    return "Escribí '{}' en '{}'.".format(str(text)[:60], label)
+    ok, how = background_input.write(w, el, text, append=append)
+    if not ok:
+        return "No escribí en '{}': {}.".format(label, how)
+    note = " (sin necesitar foco)" if how == "background" else ""
+    return "Escribí '{}' en '{}'{}.".format(str(text)[:60], label, note)
 
 
 def _find(desktop, title: str, name: str) -> str:
@@ -240,7 +252,8 @@ def uia_control(parameters: dict, player=None) -> str:
         if action in ("type", "escribir", "set_value"):
             return _type(desktop, str(params.get("window") or params.get("title") or ""),
                          str(params.get("name") or ""), str(params.get("text") or ""),
-                         str(params.get("control_type") or params.get("role") or ""))
+                         str(params.get("control_type") or params.get("role") or ""),
+                         append=str(params.get("mode") or "append").lower() != "replace")
         if action in ("find", "buscar", "locate"):
             return _find(desktop, str(params.get("window") or params.get("title") or ""),
                          str(params.get("name") or ""))

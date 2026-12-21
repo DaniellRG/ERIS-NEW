@@ -116,7 +116,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "uia_control",
-        "description": "UI Automation de Windows (pywinauto uia): leer y accionar elementos por nombre/rol/bounds, no por coordenadas. Acciones: list_windows, inspect (arbol con bounds), find (buscar por nombre), click (invocar elemento), type (escribir en elemento), ocr (fallback: captura y lee la pantalla). Cuando UIA no expone elementos/ventanas, cae automaticamente a OCR. Solo Windows; degrada en Linux.",
+        "description": "UI Automation de Windows (pywinauto uia): leer y accionar elementos por nombre/rol/bounds, no por coordenadas. click y type funcionan aunque la ventana NO este al frente ni enfocada (si una app no lo permite, la trae al frente y lo comprueba; si no puede, no escribe). Usalo para escribir en Bloc de notas, Word u otra app abierta. Acciones: list_windows, inspect (arbol con bounds), find (buscar por nombre), click (invocar elemento), type (escribir en elemento), ocr (fallback: captura y lee la pantalla). Cuando UIA no expone elementos/ventanas, cae automaticamente a OCR. Solo Windows; degrada en Linux.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -124,7 +124,8 @@ TOOL_DECLARATIONS = [
                 "window": {"type": "STRING", "description": "Titulo o parte del titulo de la ventana (alias: title)"},
                 "name": {"type": "STRING", "description": "Nombre del elemento UIA (para find/click/type)"},
                 "control_type": {"type": "STRING", "description": "Rol UIA opcional: Button, Edit, Text, etc. (alias: role)"},
-                "text": {"type": "STRING", "description": "Texto a escribir (accion type)"},
+                "text": {"type": "STRING", "description": "Texto a escribir (accion type). Sin 'name' ni 'control_type' va al area de texto de la ventana."},
+                "mode": {"type": "STRING", "description": "append (default, agrega al final) o replace (reemplaza todo el texto)"},
             },
             "required": ["action"],
         }
@@ -1143,6 +1144,7 @@ TOOL_DECLARATIONS = [
                 "end_x": {"type": "INTEGER", "description": "X final del arrastre (para drag)"},
                 "end_y": {"type": "INTEGER", "description": "Y final del arrastre (para drag)"},
                 "text": {"type": "STRING", "description": "Text to type (para type/smart_type/open_and_type)"},
+                "window": {"type": "STRING", "description": "Titulo (o parte) de la ventana donde escribir con action=type: escribe ahi aunque no este enfocada. Sin window escribe donde este el foco."},
                 "key": {"type": "STRING", "description": "Key or hotkey combination (para press/hotkey)"},
                 "keys": {"type": "STRING", "description": "Combinacion de teclas (para hotkey)"},
                 "app": {"type": "STRING", "description": "App name to open (para action=open_and_type): notepad, calc, word, excel, paint, chrome, cmd, etc."},

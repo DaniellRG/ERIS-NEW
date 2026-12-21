@@ -42,21 +42,16 @@ def native_ui(parameters: dict, player=None) -> str:
         if not window_title or not text_to_type:
             return "Error: Se requiere window_title y text."
         
-        windows = gw.getWindowsWithTitle(window_title)
-        if not windows:
-            return f"No se encontró la ventana: '{window_title}'"
-            
-        win = windows[0]
+        # Written into that window even when it is not in front (UIA), or
+        # refused: never typed into whatever window has the focus.
+        from core import background_input
         try:
-            if win.isMinimized:
-                win.restore()
-            win.activate()
-            time.sleep(0.5) # Breve pausa para asegurar foco
-            
-            pyautogui.write(text_to_type, interval=0.01)
-            return f"Texto escrito en la ventana '{win.title}'."
+            ok, how = background_input.write_to_window(window_title, text_to_type)
         except Exception as e:
             return f"Error al escribir en la ventana: {str(e)}"
+        if not ok:
+            return f"No escribí en '{window_title}': {how}."
+        return f"Texto escrito en la ventana '{window_title}'."
             
     elif action == "click_center":
         if not window_title:

@@ -267,6 +267,9 @@ def computer_control(parameters: dict, player=None) -> str:
 
     try:
         if action in ("type", "smart_type"):
+            window = parameters.get("window") or title
+            if window:
+                return _type_into_window(window, text, clear_first)
             return _type_text(text, clear_first)
         elif action == "open_and_type":
             return _open_app_and_type(parameters.get("app", ""), text)
@@ -463,24 +466,29 @@ def _open_app_and_type(app_name: str, text: str) -> str:
             if target:
                 break
         if target:
+            # Into that window even if the owner clicked elsewhere (UIA), or refused.
+            from core import background_input
             try:
-                if target.isMinimized:
-                    target.restore()
-                target.activate()
-                time.sleep(0.5)
-                pyperclip.copy(text)
-                time.sleep(0.1)
-                pyautogui.hotkey("ctrl", "v")
+                ok, how = background_input.write_to_window(target.title, text)
+            except Exception as e:
+                ok, how = False, str(e)[:120]
+            if ok:
                 return "Abierto '{}' y escrito el texto en la ventana.".format(app_name)
-            except Exception:
-                continue
+            return "Abrí '{}' pero no escribí: {}.".format(app_name, how)
 
-    # Fallback: just type
-    time.sleep(0.5)
-    pyperclip.copy(text)
-    time.sleep(0.1)
-    pyautogui.hotkey("ctrl", "v")
-    return "Abierto '{}'. Se intentó escribir.".format(app_name)
+    # The window never showed up: typing now would land in another window.
+    return "Abrí '{}' pero no encontré su ventana, así que no escribí nada.".format(app_name)
+
+
+def _type_into_window(window: str, text: str, clear_first: bool = False) -> str:
+    """Type into a named window without needing it in front (or refuse)."""
+    if not text:
+        return "Error: No se proporciono texto."
+    from core import background_input
+    ok, how = background_input.write_to_window(window, text, append=not clear_first)
+    if not ok:
+        return "No escribí en '{}': {}.".format(window, how)
+    return "Texto escrito en '{}': '{}'.".format(window, text[:50] + ("..." if len(text) > 50 else ""))
 
 
 def _type_text(text: str, clear_first: bool = False) -> str:
