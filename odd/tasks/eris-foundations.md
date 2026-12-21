@@ -22,7 +22,7 @@ Objective: fix ERIS's foundations first, then add the improvements from `C:/User
 - T2 S2 Live check of the voice gate with the owner. Route: inline. — done (live check 2026-12-21, see L6; owner approved 0.35)
 - T3 S3 Real-data guard in tests/conftest.py plus temp paths for the 4 tests that needed the files. Route: inline. — done (RED 6 failed → GREEN; suite 2028 passed)
 - T4 S4 Appending timestamped log owned only by ERIS; REST API on 127.0.0.1. Route: inline. — done (RED 6 failed → GREEN; suite 2039 passed; live check)
-- T5 S5 Smart Turn end-of-turn model in the cascade voice. Route: inline. — code done, RED 7 -> GREEN; live check with the owner pending (L8)
+- T5 S5 Smart Turn end-of-turn model in the cascade voice. Route: inline. — done, RED 7 -> GREEN, live check L9-L10
 - T6 S6 Consolidate duplicate tools. Route: inline. — pending
 - T7 S7 Local grounding model and vision fallback. Route: inline. — pending
 - T8 S8 Scene-cut frames and OCR in `video_analyzer`. Route: inline. — pending
@@ -41,3 +41,4 @@ Objective: fix ERIS's foundations first, then add the improvements from `C:/User
 - L7 2026-12-21 owner: "si dale, bajalo a 0.35". Set `voice_owner_threshold: 0.35` in `config/api_keys.json` (owner config, not committed; code default stays 0.45). ERIS restarted, gate active.
 - L8 T5: `core/smart_turn.py` runs `pipecat-ai/smart-turn-v3` `smart-turn-v3.2-cpu.onnx` with the already installed onnxruntime 1.31; the numpy log-mel matches transformers 5.27 `WhisperFeatureExtractor(chunk_length=8)` within 6e-6 (scratch venv). Probe with Edge TTS phrases: finished ones 0.89-0.99, "Che, poné la música de, eh" 0.009, "Abrí la calculadora y después" 0.013; one TTS phrase cut mid-sentence read 0.98 (TTS ends with falling pitch). ~60 ms per check on CPU. Detector: check at 300 ms of silence, finished ends there, unfinished waits to 2 s, None keeps 0.7 s. Full suite 2055 passed, 1 skipped; 561 tools in sync.
 - L9 2026-12-21 T5 live check by the owner: "mas o menos". The log showed the turn kept "Eris, abrí el bloc de notas y escribí cualquier cosa" whole, but Whisper `base` misheard often ("Y es el dime que eres", "el abren navegador", "Elcribir algo, el riso"). Owner chose only: "Avisarle a Whisper que va a escuchar el nombre \"Eris\"" (not `small`). Probe: `hotwords="Eris"` turned "Eres, que hora es?" into "Eris, ¿qué hora es?", no extra time, nothing invented on noise or silence.
+- L10 2026-12-21 voice check now logs score and length. Owner turns: 0.46-0.51 (2.8-6.0 s), accepted. Rejected: 0.01-0.05 on 0.9-1.1 s clips (noise or her own voice), so the gate at 0.35 is right. Owner: "yo creo que ya, sigamos con las tareas que mas falta". T2 and T5 closed.

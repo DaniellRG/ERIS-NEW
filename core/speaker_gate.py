@@ -156,8 +156,11 @@ class OwnerVoice:
         score = self.score(pcm)
         if score is None:
             return None
+        seconds = len(pcm) / 2 / SAMPLE_RATE
         if score < self.threshold:
-            _log(f"[ERIS] Voice check: {score:.2f} < {self.threshold} (not the owner)")
+            _log(f"[ERIS] Voice check: {score:.2f} < {self.threshold} (not the owner, {seconds:.1f} s)")
+        else:
+            _log(f"[ERIS] Voice check: {score:.2f} (owner, {seconds:.1f} s)")
         return score >= self.threshold
 
     # ── enrolling ──
