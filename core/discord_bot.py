@@ -194,13 +194,41 @@ class Brain:
             return self._loop.run_until_complete(self._chat.chat(text))
 
 
+# ── images ───────────────────────────────────────────────────────────────────
+
+_IMAGE_MAX_BYTES = 10 * 1024 * 1024
+_MAX_IMAGES = 3  # per message
+_SEE_PROMPT = (
+    "Alguien le mandó esta imagen a ERIS en Discord. Describí en español lo que se ve, "
+    "con detalle, y copiá textualmente todo el texto que aparezca (carteles, memes, "
+    "pantallas, chats), en su idioma original. No inventes lo que no se ve.")
+
+
+def see_image(image: bytes, mime: str, question: str = "") -> str:
+    """What the Gemini vision chain sees; RuntimeError when no model can look."""
+    from core import telegram_channel
+    return telegram_channel.see_image(image, mime, question, intro=_SEE_PROMPT)
+
+
+def _images(message) -> list:
+    """The image attachments worth looking at (at most three, none over 10 MB)."""
+    found = []
+    for att in getattr(message, "attachments", None) or []:
+        mime = str(getattr(att, "content_type", "") or "").split(";")[0].strip().lower()
+        if mime.startswith("image/") and 0 < int(getattr(att, "size", 0) or 0) <= _IMAGE_MAX_BYTES:
+            found.append((att, mime))
+    return found[:_MAX_IMAGES]
+
+
 # ── the core (no Discord connection needed) ──────────────────────────────────
 
 class DiscordCore:
-    def __init__(self, owner_id: int | None, bot_id: int, brain_factory=None, log=print):
+    def __init__(self, owner_id: int | None, bot_id: int, brain_factory=None, log=print,
+                 see=None):
         self.owner_id = owner_id
         self.bot_id = bot_id
         self.brain_factory = brain_factory or (lambda key: Brain())
+        self.see = see or see_image
         self.log = log
         self.voice = None  # VoiceManager once connected to Discord
         self._brains: dict = {}
@@ -260,6 +288,12 @@ class DiscordCore:
         brain = self._brain(key)
         turn = self._turn(message)
         async with message.channel.typing():
+            looks = await self._look(message)
+            if looks is None:
+                return "unseen"
+            for seen in looks:
+                turn += (f"\n[{author.display_name} mandó una imagen. Lo que se ve en ella:\n"
+                         f"{seen}]")
             try:
                 reply = await asyncio.get_running_loop().run_in_executor(None, brain, turn)
             except Exception as e:
@@ -268,6 +302,25 @@ class DiscordCore:
         for part in split_text(redact(reply)):
             await message.channel.send(part)
         return "answered"
+
+    async def _look(self, message) -> list | None:
+        """What each image in the message shows; None (after telling the
+        channel) when no vision model could look at them."""
+        found = _images(message)
+        if not found:
+            return []
+        loop = asyncio.get_running_loop()
+        question = str(getattr(message, "content", "") or "").strip()
+        seen = []
+        try:
+            for att, mime in found:
+                data = await att.read()
+                seen.append(await loop.run_in_executor(None, self.see, data, mime, question))
+        except Exception as e:
+            self.log(f"[Discord] could not see an image: {redact(e)}")
+            await message.channel.send(f"No pude ver la imagen: {redact(e)}")
+            return None
+        return seen
 
 
 # ── voice calls ──────────────────────────────────────────────────────────────

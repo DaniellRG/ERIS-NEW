@@ -15,6 +15,9 @@ Objective: fix ERIS's foundations first, then add the improvements from `C:/User
 - S9 Successful `agent_loop` runs become skill proposals the owner approves.
 - S10 ERIS's own tastes kept as dated records, changed only by a nightly job with a limit per night.
 - S11 Discord: "no quiero esto Twitch ... lo que queria decir es mejorar lo de discord etc". Improve the Discord bot (first: listening in voice calls). Twitch is out of scope.
+  - S11a "que vea imagenes": "Cuando alguien manda una foto o captura en Discord, ERIS la mira y comenta sobre ella, igual que ya hace en Telegram. No hay que instalar nada."
+  - S11b "que haga cosas por vos": "Solo cuando lo pedís vos (el dueño), por mensaje privado: abrir apps, buscar, etc. en tu PC. Te pide permiso con botones Sí/No, como en Telegram. A los demás no les hace caso."
+  - S11c "que recuerde a la gente": "Que se acuerde de cada persona del servidor (cómo se llama, de qué hablaron) entre una charla y otra."
 - S12 Safe self-modification, `self_modify` stays ungated: "dejala tal cual, pero mejorala en el centido de que si ella automejora asi misma que verifique rectifique cuando realice cambios de ella misma esten bien y no se dañe a si misma que busque caminos que investigue que sepa lo que esta haciendo que sea seguro etc". Every self-change is backed up, checked (compile + related tests) and rolled back automatically when a check fails.
 - S13 Work on windows without focus: "quiero que aunque la ventana no este enfoncada ella pueda realizar la cosas pueda escribir navegar interactuar, encotnrar solucionar coficar osea en genral todo". Typing and clicking target the intended window (UI Automation patterns / window messages) instead of whatever window has focus.
 - S14 Busy animation: "me gustaria agregar unna especie de annimacion ... tanto como en el orbe pequeño como en el grande una expecie de animacion de decargar cuadno ella este realizando algo o ella este pensando o ella este ejecutando alfgo ... para yo saber que ella esta realizando esa accion que yo le pedi". The particle sphere (small floating orb and big one) shows a loading animation while thinking or running a tool.
@@ -31,7 +34,10 @@ Objective: fix ERIS's foundations first, then add the improvements from `C:/User
 - T8 S8 Scene-cut frames and on-screen OCR in video watch. Route: inline. — done (L18)
 - T9 S9 Skill proposals from successful agent_loop runs. Route: inline. — done (L16)
 - T10 S10 Dated tastes changed only at night. Route: inline. — done (L17)
-- T11 S11 Discord improvements. Listening in calls already existed (commits 88c64a0a..5bd9e2cd, 2026-12-15). Route: inline. — waiting for the owner to pick the next improvement (L19)
+- T11 S11 Discord improvements. Listening in calls already existed (commits 88c64a0a..5bd9e2cd, 2026-12-15). Route: inline. — split into T11a-T11c (L20)
+- T11a S11a Images in Discord. Route: inline. — done (L21)
+- T11b S11b Owner's DMs run tools with Yes/No buttons. Risk: item 2 (permissions). Route: inline + independent verifier. — pending
+- T11c S11c Remember each person between conversations. Route: inline. — pending
 - T12 S12 Verified self-modification with automatic rollback. Route: inline. — done (L13)
 - T13 S13 Act on unfocused windows. Route: inline after mapping (explorer). — done for the main typing/clicking tools (L15)
 - T14 S14 Busy animation on both orbs. Route: inline. — done (L14), owner look pending
@@ -57,3 +63,6 @@ Objective: fix ERIS's foundations first, then add the improvements from `C:/User
 - L17 T10: `actions/gustos.py` queues ERIS's taste changes; nightly maintenance task `evolve_tastes` applies max 2 per night with dates (`eris_historial`), prompt shows the last 3, `historial` action. Found and fixed: `_load()` returned a shallow copy of the defaults, so a change with no file mutated them in memory. `maintenance_scheduler` gained `night` tasks (`_due`) and merges new built-ins into an older saved list. RED 7 failed -> GREEN 8; full suite 2105 passed, 1 skipped.
 - L18 T8: no new dependency. Scene cuts from the bundled ffmpeg (`select='gt(scene,0.3)',showinfo`), frames picked after each cut plus spread ones (`_pick_times`), text per frame through Windows OCR (`ocr_reader._ocr_image`), deduped, sent to vision and listed in the answer. RED 5 failed + 15 errors -> GREEN 34. Live probe: a 2-scene clip read 'PASO 1 INSTALAR' and 'PASO 2 CONFIGURAR' exactly; a navy->dark red change was not a cut at 0.3 (black->white is), so subtle cuts fall back to spread frames.
 - L19 T11: listening in calls was already built on 2026-12-15 (`core/discord_ear.py`); AGENTS.md said it was not, fixed. The bot starts fine (log: `Discord activo como Eris (servidores: Soul)`). The owner picks what to improve next.
+
+- L20 (2026-12-21) "me interasa todo eso que vea imagenes, que haga cosas por vos, que recuerde a la gente" (the owner picked all three options). Then T7.
+- L21 T11a: `DiscordCore._look` reads image attachments (max 3, ≤10 MB) and asks `telegram_channel.see_image` (new `intro` param, Telegram prompt unchanged) with a Discord prompt; the description goes after the person's text; failure answers `No pude ver la imagen` and skips the brain. RED 7 failed -> GREEN; Discord+Telegram tests 102 passed. No new dependency.

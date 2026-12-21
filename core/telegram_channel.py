@@ -375,10 +375,13 @@ _SEE_PROMPT = (
     "pantallas, documentos), en su idioma original. No inventes lo que no se ve.")
 
 
-def see_image(image: bytes, mime: str, question: str = "") -> str:
-    """What the Gemini vision chain sees in an image; RuntimeError when no model can look."""
+def see_image(image: bytes, mime: str, question: str = "", intro: str | None = None) -> str:
+    """What the Gemini vision chain sees in an image; RuntimeError when no model can look.
+    ``intro`` replaces the Telegram request (Discord passes its own)."""
     from actions import video_analyzer
-    prompt = _SEE_PROMPT + (f"\nEl dueño escribió junto a la imagen: {question}" if question else "")
+    said = "Lo que escribieron" if intro else "El dueño escribió"
+    prompt = (intro or _SEE_PROMPT) + (
+        f"\n{said} junto a la imagen: {question}" if question else "")
     parts = [{"text": prompt},
              {"inline_data": {"mime_type": mime, "data": base64.b64encode(image).decode()}}]
     answer, why = video_analyzer._gemini_vision(parts)
