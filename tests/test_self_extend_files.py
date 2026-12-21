@@ -113,3 +113,14 @@ def test_the_sync_check_covers_her_tools():
     assert "web_search" in text and "fuera" in text and "sin_decl" in text
     assert "eco" not in text
     assert any("huerfana" in w for w in warnings)
+
+
+def test_an_old_name_of_a_merged_tool_is_refused(files):
+    out = _register(tool_name="search_info")
+    assert out.startswith("✗") and "ya es una herramienta" in out
+
+
+def test_the_sync_check_reports_a_broken_entry_instead_of_crashing():
+    from scripts.validate_tools import validate_custom
+    errors, _ = validate_custom(set(), {"roto": "actions.x"}, [{"name": "roto"}])
+    assert any("roto" in e for e in errors)

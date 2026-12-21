@@ -786,6 +786,14 @@ def register_tool(tool_name: str, func: Callable):
         _failed.pop(tool_name, None)
 
 
+def _alias_names() -> set:
+    try:
+        from core.tool_aliases import ALIASES
+        return set(ALIASES)
+    except Exception:
+        return set()
+
+
 def _install_registered_tools(BASE_DIR) -> None:
     """Tools ERIS registered herself (actions/self_extend): name -> module and
     function in actions/custom_registry.json. Only modules under actions/ load,
@@ -799,7 +807,7 @@ def _install_registered_tools(BASE_DIR) -> None:
     if not isinstance(entries, dict):
         return
     for name, entry in entries.items():
-        if name in _TOOLS or not isinstance(entry, dict):
+        if name in _TOOLS or name in _alias_names() or not isinstance(entry, dict):
             continue
         module, func = str(entry.get("module", "")), str(entry.get("func", ""))
         if not (module == "actions" or module.startswith("actions.")):

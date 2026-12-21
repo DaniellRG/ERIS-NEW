@@ -117,7 +117,8 @@ def _register(tool_name: str, module: str, func: str, decl: dict) -> tuple[bool,
     from core import tool_registry
     if not _NAME_RE.match(tool_name or ""):
         return False, f"nombre inválido '{tool_name}' (minúsculas, números y _)."
-    if tool_name in tool_registry._TOOLS:
+    from core.tool_aliases import ALIASES
+    if tool_name in tool_registry._TOOLS or tool_name in ALIASES:
         return False, f"'{tool_name}' ya es una herramienta del núcleo: elegí otro nombre."
     if not (module == "actions" or module.startswith("actions.")):
         return False, f"'{module}': solo módulos de actions/ pueden ser herramientas."

@@ -47,8 +47,13 @@ def validate_custom(core_names, registry: dict, declarations, custom_modules=())
     errors: list[str] = []
     warnings: list[str] = []
     decl_names = {d.get("name") for d in declarations if isinstance(d, dict)}
+    if not isinstance(registry, dict):
+        return ["actions/custom_registry.json is not an object"], warnings
     for name, entry in sorted(registry.items()):
-        module = str((entry or {}).get("module", ""))
+        if not isinstance(entry, dict):
+            errors.append(f"Custom tool '{name}' has a broken entry (expected module and func)")
+            continue
+        module = str(entry.get("module", ""))
         if name in core_names:
             errors.append(f"Custom tool '{name}' shadows a core tool")
         if not (module == "actions" or module.startswith("actions.")):
