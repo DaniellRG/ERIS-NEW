@@ -73,7 +73,7 @@ _PLAY_QUEUE_RE = re.compile(
     r"(?:que (?:esta|estan|hay)\s+)?(?:en\s+)?(?:la\s+)?cola\b")
 _PAUSE_RE = re.compile(r"\b(pausa|pausala|pausar|pausen)\b")
 _STOP_RE = re.compile(r"\b(para|parala|frena|frenala|quita|quitala|saca|sacala|apaga|apagala"
-                      r"|corta|cortala|deten|detene)\b.*\b(musica|cancion|tema)\b|\bstop\b")
+                      r"|corta|cortala|deten|detene)\b.*\b(musica|cancion|tema|video|todo)\b|\bstop\b")
 _SKIP_RE = re.compile(r"\b(siguiente|skip|salta|saltala|saltea|otra cancion|otro tema)\b"
                       r"|\bcambia(la)? (de )?(cancion|tema)\b|\bpasa(la)? a la (otra|siguiente)\b"
                       r"|\bpasala\b")
@@ -106,7 +106,9 @@ _NOT_SONGS = ("un chiste", "chistes", "atencion", "las pilas", "al dia", "conten
               "feliz", "triste", "a prueba", "de acuerdo", "en orden", "a trabajar", "las cosas",
               "nervioso", "nerviosa", "celoso", "celosa", "un ejemplo", "un nombre", "una nota",
               "una alarma", "la alarma", "un recordatorio", "un timer", "un temporizador",
-              "el despertador", "un despertador", "un mensaje", "una cita", "un evento")
+              "el despertador", "un despertador", "un mensaje", "una cita", "un evento",
+              "peliculas", "una pelicula", "la pelicula", "pelis", "una peli", "series",
+              "una serie", "la serie")
 
 
 def _music_link(text: str) -> str | None:

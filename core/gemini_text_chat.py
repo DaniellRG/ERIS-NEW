@@ -379,6 +379,38 @@ def _get_chat_model() -> str:
     return cfg.get("model_for_conversation", "gemini-2.5-flash")
 
 
+def _chat_chain() -> list[str]:
+    """The Gemini `chat` fallbacks; each free-tier model has its own quota."""
+    try:
+        from core.model_config import chain
+        return list(chain("chat"))
+    except Exception:
+        return []
+
+
+# model -> time until which it is skipped (429: quota spent, 404: not available)
+_MODEL_COOLDOWN: dict[str, float] = {}
+_MODEL_SKIP_SECONDS = {"429": 3600, "404": 86400}
+
+
+def _chat_models() -> list[str]:
+    """The configured model first, then the chain, without the resting ones."""
+    now = time.time()
+    models = []
+    for m in [_get_chat_model(), *_chat_chain()]:
+        if m and m not in models and _MODEL_COOLDOWN.get(m, 0) <= now:
+            models.append(m)
+    return models
+
+
+def _skip_code(err: str) -> str | None:
+    if "429" in err or "RESOURCE_EXHAUSTED" in err:
+        return "429"
+    if "404" in err or "NOT_FOUND" in err:
+        return "404"
+    return None
+
+
 def _get_ollama_config() -> dict:
     from core.audio_config import get_config
     cfg = get_config()
@@ -1601,14 +1633,17 @@ class GeminiTextChat:
         for _round in range(8):
             response = None
             last_error = None
-            for _attempt in range(_MAX_RETRIES):
+            models = _chat_models()
+            model = models[0] if models else None
+            attempts = 0
+            while model is not None:
                 try:
                     if on_token:
                         chunks = []
                         stream_parts = []
                         had_fc = False
                         for chunk in self._client.models.generate_content_stream(
-                            model=_get_chat_model(),
+                            model=model,
                             contents=self._history,
                             config=types.GenerateContentConfig(
                                 system_instruction=self._system,
@@ -1644,7 +1679,7 @@ class GeminiTextChat:
                             response = None
                     else:
                         response = self._client.models.generate_content(
-                            model=_get_chat_model(),
+                            model=model,
                             contents=self._history,
                             config=types.GenerateContentConfig(
                                 system_instruction=self._system,
@@ -1656,17 +1691,26 @@ class GeminiTextChat:
                 except Exception as e:
                     last_error = e
                     err_str = str(e)
-                    if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
-                        if _attempt + 1 >= _MAX_RETRIES:
-                            break
-                        delay = _RETRY_DELAYS[min(_attempt, len(_RETRY_DELAYS) - 1)]
-                        print(f"[GeminiText] Rate limit. Reintentando en {delay}s... ({_attempt+1}/{_MAX_RETRIES})")
-                        time.sleep(delay)
-                    else:
+                    code = _skip_code(err_str)
+                    if code is None:
                         break
+                    left = [m for m in models if m != model]
+                    if left:  # another model has its own quota: no waiting
+                        _MODEL_COOLDOWN[model] = time.time() + _MODEL_SKIP_SECONDS[code]
+                        print(f"[GeminiText] {model}: {code} -> pruebo {left[0]}")
+                        models, model, attempts = left, left[0], 0
+                        continue
+                    attempts += 1
+                    if code == "429" and attempts < _MAX_RETRIES:
+                        delay = _RETRY_DELAYS[min(attempts - 1, len(_RETRY_DELAYS) - 1)]
+                        print(f"[GeminiText] Rate limit. Reintentando en {delay}s... ({attempts}/{_MAX_RETRIES})")
+                        time.sleep(delay)
+                        continue
+                    _MODEL_COOLDOWN[model] = time.time() + _MODEL_SKIP_SECONDS[code]
+                    break
 
             if response is None:
-                err_str = str(last_error)
+                err_str = str(last_error) if last_error is not None else "429 todos los modelos en pausa"
                 if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
                     print("[GeminiText] Cuota de Gemini agotada: paso al siguiente proveedor.")
                     return "Error de Gemini: cuota agotada (429)"

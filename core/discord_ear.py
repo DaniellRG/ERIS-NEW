@@ -208,12 +208,25 @@ def _plain(text: str) -> str:
     return "".join(ch for ch in text if not unicodedata.combining(ch))
 
 
+_WORDS_RE = re.compile(r"[^\W\d_]+")
+
+
+def _latin(text: str) -> bool:
+    """Only Latin letters: on noise Whisper writes Cyrillic or other scripts."""
+    return all(unicodedata.name(ch, "").startswith("LATIN") for ch in text if ch.isalpha())
+
+
 def should_answer(text: str, humans: int, in_window: bool = False) -> bool:
     """Named, alone with her, or still talking with her (`in_window`); never
-    Whisper's noise inventions."""
+    Whisper's noise inventions. Without her name a phrase needs real words:
+    two when she is alone with that person, three in a group."""
     if not str(text or "").strip() or is_phantom(text):
         return False
-    return humans <= 1 or in_window or bool(_NAME_RE.search(_plain(text)))
+    if _NAME_RE.search(_plain(text)):
+        return True
+    if not (humans <= 1 or in_window):
+        return False
+    return _latin(text) and len(_WORDS_RE.findall(text)) >= (2 if humans <= 1 else 3)
 
 
 TALK_WINDOW = 20.0  # seconds a person keeps talking with her without saying her name
@@ -261,6 +274,42 @@ class BargeIn:
 # ── the listener ─────────────────────────────────────────────────────────────
 
 _SPOKEN_PART = 120  # characters per spoken piece; short pieces start sooner
+SPOKEN_MAX = 350  # a spoken reply ends at the sentence end before this
+FIRST_PIECE = 70  # the first piece is short so her voice starts sooner
+_SENTENCE_RE = re.compile(r"(?<=[.!?…])\s+")
+
+
+def _first_cut(text: str) -> int:
+    """Where the first spoken piece ends: a sentence end, else a comma, else a space."""
+    head = text[: FIRST_PIECE + 1]
+    for pattern, least in ((r"[.!?…](?=\s)", 12), (r",(?=\s)", 25)):
+        ends = [m.end() for m in re.finditer(pattern, head) if m.end() >= least]
+        if ends:
+            return ends[0] if pattern.startswith("[") else ends[-1]
+    cut = head.rfind(" ")
+    return cut if cut >= 12 else len(text)
+
+
+def voice_parts(reply: str) -> list[str]:
+    """The reply as spoken pieces: at most about SPOKEN_MAX characters, cut at a
+    sentence end, and a short first piece."""
+    from core.cascade_voice import split_for_voice
+    text = " ".join(str(reply or "").split())
+    if not text:
+        return []
+    kept = ""
+    for sentence in _SENTENCE_RE.split(text):
+        if kept and len(kept) + 1 + len(sentence) > SPOKEN_MAX:
+            break
+        kept = f"{kept} {sentence}" if kept else sentence
+    if len(kept) > SPOKEN_MAX * 1.5:  # one endless sentence
+        cut = kept.rfind(" ", 0, SPOKEN_MAX)
+        kept = kept[: cut if cut > 0 else SPOKEN_MAX].rstrip(" ,;:") + "…"
+    if len(kept) <= FIRST_PIECE:
+        return [kept]
+    cut = _first_cut(kept)
+    first, rest = kept[:cut].strip(), kept[cut:].strip()
+    return [first] + (split_for_voice(rest, _SPOKEN_PART) if rest else [])
 
 
 class Listener:
@@ -359,7 +408,7 @@ class Listener:
             for command in commands if self.music_do is not None else []:
                 self.log(f"[Discord] música pedida por el cerebro: {command}")
                 self.music_do(command)
-            if self.remember is not None:
+            if self.remember is not None and str(reply or "").strip():
                 try:
                     self.remember(user_id, name, text, str(reply or "").strip())
                 except Exception:
@@ -368,9 +417,8 @@ class Listener:
         self._open_window(user_id)
         self.log(f"[Discord] respondo (pensado en {time.monotonic() - thinking:.1f} s): "
                  f"{reply[:120] or '(nada)'}")
-        # sentence by sentence: the first one plays while the next is being made
-        from core.cascade_voice import split_for_voice
-        for part in split_for_voice(reply, _SPOKEN_PART):
+        # piece by piece: the first one plays while the next is being made
+        for part in voice_parts(reply):
             self.say(part)
 
     def in_window(self, user_id: int) -> bool:

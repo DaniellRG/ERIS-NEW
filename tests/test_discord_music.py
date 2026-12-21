@@ -612,3 +612,15 @@ def test_clearing_her_voice_keeps_the_music_and_releases_waiters():
     assert mix.speaking()
     mix.clear_voice()
     assert done == [1] and not mix.speaking() and mix.has_content()
+
+
+# odd/tasks/eris-discord-live.md S5 ------------------------------------------
+
+def test_asking_whether_she_plays_movies_is_not_a_song():
+    assert dm.music_command("¿Puedes reproducir películas o algo así por el estilo?") is None
+    assert dm.music_command("Eris poné una serie") is None
+
+
+@pytest.mark.parametrize("text", ["Eris, quita todo", "Eris, quita el video!", "sacá la música"])
+def test_taking_it_away_stops_the_music(text):
+    assert dm.music_command(text) == ("stop", None)

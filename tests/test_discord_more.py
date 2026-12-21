@@ -322,3 +322,55 @@ def test_the_real_buttons_ignore_a_stranger_and_obey_the_owner():
         assert slot["answer"] is True
         assert await press(view, "No", OWNER) == [("Esa pregunta ya no está esperando.", True)]
     run(go())
+
+
+# odd/tasks/eris-discord-live.md S1, S6 --------------------------------------
+
+def _answering_chat(monkeypatch, answer):
+    built = _fake_chat(monkeypatch)
+    import core.gemini_text_chat as gtc
+
+    class Chat:
+        def __init__(self, tool_dispatcher=None, offer_tools=True):
+            pass
+
+        def refresh_system_prompt(self, extra=""):
+            pass
+
+        async def chat(self, text):
+            return answer
+    monkeypatch.setattr(gtc, "GeminiTextChat", Chat)
+    return built
+
+
+def test_with_no_cloud_brain_she_answers_with_the_local_model(monkeypatch):
+    _answering_chat(monkeypatch, "No hay backend de lenguaje disponible.")
+    import core.local_vision as lv
+    asked = []
+    monkeypatch.setattr(lv, "ask", lambda parts, json_mode=False: (
+        asked.append(parts[0]["text"]) or ("¡Qué onda, Juan!", None)))
+    assert db.Brain()("Juan: hola Eris") == "¡Qué onda, Juan!"
+    assert "Juan: hola Eris" in asked[0]
+
+
+def test_with_no_brain_at_all_the_error_text_is_never_said(monkeypatch):
+    _answering_chat(monkeypatch, "No hay backend de lenguaje disponible.")
+    import core.local_vision as lv
+    monkeypatch.setattr(lv, "ask", lambda parts, json_mode=False: (None, "Ollama apagado"))
+    assert db.Brain()("Juan: hola") == ""
+
+
+def test_a_normal_answer_never_reaches_the_local_model(monkeypatch):
+    _answering_chat(monkeypatch, "Hola Juan")
+    import core.local_vision as lv
+    monkeypatch.setattr(lv, "ask", lambda *a, **k: pytest.fail("local model asked"))
+    assert db.Brain()("Juan: hola") == "Hola Juan"
+
+
+def test_the_prompts_say_she_cannot_watch_streams():
+    for prompt in (db._ADDITION, db._OWNER_ADDITION):
+        assert "transmisiones" in prompt and "imágenes" in prompt
+
+
+def test_the_call_prompt_says_a_transcript_can_be_wrong():
+    assert "transcripción" in db._ADDITION

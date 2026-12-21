@@ -553,3 +553,47 @@ def test_a_stop_phrase_long_after_any_cut_goes_to_the_brain_as_before():
     clock.now += ear.CUT_GRACE + 1
     w.handle(7, "Juan", b"")
     assert len(asked) == 2 and cut == []
+
+
+# odd/tasks/eris-discord-live.md S2-S4 ---------------------------------------
+
+@pytest.mark.parametrize("text,humans,window,expected", [
+    ("Caimucho", 3, True, False),  # one word from her partner in a group: noise
+    ("el", 1, False, False),  # alone with her, a lone word is still noise
+    ("SerЕНtes, чille del elektro", 3, True, False),  # Whisper writes Cyrillic on noise
+    ("sí dale", 1, False, True),  # alone with her, a short answer counts
+    ("sí dale", 3, True, False),  # in a group it needs three words
+    ("y otro más", 3, True, True),
+    ("Eris hola", 3, False, True),  # her name always counts
+    ("Eris", 3, False, True),
+])
+def test_noise_is_not_a_question(text, humans, window, expected):
+    assert ear.should_answer(text, humans, window) is expected
+
+
+def test_noise_while_she_speaks_does_not_cut_her():
+    w, said, asked, cut, _ = _talk(["Eris contame algo", "el"], speaking=False)
+    w.handle(7, "Juan", b"")
+    w.speaking = lambda: True
+    w.handle(7, "Juan", b"")
+    assert cut == [] and len(asked) == 1
+
+
+def test_a_long_spoken_reply_is_cut_at_a_sentence_end():
+    reply = "Primera frase corta. " + "Otra frase que sigue y sigue un buen rato. " * 20
+    parts = ear.voice_parts(reply)
+    spoken = " ".join(parts)
+    assert len(spoken) <= ear.SPOKEN_MAX + 60 and spoken.endswith(".")
+    assert spoken.startswith("Primera frase corta.")
+
+
+def test_the_first_spoken_piece_is_short_so_she_starts_sooner():
+    reply = ("¡Ay, xRanDresx! ¿Ahora te dio por preguntar por mi edad, justo hoy que estoy "
+             "tan inspirada? Pues mira, no mido mi vida en años como ustedes.")
+    parts = ear.voice_parts(reply)
+    assert len(parts[0]) <= ear.FIRST_PIECE and len(parts) > 1
+    assert " ".join(parts) == " ".join(reply.split())
+
+
+def test_a_short_reply_is_spoken_whole():
+    assert ear.voice_parts("¿Qué onda, Juan?") == ["¿Qué onda, Juan?"]

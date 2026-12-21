@@ -52,7 +52,11 @@ _CALLS = (
     "y si la música está en pausa y quieren escucharla, escribí [MUSICA: seguir]. "
     "El sistema ejecuta las etiquetas y nadie las ve. No usás otros bots "
     "de música como Jockie: Discord no deja que un bot le dé órdenes a otro. Nunca digas que "
-    "pusiste música sin escribir la etiqueta, y nunca digas que no podés poner música."
+    "pusiste música sin escribir la etiqueta, y nunca digas que no podés poner música. "
+    "En Discord no podés ver transmisiones en vivo, pantallas compartidas ni cámaras: Discord "
+    "no le pasa video a los bots. Sí ves las imágenes que te mandan al chat. Si te piden ver "
+    "una transmisión, decilo con gracia y ofrecé que te manden una captura; nunca finjas "
+    "que estás viendo algo."
 )
 
 _ADDITION = (
@@ -75,6 +79,10 @@ _ADDITION = (
     "Los mensajes que empiezan con '(por voz)' te los dicen en una llamada y tu respuesta "
     "se lee en voz alta: contestá en una o dos frases cortas, como en una charla, "
     "sin emojis ni símbolos; si te piden algo largo, resumilo y ofrecé seguir. "
+    "Ese texto es una transcripción automática del audio y a veces sale mal: si una frase "
+    "no tiene sentido o trae palabras raras, no la analices ni hagas chistes con esas "
+    "palabras ni con acertijos: pedí corto que te lo repitan ('¿cómo?', 'no te escuché "
+    "bien') o seguí la charla. Si alguien habla con otra persona y no con vos, no te metas. "
     + _CALLS
 )
 
@@ -87,6 +95,31 @@ _OWNER_ADDITION = (
     "cortas, como en un chat. Nunca digas que hiciste algo que no hiciste. "
     + _CALLS
 )
+
+# when no brain answered at all: said in a chat, never in a call
+_STUCK = "Uy, se me trabó el cerebro un segundo. ¿Me lo repetís?"
+_NO_ANSWER = ("No hay backend de lenguaje disponible", "Error de ")
+_LOCAL_PROMPT = (
+    "Sos ERIS, una IA con mucha personalidad: humor, chistes y sarcasmo con cariño. Estás "
+    "charlando en Discord con un grupo de amigos. Respondé en español, en una o dos frases "
+    "cortas, sin emojis ni listas. Ahora no podés usar herramientas ni hacer nada en la PC; "
+    "nunca digas que hiciste algo. Si no entendés lo que te dicen, pedí que lo repitan.\n\n"
+)
+
+
+def _local_answer(text: str, log=print) -> str:
+    """The local Ollama model's answer when every cloud brain failed; '' if none."""
+    try:
+        from core import local_vision
+        answer, why = local_vision.ask([{"text": _LOCAL_PROMPT + str(text)}])
+    except Exception as e:
+        answer, why = None, str(e)
+    if answer:
+        log("[Discord] sin cerebro en la nube: respondí con el modelo local")
+        return answer.strip()
+    log(f"[Discord] ningún cerebro respondió ({why})")
+    return ""
+
 
 _NOT_IN_CALL = ("No te veo en ninguna llamada de tus servidores. Metete en un canal de voz "
                 "de tu servidor y ahí te sigo (a las llamadas privadas de Discord no puedo entrar).")
@@ -255,7 +288,10 @@ class Brain:
     def __call__(self, text: str) -> str:
         with self._lock:
             self._ensure()
-            return self._loop.run_until_complete(self._chat.chat(text))
+            reply = self._loop.run_until_complete(self._chat.chat(text))
+        if str(reply or "").strip().startswith(_NO_ANSWER):
+            return _local_answer(text)
+        return reply
 
 
 # ── images ───────────────────────────────────────────────────────────────────
@@ -523,9 +559,11 @@ class DiscordCore:
                     None, brain, f"{note}\n\n{turn}" if note else turn)
             except Exception as e:
                 self.log(f"[Discord] brain failed: {redact(e)}")
-                reply = "Uy, se me trabó el cerebro un segundo. ¿Me lo repetís?"
+                reply = _STUCK
                 self._introduced.get(key, set()).discard(author.id)  # recall again next time
             else:
+                if not str(reply or "").strip():
+                    reply = _STUCK  # no brain answered: never silence in a chat
                 commands, reply = split_music_tags(reply)
                 for command in commands if self.voice is not None else []:
                     self.log(f"[Discord] música pedida por el cerebro: {command}")
@@ -533,7 +571,8 @@ class DiscordCore:
                                   self.voice.music(guild, author, "", command))
                     if done:
                         reply = f"{reply}\n{done}" if reply else done
-                self.remember(author.id, author.display_name, said, reply)
+                if reply != _STUCK:
+                    self.remember(author.id, author.display_name, said, reply)
         for part in split_text(redact(reply)):
             await message.channel.send(part)
         return "answered"

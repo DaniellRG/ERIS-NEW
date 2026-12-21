@@ -25,6 +25,7 @@ def _quota_chat(monkeypatch, slept):
     monkeypatch.setattr(gtc, "_gemini_tools", lambda text: [])
     monkeypatch.setattr(gtc, "_get_chat_model", lambda: "gemini-test")
     monkeypatch.setattr(gtc.time, "sleep", slept.append)
+    monkeypatch.setattr(gtc, "_MODEL_COOLDOWN", {})
     return chat, _Models
 
 
@@ -56,3 +57,65 @@ def test_gemini_requests_have_a_timeout():
     src = (Path(__file__).resolve().parent.parent / "core" / "gemini_text_chat.py").read_text(encoding="utf-8")
     client_line = next(line for line in src.splitlines() if "self._client = genai.Client(" in line)
     assert '"timeout"' in client_line  # a hung request must not silence ERIS forever
+
+
+# odd/tasks/eris-discord-live.md S1 -------------------------------------------
+
+def _chain_chat(monkeypatch, answers):
+    """A chat whose Gemini models answer from ``answers`` (model -> text or error)."""
+    chat = object.__new__(gtc.GeminiTextChat)
+    asked = []
+
+    class _Part:
+        def __init__(self, text):
+            self.text, self.function_call = text, None
+
+    class _Models:
+        def generate_content(self, model, **kw):
+            asked.append(model)
+            out = answers[model]
+            if isinstance(out, Exception):
+                raise out
+            content = type("Content", (), {"parts": [_Part(out)], "role": "model"})()
+            return type("R", (), {"candidates": [type("Cand", (), {"content": content})()]})()
+
+    chat._client = type("C", (), {"models": _Models()})()
+    chat._history, chat._system = [], ""
+    monkeypatch.setattr(gtc, "_gemini_tools", lambda text: [])
+    monkeypatch.setattr(gtc, "_get_chat_model", lambda: "m1")
+    monkeypatch.setattr(gtc, "_chat_chain", lambda: ["m2", "m1", "m3"])
+    monkeypatch.setattr(gtc, "_MODEL_COOLDOWN", {})
+    monkeypatch.setattr(gtc.time, "sleep", lambda s: None)
+    return chat, asked
+
+
+def test_a_model_out_of_quota_hands_the_turn_to_the_next_gemini_model(monkeypatch):
+    chat, asked = _chain_chat(monkeypatch, {
+        "m1": RuntimeError("429 RESOURCE_EXHAUSTED"), "m2": "hola", "m3": "no"})
+    assert asyncio.run(chat._chat_gemini("hola")) == "hola"
+    assert asked == ["m1", "m2"]  # the configured model first, no retry while another is left
+    asked.clear()
+    assert asyncio.run(chat._chat_gemini("otra")) == "hola"
+    assert asked == ["m2"]  # m1 rests for an hour instead of costing a request each turn
+
+
+def test_a_model_that_does_not_exist_is_skipped(monkeypatch):
+    chat, asked = _chain_chat(monkeypatch, {
+        "m1": RuntimeError("404 NOT_FOUND models/m1"), "m2": RuntimeError("429 quota"), "m3": "ok"})
+    assert asyncio.run(chat._chat_gemini("hola")) == "ok"
+    assert asked == ["m1", "m2", "m3"]
+
+
+def test_every_model_out_of_quota_still_reads_as_a_quota_error(monkeypatch):
+    chat, asked = _chain_chat(monkeypatch, {m: RuntimeError("429 quota") for m in ("m1", "m2", "m3")})
+    assert asyncio.run(chat._chat_gemini("hola")).startswith("Error de Gemini: cuota agotada")
+    asked.clear()
+    assert asyncio.run(chat._chat_gemini("hola")).startswith("Error de Gemini: cuota agotada")
+    assert asked == []  # all resting: no request at all
+
+
+def test_other_errors_keep_the_old_behaviour(monkeypatch):
+    chat, asked = _chain_chat(monkeypatch, {
+        "m1": RuntimeError("500 INTERNAL"), "m2": "hola", "m3": "no"})
+    assert asyncio.run(chat._chat_gemini("hola")).startswith("Error de Gemini: 500")
+    assert asked == ["m1"]

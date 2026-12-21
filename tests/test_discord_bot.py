@@ -541,3 +541,11 @@ def test_she_counts_as_speaking_while_her_next_line_is_being_made():
     assert vm._speaking(guild) is True
     vm._speakers[guild.id] = NS(busy=lambda: False)
     assert vm._speaking(guild) is False
+
+
+def test_an_empty_brain_answer_in_the_chat_becomes_a_short_natural_line():
+    core, _ = _core()
+    core.brain_factory = lambda key: (lambda text: "")
+    m = _msg("Eris hola", author=42, name="Juan")
+    run(core.on_message(m))
+    assert m.channel.sent == [db._STUCK]
