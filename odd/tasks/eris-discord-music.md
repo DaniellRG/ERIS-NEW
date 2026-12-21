@@ -12,11 +12,13 @@ Branch: feature/eris-architecture-consolidation · Delivery: ask-on-risk · Runn
 - S5 Her voice over the music: while she speaks the music is lowered, then comes back.
 - S6 Safety: audio is streamed, never saved; ffmpeg runs as a fixed argv (no shell); a playlist adds at most 50 songs, the queue holds at most 100.
 - S7 Call fix (L2): she did not answer in a call with 2 people because Whisper wrote her name "Eres", "Eri", "Epeis". Whisper is told her name (`hotwords="Eris"`) and the name check accepts the common misspellings ("eres" only when called out, followed by `,` `!` `?`).
+- S8 (L8) She understands "colocá"/"metele"; a request in other words ("colocá una cualquiera", "usá Jockie y poné algo") makes her brain pick a song and start it with `[MUSICA: ...]`; she never claims music she did not start; she does not drive Jockie (bots cannot command bots).
 
 ## Tasks
 
 - [x] T1 S7 call fix: `core/discord_ear.py` hotwords + name regex, tests. Route: inline. Commits: 86794a8a, b26e5428 (review correction), next commit (advisories).
 - [x] T2 S1-S6 `core/discord_music.py` (commands, Spotify, YouTube, Mixer, MusicPlayer) + wiring in `core/discord_bot.py` and `core/discord_ear.py`, tests, AGENTS.md. Route: inline (one unit, no writer reason). Commits: 86794a8a, b26e5428 (review correction), next commit (advisories). Risk: item 4 (audio thread, ear thread and event loop share the Mixer/player) -> independent verifier.
+- [x] T4 S8 colocá + brain music tag. Route: inline. Commit: see git log (fix(discord): she understands colocá...).
 - [ ] T3 Live check in a real call (owner).
 
 ## Log
@@ -28,3 +30,5 @@ Branch: feature/eris-architecture-consolidation · Delivery: ask-on-risk · Runn
 - L5 T2 done: 43 music tests + 10 wiring tests RED then GREEN; full suite 2378 passed, 1 skipped. Live chain without Discord: Spotify track -> 'ytsearch1:Rick Astley - Never Gonna Give You Up' (0.3 s), ffmpeg stream read through Mixer, 250/250 frames, peak 13832 (4.3 s); Spotify playlist -> 50 songs. ERIS restarted 15:46, Discord up in Spoiler and Soul.
 - L6 Verifier (independent, read-only, base d082f61d): S1-S7 PASS; 2 blockers in MusicPlayer: B1 stop/leave while a song was opening still played it and leaked its ffmpeg; B2 a song ending during a skip started two songs and dropped one. One correction batch: generation counter bumped by stop() + asyncio.Lock around starts + music_ended ignored while a start is in flight; probes became 2 regression tests. Recheck limited to the blockers (verifier's probe): B1 PASS, B2 PASS, no leak, threading probe 0 errors. Full suite 2380 passed, 1 skipped; validate_tools 557 == 557.
 - L7 Native review (RDD on, assess escalated item 4, owner granted consent; lenses risk + resilience; lineage review-12f761437f970f90): R4-001 CRITICAL, a play word inside another request ('me toca ir al medico', 'pon una alarma') hijacked the owner's private chat; one bounded correction b26e5428 (play word must open the request, alarms/reminders never songs, 8 tests); targeted validator approved; acknowledged, authority burned. Advisories fixed in a separate commit: R4-002 stop during a lookup now cancels it, R4-003 ffmpeg -rw_timeout so a stalled stream cannot freeze her voice, R1-001 queue-full check before the lookup and at most 2 lookups per server. Live: 'despacito' 100/100 frames with -rw_timeout. Full suite 2391 passed, 1 skipped.
+- L8 (2026-12-21) "nada sigue si colocar musica, [Image #1]  si quiere que utilice el bot de poner musica que ella entienda como funciona y que utilice el bot para ponner musica"
+- L9 Evidence: eris.log 16:14-16:15: 'Eris Colocatech, ambéa de Bad Bunny. Utiliza Jokey Music', 'utiliza Yoshi Music y coloco una canción cualquiera', 'colocalo tú misma' -> no music command ('coloca' missing, play word not first), the brain answered 'Ahí te la pongo' without playing. Fix: verbs + brain tag; live brain probe returned '[MUSICA: Hans Zimmer - Time]' for 'colocá una canción cualquiera'.

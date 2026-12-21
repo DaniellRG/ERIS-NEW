@@ -58,8 +58,8 @@ def test_everyday_phrases_are_not_music(text):
     assert dm.music_command(text) is None
 
 
-def test_play_without_a_song_asks_what():
-    assert dm.music_command("Eris poné música") == ("play", "")
+def test_play_without_a_song_is_left_to_her_brain():
+    assert dm.music_command("Eris poné música") is None
 
 
 # S2/S6: where songs come from ------------------------------------------------
@@ -448,3 +448,36 @@ def test_a_stalled_stream_times_out_instead_of_freezing_her_voice(monkeypatch):
     monkeypatch.setattr(dm, "stream_url", lambda q: "https://x")
     dm.open_source(dm.Track("t", "q"), audio_cls=lambda src, **kw: made.update(kw))
     assert "-rw_timeout 15000000" in made["before_options"]
+
+
+# The owner's friends say "colocá"; the brain starts music with a tag ----------
+
+@pytest.mark.parametrize("text,query", [
+    ("Eris colocá algo de Bad Bunny", "bad bunny"),
+    ("eris colocame despacito", "despacito"),
+    ("Eris metele Soda Stereo", "soda stereo"),
+])
+def test_other_ways_to_ask_for_a_song(text, query):
+    assert dm.music_command(text) == ("play", query)
+
+
+@pytest.mark.parametrize("text", [
+    "Eris, poné una cualquiera",
+    "eris colocá la que quieras",
+    "eris poné algo",
+])
+def test_any_song_is_left_to_her_brain_to_choose(text):
+    assert dm.music_command(text) is None
+
+
+@pytest.mark.parametrize("reply,expected", [
+    ("[MUSICA: Bad Bunny - Tití Me Preguntó] ¡Ahí va!",
+     (("play", "Bad Bunny - Tití Me Preguntó"), "¡Ahí va!")),
+    ("Dale. [música: pausa]", (("pause", None), "Dale.")),
+    ("[MUSICA: siguiente]", (("skip", None), "")),
+    ("[MUSICA: volumen 30] Listo", (("volume", 30), "Listo")),
+    ("Hola, ¿qué tal?", (None, "Hola, ¿qué tal?")),
+    ("[MUSICA: ] nada", (None, "nada")),
+])
+def test_her_brain_starts_music_with_a_tag(reply, expected):
+    assert dm.split_music_tag(reply) == expected

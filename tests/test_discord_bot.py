@@ -378,12 +378,12 @@ class MusicVoice(FakeVoice):
         super().__init__()
         self.reply = reply
 
-    async def music(self, guild, member, text):
-        self.calls.append(("music", guild.id, member.id, text))
+    async def music(self, guild, member, text, command=None):
+        self.calls.append(("music", guild.id, member.id, command or text))
         return self.reply
 
-    async def music_owner(self, text):
-        self.calls.append(("music_owner", text))
+    async def music_owner(self, text, command=None):
+        self.calls.append(("music_owner", command or text))
         return self.reply
 
 
@@ -495,3 +495,18 @@ def test_her_voice_goes_through_the_mixer():
         mixer.read()
         await asyncio.wait_for(task, 1)
     run(go())
+
+
+def test_when_her_brain_asks_for_music_in_the_chat_it_plays():
+    core, seen = _core(replies={"Juan: Eris usá Jockie y poné algo":
+                                "[MUSICA: Daft Punk - One More Time] ¡Va!"})
+    core.voice = MusicVoice(reply=None)
+    m = _msg("Eris usá Jockie y poné algo", author=42, name="Juan")
+    core.voice.reply = None
+    run(core.on_message(m))
+    assert ("music", 77, 42, ("play", "Daft Punk - One More Time")) in core.voice.calls
+    assert m.channel.sent == ["¡Va!"]
+
+
+def test_the_prompt_teaches_her_the_music_tag_and_that_she_plays_it_herself():
+    assert "[MUSICA:" in db._CALLS and "Jockie" in db._CALLS

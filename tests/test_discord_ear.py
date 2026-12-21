@@ -408,3 +408,15 @@ def test_a_phrase_the_music_does_not_take_reaches_the_brain():
                      music=lambda text: False)
     w.handle(7, "Juan", b"\x00" * 3200)
     assert said == ["dale"]
+
+
+def test_when_her_brain_asks_for_music_it_plays_and_the_tag_is_not_spoken():
+    said, ran, kept = [], [], []
+    w = ear.Listener(transcribe=lambda pcm: "Eris colocá una cualquiera",
+                     brain=lambda t: "[MUSICA: Shakira - Hips Don't Lie] ¡Ahí va una!",
+                     say=said.append, humans=lambda: 3, log=lambda *_: None,
+                     music=lambda text: False, music_do=ran.append,
+                     remember=lambda *a: kept.append(a[3]))
+    w.handle(7, "Juan", b"\x00" * 3200)
+    assert ran == [("play", "Shakira - Hips Don't Lie")]
+    assert said == ["¡Ahí va una!"] and kept == ["¡Ahí va una!"]

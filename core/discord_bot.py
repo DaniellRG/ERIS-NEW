@@ -20,7 +20,7 @@ import threading
 import unicodedata
 from pathlib import Path
 
-from core.discord_music import Mixer, MusicPlayer, music_command
+from core.discord_music import Mixer, MusicPlayer, music_command, split_music_tag
 from core.discord_voice import Speaker, voice_actions, voice_command
 
 BASE = Path(__file__).resolve().parent.parent
@@ -41,8 +41,13 @@ _CALLS = (
     "entrar a llamadas; si no entraste, es porque él no está en un canal de voz de sus "
     "servidores (a las llamadas privadas de Discord no podés entrar). En la llamada también "
     "ponés música de YouTube o de links de Spotify: si te dicen 'poné <canción>', 'pausa', "
-    "'siguiente', 'volumen 30' o 'pará la música', el sistema lo hace. Nunca digas que no "
-    "podés poner música."
+    "'siguiente', 'volumen 30' o 'pará la música', el sistema lo hace. Cuando te pidan música "
+    "con otras palabras ('colocá una cualquiera', 'poné algo', 'usá Jockie'), la ponés VOS: "
+    "escribí en tu respuesta la etiqueta [MUSICA: artista - canción] con una canción concreta "
+    "que elijas (para controlarla: [MUSICA: pausa], [MUSICA: siguiente], [MUSICA: parar], "
+    "[MUSICA: volumen 30]); el sistema la ejecuta y nadie ve la etiqueta. No usás otros bots "
+    "de música como Jockie: Discord no deja que un bot le dé órdenes a otro. Nunca digas que "
+    "pusiste música sin escribir la etiqueta, y nunca digas que no podés poner música."
 )
 
 _ADDITION = (
@@ -504,6 +509,13 @@ class DiscordCore:
                 reply = "Uy, se me trabó el cerebro un segundo. ¿Me lo repetís?"
                 self._introduced.get(key, set()).discard(author.id)  # recall again next time
             else:
+                command, reply = split_music_tag(reply)
+                if command is not None and self.voice is not None:
+                    self.log(f"[Discord] música pedida por el cerebro: {command}")
+                    done = await (self.voice.music_owner("", command) if guild is None else
+                                  self.voice.music(guild, author, "", command))
+                    if done:
+                        reply = f"{reply}\n{done}" if reply else done
                 self.remember(author.id, author.display_name, said, reply)
         for part in split_text(redact(reply)):
             await message.channel.send(part)
@@ -636,9 +648,10 @@ class VoiceManager:
         player = self._players.get(guild.id)
         return command[0] == "play" or (player is not None and player.busy)
 
-    async def music(self, guild, member, text: str) -> str | None:
-        """A music request written in a server's chat; None when it is not one."""
-        command = music_command(text)
+    async def music(self, guild, member, text: str, command=None) -> str | None:
+        """A music request written in a server's chat (or one her brain asked
+        for); None when it is not one."""
+        command = command or music_command(text)
         if not self._takes(guild, command):
             return None
         vc = self._vc(guild)
@@ -649,9 +662,9 @@ class VoiceManager:
             await self.join(channel)
         return await self._player(guild).handle(command)
 
-    async def music_owner(self, text: str) -> str | None:
+    async def music_owner(self, text: str, command=None) -> str | None:
         """A music request from the owner's private chat: the call she is in, or his."""
-        command = music_command(text)
+        command = command or music_command(text)
         if command is None:
             return None
         guilds = [g for g in getattr(self.client, "guilds", []) or [] if self.core.allowed_guild(g)]
@@ -662,11 +675,11 @@ class VoiceManager:
                            "voice", None), "channel", None) is not None), None)
         if target is None:
             return _NOT_IN_CALL if command[0] == "play" else None
-        return await self.music(target, target.get_member(self.core.owner_id), text)
+        return await self.music(target, target.get_member(self.core.owner_id), text, command)
 
-    def _voice_music(self, guild, text: str, loop) -> bool:
+    def _voice_music(self, guild, text: str, loop, command=None) -> bool:
         """A music request heard in the call (runs on the ear's thread)."""
-        command = music_command(text)
+        command = command or music_command(text)
         if not self._takes(guild, command):
             return False
 
@@ -742,7 +755,8 @@ class VoiceManager:
             remember=self.core.remember,
             command=lambda verb: verb == "leave" and asyncio.run_coroutine_threadsafe(
                 self.leave(guild), loop),
-            music=lambda text: self._voice_music(guild, text, loop))
+            music=lambda text: self._voice_music(guild, text, loop),
+            music_do=lambda command: self._voice_music(guild, "", loop, command))
         listener.start()
         old = self._listeners.pop(guild.id, None)
         if old is not None:

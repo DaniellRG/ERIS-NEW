@@ -81,7 +81,11 @@ _LEAD = (r"^\W*(?:(?:che|oye|ey|hey|dale|bueno|porfa|por favor|eris|eres|eri|aer
          r"(?:(?:me|nos)\s+(?:podes|podrias|puedes)\s+|(?:podes|podrias|puedes|queres)\s+"
          r"|(?:me|nos)\s+(?=pones\b))?")  # "me toca ir al médico" stays out
 _PLAY_RE = re.compile(_LEAD + r"(pone|pones|poneme|ponme|pon|poner|ponenos|reproduci|reproducime"
-                      r"|reproduce|reproducir|toca|tocame|tocar|tocanos|play)\b\s*(.*)$")
+                      r"|reproduce|reproducir|toca|tocame|tocar|tocanos|play|coloca|colocame"
+                      r"|colocanos|colocale|colocar|colocas|mete|metele|meteme|metenos)\b\s*(.*)$")
+# "poné una cualquiera": her brain picks the song and starts it with a [MUSICA: ...] tag
+_ANY_SONG_RE = re.compile(r"^(cualquier(a| cosa| cancion| tema)?|que (vos )?quieras|que te guste"
+                          r"|lo que (vos )?quieras|lo que te guste|alguna|buena|bueno|nada)?$")
 _FILLER_RE = re.compile(r"^(la|el|los|las|un|una|unos|unas|esta|este|algo de|algo|musica|cancion"
                         r"|canciones|tema|temas|temazo|de|del|por favor|porfa)\b\s*")
 # "poneme un chiste" is not a song
@@ -138,7 +142,43 @@ def music_command(text: str) -> tuple[str, object] | None:
         if shorter == query:
             break
         query = shorter
+    if _ANY_SONG_RE.match(query):
+        return None
     return ("play", query)
+
+
+_TAG_RE = re.compile(r"\[\s*m[uú]sica\s*:\s*([^\]]*)\]", re.I)
+_TAG_CONTROLS = {
+    "pausa": ("pause", None), "pausar": ("pause", None),
+    "seguir": ("resume", None), "segui": ("resume", None), "continuar": ("resume", None),
+    "reanudar": ("resume", None),
+    "siguiente": ("skip", None), "saltar": ("skip", None),
+    "parar": ("stop", None), "para la musica": ("stop", None),
+    "parar la musica": ("stop", None), "stop": ("stop", None), "detener": ("stop", None),
+    "subir volumen": ("volume", "+"), "subir el volumen": ("volume", "+"),
+    "bajar volumen": ("volume", "-"), "bajar el volumen": ("volume", "-"),
+    "que suena": ("now", None), "cola": ("queue", None),
+}
+
+
+def split_music_tag(reply: str) -> tuple[tuple[str, object] | None, str]:
+    """Her brain starts or controls music by writing [MUSICA: <song>] or
+    [MUSICA: pausa|siguiente|parar|volumen 30...]. Returns the command and the
+    reply without the tag. A song title is never read as a control word."""
+    reply = str(reply or "")
+    m = _TAG_RE.search(reply)
+    if not m:
+        return None, reply.strip()
+    text = " ".join(_TAG_RE.sub(" ", reply).split())
+    inner = m.group(1).strip()
+    if not inner:
+        return None, text
+    plain = _plain(inner).strip(" .!¡")
+    if v := re.fullmatch(r"volumen\s*(?:al\s*)?(\d{1,3})\s*%?", plain):
+        return ("volume", int(v.group(1))), text
+    if plain in _TAG_CONTROLS:
+        return _TAG_CONTROLS[plain], text
+    return ("play", inner), text
 
 
 # ── where songs come from ────────────────────────────────────────────────────
