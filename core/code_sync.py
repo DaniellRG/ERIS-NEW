@@ -47,6 +47,30 @@ def _git(repo, *args, timeout: float = 60, input_text: str | None = None) -> sub
         return subprocess.CompletedProcess(args, 127, "", f"no se pudo ejecutar git ({e})")
 
 
+def _on_paths(repo, *args, paths) -> subprocess.CompletedProcess:
+    """git <args> on many paths: NUL-separated on stdin (Windows caps a command
+    line at ~32k characters) and literal (a name like a[1].py is no pattern)."""
+    return _git(repo, "--literal-pathspecs", *args, "--pathspec-from-file=-", "--pathspec-file-nul",
+                input_text="\0".join(paths) + "\0", timeout=300)
+
+
+# One update or upload at a time (the watcher can offer a second card).
+_BUSY = threading.Lock()
+_BUSY_MESSAGE = "Ya hay una actualización o una subida en curso: esperá a que termine."
+
+
+def _backup_dir(repo) -> Path:
+    """A new folder under backups/sync/, never one used before."""
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    root = Path(repo) / "backups" / "sync"
+    path, n = root / stamp, 0
+    while path.exists():
+        n += 1
+        path = root / f"{stamp}_{n}"
+    path.mkdir(parents=True)
+    return path
+
+
 def _lines(text: str) -> list[str]:
     return [line for line in text.splitlines() if line.strip()]
 
@@ -136,8 +160,17 @@ def _pip_install(requirements: str) -> str | None:
 
 def update(repo=BASE, install=_pip_install) -> dict:
     """Bring the new commits of this branch. Never merges, never loses data."""
-    repo = Path(repo)
-    result = {"ok": False, "message": "", "restored": [], "deps": "sin cambios", "backup": ""}
+    if not _BUSY.acquire(blocking=False):
+        return {"ok": False, "message": _BUSY_MESSAGE, "restored": [], "replaced": [], "deps": "sin cambios",
+                "backup": ""}
+    try:
+        return _update(Path(repo), install)
+    finally:
+        _BUSY.release()
+
+
+def _update(repo: Path, install) -> dict:
+    result = {"ok": False, "message": "", "restored": [], "replaced": [], "deps": "sin cambios", "backup": ""}
     info = check(repo)
     if info["state"] != "update":
         result["message"] = {
@@ -151,6 +184,7 @@ def update(repo=BASE, install=_pip_install) -> dict:
     old = _git(repo, "rev-parse", "HEAD").stdout.strip()
     incoming = set(_names(repo, "diff", "--name-only", old, target))
     deleted = _names(repo, "diff", "--name-only", "--diff-filter=D", old, target)
+    added = _names(repo, "diff", "--name-only", "--diff-filter=A", old, target)
     dirty = set(_names(repo, "diff", "--name-only", "HEAD"))
     per_pc = _per_pc(repo, target, deleted)
     # Data that becomes per-PC with this update is saved and put back; any
@@ -162,33 +196,45 @@ def update(repo=BASE, install=_pip_install) -> dict:
                              "Guardalos (subilos) o descartalos y probá de nuevo.")
         return result
 
-    backup = repo / "backups" / "sync" / time.strftime("%Y%m%d_%H%M%S")
+    # Copies of every file the update deletes, and of local (ignored) files
+    # at paths the update adds: git replaces those without asking.
+    to_copy = [rel for rel in deleted + added if (repo / rel).is_file()]
+    backup = _backup_dir(repo) if to_copy else None
     saved = []
-    for rel in deleted:
-        src = repo / rel
-        if src.is_file():
-            dst = backup / rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dst)
-            saved.append(rel)
-    if saved:
+    for rel in to_copy:
+        dst = backup / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(repo / rel, dst)
+        saved.append(rel)
+    if backup:
         result["backup"] = str(backup)
-    reset = sorted(dirty & per_pc)
-    if reset:
-        _git(repo, "checkout", "--", *reset)  # the edited copy is in the backup
 
-    merged = _git(repo, "merge", "--ff-only", "-q", target, timeout=120)
+    def put_back(paths):
+        for rel in paths:
+            if backup and (backup / rel).is_file():
+                (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(backup / rel, repo / rel)
+
+    reset = sorted(dirty & per_pc)
+    if reset:  # the edited copies are in the backup
+        undone = _on_paths(repo, "checkout", paths=reset)
+        if undone.returncode != 0:
+            put_back(reset)
+            result["message"] = f"No pude preparar la actualización: {_last_error(undone)}"
+            return result
+
+    merged = _git(repo, "merge", "--ff-only", "-q", target, timeout=300)
     if merged.returncode != 0:
-        for rel in reset:  # back to how it was before
-            shutil.copy2(backup / rel, repo / rel)
+        put_back(reset)  # back to how it was before
         result["message"] = f"No pude actualizar: {_last_error(merged)}"
         return result
 
     for rel in saved:
         if rel in per_pc and not (repo / rel).exists():
-            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(backup / rel, repo / rel)
+            put_back([rel])
             result["restored"].append(rel)
+        elif rel in added:
+            result["replaced"].append(rel)  # GitHub's version now; ours stays in the backup
 
     req = _requirements_name()
     if req in incoming and (repo / req).is_file():
@@ -209,9 +255,12 @@ CODE_DIRS = ("core", "actions", "agents", "gui", "tests", "scripts", "tools", "s
              "docs", "odd", "memory", "config", "data", "android_eris", "mobile")
 CODE_SUFFIXES = (".py", ".md", ".txt", ".toml", ".cfg", ".ini", ".sh", ".ps1", ".bat", ".json", ".yml", ".yaml")
 PROTECTED_BRANCHES = ("main", "master")
-_SECRET = re.compile(r"AQ\.Ab8R|sk-or-v1|AIza[0-9A-Za-z_-]{20,}|sk-proj|sk-[A-Za-z0-9]{20,}"
-                     r"|M[TQN][A-Za-z0-9]{20,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}|\d{5,}:[A-Za-z0-9_-]{20,}"
-                     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}")
+_SECRET = re.compile(
+    r"AQ\.Ab8R|sk-or-v1|AIza[0-9A-Za-z_-]{20,}|sk-proj|sk-(?:svcacct|admin)-|sk-[A-Za-z0-9]{20,}"
+    r"|[MNO][A-Za-z0-9_-]{23,27}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}"  # Discord
+    r"|\d{5,}:[A-Za-z0-9_-]{20,}"  # Telegram
+    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"
+    r"|gsk_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|ya29\.[0-9A-Za-z_-]{20,}")
 _FAKE_SECRETS = {"123456789:AAH-abcdefghijklmnopqrstuvwxyz_0123"}  # test fixture token
 
 
@@ -235,8 +284,7 @@ def preview_upload(repo=BASE, info: dict | None = None) -> dict:
         if len(entry) < 4:
             continue
         code, rel = entry[:2], entry[3:]
-        if code[0] in "RC":  # a rename carries its old path next
-            files.add(status[i])
+        if code[0] in "RC":  # its old path comes next; the index already has the rename
             i += 1
         if code == "??":
             (files if _uploadable(rel) else skipped).add(rel)
@@ -256,9 +304,9 @@ def preview_upload(repo=BASE, info: dict | None = None) -> dict:
     return out
 
 
-def _secrets_in_staged(repo) -> list[str]:
-    """Files whose added lines look like a key or token."""
-    diff = _git(repo, "diff", "--cached", "-U0", "--no-color", timeout=120).stdout
+def _secrets_in(repo, *diff_args) -> list[str]:
+    """Files whose added lines (in ``git diff <diff_args>``) look like a key or token."""
+    diff = _git(repo, "diff", "-U0", "--no-color", *diff_args, timeout=120).stdout
     hits, current = set(), ""
     for line in diff.splitlines():
         if line.startswith("+++ b/"):
@@ -271,6 +319,15 @@ def _secrets_in_staged(repo) -> list[str]:
 
 def upload(repo=BASE, message: str | None = None) -> dict:
     """Commit this PC's code changes and push them to its branch on GitHub."""
+    if not _BUSY.acquire(blocking=False):
+        return {"ok": False, "message": _BUSY_MESSAGE, "files": [], "skipped": []}
+    try:
+        return _upload(repo, message)
+    finally:
+        _BUSY.release()
+
+
+def _upload(repo, message: str | None) -> dict:
     result = {"ok": False, "message": "", "files": [], "skipped": []}
     preview = preview_upload(repo)
     result["skipped"] = preview["skipped"]
@@ -278,14 +335,22 @@ def upload(repo=BASE, message: str | None = None) -> dict:
         result["message"] = preview["blocker"]
         return result
     files = preview["files"]
+    staged_before = set(_names(repo, "diff", "--cached", "--name-only"))
+
+    def unstage():  # only what this upload staged; the owner's own staging stays
+        mine = [f for f in files if f not in staged_before]
+        if mine:
+            _on_paths(repo, "reset", "-q", paths=mine)
+
     if files:
-        added = _git(repo, "add", "-A", "--", *files)
+        added = _on_paths(repo, "add", "-A", paths=files)
         if added.returncode != 0:
+            unstage()
             result["message"] = f"No pude preparar los cambios: {_last_error(added)}"
             return result
-        leaked = _secrets_in_staged(repo)
+        leaked = _secrets_in(repo, "--cached")
         if leaked:
-            _git(repo, "reset", "-q", "--", *files)
+            unstage()
             result["message"] = ("No subí nada: parece que hay una clave o token en "
                                  f"{', '.join(leaked[:5])}. Sacala del código (va en config/api_keys.json) "
                                  "y probá de nuevo.")
@@ -293,10 +358,16 @@ def upload(repo=BASE, message: str | None = None) -> dict:
         pc = "Windows" if os.name == "nt" else "Linux"
         committed = _git(repo, "commit", "-q", "-m", message or f"chore(sync): changes from the {pc} PC")
         if committed.returncode != 0:
-            _git(repo, "reset", "-q", "--", *files)
+            unstage()
             result["message"] = f"No pude guardar los cambios: {_last_error(committed)}"
             return result
         result["files"] = files
+    # Commits made by hand or by another AI are checked too before they leave.
+    leaked = _secrets_in(repo, f"refs/remotes/{REMOTE}/{preview['branch']}..HEAD")
+    if leaked:
+        result["message"] = ("No subí nada: hay una clave o token en commits que todavía no están en GitHub "
+                             f"({', '.join(leaked[:5])}). Hay que sacarla de esos commits antes de subir.")
+        return result
     pushed = _git(repo, "push", "-q", REMOTE, preview["branch"], timeout=180)
     if pushed.returncode != 0:
         result["message"] = ("Los cambios quedaron guardados en esta PC, pero no pude subirlos a GitHub: "

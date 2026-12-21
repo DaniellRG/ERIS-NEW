@@ -301,3 +301,108 @@ def test_a_failed_push_keeps_the_commit_and_says_so(fpcs):
     result = cs.upload(win)
     assert result["ok"] is False and "quedaron guardados en esta PC" in result["message"]
     assert _git(win, "status", "--porcelain") == ""
+
+
+# ── Verifier probes (L8) ────────────────────────────────────────────────────
+
+def test_upload_handles_a_staged_rename(fpcs):
+    win, lin = fpcs
+    _git(win, "mv", "main.py", "app.py")
+    result = cs.upload(win)
+    assert result["ok"], result["message"]
+    _git(lin, "fetch", "-q", "origin")
+    assert "app.py" in _git(lin, "ls-tree", "-r", "--name-only", "origin/feature/x").split()
+
+
+def test_a_secret_in_an_unpushed_commit_is_never_pushed(fpcs):
+    win, lin = fpcs
+    (win / "core").mkdir()
+    (win / "core" / "leak.py").write_text("K = 'AIza" + "B" * 35 + "'\n", encoding="utf-8")
+    _git(win, "add", "-A")
+    _git(win, "commit", "-qm", "oops")
+    result = cs.upload(win)
+    assert result["ok"] is False and "core/leak.py" in result["message"]
+    _git(lin, "fetch", "-q", "origin")
+    assert "core/leak.py" not in _git(lin, "ls-tree", "-r", "--name-only", "origin/feature/x").split()
+
+
+@pytest.mark.parametrize("secret", [
+    "sk-svcacct-" + "A" * 30, "gho_" + "a" * 36, "ghs_" + "a" * 36, "gsk_" + "a" * 40,
+    "AKIA" + "ABCDEFGHIJKLMNOP", "xoxb-1234567890-abcdefghij", "ya29." + "a" * 30,
+    "Nz" + "a" * 22 + "." + "b" * 6 + "." + "c" * 27, "OD" + "a" * 22 + "." + "b" * 6 + "." + "c" * 27,
+])
+def test_common_key_shapes_are_caught(secret):
+    assert cs._SECRET.search(f"token = '{secret}'")
+
+
+def test_a_refused_upload_keeps_what_the_owner_had_staged(fpcs):
+    win, _ = fpcs
+    (win / "core").mkdir()
+    (win / "core" / "ok.py").write_text("A = 1\n", encoding="utf-8")
+    _git(win, "add", "core/ok.py")
+    (win / "main.py").write_text("K = 'gsk_" + "a" * 40 + "'\n", encoding="utf-8")
+    assert cs.upload(win)["ok"] is False
+    assert _git(win, "diff", "--cached", "--name-only") == "core/ok.py"
+
+
+def test_update_with_hundreds_of_edited_per_pc_files(pcs):
+    """The T1 migration on a PC where ERIS edited hundreds of memory files
+    (Windows limits a command line to ~32k characters)."""
+    win, lin = pcs
+    names = [f"memory/episodes/long_directory_name_{i:04d}/record_{i:04d}.json" for i in range(700)]
+    _commit(win, {n: "{}\n" for n in names}, "feat: many files")
+    _git(win, "push", "-q", "origin", "main")
+    _git(lin, "pull", "-q", "origin", "main")
+    _git(win, "rm", "-r", "-q", "--cached", "memory")
+    _commit(win, {".gitignore": "memory/*\n"}, "chore: memory per PC")
+    _git(win, "push", "-q", "origin", "main")
+    for n in names:
+        (lin / n).write_text('{"edited": true}\n', encoding="utf-8")
+    result = cs.update(lin, install=lambda req: None)
+    assert result["ok"], result["message"]
+    assert all((lin / n).read_text(encoding="utf-8") == '{"edited": true}\n' for n in names)
+
+
+def test_a_per_pc_file_deleted_here_does_not_break_the_update(pcs):
+    win, lin = pcs
+    (win / "memory" / "notes.md").unlink()
+    (win / "blocker.py").write_text("local\n", encoding="utf-8")  # makes the merge fail
+    _push_from(lin, {".gitignore": "memory/*\n", "memory/notes.md": None, "blocker.py": "remote\n"},
+               "chore: memory per PC")
+    result = cs.update(win, install=lambda req: None)
+    assert result["ok"] is False and "No pude actualizar" in result["message"]
+    assert (win / "blocker.py").read_text(encoding="utf-8") == "local\n"
+
+
+def test_an_ignored_local_file_the_update_replaces_is_kept_in_the_backup(pcs):
+    win, lin = pcs
+    _push_from(lin, {".gitignore": "data/*\n"}, "chore: data per PC")
+    cs.update(win, install=lambda req: None)
+    (win / "data").mkdir()
+    (win / "data" / "new.json").write_text("LOCAL\n", encoding="utf-8")
+    (lin / "data").mkdir()
+    (lin / "data" / "new.json").write_text("UPSTREAM\n", encoding="utf-8")
+    _git(lin, "add", "-f", "data/new.json")
+    _git(lin, "commit", "-qm", "feat: shipped data file")
+    _git(lin, "push", "-q", "origin", "main")
+    result = cs.update(win, install=lambda req: None)
+    assert result["ok"] and result["replaced"] == ["data/new.json"]
+    assert (Path(result["backup"]) / "data" / "new.json").read_text(encoding="utf-8") == "LOCAL\n"
+
+
+def test_two_updates_never_run_at_once(pcs, monkeypatch):
+    win, lin = pcs
+    _push_from(lin, {"main.py": "print(2)\n"}, "feat: one")
+    assert cs._BUSY.acquire(blocking=False)
+    try:
+        result = cs.update(win, install=lambda req: None)
+        assert result["ok"] is False and "en curso" in result["message"]
+        assert cs.upload(win)["ok"] is False
+    finally:
+        cs._BUSY.release()
+
+
+def test_backups_of_the_same_second_never_collide(tmp_path, monkeypatch):
+    monkeypatch.setattr(cs.time, "strftime", lambda fmt: "20261221_120000")
+    a, b = cs._backup_dir(tmp_path), cs._backup_dir(tmp_path)
+    assert a != b and a.is_dir() and b.is_dir()
