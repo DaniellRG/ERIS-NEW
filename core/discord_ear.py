@@ -217,6 +217,7 @@ def should_answer(text: str, humans: int, in_window: bool = False) -> bool:
 
 
 TALK_WINDOW = 20.0  # seconds a person keeps talking with her without saying her name
+CUT_GRACE = 3.0  # seconds after a cut in which a stop phrase only stops her
 # a bare "Eris": a short answer, never the same twice in a row, never a complaint
 ACKS = ("¿Sí?", "Decime.", "Acá estoy.", "¿Qué onda?", "Te escucho, decime.", "¿Qué pasó?",
         "Dale, contame.", "¿Sí, qué hay?", "Presente.", "Mande, mande.")
@@ -274,6 +275,7 @@ class Listener:
         self._window: dict = {}  # user_id -> until when they talk with her without her name
         self._window_lock = threading.Lock()
         self._last_ack = None
+        self._cut_at = None  # when her voice was last cut
         self.command = command  # runs a spoken "join"/"leave"
         self.music = music  # text -> True when it took the phrase as a music request
         self.music_do = music_do  # runs a command her brain asked for with [MUSICA: ...]
@@ -301,6 +303,8 @@ class Listener:
         humans = self.humans()
         partner = self.in_window(user_id)
         speaking = bool(self.speaking()) if self.speaking is not None else False
+        # a stop phrase longer than the barge-in arrives after her voice was cut
+        speaking = speaking or self._recently_cut()
         plain = _plain(text)
         named = bool(_NAME_RE.search(plain))
         if speaking and (named or partner or humans <= 1) and \
@@ -377,7 +381,16 @@ class Listener:
         with self._window_lock:
             self._window[user_id] = self.clock() + TALK_WINDOW
 
+    def barged(self) -> None:
+        """Her voice was just cut by someone talking over her."""
+        self._cut_at = self.clock()
+
+    def _recently_cut(self) -> bool:
+        at = self._cut_at
+        return at is not None and self.clock() - at < CUT_GRACE
+
     def _cut(self) -> None:
+        self._cut_at = self.clock()
         if self.interrupt is not None:
             try:
                 self.interrupt()

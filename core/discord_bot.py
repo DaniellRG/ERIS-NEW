@@ -651,8 +651,7 @@ class VoiceManager:
         if mixer is not None and mixer.speaking():
             return True
         sp = self._speakers.get(guild.id)
-        pending = getattr(sp, "_queue", None)
-        return pending is not None and pending.qsize() > 0  # read-only, from the ear thread
+        return bool(sp is not None and sp.busy())  # read-only, from the ear thread
 
     def _music_ended(self, guild) -> None:
         player = self._players.get(guild.id)
@@ -823,6 +822,7 @@ class VoiceManager:
                 partner = listener.in_window(user.id) or humans() <= 1
                 if barge.feed(user.id, data.pcm, manager._speaking(guild), partner):
                     log(f"[Discord] {user.display_name} me interrumpió (voz)")
+                    listener.barged()
                     loop.call_soon_threadsafe(manager.interrupt, guild)
                 for uid, name, utt in ear.feed(user.id, user.display_name, data.pcm):
                     listener.submit(uid, name, utt)

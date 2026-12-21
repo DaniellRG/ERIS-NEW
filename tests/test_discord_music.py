@@ -566,6 +566,10 @@ def test_a_title_that_starts_with_despues_is_one_song():
      ("play", "rayancastro")),
     ("Eris colocate", None),  # no song: her brain picks one
     ("eris poné poné bad bunny", ("play", "bad bunny")),
+    ("Eris poné Despacito ya", ("play", "despacito")),
+    ("Eris poné algo de Feid rapido porfa", ("play", "feid")),
+    ("Eris poné música ya", None),
+    ("pon Ya Me Enteré", ("play", "ya me entere")),  # "ya" inside the title stays
 ])
 def test_her_name_and_a_repeated_play_word_are_not_part_of_the_song(text, expected):
     assert dm.music_command(text) == expected

@@ -129,6 +129,7 @@ class Speaker:
         self._queue: asyncio.Queue | None = None
         self._task: asyncio.Task | None = None
         self._gen = 0  # bumped by cancel(): lines queued before it are dropped
+        self._busy_gen = None  # generation of the line being made or played
 
     def start(self) -> None:
         self._queue = asyncio.Queue()
@@ -142,6 +143,20 @@ class Speaker:
         """Drop every line not played yet (she was interrupted)."""
         self._gen += 1
 
+    def busy(self) -> bool:
+        """A line of hers is being made or played, or more are waiting.
+        Read from the ear thread: only plain reads, nothing is changed."""
+        if self._busy_gen is not None and self._busy_gen == self._gen:
+            return True
+        pending = self._queue
+        if pending is None:
+            return False
+        try:
+            waiting = list(getattr(pending, "_queue", ()))
+        except RuntimeError:  # changed while copied: lines are still coming
+            return True
+        return any(g == self._gen for g, _ in waiting)
+
     async def _run(self):
         loop = asyncio.get_running_loop()
         ahead = None  # the next line, already being made while this one plays
@@ -154,6 +169,7 @@ class Speaker:
                 made = loop.run_in_executor(None, self.synth, text)
             else:
                 (gen, made), ahead = ahead, None
+            self._busy_gen = gen
             try:
                 pcm = await made
                 if gen != self._gen:
@@ -172,6 +188,7 @@ class Speaker:
             except Exception as e:
                 self.log(f"[Discord] could not speak: {e}")
             finally:
+                self._busy_gen = ahead[0] if ahead is not None else None
                 self._queue.task_done()
 
     async def drain(self) -> None:

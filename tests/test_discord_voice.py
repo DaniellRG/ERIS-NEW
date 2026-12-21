@@ -146,3 +146,33 @@ def test_cancel_drops_what_she_was_going_to_say():
         await sp.close()
     aio.run(go())
     assert played == [b"uno", b"cuatro"]
+
+
+def test_she_counts_as_speaking_while_her_line_is_still_being_made():
+    import asyncio as aio
+    import threading
+    gate = threading.Event()
+    seen = {}
+
+    def synth(text):
+        gate.wait(2)
+        return text.encode()
+
+    async def play(pcm):
+        pass
+
+    async def go():
+        sp = dv.Speaker(synth=synth, play=play, log=lambda *a: None)
+        assert sp.busy() is False
+        sp.start()
+        sp.say("hola")
+        await aio.sleep(0.05)  # dequeued, synthesis running, nothing in the mixer yet
+        seen["making"] = sp.busy()
+        sp.cancel()
+        seen["cancelled"] = sp.busy()
+        gate.set()
+        await sp.drain()
+        seen["done"] = sp.busy()
+        await sp.close()
+    aio.run(go())
+    assert seen == {"making": True, "cancelled": False, "done": False}

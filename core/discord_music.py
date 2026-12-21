@@ -93,6 +93,8 @@ _PLAY_RE = re.compile(_LEAD + r"(" + _PLAY_WORDS + r")\b\s*(.*)$")
 _REPEAT_RE = re.compile(r"^(?:(?:eris|eres|eri|aeris|heris)\b[\W_]*|(?:" + _PLAY_WORDS + r")\b\s*)")
 # "..., pero ya, ya, pilas": hurry words after the song
 _HURRY_RE = re.compile(r"\s*[,.]\s*(?:pero|que|porque|dale|ya|rapido|apurate|pilas|por favor|porfa)\b.*$")
+# hurry words at the very end without a comma: "poné Despacito ya", "... rapido porfa"
+_HURRY_TAIL_RE = re.compile(r"(?:\s+(?:ya|rapido|apurate|pilas|por favor|porfa|dale))+\s*$")
 # "poné una cualquiera": her brain picks the song and starts it with a [MUSICA: ...] tag
 _ANY_SONG_RE = re.compile(r"^(cualquier(a| cosa| cancion| tema)?|que (vos )?quieras|que te guste"
                           r"|lo que (vos )?quieras|lo que te guste|alguna|buena|bueno|nada)?$")
@@ -146,6 +148,7 @@ def music_command(text: str) -> tuple[str, object] | None:
     if not m:
         return None
     query = _HURRY_RE.sub("", m.group(2)).strip(" ¿?¡!.,")
+    query = _HURRY_TAIL_RE.sub("", query).strip(" ¿?¡!.,")
     while (shorter := _REPEAT_RE.sub("", query, count=1).strip(" ¿?¡!.,")) != query:
         query = shorter
     if query.startswith(_NOT_SONGS):

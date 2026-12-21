@@ -532,3 +532,12 @@ def test_interrupting_stops_her_voice_but_not_the_music():
 def test_the_voice_prompt_asks_for_natural_talk():
     for phrase in ("Nunca te quejes de que te llamen", "No repitas", "mamando gallo"):
         assert phrase in db._ADDITION
+
+
+def test_she_counts_as_speaking_while_her_next_line_is_being_made():
+    vm, guild, *_ = _music_vm(vc=_VC(NS(id=8)))
+    vm._mixers[guild.id] = NS(speaking=lambda: False)
+    vm._speakers[guild.id] = NS(busy=lambda: True)
+    assert vm._speaking(guild) is True
+    vm._speakers[guild.id] = NS(busy=lambda: False)
+    assert vm._speaking(guild) is False

@@ -536,3 +536,20 @@ def test_a_short_burst_with_pauses_does_not_cut_her():
         hits += [b.feed(7, _voiced(20), speaking=True, partner=True) for _ in range(10)]
         hits += [b.feed(7, _voiced(20, level=0), speaking=True, partner=True) for _ in range(25)]
     assert not any(hits)
+
+
+def test_a_stop_phrase_right_after_a_voice_cut_only_stops_her():
+    w, said, asked, cut, clock = _talk(["Eris contame algo", "basta ya callate"])
+    w.handle(7, "Juan", b"")  # opens the talk window
+    w.barged()  # her voice was cut by Juan talking over her
+    w.handle(7, "Juan", b"")  # the transcript arrives after the cut
+    assert len(asked) == 1 and cut == [1]
+
+
+def test_a_stop_phrase_long_after_any_cut_goes_to_the_brain_as_before():
+    w, said, asked, cut, clock = _talk(["Eris contame algo", "Eris para"])
+    w.handle(7, "Juan", b"")
+    w.barged()
+    clock.now += ear.CUT_GRACE + 1
+    w.handle(7, "Juan", b"")
+    assert len(asked) == 2 and cut == []
