@@ -45,6 +45,8 @@ def _memory_search(params: dict) -> tuple[str, dict]:
 ALIASES: dict[str, Callable[[dict], tuple[str, dict]]] = {
     "search_info": _search_info,
     "memory_search": _memory_search,
+    # Same callable as self_modify (core.self_modify.self_modify_tool).
+    "self_improve": lambda params: ("self_modify", dict(params)),
 }
 
 

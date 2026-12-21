@@ -618,7 +618,6 @@ _TOOLS = {
     "knowledge_graph":       ("core.knowledge_graph", "knowledge_graph"),
     "test_generator":        ("core.test_generator", "test_generator"),
     # ── Mappings for renamed declarations ──
-    "self_improve":          ("core.self_modify", "self_modify_tool"),
     "file_organizer":        ("actions.smart_file_organizer", "smart_file_organizer"),
 
     # ── CEREBRO de ERIS (homúnculo + expresión humana) ──

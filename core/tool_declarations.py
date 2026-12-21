@@ -1240,17 +1240,21 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "self_modify",
-        "description": "Modifica el propio codigo de ERIS para anadir nuevas capacidades o corregir bugs. Lee el archivo, aplica el cambio con reemplazo exacto, verifica sintaxis y reporta el diff. Acciones: modify (modificar con backup automatico), add_function (agregar nueva funcion a un archivo), add_import (agregar import a un archivo), read_first (leer antes de modificar).",
+        "description": "Cambia tu propio codigo de forma segura. Primero read_first (lee el archivo y te dice que pruebas lo cubren), despues probá con dry_run=true, y recién ahí aplicá. Cada cambio necesita 'reason', solo toca archivos dentro de ERIS y se revisa solo: tiene que compilar, importar y no romper sus pruebas; si algo empeora se deshace al instante y te devuelve el error para que lo corrijas. Acciones: read_first, apply (o modify), add_function, add_import, rollback (deshace el ultimo cambio), status, analyze (busca problemas en un archivo), self_improve (analiza core/*.py).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "modify, add_function, add_import, read_first"},
+                "action": {"type": "STRING", "description": "read_first, apply, modify, add_function, add_import, rollback, status, analyze, self_improve"},
                 "file": {"type": "STRING", "description": "Ruta relativa al proyecto. Ej: 'actions/gustos.py'"},
-                "target": {"type": "STRING", "description": "Texto exacto a buscar y reemplazar (para modify)"},
-                "replacement": {"type": "STRING", "description": "Texto nuevo (para modify)"},
-                "function_code": {"type": "STRING", "description": "Codigo completo de la funcion a agregar (para add_function)"},
-                "after_line": {"type": "STRING", "description": "Texto de referencia despues del cual insertar (para add_function/add_import)"},
-                "import_line": {"type": "STRING", "description": "Linea de import a agregar (para add_import)"},
+                "old_code": {"type": "STRING", "description": "Texto exacto a reemplazar (apply/modify)"},
+                "new_code": {"type": "STRING", "description": "Texto nuevo (apply/modify)"},
+                "target": {"type": "STRING", "description": "Igual que old_code"},
+                "replacement": {"type": "STRING", "description": "Igual que new_code"},
+                "function_code": {"type": "STRING", "description": "Codigo completo de la funcion (add_function)"},
+                "import_line": {"type": "STRING", "description": "Linea de import (add_import)"},
+                "after_line": {"type": "STRING", "description": "Texto de referencia despues del cual insertar (add_function/add_import)"},
+                "reason": {"type": "STRING", "description": "Qué cambiás y por qué (obligatorio para cambiar codigo)"},
+                "dry_run": {"type": "STRING", "description": "true: solo revisa si el cambio pasaria, sin dejarlo"},
             },
             "required": ["action"],
         }
@@ -4981,21 +4985,6 @@ TOOL_DECLARATIONS = [
     },
 
     # ── Self-Improvement ──
-    {
-        "name": "self_improve",
-        "description": "Auto-mejora de codigo: analiza archivos core/*.py, detecta mejoras (funciones largas, codigo duplicado, sin docstring), y las aplica con backup automatico y rollback si falla. Acciones: status, analyze (analizar archivo), self_improve (analizar todo), apply (aplicar cambio), rollback (restaurar ultimo backup).",
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "action": {"type": "STRING", "description": "status, analyze, self_improve, apply, rollback"},
-                "file": {"type": "STRING", "description": "Archivo a analizar/modificar"},
-                "old_code": {"type": "STRING", "description": "Codigo original a reemplazar (para apply)"},
-                "new_code": {"type": "STRING", "description": "Codigo nuevo (para apply)"},
-                "reason": {"type": "STRING", "description": "Razon del cambio"},
-            },
-            "required": ["action"],
-        }
-    },
 
     # ── Goal Setting ──
     {
