@@ -19,10 +19,10 @@ Objective: fix ERIS's foundations first, then add the improvements from `C:/User
 ## Tasks
 
 - T1 S1 Priority-based prompt sections and per-channel budget. Route: inline. — done (RED 7 failed → GREEN; suite 2020 passed)
-- T2 S2 Live check of the voice gate with the owner. Route: inline. — pending (needs the owner)
+- T2 S2 Live check of the voice gate with the owner. Route: inline. — done (live check 2026-12-21, see L6; owner approved 0.35)
 - T3 S3 Real-data guard in tests/conftest.py plus temp paths for the 4 tests that needed the files. Route: inline. — done (RED 6 failed → GREEN; suite 2028 passed)
 - T4 S4 Appending timestamped log owned only by ERIS; REST API on 127.0.0.1. Route: inline. — done (RED 6 failed → GREEN; suite 2039 passed; live check)
-- T5 S5 Smart Turn end-of-turn model in the cascade voice. Route: inline. — pending
+- T5 S5 Smart Turn end-of-turn model in the cascade voice. Route: inline. — code done, RED 7 -> GREEN; live check with the owner pending (L8)
 - T6 S6 Consolidate duplicate tools. Route: inline. — pending
 - T7 S7 Local grounding model and vision fallback. Route: inline. — pending
 - T8 S8 Scene-cut frames and OCR in `video_analyzer`. Route: inline. — pending
@@ -37,3 +37,6 @@ Objective: fix ERIS's foundations first, then add the improvements from `C:/User
 - L3 T1 result on real data: Live keeps 13 whole sections (00 02 03 05 09 10 12 13 14 16 17 34 36) in 29,864 characters; the text chat keeps 37 whole sections (every personality section 02-24 included) in 59,771 characters. No `[CONTEXTO TRUNCADO]`. Full suite 2020 passed, 1 skipped.
 - L4 T3 evidence: an audit-hook probe over the full suite found writes to about 45 real files from 22 test files, including `memory/emotional_core.json`, `config/user_profile.json`, deletes of `memory/procedimientos.json` and `data/proactive_patterns.json`, and `tests/test_ns_fix.py` adding a fake node to the real NeuroSpheres on every run. With the guard, only 4 tests needed their file redirected; the rest swallow the refused write. `test_all.py` is not covered (separate script).
 - L5 T4 evidence: `main.py` calls `setup_logging()` at import, so pytest and test_all opened `eris.log` with "w" and erased the running ERIS's log (the live log held pytest's `test_error_visibility` traceback). The `NoneType has no attribute 'write'` traceback was `logging.basicConfig` binding its handler to pythonw's `sys.stderr=None` before the tee. `config/api_server.json` itself said `0.0.0.0`; now `127.0.0.1`. Live check after two restarts: both session headers kept, every line stamped, port 8080 listening on 127.0.0.1, no NoneType traceback.
+- L6 T2 live check 2026-12-21 (gate threshold 0.45): the owner spoke 5 times, 4 accepted and 1 rejected at 0.43 (he repeated it 6 s later and it passed). A video near the mic: 4 utterances rejected at 0.09-0.17. One noise before the test scored 0.11. Accepted scores are not logged. Gap between other voices (max 0.17) and the owner (min seen 0.43) suggests a threshold near 0.35. Whisper wrote "Eres" for "Eris" and once looped "o la o la".
+- L7 2026-12-21 owner: "si dale, bajalo a 0.35". Set `voice_owner_threshold: 0.35` in `config/api_keys.json` (owner config, not committed; code default stays 0.45). ERIS restarted, gate active.
+- L8 T5: `core/smart_turn.py` runs `pipecat-ai/smart-turn-v3` `smart-turn-v3.2-cpu.onnx` with the already installed onnxruntime 1.31; the numpy log-mel matches transformers 5.27 `WhisperFeatureExtractor(chunk_length=8)` within 6e-6 (scratch venv). Probe with Edge TTS phrases: finished ones 0.89-0.99, "Che, poné la música de, eh" 0.009, "Abrí la calculadora y después" 0.013; one TTS phrase cut mid-sentence read 0.98 (TTS ends with falling pitch). ~60 ms per check on CPU. Detector: check at 300 ms of silence, finished ends there, unfinished waits to 2 s, None keeps 0.7 s. Full suite 2055 passed, 1 skipped; 561 tools in sync.

@@ -142,17 +142,32 @@ class CascadeMixin:
             print("[ERIS] Solo tu voz: sin perfil (python scripts/voice_enroll.py)")
         return gate.is_owner
 
+    def _cascade_detector(self):
+        """Utterance detector; with the end-of-turn model when it loads."""
+        from core import smart_turn
+        from core.cascade_voice import UtteranceDetector
+        try:
+            cfg = json.loads(API_CONFIG_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            cfg = {}
+        model = smart_turn.from_config(cfg)
+        if model is None or not model.warm_up():
+            return UtteranceDetector()
+        print("[ERIS] Fin de turno inteligente: activo")
+        return UtteranceDetector(end_of_turn=model.is_complete)
+
     async def _run_cascade_voice(self):
         from core.cascade_voice import CascadeVoice
         self.ui.write_log("SYS: 🎙️ Voz en cascada: te escucho y respondo con mi voz.")
         transcribe = await asyncio.to_thread(self._cascade_transcriber)
         is_owner = await asyncio.to_thread(self._cascade_owner_check)
+        detector = await asyncio.to_thread(self._cascade_detector)
         voice = CascadeVoice(transcribe=transcribe, respond=self._cascade_respond,
                              speak=self._cascade_speak, accept=self._cascade_accept,
                              is_muted=lambda: bool(getattr(self.ui, "muted", False)),
                              interrupt=(self._cascade_interrupt
                                         if self._cascade_barge_in_enabled() else None),
-                             is_owner=is_owner)
+                             is_owner=is_owner, detector=detector)
         voice.start()
         try:
             mic_device = resolve_mic()

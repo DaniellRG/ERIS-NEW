@@ -6,7 +6,9 @@ text before ERIS speaks, and the cloned voice reads it in one stream.
 
 Pieces:
 - ``UtteranceDetector`` cuts the 16 kHz int16 mic stream into utterances: speech
-  starts above an adaptive noise floor and ends after a silence.
+  starts above an adaptive noise floor and ends after a silence. With an
+  end-of-turn model (``core/smart_turn.py``) a short pause ends the turn only
+  when it sounds finished; otherwise it waits up to ``max_silence_ms``.
 - ``is_phantom`` drops what Whisper invents on noise ("Gracias.", credits).
 - ``CascadeVoice`` runs one utterance at a time on a worker thread:
   transcribe -> accept (wake gate) -> respond -> speak. The mic is deaf while
@@ -33,7 +35,9 @@ class UtteranceDetector:
     def __init__(self, rate: int = SAMPLE_RATE, frame_ms: int = 30,
                  end_silence_ms: int = 700, min_speech_ms: int = 250,
                  pre_roll_ms: int = 300, max_utterance_s: float = 30.0,
-                 min_level: float = 0.012, floor_ratio: float = 3.0) -> None:
+                 min_level: float = 0.012, floor_ratio: float = 3.0,
+                 end_of_turn: Optional[Callable[[bytes], Optional[bool]]] = None,
+                 turn_check_ms: int = 300, max_silence_ms: int = 2000) -> None:
         self._frame_bytes = int(rate * frame_ms / 1000) * 2
         self._frame_ms = frame_ms
         self._end_silence_ms = end_silence_ms
@@ -41,6 +45,9 @@ class UtteranceDetector:
         self._max_bytes = int(rate * max_utterance_s) * 2
         self._min_level = min_level
         self._floor_ratio = floor_ratio
+        self._end_of_turn = end_of_turn
+        self._turn_check_ms = turn_check_ms
+        self._max_silence_ms = max_silence_ms
         self._pre_roll: deque[bytes] = deque(maxlen=max(1, pre_roll_ms // frame_ms))
         self._floor = min_level / floor_ratio
         self._pending = b""
@@ -53,6 +60,7 @@ class UtteranceDetector:
         self._speech: Optional[bytearray] = None
         self._voiced_ms = 0
         self._silence_ms = 0
+        self._wait_ms = self._end_silence_ms  # silence that ends this pause
 
     def _threshold(self) -> float:
         return max(self._min_level, self._floor * self._floor_ratio)
@@ -84,14 +92,33 @@ class UtteranceDetector:
         if voiced:
             self._voiced_ms += self._frame_ms
             self._silence_ms = 0
+            self._wait_ms = self._end_silence_ms
         else:
             self._silence_ms += self._frame_ms
-        if self._silence_ms >= self._end_silence_ms or len(self._speech) >= self._max_bytes:
+            crossed = (self._silence_ms >= self._turn_check_ms
+                       > self._silence_ms - self._frame_ms)  # once per pause
+            if (self._end_of_turn is not None and crossed
+                    and self._voiced_ms >= self._min_speech_ms):
+                self._wait_ms = self._ask_turn_model(bytes(self._speech))
+        if self._silence_ms >= self._wait_ms or len(self._speech) >= self._max_bytes:
             speech, voiced_ms = bytes(self._speech), self._voiced_ms
             self._speech, self._voiced_ms, self._silence_ms = None, 0, 0
+            self._wait_ms = self._end_silence_ms
             if voiced_ms >= self._min_speech_ms:
                 return speech
         return None
+
+    def _ask_turn_model(self, speech: bytes) -> int:
+        """Silence (ms) that ends this pause, by the end-of-turn model."""
+        try:
+            finished = self._end_of_turn(speech)
+        except Exception:
+            finished = None
+        if finished is True:
+            return self._turn_check_ms
+        if finished is False:
+            return self._max_silence_ms
+        return self._end_silence_ms
 
 
 _PHANTOM_PATTERNS = (

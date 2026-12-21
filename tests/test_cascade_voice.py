@@ -67,6 +67,70 @@ def test_a_short_pause_inside_speech_does_not_cut_it():
     assert len(got) == 1
 
 
+# -- End-of-turn model (eris-foundations S5) --
+
+class _Turn:
+    """Fake turn model: answers a fixed verdict and records what it heard."""
+
+    def __init__(self, verdict):
+        self.verdict, self.calls = verdict, []
+
+    def __call__(self, speech: bytes):
+        self.calls.append(len(speech))
+        return self.verdict
+
+
+def test_turn_model_finished_ends_the_utterance_early():
+    turn = _Turn(True)
+    det = UtteranceDetector(end_of_turn=turn, turn_check_ms=300)
+    got = _feed(det, _silence(500) + _tone(500) + _silence(400) + _tone(500) + _silence(400))
+    assert len(got) == 2
+    assert len(turn.calls) == 2
+
+
+def test_turn_model_unfinished_keeps_listening_through_a_long_pause():
+    turn = _Turn(False)
+    det = UtteranceDetector(end_of_turn=turn, turn_check_ms=300, max_silence_ms=2000)
+    got = _feed(det, _silence(500) + _tone(500) + _silence(1500) + _tone(500) + _silence(2100))
+    assert len(got) == 1
+    seconds = len(got[0]) / 2 / RATE
+    assert seconds >= 0.5 + 1.5 + 0.5
+
+
+def test_turn_model_unfinished_still_ends_after_the_max_silence():
+    det = UtteranceDetector(end_of_turn=_Turn(False), turn_check_ms=300, max_silence_ms=2000)
+    assert _feed(det, _silence(500) + _tone(500) + _silence(1900)) == []
+    assert len(_feed(det, _silence(200))) == 1
+
+
+def test_turn_model_is_asked_once_per_pause_with_the_speech_so_far():
+    turn = _Turn(False)
+    det = UtteranceDetector(end_of_turn=turn, turn_check_ms=300, max_silence_ms=2000,
+                            pre_roll_ms=0)
+    _feed(det, _silence(500) + _tone(600) + _silence(1200))
+    assert len(turn.calls) == 1
+    assert turn.calls[0] >= int(RATE * 0.6) * 2
+
+
+def test_turn_model_that_cannot_judge_falls_back_to_the_silence_rule():
+    det = UtteranceDetector(end_of_turn=_Turn(None), turn_check_ms=300, end_silence_ms=700)
+    assert _feed(det, _silence(500) + _tone(500) + _silence(600)) == []
+    assert len(_feed(det, _silence(200))) == 1
+
+
+def test_turn_model_is_not_asked_about_a_short_noise():
+    turn = _Turn(True)
+    det = UtteranceDetector(end_of_turn=turn, min_speech_ms=250)
+    assert _feed(det, _silence(500) + _tone(60) + _silence(1200)) == []
+    assert turn.calls == []
+
+
+def test_cascade_voice_uses_the_turn_model_from_config():
+    src = _eris_source()
+    assert "smart_turn.from_config" in src
+    assert "end_of_turn=" in src
+
+
 def test_two_utterances_come_out_separately():
     det = UtteranceDetector(end_silence_ms=700)
     got = _feed(det, _silence(500) + _tone(500) + _silence(1000) + _tone(500) + _silence(1000))
