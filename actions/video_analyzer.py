@@ -392,14 +392,15 @@ def _analyze_local_video(file_path: str, prompt: str = "") -> str:
     if ai_text:
         lines.append("**AI Analysis:**")
         lines.append(ai_text)
-    # The messages this action always gave, kept for whoever reads them.
-    elif error == _VISION_NO_KEY:
+    # The messages this action always gave, kept for whoever reads them
+    # (judged on Gemini's reason, before the local model's one).
+    elif (gemini := error.split("; visión local", 1)[0]) == _VISION_NO_KEY:
         lines.append("Gemini API key not configured. Showing frames only.")
-    elif error.startswith(_VISION_NO_MODULES):
+    elif gemini.startswith(_VISION_NO_MODULES):
         lines.append("Could not import Gemini modules. Frame extraction only.")
-    elif error.startswith(_VISION_NO_CANDIDATES):
-        lines.append("Gemini error: " + error[len(_VISION_NO_CANDIDATES):])
-    elif error.endswith(_VISION_EMPTY):
+    elif gemini.startswith(_VISION_NO_CANDIDATES):
+        lines.append("Gemini error: " + gemini[len(_VISION_NO_CANDIDATES):])
+    elif gemini.endswith(_VISION_EMPTY):
         lines.append("Gemini returned empty response.")
     else:
         lines.append(f"Gemini analysis error: {error}")
@@ -413,6 +414,13 @@ _VISION_EMPTY = "no devolvió texto"
 
 
 def _gemini_vision(parts: list) -> tuple[str | None, str | None]:
+    """Ask about text + images: the Gemini vision chain, then the local model on this PC
+    (core.local_vision) when every Gemini model failed. (answer, None) or (None, why)."""
+    from core import local_vision
+    return local_vision.with_fallback(_gemini_vision_remote, parts)
+
+
+def _gemini_vision_remote(parts: list) -> tuple[str | None, str | None]:
     """Ask the Gemini vision model about text + images. (answer, None) or (None, why)."""
     try:
         from memory.config_manager import get_gemini_key

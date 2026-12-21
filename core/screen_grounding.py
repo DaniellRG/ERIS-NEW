@@ -2,6 +2,8 @@
 
 One Gemini request per step with JSON output. Points use Gemini's native
 format, [y, x] normalized 0-1000, and are converted to guest pixels here.
+When every Gemini model fails, the local Qwen3-VL model (core/local_vision)
+answers instead; it points as [x, y], so its request and answer are swapped.
 Malformed output raises GroundingError: a click is never guessed.
 """
 from __future__ import annotations
@@ -29,6 +31,39 @@ def _image_part(png: bytes) -> dict:
 
 
 def _ask(parts: list) -> tuple[str | None, str | None]:
+    """One vision request asking for JSON: Gemini, then the local model on this PC
+    (core.local_vision) when every Gemini model failed. (text, None) or (None, why)."""
+    text, why = _ask_gemini(parts)
+    if text is not None:
+        return text, None
+    from core import local_vision
+    local, local_why = local_vision.ask(_xy_parts(parts), json_mode=True)
+    if local is None:
+        return None, f"{why}; {local_why}"
+    return _yx_answer(local), None
+
+
+def _xy_parts(parts: list) -> list:
+    """The request for the local model: Qwen3-VL points as [x, y], its own order."""
+    return [{**p, "text": p["text"].replace("[y, x]", "[x, y]")} if p.get("text") else p for p in parts]
+
+
+def _yx_answer(text: str) -> str:
+    """A local [x, y] answer turned into Gemini's [y, x], so one validator reads both."""
+    try:
+        data = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip()))
+    except ValueError:
+        return text  # _ask_json reports it
+    if not isinstance(data, dict):
+        return text
+    for key in ("point", "point2"):
+        point = data.get(key)
+        if isinstance(point, list) and len(point) == 2:
+            data[key] = [point[1], point[0]]
+    return json.dumps(data, ensure_ascii=False)
+
+
+def _ask_gemini(parts: list) -> tuple[str | None, str | None]:
     """One Gemini vision request asking for JSON. (text, None) or (None, why).
 
     Same chain and request pattern as actions.video_analyzer._gemini_vision

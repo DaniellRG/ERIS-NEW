@@ -90,3 +90,5 @@ def _no_live_llm(monkeypatch):
     monkeypatch.setattr(aa, "_gemini_key", lambda: "")
     monkeypatch.setattr(aa, "_openrouter_key", lambda: "")
     monkeypatch.setattr(aa, "_ollama_available", lambda: False)
+    import core.local_vision as lv
+    monkeypatch.setattr(lv, "_server_ready", lambda: False)
