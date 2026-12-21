@@ -66,6 +66,11 @@ _QUIETER_RE = re.compile(r"\b(baja|bajale|bajar)\b.*\b(volumen|musica)\b"
                          r"|\bmas (bajo|despacio|suave|bajito)\b")
 _RESUME_RE = re.compile(r"\b(segui|seguila|continua|continuala|reanuda|reanudala|despausa"
                         r"|despausala|dale play)\b|\b(saca|quita|saquen) la pausa\b")
+# "reproducí la música que está en cola", "poné la cola", "seguí con la cola"
+_PLAY_QUEUE_RE = re.compile(
+    r"\b(reproduci|reproduce|reproducir|pone|pon|poneme|dale|segui|continua|arranca)\b\s+"
+    r"(?:con\s+)?(?:(?:la|lo|las|los)\s+)?(?:(?:musica|canciones|cancion|temas)\s+)?"
+    r"(?:que (?:esta|estan|hay)\s+)?(?:en\s+)?(?:la\s+)?cola\b")
 _PAUSE_RE = re.compile(r"\b(pausa|pausala|pausar|pausen)\b")
 _STOP_RE = re.compile(r"\b(para|parala|frena|frenala|quita|quitala|saca|sacala|apaga|apagala"
                       r"|corta|cortala|deten|detene)\b.*\b(musica|cancion|tema)\b|\bstop\b")
@@ -119,7 +124,7 @@ def music_command(text: str) -> tuple[str, object] | None:
         return ("volume", "+")
     if _QUIETER_RE.search(plain):
         return ("volume", "-")
-    if _RESUME_RE.search(plain):
+    if _RESUME_RE.search(plain) or _PLAY_QUEUE_RE.search(plain):
         return ("resume", None)
     if _PAUSE_RE.search(plain):
         return ("pause", None)
@@ -137,19 +142,31 @@ def music_command(text: str) -> tuple[str, object] | None:
     query = m.group(2).strip(" ¿?¡!.,")
     if query.startswith(_NOT_SONGS):
         return None
-    while True:
-        shorter = _FILLER_RE.sub("", query, count=1).strip()
-        if shorter == query:
-            break
-        query = shorter
-    if _ANY_SONG_RE.match(query):
+    songs = []
+    for part in _THEN_RE.split(query):
+        part = part.strip(" ,.")
+        while True:
+            shorter = _FILLER_RE.sub("", part, count=1).strip()
+            if shorter == part:
+                break
+            part = shorter
+        if not _ANY_SONG_RE.match(part):
+            songs.append(part)
+    if not songs:
         return None
-    return ("play", query)
+    return ("play", "|".join(songs))
+
+
+# "poné A y después B, luego C": several songs, queued in that order
+# only between two songs: "Después de ti" alone is a song title
+_THEN_RE = re.compile(r"(?<=\S)(?:\s*,\s*|\s+)(?:y\s+)?(?:despues|luego)\s+(?:de\s+esa\s+)?"
+                      r"|,\s*y\s+tambien\s+|\s+y\s+tambien\s+")
 
 
 _TAG_RE = re.compile(r"\[\s*m[uú]sica\s*:\s*([^\]]*)\]", re.I)
 _TAG_CONTROLS = {
-    "pausa": ("pause", None), "pausar": ("pause", None),
+    "pausa": ("pause", None), "pausar": ("pause", None), "reanudar la cola": ("resume", None),
+    "seguir con la cola": ("resume", None), "reproducir la cola": ("resume", None),
     "seguir": ("resume", None), "segui": ("resume", None), "continuar": ("resume", None),
     "reanudar": ("resume", None),
     "siguiente": ("skip", None), "saltar": ("skip", None),
@@ -161,24 +178,41 @@ _TAG_CONTROLS = {
 }
 
 
-def split_music_tag(reply: str) -> tuple[tuple[str, object] | None, str]:
-    """Her brain starts or controls music by writing [MUSICA: <song>] or
-    [MUSICA: pausa|siguiente|parar|volumen 30...]. Returns the command and the
-    reply without the tag. A song title is never read as a control word."""
-    reply = str(reply or "")
-    m = _TAG_RE.search(reply)
-    if not m:
-        return None, reply.strip()
-    text = " ".join(_TAG_RE.sub(" ", reply).split())
-    inner = m.group(1).strip()
+def _tag_command(inner: str):
+    inner = inner.strip()
     if not inner:
-        return None, text
+        return None
     plain = _plain(inner).strip(" .!¡")
     if v := re.fullmatch(r"volumen\s*(?:al\s*)?(\d{1,3})\s*%?", plain):
-        return ("volume", int(v.group(1))), text
+        return ("volume", int(v.group(1)))
     if plain in _TAG_CONTROLS:
-        return _TAG_CONTROLS[plain], text
-    return ("play", inner), text
+        return _TAG_CONTROLS[plain]
+    return ("play", inner.replace("|", " "))
+
+
+def split_music_tags(reply: str) -> tuple[list, str]:
+    """Her brain starts or controls music by writing [MUSICA: <song>] (one tag per
+    song; they are queued in order) or [MUSICA: pausa|seguir|siguiente|parar|
+    volumen 30...]. Returns the commands and the reply without the tags. A song
+    title is never read as a control word."""
+    reply = str(reply or "")
+    text = " ".join(_TAG_RE.sub(" ", reply).split())
+    commands: list = []
+    for m in _TAG_RE.finditer(reply):
+        command = _tag_command(m.group(1))
+        if command is None:
+            continue
+        if command[0] == "play" and commands and commands[-1][0] == "play":
+            commands[-1] = ("play", f"{commands[-1][1]}|{command[1]}")
+        else:
+            commands.append(command)
+    return commands, text
+
+
+def split_music_tag(reply: str) -> tuple[tuple[str, object] | None, str]:
+    """The first command of `split_music_tags`."""
+    commands, text = split_music_tags(reply)
+    return (commands[0] if commands else None), text
 
 
 # ── where songs come from ────────────────────────────────────────────────────
@@ -418,6 +452,9 @@ class MusicPlayer:
             self.mixer.paused = True
             return "Pausada."
         if verb == "resume":
+            if self.now is None and self.queue and not self._starting:
+                track = await self._start_next()
+                return f"Pongo {track.title}." if track else "No pude poner esa canción."
             self.mixer.paused = False
             self.kick()
             return "Sigue la música."
@@ -437,14 +474,20 @@ class MusicPlayer:
         if self._lookups >= MAX_LOOKUPS:
             return "Esperá, todavía estoy buscando otras canciones."
         gen = self._gen
+        queries = [q.strip() for q in query.split("|") if q.strip()]
         self._lookups += 1
+        tracks: list = []
         try:
-            tracks = await asyncio.get_running_loop().run_in_executor(None, self._resolve, query)
+            loop = asyncio.get_running_loop()
+            for q in queries:
+                tracks += list(await loop.run_in_executor(None, self._resolve, q) or [])
         except MusicError as e:
-            return str(e)
+            if not tracks:
+                return str(e)
         except Exception as e:
             self.log(f"[Discord] music search failed: {e}")
-            return "No pude buscar esa canción."
+            if not tracks:
+                return "No pude buscar esa canción."
         finally:
             self._lookups -= 1
         if gen != self._gen:  # stopped or left while it was searching
@@ -454,19 +497,42 @@ class MusicPlayer:
         room = MAX_QUEUE - len(self.queue)
         if room <= 0:
             return f"La cola está llena ({MAX_QUEUE} canciones)."
-        tracks = list(tracks)[:room]
+        tracks = tracks[:room]
         self.queue.extend(tracks)
+        several = len(queries) > 1
         if self.now is None and not self._starting:
             started = await self._start_next()
             if started is None:
                 return ("Cancelé esa canción." if gen != self._gen else
                         "No pude poner esa canción.")
+            if several and len(tracks) > 1:
+                rest = ", ".join(t.title for t in tracks[1:_SHOWN_IN_QUEUE + 1])
+                return f"Pongo {started.title}. Después vienen: {rest}."
             if len(tracks) > 1:
                 return f"Agregué {len(tracks)} canciones. Arranco con {started.title}."
             return f"Pongo {started.title}."
+        was_paused = self.mixer.paused
+        if was_paused:  # asking for more music means "play"
+            self.mixer.paused = False
+            self.kick()
         if len(tracks) > 1:
-            return f"Agregué {len(tracks)} canciones a la cola."
-        return f"Agregué {tracks[0].title} a la cola (va en el puesto {len(self.queue)})."
+            reply = f"Agregué {len(tracks)} canciones a la cola"
+        else:
+            reply = f"Agregué {tracks[0].title} a la cola (va en el puesto {len(self.queue)})"
+        return reply + (" y sigo con la música." if was_paused else ".")
+
+    def state(self) -> str:
+        """What is playing, for her brain, so she never says a song plays when it does not."""
+        if not self.busy:
+            return ""
+        if self.now is not None:
+            head = f"suena {self.now.title}" + (" (en pausa)" if self.mixer.paused else "")
+        else:
+            head = "nada suena todavía"
+        items = list(self.queue)[:_SHOWN_IN_QUEUE]
+        if items:
+            head += "; en cola: " + ", ".join(f"{i}. {t.title}" for i, t in enumerate(items, 1))
+        return f"[MÚSICA EN LA LLAMADA: {head}]"
 
     async def _start_next(self) -> Track | None:
         gen = self._gen

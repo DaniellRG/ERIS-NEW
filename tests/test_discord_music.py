@@ -481,3 +481,78 @@ def test_any_song_is_left_to_her_brain_to_choose(text):
 ])
 def test_her_brain_starts_music_with_a_tag(reply, expected):
     assert dm.split_music_tag(reply) == expected
+
+
+# The queue in a real call (L10): pause, more songs, "reproducí la cola" ------
+
+@pytest.mark.parametrize("text", [
+    "Eris reproduce la música que está en cola",
+    "eris poné la cola",
+    "eris dale play",
+    "Eris seguí con la cola",
+])
+def test_asking_to_play_the_queue_resumes(text):
+    assert dm.music_command(text) == ("resume", None)
+
+
+@pytest.mark.parametrize("text", ["Eris qué hay en la cola", "eris qué sigue en la cola"])
+def test_asking_what_is_queued_still_lists_it(text):
+    assert dm.music_command(text) == ("queue", None)
+
+
+def test_several_songs_in_one_request_go_in_order():
+    assert dm.music_command("Eris poné Tití Me Preguntó y después Chambea, luego Monaco") == \
+        ("play", "titi me pregunto|chambea|monaco")
+
+
+def test_a_song_asked_for_while_paused_brings_the_music_back():
+    player, mixer, _ = _player()
+
+    async def go():
+        await player.handle(("play", "a"))
+        await player.handle(("pause", None))
+        reply = await player.handle(("play", "b"))
+        return reply
+    reply = run(go())
+    assert not mixer.paused
+    assert reply == "Agregué B a la cola (va en el puesto 1) y sigo con la música."
+
+
+def test_resume_with_nothing_playing_starts_the_queue():
+    player, mixer, started = _player()
+
+    async def go():
+        player.queue.append(dm.Track("Q", "q"))
+        return await player.handle(("resume", None))
+    assert run(go()) == "Pongo Q." and started == ["Q"]
+
+
+def test_several_songs_are_queued_one_after_another():
+    player, mixer, started = _player()
+
+    async def go():
+        return await player.handle(("play", "a|b|c"))
+    assert run(go()) == "Pongo A. Después vienen: B, C."
+    assert started == ["A"] and [t.title for t in player.queue] == ["B", "C"]
+
+
+def test_the_state_her_brain_sees():
+    player, mixer, _ = _player()
+    assert player.state() == ""
+
+    async def go():
+        await player.handle(("play", "a|b"))
+        await player.handle(("pause", None))
+    run(go())
+    assert player.state() == "[MÚSICA EN LA LLAMADA: suena A (en pausa); en cola: 1. B]"
+
+
+def test_several_tags_in_one_reply_queue_every_song():
+    cmds, text = dm.split_music_tags("Van dos: [MUSICA: Bad Bunny - Monaco] [MUSICA: Karol G - TQG]")
+    assert cmds == [("play", "Bad Bunny - Monaco|Karol G - TQG")] and text == "Van dos:"
+    cmds, _ = dm.split_music_tags("[MUSICA: seguir] [MUSICA: volumen 40]")
+    assert cmds == [("resume", None), ("volume", 40)]
+
+
+def test_a_title_that_starts_with_despues_is_one_song():
+    assert dm.music_command("Eris poné Después de ti") == ("play", "despues de ti")

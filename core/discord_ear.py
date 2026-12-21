@@ -223,10 +223,11 @@ class Listener:
     """Transcribe -> decide -> brain -> speak, one utterance at a time."""
 
     def __init__(self, transcribe, brain, say, humans, log=print, command=None,
-                 note=None, remember=None, music=None, music_do=None):
+                 note=None, remember=None, music=None, music_do=None, music_state=None):
         self.command = command  # runs a spoken "join"/"leave"
         self.music = music  # text -> True when it took the phrase as a music request
         self.music_do = music_do  # runs a command her brain asked for with [MUSICA: ...]
+        self.music_state = music_state  # () -> what is playing, told to her brain
         self.note = note  # user_id -> what she remembers of them (first time only)
         self.remember = remember  # (user_id, name, said, reply) after she answers
         self.transcribe = transcribe
@@ -260,6 +261,13 @@ class Listener:
             return
         thinking = time.monotonic()
         turn = f"(por voz) {name}: {text}"
+        if self.music_state is not None:
+            try:
+                state = self.music_state() or ""
+            except Exception:
+                state = ""
+            if state:
+                turn = f"{state}\n{turn}"
         note = ""
         if self.note is not None:
             try:
@@ -272,9 +280,9 @@ class Listener:
             self.log(f"[Discord] voice brain failed: {e}")
             reply = "Perdón, se me trabó el cerebro. ¿Me lo repetís?"
         else:
-            from core.discord_music import split_music_tag
-            command, reply = split_music_tag(reply)
-            if command is not None and self.music_do is not None:
+            from core.discord_music import split_music_tags
+            commands, reply = split_music_tags(reply)
+            for command in commands if self.music_do is not None else []:
                 self.log(f"[Discord] música pedida por el cerebro: {command}")
                 self.music_do(command)
             if self.remember is not None:

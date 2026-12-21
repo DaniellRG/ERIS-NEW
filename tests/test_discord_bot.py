@@ -510,3 +510,11 @@ def test_when_her_brain_asks_for_music_in_the_chat_it_plays():
 
 def test_the_prompt_teaches_her_the_music_tag_and_that_she_plays_it_herself():
     assert "[MUSICA:" in db._CALLS and "Jockie" in db._CALLS
+
+
+def test_the_chat_brain_sees_what_music_is_playing():
+    core, seen = _core()
+    core.voice = MusicVoice(reply=None)
+    core.voice.music_state = lambda guild: "[MÚSICA EN LA LLAMADA: suena A]"
+    run(core.on_message(_msg("Eris qué onda", author=42)))
+    assert seen and seen[0][1].startswith("[MÚSICA EN LA LLAMADA: suena A]")

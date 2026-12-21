@@ -420,3 +420,23 @@ def test_when_her_brain_asks_for_music_it_plays_and_the_tag_is_not_spoken():
     w.handle(7, "Juan", b"\x00" * 3200)
     assert ran == [("play", "Shakira - Hips Don't Lie")]
     assert said == ["¡Ahí va una!"] and kept == ["¡Ahí va una!"]
+
+
+def test_her_voice_brain_sees_what_music_is_playing():
+    seen = []
+    w = ear.Listener(transcribe=lambda pcm: "Eris qué suena", brain=lambda t: seen.append(t) or "ok",
+                     say=lambda s: None, humans=lambda: 3, log=lambda *_: None,
+                     music=lambda text: False,
+                     music_state=lambda: "[MÚSICA EN LA LLAMADA: suena A (en pausa)]")
+    w.handle(7, "Juan", b"\x00" * 3200)
+    assert seen and seen[0].startswith("[MÚSICA EN LA LLAMADA: suena A (en pausa)]")
+
+
+def test_every_song_her_brain_tags_is_queued():
+    ran = []
+    w = ear.Listener(transcribe=lambda pcm: "Eris poné dos de reggaeton",
+                     brain=lambda t: "[MUSICA: A - 1] [MUSICA: B - 2] Van dos.",
+                     say=lambda s: None, humans=lambda: 3, log=lambda *_: None,
+                     music=lambda text: False, music_do=ran.append)
+    w.handle(7, "Juan", b"\x00" * 3200)
+    assert ran == [("play", "A - 1|B - 2")]

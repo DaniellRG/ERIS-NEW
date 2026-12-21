@@ -13,12 +13,14 @@ Branch: feature/eris-architecture-consolidation · Delivery: ask-on-risk · Runn
 - S6 Safety: audio is streamed, never saved; ffmpeg runs as a fixed argv (no shell); a playlist adds at most 50 songs, the queue holds at most 100.
 - S7 Call fix (L2): she did not answer in a call with 2 people because Whisper wrote her name "Eres", "Eri", "Epeis". Whisper is told her name (`hotwords="Eris"`) and the name check accepts the common misspellings ("eres" only when called out, followed by `,` `!` `?`).
 - S8 (L8) She understands "colocá"/"metele"; a request in other words ("colocá una cualquiera", "usá Jockie y poné algo") makes her brain pick a song and start it with `[MUSICA: ...]`; she never claims music she did not start; she does not drive Jockie (bots cannot command bots).
+- S9 (L10) The queue works in a call: a song asked for while paused resumes the music; "reproducí la música que está en cola" / "poné la cola" / "seguí con la cola" resume ("qué hay en la cola" still lists it); "poné A y después B, luego C" queues them in order; several `[MUSICA: ...]` tags queue every song; her brain sees `[MÚSICA EN LA LLAMADA: suena X (en pausa); en cola: ...]` so she never claims a song plays when it does not.
 
 ## Tasks
 
 - [x] T1 S7 call fix: `core/discord_ear.py` hotwords + name regex, tests. Route: inline. Commits: 86794a8a, b26e5428 (review correction), next commit (advisories).
 - [x] T2 S1-S6 `core/discord_music.py` (commands, Spotify, YouTube, Mixer, MusicPlayer) + wiring in `core/discord_bot.py` and `core/discord_ear.py`, tests, AGENTS.md. Route: inline (one unit, no writer reason). Commits: 86794a8a, b26e5428 (review correction), next commit (advisories). Risk: item 4 (audio thread, ear thread and event loop share the Mixer/player) -> independent verifier.
 - [x] T4 S8 colocá + brain music tag. Route: inline. Commit: see git log (fix(discord): she understands colocá...).
+- [x] T5 S9 queue in a real call. Route: inline. Commit: see git log (fix(discord): the queue keeps playing...).
 - [ ] T3 Live check in a real call (owner).
 
 ## Log
@@ -32,3 +34,5 @@ Branch: feature/eris-architecture-consolidation · Delivery: ask-on-risk · Runn
 - L7 Native review (RDD on, assess escalated item 4, owner granted consent; lenses risk + resilience; lineage review-12f761437f970f90): R4-001 CRITICAL, a play word inside another request ('me toca ir al medico', 'pon una alarma') hijacked the owner's private chat; one bounded correction b26e5428 (play word must open the request, alarms/reminders never songs, 8 tests); targeted validator approved; acknowledged, authority burned. Advisories fixed in a separate commit: R4-002 stop during a lookup now cancels it, R4-003 ffmpeg -rw_timeout so a stalled stream cannot freeze her voice, R1-001 queue-full check before the lookup and at most 2 lookups per server. Live: 'despacito' 100/100 frames with -rw_timeout. Full suite 2391 passed, 1 skipped.
 - L8 (2026-12-21) "nada sigue si colocar musica, [Image #1]  si quiere que utilice el bot de poner musica que ella entienda como funciona y que utilice el bot para ponner musica"
 - L9 Evidence: eris.log 16:14-16:15: 'Eris Colocatech, ambéa de Bad Bunny. Utiliza Jokey Music', 'utiliza Yoshi Music y coloco una canción cualquiera', 'colocalo tú misma' -> no music command ('coloca' missing, play word not first), the brain answered 'Ahí te la pongo' without playing. Fix: verbs + brain tag; live brain probe returned '[MUSICA: Hans Zimmer - Time]' for 'colocá una canción cualquiera'.
+- L10 (2026-12-21) "estamos haciendo prueba de colocar musica varias musicas en cola pero parece Eris no da para ponder muscia en cola barias musica en cola donde osea la primera musca tal la segunda musica tercer musisca etc poder agregarle a Eris una musca de cola y valla reproduciendo una por una si em entiedes"
+- L11 Evidence: eris.log 16:33 CHAMBEA played; 16:34 'pausa la canción' paused it; 16:36 Tití queued behind the paused song (the queue only moves when a song ends); 16:39 'reproduce la música que está en cola' parsed as the queue question; the brain said 'ya la tiré al sistema' with no idea of the state. Fixed per S9.

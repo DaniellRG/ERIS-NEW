@@ -20,7 +20,7 @@ import threading
 import unicodedata
 from pathlib import Path
 
-from core.discord_music import Mixer, MusicPlayer, music_command, split_music_tag
+from core.discord_music import Mixer, MusicPlayer, music_command, split_music_tags
 from core.discord_voice import Speaker, voice_actions, voice_command
 
 BASE = Path(__file__).resolve().parent.parent
@@ -45,7 +45,12 @@ _CALLS = (
     "con otras palabras ('colocá una cualquiera', 'poné algo', 'usá Jockie'), la ponés VOS: "
     "escribí en tu respuesta la etiqueta [MUSICA: artista - canción] con una canción concreta "
     "que elijas (para controlarla: [MUSICA: pausa], [MUSICA: siguiente], [MUSICA: parar], "
-    "[MUSICA: volumen 30]); el sistema la ejecuta y nadie ve la etiqueta. No usás otros bots "
+    "[MUSICA: volumen 30], [MUSICA: seguir]); para varias canciones, una etiqueta por canción, "
+    "y se ponen en cola una detrás de otra. Antes del mensaje te puede llegar "
+    "[MÚSICA EN LA LLAMADA: ...] con lo que suena, si está en pausa y la cola: es la verdad, "
+    "contá solo eso cuando pregunten qué suena (sin ese aviso no suena nada), "
+    "y si la música está en pausa y quieren escucharla, escribí [MUSICA: seguir]. "
+    "El sistema ejecuta las etiquetas y nadie las ve. No usás otros bots "
     "de música como Jockie: Discord no deja que un bot le dé órdenes a otro. Nunca digas que "
     "pusiste música sin escribir la etiqueta, y nunca digas que no podés poner música."
 )
@@ -501,6 +506,10 @@ class DiscordCore:
             if looks:
                 said = f"{said} (mandó {len(looks)} imagen/es)".strip()
             note = self.memory_note(key, author.id)
+            state_of = getattr(self.voice, "music_state", None) if guild is not None else None
+            state = state_of(guild) if callable(state_of) else ""
+            if state:
+                turn = f"{state}\n{turn}"
             try:
                 reply = await asyncio.get_running_loop().run_in_executor(
                     None, brain, f"{note}\n\n{turn}" if note else turn)
@@ -509,8 +518,8 @@ class DiscordCore:
                 reply = "Uy, se me trabó el cerebro un segundo. ¿Me lo repetís?"
                 self._introduced.get(key, set()).discard(author.id)  # recall again next time
             else:
-                command, reply = split_music_tag(reply)
-                if command is not None and self.voice is not None:
+                commands, reply = split_music_tags(reply)
+                for command in commands if self.voice is not None else []:
                     self.log(f"[Discord] música pedida por el cerebro: {command}")
                     done = await (self.voice.music_owner("", command) if guild is None else
                                   self.voice.music(guild, author, "", command))
@@ -641,6 +650,10 @@ class VoiceManager:
             self._players[guild.id] = player
         return player
 
+    def music_state(self, guild) -> str:
+        player = self._players.get(getattr(guild, "id", None))
+        return player.state() if player is not None else ""
+
     def _takes(self, guild, command) -> bool:
         """Controls only count while there is music; a song request always does."""
         if command is None:
@@ -756,7 +769,8 @@ class VoiceManager:
             command=lambda verb: verb == "leave" and asyncio.run_coroutine_threadsafe(
                 self.leave(guild), loop),
             music=lambda text: self._voice_music(guild, text, loop),
-            music_do=lambda command: self._voice_music(guild, "", loop, command))
+            music_do=lambda command: self._voice_music(guild, "", loop, command),
+            music_state=lambda: self.music_state(guild))
         listener.start()
         old = self._listeners.pop(guild.id, None)
         if old is not None:
