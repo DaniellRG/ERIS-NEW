@@ -18,6 +18,7 @@ def isolated(tmp_path, monkeypatch):
     skills_dir = tmp_path / "user_created"
     monkeypatch.setattr(reg, "USER_CREATED_DIR", skills_dir)
     monkeypatch.setattr(reg, "_rebuild_index", lambda: [])
+    monkeypatch.setattr(sp, "_load_runs", lambda: {})  # never the real agent_loops.json
     yield skills_dir
     inst.set_store_dir(None)
 
@@ -174,3 +175,72 @@ def test_tool_is_registered_and_declared():
     from core.tool_registry import get_tool
     assert get_tool("skill_proposals") is skill_proposals
     assert any(d["name"] == "skill_proposals" for d in TOOL_DECLARATIONS)
+
+
+# ── Successful agent_loop runs (eris-foundations S9) ──
+
+def _run(task_id="loop_1", goal="Ordenar las descargas por tipo de archivo", state="completed",
+         tools=(("file_controller", "ok"), ("run_checks", "ok")), steps=3):
+    return {
+        "task_id": task_id, "goal": goal, "state": state, "status": state,
+        "created": "2026-12-21T10:00:00",
+        "plan": [{"step": i + 1, "description": f"paso {i + 1} de {goal[:20]}",
+                  "tools": [tools[i % len(tools)][0]], "status": "completed"}
+                 for i in range(steps)],
+        "tools_called": [{"tool": t, "outcome": o} for t, o in tools],
+        "checks": [{"kind": "test", "passed": True}],
+        "done_when": "cuando quede ordenado",
+    }
+
+
+def test_a_successful_run_becomes_a_pending_proposal(monkeypatch, isolated):
+    monkeypatch.setattr(sp, "_load_runs", lambda: {"loop_1": _run()})
+    created = sp.refresh()
+    assert [p["id"] for p in created] == ["run-loop_1"]
+    p = sp.get_proposal("run-loop_1")
+    assert p["status"] == "pending" and p["kind"] == "agent_run"
+    content = p["content"]
+    assert content.startswith("---\nname: " + p["slug"] + "\n")
+    assert "Ordenar las descargas por tipo de archivo" in content
+    assert "paso 1" in content and "file_controller" in content and "run_checks" in content
+    assert "cuando quede ordenado" in content
+    assert not any(isolated.iterdir()) if isolated.exists() else True
+    assert sp.refresh() == []
+
+
+def test_failed_short_or_single_tool_runs_are_not_proposed(monkeypatch):
+    runs = {
+        "a": _run("a", state="failed"),
+        "b": _run("b", goal="Otra cosa distinta para probar", steps=1),
+        "c": _run("c", goal="Una tarea con una sola herramienta", tools=(("web_search", "ok"),)),
+        "d": _run("d", goal="Herramientas que fallaron todas", tools=(("x", "error"), ("y", "denied"))),
+    }
+    monkeypatch.setattr(sp, "_load_runs", lambda: runs)
+    assert sp.refresh() == []
+
+
+def test_the_same_kind_of_task_is_proposed_once(monkeypatch):
+    runs = {"a": _run("a"), "b": _run("b", goal="Ordenar las descargas por tipo de archivo hoy")}
+    monkeypatch.setattr(sp, "_load_runs", lambda: runs)
+    assert len(sp.refresh()) == 1
+    sp.reject(sp.list_proposals()[0]["id"])
+    monkeypatch.setattr(sp, "_load_runs", lambda: {"c": _run("c", goal="ordenar descargas por tipo de archivo")})
+    assert sp.refresh() == []
+
+
+def test_a_run_proposal_installs_only_on_approval(monkeypatch, isolated):
+    monkeypatch.setattr(sp, "_load_runs", lambda: {"loop_1": _run()})
+    sp.refresh()
+    out = sp.approve("run-loop_1", name="ordenar-descargas")
+    assert "instalada" in out
+    skill = isolated / "ordenar-descargas" / "SKILL.md"
+    assert skill.exists()
+    text = skill.read_text(encoding="utf-8")
+    assert text.startswith("---\nname: ordenar-descargas\n") and "paso 1" in text
+
+
+def test_unreadable_runs_never_break_the_prompt_hint(monkeypatch):
+    def boom():
+        raise OSError("locked")
+    monkeypatch.setattr(sp, "_load_runs", boom)
+    assert sp.pending_hint() == ""

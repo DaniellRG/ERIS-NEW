@@ -6,6 +6,12 @@ keeps it pending under `<instincts store>/skill_proposals/<id>.json`. Nothing
 is installed until the owner approves it; approval installs it into
 `skills/user_created/<slug>/` through `skill_manage create`. A rejected or
 approved proposal is never proposed again.
+
+Successful ``agent_loop`` runs (eris-foundations S9) are proposed the same way:
+a completed run with at least ``RUN_MIN_STEPS`` steps and ``RUN_MIN_TOOLS``
+different tools that worked becomes ``run-<task_id>``, with its goal, its steps
+and the tools that worked. A run whose goal is close to an earlier run proposal
+(any status) is skipped, and at most ``RUN_MAX_PER_REFRESH`` are drafted at once.
 """
 from __future__ import annotations
 
@@ -24,6 +30,16 @@ _ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,63}$")
 _TEXT_MAX = 400
 _EVIDENCE_MAX = 10
+RUN_MIN_STEPS = 2
+RUN_MIN_TOOLS = 2
+RUN_MAX_PER_REFRESH = 3
+RUN_SIMILAR = 0.6  # word overlap that counts as the same kind of task
+
+
+def _load_runs() -> dict:
+    """agent_loop records by id (read only)."""
+    from core.agent_architecture import _load_loops
+    return _load_loops()
 
 
 def _dir() -> Path:
@@ -57,6 +73,8 @@ def _default_slug(instinct: dict) -> str:
 
 
 def _render(slug: str, proposal: dict) -> str:
+    if proposal.get("kind") == "agent_run":
+        return _render_run(slug, proposal)
     trigger, action = proposal["trigger"], proposal["action"]
     tags: list[str] = []
     for word in _words(f"{trigger} {action}"):
@@ -111,8 +129,115 @@ def _save(proposal: dict) -> None:
     os.replace(tmp, path)
 
 
+def _ok_tools(run: dict) -> list[str]:
+    tools: list[str] = []
+    for call in run.get("tools_called") or []:
+        if (isinstance(call, dict) and call.get("outcome") == "ok" and not call.get("delegated")
+                and call.get("tool") and call["tool"] not in tools):
+            tools.append(str(call["tool"]))
+    return tools
+
+
+def _similar(a: str, b: str) -> bool:
+    wa, wb = set(_words(a)), set(_words(b))
+    if not wa or not wb:
+        return False
+    return len(wa & wb) / len(wa | wb) >= RUN_SIMILAR
+
+
+def _render_run(slug: str, proposal: dict) -> str:
+    tags: list[str] = []
+    for word in _words(proposal["trigger"]):
+        if word not in tags:
+            tags.append(word)
+    description = _clean(f"Cómo resolví antes: {proposal['trigger']}", 240)
+    lines = [
+        "---",
+        f"name: {slug}",
+        f"description: {json.dumps(description, ensure_ascii=False)}",
+        f"tags: [{', '.join(['tarea-resuelta', *tags[:6]])}]",
+        "---",
+        f"# {slug}",
+        "",
+        "## Cuándo usarla",
+        f"Cuando el pedido se parezca a: {proposal['trigger']}",
+        "",
+        "## Pasos que funcionaron",
+        *[f"{i}. {s}" for i, s in enumerate(proposal.get("steps") or [], 1)],
+        "",
+        "## Herramientas que funcionaron",
+        ", ".join(proposal.get("tools") or []) or "(ninguna)",
+        "",
+    ]
+    if proposal.get("done_when"):
+        lines += ["## Cómo saber que terminó", proposal["done_when"], ""]
+    lines += [
+        "## Evidencia",
+        f"- Tarea {proposal['run_id']} ({proposal.get('run_date', '')}) terminó completa.",
+        "",
+        "Propuesta por ERIS desde una tarea que terminó bien; instalada solo con aprobación del dueño.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def _run_slug(goal: str, run_id: str) -> str:
+    words = _words(goal)[:5]
+    slug = ("tarea-" + "-".join(words))[:60].rstrip("-") if words else ""
+    if not _SLUG_RE.match(slug):
+        slug = "tarea-" + re.sub(r"[^a-z0-9]", "", run_id.lower())[-12:]
+    return slug
+
+
+def _refresh_runs() -> list[dict]:
+    """Draft proposals from successful agent_loop runs; never raises."""
+    try:
+        runs = _load_runs() or {}
+    except Exception as exc:
+        _inst._log(f"skill_proposals: no pude leer las tareas del agente: {exc}")
+        return []
+    records = list(runs.values()) if isinstance(runs, dict) else list(runs)
+    known = [p for p in list_proposals() if p.get("kind") == "agent_run"]
+    created: list[dict] = []
+    for run in records:
+        if len(created) >= RUN_MAX_PER_REFRESH:
+            break
+        if not isinstance(run, dict) or run.get("state") != "completed":
+            continue
+        run_id = re.sub(r"[^A-Za-z0-9_.-]", "", str(run.get("task_id") or run.get("id") or ""))[:70]
+        goal = _clean(run.get("goal"))
+        steps = [_clean(s.get("description"), 240) for s in run.get("plan") or []
+                 if isinstance(s, dict) and s.get("description")]
+        tools = _ok_tools(run)
+        if (not run_id or not goal or len(steps) < RUN_MIN_STEPS
+                or len(tools) < RUN_MIN_TOOLS):
+            continue
+        pid = f"run-{run_id}"
+        path = _path(pid)
+        if path is None or path.exists() or any(_similar(goal, p.get("trigger", "")) for p in known):
+            continue
+        proposal = {
+            "id": pid, "kind": "agent_run", "run_id": run_id, "status": "pending",
+            "created": _inst._now_iso(), "run_date": str(run.get("created", ""))[:10],
+            "trigger": goal, "action": f"{len(steps)} pasos con {', '.join(tools[:4])}",
+            "steps": steps[:12], "tools": tools[:10],
+            "done_when": _clean(run.get("done_when")) if run.get("done_when") else "",
+        }
+        proposal["slug"] = _run_slug(goal, run_id)
+        proposal["content"] = _render(proposal["slug"], proposal)
+        try:
+            _save(proposal)
+        except Exception as exc:
+            _inst._log(f"skill_proposals: no se pudo proponer {pid}: {exc}")
+            continue
+        known.append(proposal)
+        created.append(proposal)
+    return created
+
+
 def refresh() -> list[dict]:
-    """Stage a pending proposal for every mature active instinct without one."""
+    """Stage a pending proposal for every mature active instinct without one,
+    and for successful agent_loop runs (see module docstring)."""
     created: list[dict] = []
     with _LOCK:
         for instinct in _inst.list_instincts(scope=None):
@@ -131,6 +256,7 @@ def refresh() -> list[dict]:
                 _inst._log(f"skill_proposals: no se pudo proponer {pid}: {exc}")
                 continue
             created.append(proposal)
+        created.extend(_refresh_runs())
     return created
 
 
@@ -225,4 +351,5 @@ def pending_hint() -> str:
     if not count:
         return ""
     return (f"[PROPUESTAS DE SKILL] Hay {count} propuesta(s) de skill aprendidas de tus "
-            "correcciones esperando aprobación (herramienta skill_proposals, action=list).")
+            "correcciones o de tareas que terminé bien, esperando aprobación "
+            "(herramienta skill_proposals, action=list).")
