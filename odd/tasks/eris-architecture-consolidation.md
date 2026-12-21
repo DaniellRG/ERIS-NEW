@@ -20,7 +20,7 @@ Branch: feature/eris-architecture-consolidation · Delivery: ask-on-risk · Test
 - T4 S4 Move `ErisLive` into `core/runtime/` in 5 verbatim slices (L8 design). Route: inline. Risk: item 4 (startup/thread ordering). — done: slices fd437477, 97988a1c, a2cbc34b, 3dbe5e71 + slice 5 commit; main.py 5566 -> 554 lines; `main()` stays in main.py (it reads `globals()["_current_eris"]`; moving it to core/app.py was not needed for the target)
 - T5 S5 Fix `tool_audit.py` mismatches and consolidate redundant tool families with dispatcher aliases. Route: inline. — pending
 - T6 S6 Create `scripts/build_tools.py` SSOT generator and remove `actions/self_extend.py` source splicing. Route: inline. — pending
-- T7 S7 Implement profile-based filtering in `core/prompts/` and `core/prompt_loader.py`. Route: inline. — pending
+- T7 S7 Implement profile-based filtering in `core/prompts/` and `core/prompt_loader.py`. Route: inline. — done as T1 of `odd/tasks/eris-foundations.md` (priority-based sections and per-channel budget)
 - T8 S8 Group `core/` top-level modules into domain subpackages and refresh `AGENTS.md`. Route: inline. — pending
 
 ## Log

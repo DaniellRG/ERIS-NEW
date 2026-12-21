@@ -95,30 +95,78 @@ def _fallback_prompt() -> str:
     )
 
 
-def _load_sections_text() -> str | None:
-    """Lee las secciones modulares de core/prompts/ (fuente de verdad) y las
-    ensambla en el orden de ORDER.txt. Devuelve None si no hay secciones."""
-    order_path = PROMPTS_DIR / "ORDER.txt"
-    if not order_path.exists():
-        return None
+def _read_names(path) -> list[str] | None:
+    """Non-empty, non-comment lines of a section list file, or None if unreadable."""
     try:
-        order = [
+        return [
             ln.strip()
-            for ln in order_path.read_text(encoding="utf-8").splitlines()
+            for ln in path.read_text(encoding="utf-8").splitlines()
             if ln.strip() and not ln.strip().startswith("#")
         ]
     except Exception:
         return None
-    parts = []
+
+
+def _load_sections() -> list[tuple[str, str]] | None:
+    """(name, text) of every section in ORDER.txt order, or None if any is missing."""
+    order_path = PROMPTS_DIR / "ORDER.txt"
+    if not order_path.exists():
+        return None
+    order = _read_names(order_path)
+    if order is None:
+        return None
+    sections = []
     for name in order:
         p = PROMPTS_DIR / name
         if not p.exists():
             return None
         try:
-            parts.append(p.read_text(encoding="utf-8"))
+            sections.append((name, p.read_text(encoding="utf-8")))
         except Exception:
             return None
-    return "".join(parts)
+    return sections
+
+
+def _load_sections_text() -> str | None:
+    """Lee las secciones modulares de core/prompts/ (fuente de verdad) y las
+    ensambla en el orden de ORDER.txt. Devuelve None si no hay secciones."""
+    sections = _load_sections()
+    if sections is None:
+        return None
+    return "".join(text for _, text in sections)
+
+
+def load_system_prompt_within(budget: int) -> str | None:
+    """The prompt made of whole sections that fit in ``budget`` characters.
+
+    Sections are picked in PRIORITY.txt order (personality and critical rules
+    first; sections it does not list come after, in ORDER.txt order) and
+    returned in ORDER.txt order, so no section is ever cut in the middle.
+    None when the sections are unavailable or none fits.
+    """
+    sections = _load_sections()
+    if not sections:
+        return None
+    texts = {}
+    for name, text in sections:
+        try:
+            text = _inject_live_counts(_portabilize(text))
+        except Exception:
+            pass
+        texts[name] = text
+    order = [name for name, _ in sections]
+    listed = _read_names(PROMPTS_DIR / "PRIORITY.txt") or []
+    ranked = [n for n in listed if n in texts]
+    ranked += [n for n in order if n not in ranked]
+    chosen, used = set(), 0
+    for name in ranked:
+        size = len(texts[name])
+        if used + size <= budget:
+            chosen.add(name)
+            used += size
+    if not chosen:
+        return None
+    return "".join(texts[n] for n in order if n in chosen)
 
 
 def _current_mtime() -> float:

@@ -18,7 +18,7 @@ def _chat(backend):
 def builder(monkeypatch):
     calls = []
 
-    def fake(host=None):
+    def fake(host=None, max_chars=None):
         calls.append(host)
         return "[MEMORIAS]\n- nombre: Daniel\n" + "BASE PROMPT " * 2000
 
@@ -59,7 +59,7 @@ def test_refresh_is_cached_until_max_age(builder):
 
 
 def test_builder_failure_keeps_previous_prompt(monkeypatch):
-    def boom(host=None):
+    def boom(host=None, max_chars=None):
         raise RuntimeError("no memory")
 
     monkeypatch.setattr(cb, "build_system_prompt", boom)

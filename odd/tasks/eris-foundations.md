@@ -1,0 +1,37 @@
+# ERIS foundations and improvements (from the 2026-12-20 research report)
+
+Objective: fix ERIS's foundations first, then add the improvements from `C:/Users/danie/Documents/reports/Mejoras para ERIS 2026.md`. Branch: `feature/eris-architecture-consolidation`. Delivery: ask-on-risk. Runner: `python -m pytest`, plus `python test_all.py` at close.
+
+## Specs
+
+- S1 Personality never cut: "arreglá lo de la personalidad cortada". The system prompt keeps whole sections chosen by priority (personality and critical rules first) instead of cutting the text at a fixed length; the text chat gets a bigger budget than Gemini Live (Live keeps its proven 30,000-character limit). This is task T7 of `eris-architecture-consolidation.md`.
+- S2 Check the owner-only voice gate with the owner's real voice before changing it (the log rejected 108 of 108 utterances, possibly the phone-video test).
+- S3 Tests never write ERIS's real runtime data (`data/tool_audit.jsonl`, `data/agent_traces/`).
+- S4 A log that survives restarts with timestamps; the REST API binds 127.0.0.1 and stops raising `NoneType has no attribute 'write'`.
+- S5 End of turn detected by a turn model (Smart Turn v3.2, CPU) instead of a fixed 0.7 s of silence.
+- S6 Merge duplicate tool families behind dispatcher aliases (task T5 of `eris-architecture-consolidation.md`), after S3.
+- S7 Computer use: a local click-finding model and a local vision fallback when Gemini answers 429.
+- S8 Videos: frames picked at scene cuts and on-screen text read with OCR.
+- S9 Successful `agent_loop` runs become skill proposals the owner approves.
+- S10 ERIS's own tastes kept as dated records, changed only by a nightly job with a limit per night.
+- S11 Discord: "no quiero esto Twitch ... lo que queria decir es mejorar lo de discord etc". Improve the Discord bot (first: listening in voice calls). Twitch is out of scope.
+
+## Tasks
+
+- T1 S1 Priority-based prompt sections and per-channel budget. Route: inline. — done (RED 7 failed → GREEN; suite 2020 passed)
+- T2 S2 Live check of the voice gate with the owner. Route: inline. — pending (needs the owner)
+- T3 S3 Redirect test writes to temporary paths. Route: inline. — pending
+- T4 S4 Rotating timestamped log; REST API on 127.0.0.1. Route: inline. — pending
+- T5 S5 Smart Turn end-of-turn model in the cascade voice. Route: inline. — pending
+- T6 S6 Consolidate duplicate tools. Route: inline. — pending
+- T7 S7 Local grounding model and vision fallback. Route: inline. — pending
+- T8 S8 Scene-cut frames and OCR in `video_analyzer`. Route: inline. — pending
+- T9 S9 Skill proposals from successful agent runs. Route: inline. — pending
+- T10 S10 Dated tastes store with nightly update. Route: inline. — pending
+- T11 S11 Discord improvements (listen in calls first). Route: inline. — pending
+
+## Log
+
+- L1 (2026-12-20) "si dale, arreglá lo de la personalidad cortada / y no quiero esto Twitch: se puede armar con TwitchIO, copiando cómo está hecho el bot de Discord. / lo que queria decir es mejorar lo de discord etc / bueno este dale arranca desde el primer punto realiza un plan detallado de todo lo que planea ahcer y trabajas"
+- L2 Measured on the real data: the built system text is 29,941 characters; the context head (memory, episodes, RAG) takes 14,342 and only 15,599 of the 178,319-character prompt survive, cut inside section 10. Humor (12), veracity (17), inner life (23) and the relationship section (16) never reach the model. The text chat (cascade voice, Telegram) uses the same 30,000 limit that exists only because Gemini Live drops longer instructions.
+- L3 T1 result on real data: Live keeps 13 whole sections (00 02 03 05 09 10 12 13 14 16 17 34 36) in 29,864 characters; the text chat keeps 37 whole sections (every personality section 02-24 included) in 59,771 characters. No `[CONTEXTO TRUNCADO]`. Full suite 2020 passed, 1 skipped.

@@ -750,7 +750,8 @@ class GeminiTextChat:
             return self._system
         try:
             from core import context_builder
-            built = context_builder.build_system_prompt(host) or ""
+            built = context_builder.build_system_prompt(
+                host, max_chars=context_builder.TEXT_SYSTEM_CHARS) or ""
         except Exception as e:
             print(f"[GeminiText] System prompt refresh skipped: {e}")
             return self._system
