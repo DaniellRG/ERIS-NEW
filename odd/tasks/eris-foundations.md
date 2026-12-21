@@ -31,7 +31,7 @@ Objective: fix ERIS's foundations first, then add the improvements from `C:/User
 - T8 S8 Scene-cut frames and on-screen OCR in video watch. Route: inline. — done (L18)
 - T9 S9 Skill proposals from successful agent_loop runs. Route: inline. — done (L16)
 - T10 S10 Dated tastes changed only at night. Route: inline. — done (L17)
-- T11 S11 Discord improvements (listen in calls first). Route: inline. — pending
+- T11 S11 Discord improvements. Listening in calls already existed (commits 88c64a0a..5bd9e2cd, 2026-12-15). Route: inline. — waiting for the owner to pick the next improvement (L19)
 - T12 S12 Verified self-modification with automatic rollback. Route: inline. — done (L13)
 - T13 S13 Act on unfocused windows. Route: inline after mapping (explorer). — done for the main typing/clicking tools (L15)
 - T14 S14 Busy animation on both orbs. Route: inline. — done (L14), owner look pending
@@ -56,3 +56,4 @@ Objective: fix ERIS's foundations first, then add the improvements from `C:/User
 - L16 T9: `core/skill_proposals.refresh()` also drafts `run-<task_id>` proposals from completed `agent_loop` records (>=2 steps, >=2 tools ok, similar goals skipped, max 3 per refresh); SKILL.md has goal, steps, tools, done_when; installs only through `approve`. RED (fixture error, no `_load_runs`) -> GREEN 20 tests. Full suite: one run had 1 unnamed failure, the next two runs 2097 passed, 1 skipped (flaky test, not identified). The real `memory/agent_loops.json` holds 1 failed run, so nothing is proposed yet.
 - L17 T10: `actions/gustos.py` queues ERIS's taste changes; nightly maintenance task `evolve_tastes` applies max 2 per night with dates (`eris_historial`), prompt shows the last 3, `historial` action. Found and fixed: `_load()` returned a shallow copy of the defaults, so a change with no file mutated them in memory. `maintenance_scheduler` gained `night` tasks (`_due`) and merges new built-ins into an older saved list. RED 7 failed -> GREEN 8; full suite 2105 passed, 1 skipped.
 - L18 T8: no new dependency. Scene cuts from the bundled ffmpeg (`select='gt(scene,0.3)',showinfo`), frames picked after each cut plus spread ones (`_pick_times`), text per frame through Windows OCR (`ocr_reader._ocr_image`), deduped, sent to vision and listed in the answer. RED 5 failed + 15 errors -> GREEN 34. Live probe: a 2-scene clip read 'PASO 1 INSTALAR' and 'PASO 2 CONFIGURAR' exactly; a navy->dark red change was not a cut at 0.3 (black->white is), so subtle cuts fall back to spread frames.
+- L19 T11: listening in calls was already built on 2026-12-15 (`core/discord_ear.py`); AGENTS.md said it was not, fixed. The bot starts fine (log: `Discord activo como Eris (servidores: Soul)`). The owner picks what to improve next.
