@@ -11,6 +11,7 @@ spoken in the call (``Listener``).
 from __future__ import annotations
 
 import queue
+import random
 import re
 import threading
 import time
@@ -18,7 +19,7 @@ import unicodedata
 
 import numpy as np
 
-from core.cascade_voice import UtteranceDetector, is_phantom
+from core.cascade_voice import UtteranceDetector, is_phantom, is_stop_phrase
 
 OPUS_SILENCE = b"\xf8\xff\xfe"
 PCM_SILENCE_20MS = b"\x00" * 3840  # 20 ms of 48 kHz stereo int16
@@ -207,11 +208,53 @@ def _plain(text: str) -> str:
     return "".join(ch for ch in text if not unicodedata.combining(ch))
 
 
-def should_answer(text: str, humans: int) -> bool:
-    """Named, or alone with her in the call; never Whisper's noise inventions."""
+def should_answer(text: str, humans: int, in_window: bool = False) -> bool:
+    """Named, alone with her, or still talking with her (`in_window`); never
+    Whisper's noise inventions."""
     if not str(text or "").strip() or is_phantom(text):
         return False
-    return humans <= 1 or bool(_NAME_RE.search(_plain(text)))
+    return humans <= 1 or in_window or bool(_NAME_RE.search(_plain(text)))
+
+
+TALK_WINDOW = 20.0  # seconds a person keeps talking with her without saying her name
+# a bare "Eris": a short answer, never the same twice in a row, never a complaint
+ACKS = ("¿Sí?", "Decime.", "Acá estoy.", "¿Qué onda?", "Te escucho, decime.", "¿Qué pasó?",
+        "Dale, contame.", "¿Sí, qué hay?", "Presente.", "Mande, mande.")
+_BARE_RE = re.compile(r"^(?:[\W_]*(?:eris|eres|eri|aeris|heris)[\W_]*)+$")
+
+
+class BargeIn:
+    """Cuts her off when the person she is talking with speaks over her for
+    about 0.7 s (35 frames of 20 ms); a pause of 0.3 s starts the count again."""
+
+    FRAMES = 35
+    QUIET = 15
+    LEVEL = 600  # RMS of 16-bit audio; below it a frame is silence
+
+    def __init__(self):
+        self._voiced: dict = {}
+        self._quiet: dict = {}
+        self._lock = threading.Lock()
+
+    def feed(self, user_id: int, pcm48: bytes, speaking: bool, partner: bool) -> bool:
+        with self._lock:
+            if not speaking or not partner:
+                self._voiced.pop(user_id, None)
+                self._quiet.pop(user_id, None)
+                return False
+            samples = np.frombuffer(pcm48[: len(pcm48) // 2 * 2], dtype=np.int16)
+            rms = float(np.sqrt(np.mean(samples.astype(np.float64) ** 2))) if samples.size else 0.0
+            if rms >= self.LEVEL:
+                self._voiced[user_id] = self._voiced.get(user_id, 0) + 1
+                self._quiet[user_id] = 0
+            else:
+                self._quiet[user_id] = self._quiet.get(user_id, 0) + 1
+                if self._quiet[user_id] >= self.QUIET:
+                    self._voiced[user_id] = 0
+            if self._voiced.get(user_id, 0) >= self.FRAMES:
+                self._voiced[user_id] = 0
+                return True
+            return False
 
 
 # ── the listener ─────────────────────────────────────────────────────────────
@@ -223,7 +266,14 @@ class Listener:
     """Transcribe -> decide -> brain -> speak, one utterance at a time."""
 
     def __init__(self, transcribe, brain, say, humans, log=print, command=None,
-                 note=None, remember=None, music=None, music_do=None, music_state=None):
+                 note=None, remember=None, music=None, music_do=None, music_state=None,
+                 speaking=None, interrupt=None, clock=time.monotonic):
+        self.speaking = speaking  # () -> True while her voice is playing
+        self.interrupt = interrupt  # stops her voice (thread-safe)
+        self.clock = clock
+        self._window: dict = {}  # user_id -> until when they talk with her without her name
+        self._window_lock = threading.Lock()
+        self._last_ack = None
         self.command = command  # runs a spoken "join"/"leave"
         self.music = music  # text -> True when it took the phrase as a music request
         self.music_do = music_do  # runs a command her brain asked for with [MUSICA: ...]
@@ -248,8 +298,21 @@ class Listener:
         if text:
             self.log(f"[Discord] {name} dijo: {text[:120]} "
                      f"(escuchado en {time.monotonic() - started:.1f} s)")
-        if not should_answer(text, self.humans()):
+        humans = self.humans()
+        partner = self.in_window(user_id)
+        speaking = bool(self.speaking()) if self.speaking is not None else False
+        plain = _plain(text)
+        named = bool(_NAME_RE.search(plain))
+        if speaking and (named or partner or humans <= 1) and \
+                is_stop_phrase(re.sub(r"[^\w\s]", " ", text)):
+            self.log(f"[Discord] {name} me pidió que pare")
+            self._cut()
             return
+        if not should_answer(text, humans, partner):
+            return
+        if speaking:  # a new phrase for her cuts what she was saying
+            self.log(f"[Discord] {name} me interrumpió")
+            self._cut()
         from core.discord_voice import voice_command
         verb = voice_command(text)
         if verb and self.command is not None:
@@ -258,6 +321,13 @@ class Listener:
             return
         if self.music is not None and self.music(text):
             self.log(f"[Discord] música por voz: {text[:80]}")
+            self._open_window(user_id)
+            return
+        if _BARE_RE.match(plain):
+            ack = random.choice([a for a in ACKS if a != self._last_ack])
+            self._last_ack = ack
+            self._open_window(user_id)
+            self.say(ack)
             return
         thinking = time.monotonic()
         turn = f"(por voz) {name}: {text}"
@@ -291,12 +361,28 @@ class Listener:
                 except Exception:
                     pass
         reply = str(reply or "").strip()
+        self._open_window(user_id)
         self.log(f"[Discord] respondo (pensado en {time.monotonic() - thinking:.1f} s): "
                  f"{reply[:120] or '(nada)'}")
         # sentence by sentence: the first one plays while the next is being made
         from core.cascade_voice import split_for_voice
         for part in split_for_voice(reply, _SPOKEN_PART):
             self.say(part)
+
+    def in_window(self, user_id: int) -> bool:
+        with self._window_lock:
+            return self._window.get(user_id, 0.0) > self.clock()
+
+    def _open_window(self, user_id: int) -> None:
+        with self._window_lock:
+            self._window[user_id] = self.clock() + TALK_WINDOW
+
+    def _cut(self) -> None:
+        if self.interrupt is not None:
+            try:
+                self.interrupt()
+            except Exception as e:
+                self.log(f"[Discord] could not interrupt: {e}")
 
     def submit(self, user_id: int, name: str, pcm16: bytes) -> None:
         self._queue.put((user_id, name, pcm16))

@@ -518,3 +518,17 @@ def test_the_chat_brain_sees_what_music_is_playing():
     core.voice.music_state = lambda guild: "[MÚSICA EN LA LLAMADA: suena A]"
     run(core.on_message(_msg("Eris qué onda", author=42)))
     assert seen and seen[0][1].startswith("[MÚSICA EN LA LLAMADA: suena A]")
+
+
+def test_interrupting_stops_her_voice_but_not_the_music():
+    vm, guild, *_ = _music_vm(vc=_VC(NS(id=8)))
+    calls = []
+    vm._speakers[guild.id] = NS(cancel=lambda: calls.append("cancel"))
+    vm._mixers[guild.id] = NS(clear_voice=lambda: calls.append("clear"))
+    vm.interrupt(guild)
+    assert calls == ["cancel", "clear"]
+
+
+def test_the_voice_prompt_asks_for_natural_talk():
+    for phrase in ("Nunca te quejes de que te llamen", "No repitas", "mamando gallo"):
+        assert phrase in db._ADDITION

@@ -128,6 +128,7 @@ class Speaker:
         self.play_timeout = play_timeout or (lambda pcm: len(pcm) / 192000 + 10)
         self._queue: asyncio.Queue | None = None
         self._task: asyncio.Task | None = None
+        self._gen = 0  # bumped by cancel(): lines queued before it are dropped
 
     def start(self) -> None:
         self._queue = asyncio.Queue()
@@ -135,21 +136,31 @@ class Speaker:
 
     def say(self, text: str) -> None:
         if self._queue is not None and str(text or "").strip():
-            self._queue.put_nowait(str(text))
+            self._queue.put_nowait((self._gen, str(text)))
+
+    def cancel(self) -> None:
+        """Drop every line not played yet (she was interrupted)."""
+        self._gen += 1
 
     async def _run(self):
         loop = asyncio.get_running_loop()
         ahead = None  # the next line, already being made while this one plays
         while True:
             if ahead is None:
-                text = await self._queue.get()
+                gen, text = await self._queue.get()
+                if gen != self._gen:
+                    self._queue.task_done()
+                    continue
                 made = loop.run_in_executor(None, self.synth, text)
             else:
-                made, ahead = ahead, None
+                (gen, made), ahead = ahead, None
             try:
                 pcm = await made
+                if gen != self._gen:
+                    continue
                 if pcm and not self._queue.empty():
-                    ahead = loop.run_in_executor(None, self.synth, self._queue.get_nowait())
+                    next_gen, next_text = self._queue.get_nowait()
+                    ahead = (next_gen, loop.run_in_executor(None, self.synth, next_text))
                 if pcm:
                     self.log(f"[Discord] hablo ({len(pcm) / 192000:.1f} s)")
                     try:

@@ -64,6 +64,14 @@ _ADDITION = (
     "de Discord NO usás ninguna herramienta ni tocás la PC de tu dueño: solo conversás. Si te "
     "piden hacer algo en la PC, decí con gracia que eso solo lo hacés cuando tu dueño te lo "
     "pide desde la compu, Telegram o por privado. Nunca digas que hiciste algo que no hiciste. "
+    "En las llamadas charlás como una amiga más del grupo: con fluidez, humor, chistes, "
+    "mamando gallo y siguiendo la joda; seguí el tema, preguntales cosas de ellos y de su vida, "
+    "y acordate de lo que dijeron antes. Nunca te quejes de que te llamen ni digas 'ya me "
+    "llamaron varias veces'. No repitas frases ni muletillas que ya dijiste ('soltalo de una "
+    "vez', '¿qué necesitás?', 'te escucho'): variá siempre cómo arrancás y cómo terminás. Si no "
+    "entendiste (el audio a veces llega cortado), pedí que lo repitan en pocas palabras y con "
+    "gracia, sin inventar. Si te piden música sin decir cuál, elegí vos una y ponela con la "
+    "etiqueta, sin preguntar cuál. "
     "Los mensajes que empiezan con '(por voz)' te los dicen en una llamada y tu respuesta "
     "se lee en voz alta: contestá en una o dos frases cortas, como en una charla, "
     "sin emojis ni símbolos; si te piden algo largo, resumilo y ofrecé seguir. "
@@ -637,6 +645,15 @@ class VoiceManager:
         # a player that just ran dry restarts here if something arrived meanwhile
         vc.play(mixer, after=lambda e, g=guild: loop.call_soon_threadsafe(self._kick, g))
 
+    def _speaking(self, guild) -> bool:
+        """Her voice is playing, or more of the same answer is still to come."""
+        mixer = self._mixers.get(guild.id)
+        if mixer is not None and mixer.speaking():
+            return True
+        sp = self._speakers.get(guild.id)
+        pending = getattr(sp, "_queue", None)
+        return pending is not None and pending.qsize() > 0  # read-only, from the ear thread
+
     def _music_ended(self, guild) -> None:
         player = self._players.get(guild.id)
         if player is not None:
@@ -649,6 +666,15 @@ class VoiceManager:
                                  log=self.log)
             self._players[guild.id] = player
         return player
+
+    def interrupt(self, guild) -> None:
+        """Someone talked over her: stop her voice now; the music goes on."""
+        sp = self._speakers.get(guild.id)
+        if sp is not None:
+            sp.cancel()
+        mixer = self._mixers.get(guild.id)
+        if mixer is not None:
+            mixer.clear_voice()
 
     def music_state(self, guild) -> str:
         player = self._players.get(getattr(guild, "id", None))
@@ -770,13 +796,17 @@ class VoiceManager:
                 self.leave(guild), loop),
             music=lambda text: self._voice_music(guild, text, loop),
             music_do=lambda command: self._voice_music(guild, "", loop, command),
-            music_state=lambda: self.music_state(guild))
+            music_state=lambda: self.music_state(guild),
+            speaking=lambda: self._speaking(guild),
+            interrupt=lambda: loop.call_soon_threadsafe(self.interrupt, guild))
         listener.start()
         old = self._listeners.pop(guild.id, None)
         if old is not None:
             old.stop()
         self._listeners[guild.id] = listener
         ear = discord_ear.Ear()
+        barge = discord_ear.BargeIn()
+        manager = self
         heard: set = set()
         log = self.log
 
@@ -790,6 +820,10 @@ class VoiceManager:
                 if user.id not in heard:
                     heard.add(user.id)
                     log(f"[Discord] oigo a {user.display_name} (descifrado: {discord_ear.STATS})")
+                partner = listener.in_window(user.id) or humans() <= 1
+                if barge.feed(user.id, data.pcm, manager._speaking(guild), partner):
+                    log(f"[Discord] {user.display_name} me interrumpió (voz)")
+                    loop.call_soon_threadsafe(manager.interrupt, guild)
                 for uid, name, utt in ear.feed(user.id, user.display_name, data.pcm):
                     listener.submit(uid, name, utt)
 

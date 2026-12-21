@@ -378,6 +378,18 @@ class Mixer(_AudioBase):
         with self._lock:
             self._clips.append([bytes(pcm), 0, done])
 
+    def speaking(self) -> bool:
+        """True while some of her voice is still waiting to be played."""
+        with self._lock:
+            return bool(self._clips)
+
+    def clear_voice(self) -> None:
+        """Drop her voice (she was interrupted); the music goes on."""
+        with self._lock:
+            clips, self._clips = list(self._clips), deque()
+        for _, _, done in clips:
+            done()
+
     def has_content(self) -> bool:
         with self._lock:
             return bool(self._clips) or (self._music is not None and not self.paused)

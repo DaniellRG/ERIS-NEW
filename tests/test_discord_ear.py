@@ -440,3 +440,99 @@ def test_every_song_her_brain_tags_is_queued():
                      music=lambda text: False, music_do=ran.append)
     w.handle(7, "Juan", b"\x00" * 3200)
     assert ran == [("play", "A - 1|B - 2")]
+
+
+# odd/tasks/eris-discord-talk.md S3-S5 -----------------------------------------
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def _talk(texts, humans=3, speaking=False, brain=None):
+    said, asked, cut = [], [], []
+    clock = Clock()
+    it = iter(texts)
+    w = ear.Listener(transcribe=lambda pcm: next(it),
+                     brain=brain or (lambda t: asked.append(t) or "dale"),
+                     say=said.append, humans=lambda: humans, log=lambda *_: None,
+                     music=lambda text: False, speaking=lambda: speaking,
+                     interrupt=lambda: cut.append(1), clock=clock)
+    return w, said, asked, cut, clock
+
+
+def test_after_she_answers_the_same_person_goes_on_without_her_name():
+    w, said, asked, _, clock = _talk(["Eris contame un chiste", "y otro más", "y otro", "jaja"])
+    w.handle(7, "Juan", b"")
+    w.handle(7, "Juan", b"")
+    assert len(asked) == 2
+    w.handle(8, "Pedro", b"")  # someone else still needs her name
+    assert len(asked) == 2
+    clock.now += ear.TALK_WINDOW + 1
+    w.handle(7, "Juan", b"")
+    assert len(asked) == 2
+
+
+def test_her_bare_name_gets_a_short_varied_answer_without_the_brain():
+    w, said, asked, _, _ = _talk(["Eris.", "Eris", "Eris, Eris"])
+    for _ in range(3):
+        w.handle(7, "Juan", b"")
+    assert asked == [] and len(said) == 3
+    assert all(s in ear.ACKS for s in said)
+    assert said[0] != said[1] and said[1] != said[2]
+
+
+def test_her_bare_name_opens_the_conversation():
+    w, said, asked, _, _ = _talk(["Eris", "contame algo de la vida"])
+    w.handle(7, "Juan", b"")
+    w.handle(7, "Juan", b"")
+    assert len(asked) == 1
+
+
+def test_a_stop_phrase_while_she_speaks_only_stops_her():
+    w, said, asked, cut, _ = _talk(["Eris callate"], speaking=True)
+    w.handle(7, "Juan", b"")
+    assert cut == [1] and asked == [] and said == []
+
+
+def test_talking_to_her_while_she_speaks_cuts_her_and_is_answered():
+    w, said, asked, cut, _ = _talk(["Eris, esperá, otra cosa: poné algo tranqui"], speaking=True)
+    w.handle(7, "Juan", b"")
+    assert cut == [1] and len(asked) == 1
+
+
+def test_friends_talking_among_themselves_never_cut_her():
+    w, said, asked, cut, _ = _talk(["che pasame la gaseosa"], speaking=True)
+    w.handle(8, "Pedro", b"")
+    assert cut == [] and asked == []
+
+
+def _voiced(ms, level=3000):
+    import numpy as np
+    return np.full(int(48 * ms) * 2, level, dtype=np.int16).tobytes()
+
+
+def test_barge_in_after_about_0_7_s_of_voice_from_her_partner():
+    b = ear.BargeIn()
+    frame = _voiced(20)
+    hits = [b.feed(7, frame, speaking=True, partner=True) for _ in range(40)]
+    assert hits.index(True) == ear.BargeIn.FRAMES - 1 and hits.count(True) == 1
+
+
+def test_no_barge_in_from_others_silence_or_when_she_is_quiet():
+    b = ear.BargeIn()
+    assert not any(b.feed(8, _voiced(20), speaking=True, partner=False) for _ in range(60))
+    assert not any(b.feed(7, _voiced(20), speaking=False, partner=True) for _ in range(60))
+    assert not any(b.feed(7, _voiced(20, level=20), speaking=True, partner=True) for _ in range(60))
+
+
+def test_a_short_burst_with_pauses_does_not_cut_her():
+    b = ear.BargeIn()
+    hits = []
+    for _ in range(10):
+        hits += [b.feed(7, _voiced(20), speaking=True, partner=True) for _ in range(10)]
+        hits += [b.feed(7, _voiced(20, level=0), speaking=True, partner=True) for _ in range(25)]
+    assert not any(hits)

@@ -123,3 +123,26 @@ def test_the_speaker_plays_lines_in_order_and_survives_a_bad_one():
         await sp.close()
     asyncio.run(go())
     assert played == [b"hola", b"chau"]
+
+
+def test_cancel_drops_what_she_was_going_to_say():
+    import asyncio as aio
+    played = []
+
+    async def play(pcm):
+        played.append(pcm)
+        await aio.sleep(0.05)
+
+    async def go():
+        sp = dv.Speaker(synth=lambda t: t.encode(), play=play, log=lambda *a: None)
+        sp.start()
+        for line in ("uno", "dos", "tres"):
+            sp.say(line)
+        await aio.sleep(0.02)
+        sp.cancel()
+        await aio.sleep(0.2)
+        sp.say("cuatro")
+        await aio.sleep(0.1)
+        await sp.close()
+    aio.run(go())
+    assert played == [b"uno", b"cuatro"]

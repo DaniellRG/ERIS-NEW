@@ -598,3 +598,13 @@ def test_when_no_result_plays_the_first_error_is_kept(monkeypatch):
     with pytest.raises(RuntimeError, match="not a bot"):
         dm.open_source(dm.Track("x", "https://www.youtube.com/watch?v=bad"),
                        audio_cls=lambda src, **kw: None)
+
+
+def test_clearing_her_voice_keeps_the_music_and_releases_waiters():
+    done = []
+    mix = dm.Mixer()
+    mix.set_music(Source(5))
+    mix.say(_pcm(2000, frames=3), lambda: done.append(1))
+    assert mix.speaking()
+    mix.clear_voice()
+    assert done == [1] and not mix.speaking() and mix.has_content()
