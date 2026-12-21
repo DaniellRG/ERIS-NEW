@@ -48,6 +48,9 @@ PER_PC = [
     "config/voice_profile.json",
     "core/sub_agent_registry.json",
     "actions/custom_registry.json",
+    "actions/data/memory_rag.json",
+    "actions/data/task_scheduler.json",
+    "actions/data/generated_scripts/0153f3cb_python.py",
     "actions/custom_tools.json",
 ]
 
@@ -63,6 +66,9 @@ SHARED = [
     "data/training/curriculum.json",
     "skills/skill_registry.py",
     "config/standing_permissions.json",
+    "core/agent_registry.json",
+    "actions/data/reference_pages/sierra_mar.html",
+    "actions/data/templates/test.json",
     "config/tool_risk.json",
     "config/zone_policy.json",
     "requirements.txt",

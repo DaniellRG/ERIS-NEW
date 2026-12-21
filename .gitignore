@@ -194,3 +194,5 @@ config/theme.json
 core/sub_agent_registry.json
 actions/custom_registry.json
 actions/custom_tools.json
+actions/data/*.json
+actions/data/generated_scripts/
