@@ -222,6 +222,85 @@ class FakeVoice:
         self.calls.append(("leave", guild.id))
         return True
 
+    async def join_owner(self):
+        self.calls.append(("join_owner",))
+        return self.owner_in_call
+
+    async def leave_all(self):
+        self.calls.append(("leave_all",))
+        return True
+
+    owner_in_call = True
+
+
+def test_the_owner_can_ask_her_to_join_the_call_from_the_private_chat():
+    core, seen = _core()
+    core.voice = FakeVoice()
+    m = _msg("no te veo, entra a la llamada", dm=True)
+    assert run(core.on_message(m)) == "joined"
+    assert core.voice.calls == [("join_owner",)] and seen == []
+    assert m.channel.sent == ["¡Voy para allá!"]
+
+
+def test_from_the_private_chat_she_says_when_the_owner_is_in_no_call_she_can_reach():
+    core, seen = _core()
+    core.voice = FakeVoice()
+    core.voice.owner_in_call = False
+    m = _msg("eris vení a la llamada", dm=True)
+    assert run(core.on_message(m)) == "joined"
+    assert seen == []
+    assert "No te veo en ninguna llamada" in m.channel.sent[0]
+    assert "llamadas privadas" in m.channel.sent[0]
+
+
+def test_the_owner_can_send_her_out_of_the_call_from_the_private_chat():
+    core, seen = _core()
+    core.voice = FakeVoice()
+    m = _msg("salite de la llamada", dm=True)
+    assert run(core.on_message(m)) == "left"
+    assert core.voice.calls == [("leave_all",)] and seen == []
+
+
+def test_a_stranger_cannot_move_her_from_a_private_chat():
+    core, seen = _core()
+    core.voice = FakeVoice()
+    assert run(core.on_message(_msg("entra a la llamada", dm=True, author=42))) == "ignored"
+    assert core.voice.calls == [] and seen == []
+
+
+def _voice_client(guilds):
+    core = db.DiscordCore(owner_id=OWNER, bot_id=BOT, brain_factory=lambda k: None)
+    vm = db.VoiceManager(NS(guilds=guilds), core)
+    joined = []
+
+    async def join(channel):
+        joined.append(channel.id)
+    vm.join = join
+    return vm, joined
+
+
+def _guild(gid, owner, members):
+    return NS(id=gid, owner_id=owner, voice_client=None,
+              get_member=lambda uid: members.get(uid))
+
+
+def test_join_owner_finds_the_owners_call_in_one_of_the_owners_servers():
+    in_call = NS(voice=NS(channel=NS(id=5)))
+    idle = NS(voice=None)
+    vm, joined = _voice_client([_guild(1, OWNER, {OWNER: idle}), _guild(2, OWNER, {OWNER: in_call})])
+    assert run(vm.join_owner()) is True and joined == [5]
+
+
+def test_join_owner_never_follows_into_someone_elses_server():
+    in_call = NS(voice=NS(channel=NS(id=5)))
+    vm, joined = _voice_client([_guild(1, 1234, {OWNER: in_call})])
+    assert run(vm.join_owner()) is False and joined == []
+
+
+def test_both_discord_prompts_know_she_can_join_calls():
+    for text in (db._ADDITION, db._OWNER_ADDITION):
+        assert "llamadas de voz" in text and "solo de texto" in text
+
 
 def test_asking_her_to_join_the_call_connects_without_the_brain():
     core, seen = _core()
@@ -290,3 +369,129 @@ def test_a_failing_hook_does_not_break_the_bot(monkeypatch):
         raise RuntimeError("ui gone")
     monkeypatch.setattr(db, "_CALL_HOOKS", [boom])
     db._notify_call(True)  # no exception
+
+
+# Music (odd/tasks/eris-discord-music.md S4) ----------------------------------
+
+class MusicVoice(FakeVoice):
+    def __init__(self, reply="Pongo Despacito."):
+        super().__init__()
+        self.reply = reply
+
+    async def music(self, guild, member, text):
+        self.calls.append(("music", guild.id, member.id, text))
+        return self.reply
+
+    async def music_owner(self, text):
+        self.calls.append(("music_owner", text))
+        return self.reply
+
+
+def test_asking_for_a_song_in_the_server_plays_it_without_the_brain():
+    core, seen = _core()
+    core.voice = MusicVoice()
+    m = _msg("Eris poné despacito", author=42)
+    assert run(core.on_message(m)) == "music"
+    assert core.voice.calls == [("music", 77, 42, "Eris poné despacito")] and seen == []
+    assert m.channel.sent == ["Pongo Despacito."]
+
+
+def test_a_phrase_that_is_not_music_still_reaches_the_brain():
+    core, seen = _core()
+    core.voice = MusicVoice(reply=None)
+    m = _msg("Eris contame algo", author=42)
+    assert run(core.on_message(m)) == "answered" and seen
+
+
+def test_the_owner_can_ask_for_music_from_the_private_chat():
+    core, seen = _core()
+    core.voice = MusicVoice()
+    m = _msg("poné despacito", dm=True)
+    assert run(core.on_message(m)) == "music"
+    assert core.voice.calls == [("music_owner", "poné despacito")] and seen == []
+
+
+class _VC:
+    def __init__(self, channel=None):
+        self.channel = channel
+        self.played = []
+
+    def is_connected(self):
+        return self.channel is not None
+
+    def is_playing(self):
+        return False
+
+    def play(self, source, after=None):
+        self.played.append(source)
+
+
+class _Player:
+    def __init__(self, busy=False):
+        self.busy = busy
+        self.handled = []
+
+    async def handle(self, cmd):
+        self.handled.append(cmd)
+        return f"ok {cmd[0]}"
+
+
+def _music_vm(vc=None, owner_member=None):
+    guild = NS(id=3, owner_id=OWNER, voice_client=vc, get_member=lambda uid: owner_member)
+    core = db.DiscordCore(owner_id=OWNER, bot_id=BOT, brain_factory=lambda k: None)
+    vm = db.VoiceManager(NS(guilds=[guild]), core, log=lambda *a: None)
+    joined, player = [], _Player()
+
+    async def join(channel):
+        joined.append(channel.id)
+        guild.voice_client = _VC(channel)
+    vm.join = join
+    vm._player = lambda g: player
+    vm._players[guild.id] = player
+    return vm, guild, joined, player
+
+
+def test_a_song_request_brings_her_into_the_callers_call():
+    vm, guild, joined, player = _music_vm()
+    member = NS(id=42, voice=NS(channel=NS(id=8, guild=guild)))
+    assert run(vm.music(guild, member, "Eris poné despacito")) == "ok play"
+    assert joined == [8] and player.handled == [("play", "despacito")]
+
+
+def test_a_song_request_from_someone_outside_any_call_says_how():
+    vm, guild, joined, player = _music_vm()
+    reply = run(vm.music(guild, NS(id=42, voice=None), "Eris poné despacito"))
+    assert "canal de voz" in reply and joined == [] and player.handled == []
+
+
+def test_controls_without_music_are_left_to_the_brain():
+    vm, guild, _, player = _music_vm(vc=_VC(NS(id=8)))
+    assert run(vm.music(guild, NS(id=42, voice=None), "Eris pausa")) is None
+    player.busy = True
+    assert run(vm.music(guild, NS(id=42, voice=None), "Eris pausa")) == "ok pause"
+
+
+def test_music_from_the_private_chat_goes_to_the_owners_call():
+    owner = NS(id=OWNER, voice=NS(channel=NS(id=8)))
+    vm, guild, joined, player = _music_vm(owner_member=owner)
+    owner.voice.channel.guild = guild
+    assert run(vm.music_owner("poné despacito")) == "ok play" and joined == [8]
+
+
+def test_music_from_the_private_chat_with_no_call_says_so():
+    vm, *_ = _music_vm(owner_member=NS(id=OWNER, voice=None))
+    assert "No te veo en ninguna llamada" in run(vm.music_owner("poné despacito"))
+    assert run(vm.music_owner("contame algo")) is None
+
+
+def test_her_voice_goes_through_the_mixer():
+    vc = _VC(NS(id=8))
+    vm, guild, *_ = _music_vm(vc=vc)
+
+    async def go():
+        task = asyncio.get_running_loop().create_task(vm._play(guild, b"\x01\x00" * 1920))
+        await asyncio.sleep(0.01)
+        mixer = vc.played[0]
+        mixer.read()
+        await asyncio.wait_for(task, 1)
+    run(go())

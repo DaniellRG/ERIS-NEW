@@ -352,3 +352,59 @@ def test_a_delayed_mls_transition_waits_for_its_execute_message():
     asyncio.run(ear.signal_immediate(original)(ws, _mls(30, 5)))
     asyncio.run(ear.signal_immediate(original)(ws, _mls(25, 0)))  # other opcode
     assert calls == ["discord.py", "discord.py"]
+
+
+# Whisper often writes her name wrong in a noisy call --------------------------
+
+@pytest.mark.parametrize("text", [
+    "Eres, Eres, Hola, hola, hola, hola.",
+    "Eres!",
+    "Bueno, Eres, este digo.",
+    "¡Eri, me cuides!",
+    "Aeris, poné algo",
+    "Heris, ¿me escuchás?",
+])
+def test_she_hears_her_name_even_when_whisper_misspells_it(text):
+    assert ear.should_answer(text, 3) is True
+
+
+@pytest.mark.parametrize("text", [
+    "eres muy bueno jugando",
+    "vos eres el que dijo eso",
+    "la Erika vino ayer",
+])
+def test_the_word_eres_in_a_sentence_is_not_her_name(text):
+    assert ear.should_answer(text, 3) is False
+
+
+def test_whisper_is_told_her_name(monkeypatch):
+    seen = {}
+
+    class Model:
+        def transcribe(self, audio, **kw):
+            seen.update(kw)
+            return [], None
+    monkeypatch.setitem(ear._WHISPER, "model", Model())
+    ear.whisper_transcribe(b"\x00\x00" * 1600)
+    assert seen.get("hotwords") == "Eris"
+
+
+def test_a_spoken_music_request_goes_to_the_music_instead_of_the_brain():
+    said, asked = [], []
+
+    def music(text):
+        asked.append(text)
+        return True
+    w = ear.Listener(transcribe=lambda pcm: "Eris poné Bad Bunny", brain=lambda t: "no",
+                     say=said.append, humans=lambda: 3, log=lambda *_: None, music=music)
+    w.handle(7, "Juan", b"\x00" * 3200)
+    assert asked == ["Eris poné Bad Bunny"] and said == []
+
+
+def test_a_phrase_the_music_does_not_take_reaches_the_brain():
+    said = []
+    w = ear.Listener(transcribe=lambda pcm: "Eris contame algo", brain=lambda t: "dale",
+                     say=said.append, humans=lambda: 3, log=lambda *_: None,
+                     music=lambda text: False)
+    w.handle(7, "Juan", b"\x00" * 3200)
+    assert said == ["dale"]

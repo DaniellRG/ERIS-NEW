@@ -20,6 +20,7 @@ import threading
 import unicodedata
 from pathlib import Path
 
+from core.discord_music import Mixer, MusicPlayer, music_command
 from core.discord_voice import Speaker, voice_actions, voice_command
 
 BASE = Path(__file__).resolve().parent.parent
@@ -33,6 +34,17 @@ _MAX_BRAINS = 20
 # connect, speak, use voice activity. Never administrator.
 _PERMISSIONS = 1024 | 2048 | 65536 | 64 | 32768 | 1048576 | 2097152 | 33554432
 
+_CALLS = (
+    "Podés entrar a las llamadas de voz de los servidores de tu dueño: cuando él entra a un "
+    "canal de voz lo seguís sola, y si te dicen 'entrá a la llamada' o 'salite de la llamada' "
+    "el sistema te conecta o te saca. Nunca digas que sos solo de texto ni que no podés "
+    "entrar a llamadas; si no entraste, es porque él no está en un canal de voz de sus "
+    "servidores (a las llamadas privadas de Discord no podés entrar). En la llamada también "
+    "ponés música de YouTube o de links de Spotify: si te dicen 'poné <canción>', 'pausa', "
+    "'siguiente', 'volumen 30' o 'pará la música', el sistema lo hace. Nunca digas que no "
+    "podés poner música."
+)
+
 _ADDITION = (
     "[CANAL DISCORD] Estás en Discord, en el servidor de tu dueño, charlando con él y con "
     "sus amigos. Cada mensaje llega como 'Nombre: texto'; respondé a esa persona por su "
@@ -44,7 +56,8 @@ _ADDITION = (
     "pide desde la compu, Telegram o por privado. Nunca digas que hiciste algo que no hiciste. "
     "Los mensajes que empiezan con '(por voz)' te los dicen en una llamada y tu respuesta "
     "se lee en voz alta: contestá en una o dos frases cortas, como en una charla, "
-    "sin emojis ni símbolos; si te piden algo largo, resumilo y ofrecé seguir."
+    "sin emojis ni símbolos; si te piden algo largo, resumilo y ofrecé seguir. "
+    + _CALLS
 )
 
 # The owner's private chat only: here she may act on the PC.
@@ -53,8 +66,12 @@ _OWNER_ADDITION = (
     "Acá SÍ podés usar tus herramientas en su PC, igual que desde la compu o Telegram: abrir "
     "apps, buscar, escribir, revisar cosas. Si una acción necesita permiso, a él le llega una "
     "pregunta con botones Sí/No; si dice que no o no contesta, esa acción no se hizo. Respuestas "
-    "cortas, como en un chat. Nunca digas que hiciste algo que no hiciste."
+    "cortas, como en un chat. Nunca digas que hiciste algo que no hiciste. "
+    + _CALLS
 )
+
+_NOT_IN_CALL = ("No te veo en ninguna llamada de tus servidores. Metete en un canal de voz "
+                "de tu servidor y ahí te sigo (a las llamadas privadas de Discord no puedo entrar).")
 
 
 # ── keys, state, secrets ─────────────────────────────────────────────────────
@@ -430,6 +447,20 @@ class DiscordCore:
             if author.id != self.owner_id:
                 return "ignored"
             self._loop, self._owner_dm = asyncio.get_running_loop(), message.channel
+            command = voice_command(message.content) if self.voice is not None else None
+            if command == "join":
+                ok = await self.voice.join_owner()
+                await message.channel.send("¡Voy para allá!" if ok else _NOT_IN_CALL)
+                return "joined"
+            if command == "leave":
+                await self.voice.leave_all()
+                await message.channel.send("Listo, me voy de la llamada. ¡Chau!")
+                return "left"
+            if self.voice is not None:
+                reply = await self.voice.music_owner(message.content)
+                if reply:
+                    await message.channel.send(reply)
+                    return "music"
             key = ("dm", author.id)
         else:
             if not self.allowed_guild(guild):
@@ -446,6 +477,11 @@ class DiscordCore:
                 await self.voice.leave(guild)
                 await message.channel.send("Listo, me voy de la llamada. ¡Chau!")
                 return "left"
+            if self.voice is not None:
+                reply = await self.voice.music(guild, author, message.content)
+                if reply:
+                    await message.channel.send(reply)
+                    return "music"
             key = ("guild", guild.id, message.channel.id)
         brain = self._brain(key)
         turn = self._turn(message)
@@ -540,21 +576,106 @@ class VoiceManager:
         self.log = log
         self._speakers: dict = {}
         self._listeners: dict = {}
+        self._mixers: dict = {}
+        self._players: dict = {}
 
     def _vc(self, guild):
         return getattr(guild, "voice_client", None)
 
     async def _play(self, guild, pcm: bytes) -> None:
-        import io
-
-        import discord
+        """Her voice goes through the call's mixer, over any music."""
         vc = self._vc(guild)
         if vc is None or not vc.is_connected():
             return
         done = asyncio.Event()
         loop = asyncio.get_running_loop()
-        vc.play(discord.PCMAudio(io.BytesIO(pcm)), after=lambda e: loop.call_soon_threadsafe(done.set))
-        await done.wait()
+        self._mixer(guild).say(pcm, lambda: loop.call_soon_threadsafe(done.set))
+        self._kick(guild)
+        try:  # 48 kHz stereo int16 = 192000 bytes a second
+            await asyncio.wait_for(done.wait(), timeout=len(pcm) / 192000 + 10)
+        except asyncio.TimeoutError:
+            self.log("[Discord] voice clip timed out")
+
+    def _mixer(self, guild) -> Mixer:
+        mixer = self._mixers.get(guild.id)
+        if mixer is None:
+            loop = asyncio.get_running_loop()
+            mixer = Mixer(on_music_end=lambda g=guild: loop.call_soon_threadsafe(
+                self._music_ended, g))
+            self._mixers[guild.id] = mixer
+        return mixer
+
+    def _kick(self, guild) -> None:
+        """Start the call's audio when the mixer has something and it is idle."""
+        vc, mixer = self._vc(guild), self._mixers.get(guild.id)
+        if vc is None or mixer is None or not vc.is_connected() or vc.is_playing():
+            return
+        if not mixer.has_content():
+            return
+        loop = asyncio.get_running_loop()
+        # a player that just ran dry restarts here if something arrived meanwhile
+        vc.play(mixer, after=lambda e, g=guild: loop.call_soon_threadsafe(self._kick, g))
+
+    def _music_ended(self, guild) -> None:
+        player = self._players.get(guild.id)
+        if player is not None:
+            player.music_ended()
+
+    def _player(self, guild) -> MusicPlayer:
+        player = self._players.get(guild.id)
+        if player is None:
+            player = MusicPlayer(self._mixer(guild), kick=lambda g=guild: self._kick(g),
+                                 log=self.log)
+            self._players[guild.id] = player
+        return player
+
+    def _takes(self, guild, command) -> bool:
+        """Controls only count while there is music; a song request always does."""
+        if command is None:
+            return False
+        player = self._players.get(guild.id)
+        return command[0] == "play" or (player is not None and player.busy)
+
+    async def music(self, guild, member, text: str) -> str | None:
+        """A music request written in a server's chat; None when it is not one."""
+        command = music_command(text)
+        if not self._takes(guild, command):
+            return None
+        vc = self._vc(guild)
+        if vc is None or not vc.is_connected():
+            channel = getattr(getattr(member, "voice", None), "channel", None)
+            if channel is None or getattr(getattr(channel, "guild", None), "id", None) != guild.id:
+                return "Metete en un canal de voz y ahí te la pongo."
+            await self.join(channel)
+        return await self._player(guild).handle(command)
+
+    async def music_owner(self, text: str) -> str | None:
+        """A music request from the owner's private chat: the call she is in, or his."""
+        command = music_command(text)
+        if command is None:
+            return None
+        guilds = [g for g in getattr(self.client, "guilds", []) or [] if self.core.allowed_guild(g)]
+        target = next((g for g in guilds if self._vc(g) is not None
+                       and self._vc(g).is_connected()), None)
+        if target is None:
+            target = next((g for g in guilds if getattr(getattr(g.get_member(self.core.owner_id),
+                           "voice", None), "channel", None) is not None), None)
+        if target is None:
+            return _NOT_IN_CALL if command[0] == "play" else None
+        return await self.music(target, target.get_member(self.core.owner_id), text)
+
+    def _voice_music(self, guild, text: str, loop) -> bool:
+        """A music request heard in the call (runs on the ear's thread)."""
+        command = music_command(text)
+        if not self._takes(guild, command):
+            return False
+
+        async def run():
+            reply = await self._player(guild).handle(command)
+            if reply:
+                self._speaker(guild).say(reply)
+        asyncio.run_coroutine_threadsafe(run(), loop)
+        return True
 
     def _speaker(self, guild) -> Speaker:
         sp = self._speakers.get(guild.id)
@@ -620,7 +741,8 @@ class VoiceManager:
             note=lambda uid, key=("voice", guild.id): self.core.memory_note(key, uid),
             remember=self.core.remember,
             command=lambda verb: verb == "leave" and asyncio.run_coroutine_threadsafe(
-                self.leave(guild), loop))
+                self.leave(guild), loop),
+            music=lambda text: self._voice_music(guild, text, loop))
         listener.start()
         old = self._listeners.pop(guild.id, None)
         if old is not None:
@@ -655,7 +777,30 @@ class VoiceManager:
         await self.join(channel)
         return True
 
+    async def join_owner(self) -> bool:
+        """Follow the owner into the call they are in, in one of their servers."""
+        for guild in getattr(self.client, "guilds", []) or []:
+            if not self.core.allowed_guild(guild):
+                continue
+            member = guild.get_member(self.core.owner_id)
+            channel = getattr(getattr(member, "voice", None), "channel", None)
+            if channel is not None:
+                await self.join(channel)
+                return True
+        return False
+
+    async def leave_all(self) -> None:
+        for guild in list(getattr(self.client, "guilds", []) or []):
+            if self._vc(guild) is not None:
+                await self.leave(guild)
+
     async def leave(self, guild) -> None:
+        player = self._players.pop(guild.id, None)
+        if player is not None:
+            player.stop()
+        mixer = self._mixers.pop(guild.id, None)
+        if mixer is not None:
+            mixer.close()
         listener = self._listeners.pop(guild.id, None)
         if listener is not None:
             listener.stop()

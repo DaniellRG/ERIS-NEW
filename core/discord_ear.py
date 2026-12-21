@@ -27,7 +27,9 @@ STATS: dict = {}  # decrypt outcomes, logged now and then to diagnose a call
 
 def _count(key: str) -> None:
     STATS[key] = STATS.get(key, 0) + 1
-_NAME_RE = re.compile(r"\beris\b")
+# Whisper writes her name "Eres", "Eri", "Aeris" in a noisy call; "eres" only counts
+# when it is called out (followed by a comma or !), not inside a sentence.
+_NAME_RE = re.compile(r"\b(eris|aeris|heris|erys|eri)\b|\beres(?=\s*[,!?])")
 
 
 # ── DAVE ─────────────────────────────────────────────────────────────────────
@@ -221,8 +223,9 @@ class Listener:
     """Transcribe -> decide -> brain -> speak, one utterance at a time."""
 
     def __init__(self, transcribe, brain, say, humans, log=print, command=None,
-                 note=None, remember=None):
+                 note=None, remember=None, music=None):
         self.command = command  # runs a spoken "join"/"leave"
+        self.music = music  # text -> True when it took the phrase as a music request
         self.note = note  # user_id -> what she remembers of them (first time only)
         self.remember = remember  # (user_id, name, said, reply) after she answers
         self.transcribe = transcribe
@@ -250,6 +253,9 @@ class Listener:
         if verb and self.command is not None:
             self.log(f"[Discord] orden por voz: {verb}")
             self.command(verb)
+            return
+        if self.music is not None and self.music(text):
+            self.log(f"[Discord] música por voz: {text[:80]}")
             return
         thinking = time.monotonic()
         turn = f"(por voz) {name}: {text}"
@@ -314,5 +320,6 @@ def whisper_transcribe(pcm16: bytes) -> str:
             _WHISPER["model"] = WhisperModel(_stt_size(), device="cpu", compute_type="int8")
         model = _WHISPER["model"]
         audio = np.frombuffer(pcm16, dtype=np.int16).astype(np.float32) / 32768.0
-        segments, _ = model.transcribe(audio, language="es", beam_size=1, vad_filter=True)
+        segments, _ = model.transcribe(audio, language="es", beam_size=1, vad_filter=True,
+                                       hotwords="Eris")
         return " ".join(s.text.strip() for s in segments).strip()
