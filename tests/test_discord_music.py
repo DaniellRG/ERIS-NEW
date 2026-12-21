@@ -371,3 +371,25 @@ def test_a_song_ending_during_a_skip_starts_only_one_song():
     run(go())
     assert [s.title for s in opened] == ["a", "b"]
     assert player.now.title == "b" and [t.title for t in player.queue] == ["c", "d"]
+
+
+# Review R4-001: ordinary requests in the owner's private chat are not music --
+
+@pytest.mark.parametrize("text", [
+    "me toca ir al medico, recordamelo",
+    "pon una alarma a las 7",
+    "poné un recordatorio para mañana",
+    "creo que hoy toca lavar la ropa",
+    "abrí el bloc de notas y pon hola",
+])
+def test_a_play_word_inside_another_request_is_not_music(text):
+    assert dm.music_command(text) is None
+
+
+@pytest.mark.parametrize("text,query", [
+    ("Eris, ¿me podés poner Bad Bunny?", "bad bunny"),
+    ("eris me pones despacito", "despacito"),
+    ("dale eris, tocá algo de rock", "rock"),
+])
+def test_a_request_that_opens_with_the_play_word_is_music(text, query):
+    assert dm.music_command(text) == ("play", query)

@@ -74,14 +74,21 @@ _SKIP_RE = re.compile(r"\b(siguiente|skip|salta|saltala|saltea|otra cancion|otro
 _NOW_RE = re.compile(r"\bque (cancion|tema|musica) (es|suena|esta sonando)\b|\bque suena\b"
                      r"|\bque esta sonando\b|\bcomo se llama (la cancion|el tema|esto)\b")
 _QUEUE_RE = re.compile(r"\b(cola|que sigue|que viene despues|lista de (canciones|reproduccion))\b")
-_PLAY_RE = re.compile(r"\b(pone|poneme|ponme|pon|poner|ponenos|reproduci|reproducime|reproduce"
-                      r"|reproducir|toca|tocame|tocar|tocanos|play)\b\s*(.*)$")
+# The play word must open the request ("Eris, poné...", "¿me podés poner...?"): inside
+# another sentence ("me toca ir al médico", "abrí el bloc y pon hola") it is not music.
+_LEAD = (r"^\W*(?:(?:che|oye|ey|hey|dale|bueno|porfa|por favor|eris|eres|eri|aeris|heris)\W+)*"
+         r"(?:(?:me|nos)\s+(?:podes|podrias|puedes)\s+|(?:podes|podrias|puedes|queres)\s+"
+         r"|(?:me|nos)\s+(?=pones\b))?")  # "me toca ir al médico" stays out
+_PLAY_RE = re.compile(_LEAD + r"(pone|pones|poneme|ponme|pon|poner|ponenos|reproduci|reproducime"
+                      r"|reproduce|reproducir|toca|tocame|tocar|tocanos|play)\b\s*(.*)$")
 _FILLER_RE = re.compile(r"^(la|el|los|las|un|una|unos|unas|esta|este|algo de|algo|musica|cancion"
                         r"|canciones|tema|temas|temazo|de|del|por favor|porfa)\b\s*")
 # "poneme un chiste" is not a song
 _NOT_SONGS = ("un chiste", "chistes", "atencion", "las pilas", "al dia", "contento", "contenta",
               "feliz", "triste", "a prueba", "de acuerdo", "en orden", "a trabajar", "las cosas",
-              "nervioso", "nerviosa", "celoso", "celosa", "un ejemplo", "un nombre", "una nota")
+              "nervioso", "nerviosa", "celoso", "celosa", "un ejemplo", "un nombre", "una nota",
+              "una alarma", "la alarma", "un recordatorio", "un timer", "un temporizador",
+              "el despertador", "un despertador", "un mensaje", "una cita", "un evento")
 
 
 def _music_link(text: str) -> str | None:
