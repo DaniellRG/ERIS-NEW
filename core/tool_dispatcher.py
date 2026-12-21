@@ -357,7 +357,9 @@ class ToolDispatcher:
                 update_memory({category: {key: {"value": value}}})
                 print(f"[Memory] 💾 save_memory: {category}/{key} = {value}")
             if not self.ui.muted:
-                self.ui.set_state("LISTENING")
+                # Still in a text/voice turn: keep the busy animation going.
+                self.ui.set_state("THINKING" if getattr(self._eris, "_turn_busy", False)
+                                  else "LISTENING")
             return types.FunctionResponse(
                 id=fc.id, name=name,
                 response={"result": "Memory saved."}
@@ -986,7 +988,9 @@ class ToolDispatcher:
                     pass
 
             if not self.ui.muted:
-                self.ui.set_state("LISTENING")
+                # Still in a text/voice turn: keep the busy animation going.
+                self.ui.set_state("THINKING" if getattr(self._eris, "_turn_busy", False)
+                                  else "LISTENING")
 
             pass  # silenciado (owner WIP: print → pass)
 

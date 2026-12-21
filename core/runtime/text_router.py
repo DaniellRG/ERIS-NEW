@@ -513,6 +513,15 @@ class TextRouterMixin:
 
     def _gemini_get_response(self, text: str) -> str:
         """Get response from Gemini text API with tools. Returns text only."""
+        # _turn_busy keeps the orb's busy animation on while tools run
+        # (the dispatcher used to switch it back to LISTENING after each tool).
+        self._turn_busy = True
+        try:
+            return self._gemini_turn(text)
+        finally:
+            self._turn_busy = False
+
+    def _gemini_turn(self, text: str) -> str:
         try:
             self.ui.set_state("THINKING")
             self.ui.write_log(f"Tú: {text}")
@@ -554,7 +563,8 @@ class TextRouterMixin:
             print(f"[ERIS] GeminiTextChat error: {e}")
             import traceback
             traceback.print_exc()
-            self.ui.set_state("LISTENING")
+        # No reply: leave the busy animation (it stayed on forever before).
+        self.ui.set_state("LISTENING")
         return ""
 
     def _gemini_chat_sync(self, text: str):
