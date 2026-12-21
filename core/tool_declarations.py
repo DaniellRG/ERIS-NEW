@@ -290,13 +290,14 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "gustos",
-        "description": "Ver, agregar y quitar gustos de ERIS y del usuario. ERIS tiene gustos propios (comida, música, hobbies, etc.) y también recuerda los tuyos.",
+        "description": "Ver, agregar y quitar gustos de ERIS y del usuario. ERIS tiene gustos propios (comida, música, hobbies, etc.) y también recuerda los tuyos. Los gustos de ERIS cambian despacio: eris_add/eris_remove solo anotan el cambio y se decide de noche (máximo 2 por noche, con fecha); historial muestra cómo cambiaron.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "list_all (ver todo), eris_add, eris_remove, user_add, user_remove, categorias, eris_categoria_list, user_categoria_list, reset"},
+                "action": {"type": "STRING", "description": "list_all (ver todo), eris_add, eris_remove, historial, user_add, user_remove, categorias, eris_categoria_list, user_categoria_list, reset"},
                 "categoria": {"type": "STRING", "description": "Categoría: comida, bebida, musica, artista, color, hobby, pelicula, serie, libro, arte, lugar, animal, estacion, deporte, etc."},
                 "valor": {"type": "STRING", "description": "El gusto en sí, ej: 'pizza', 'rock', 'gatos'"},
+                "motivo": {"type": "STRING", "description": "Por qué cambia un gusto de ERIS (eris_add/eris_remove), queda en el historial"},
             },
             "required": ["action"],
         }

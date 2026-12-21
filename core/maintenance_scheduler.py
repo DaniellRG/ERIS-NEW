@@ -30,6 +30,9 @@ _DEFAULTS = [
     {"name": "backup_vault", "kind": "builtin", "interval": _WEEK, "last_run": 0, "enabled": True,
      "note": "requiere ERIS_OBSIDIAN_VAULT"},
     {"name": "health_report", "kind": "builtin", "interval": _WEEK, "last_run": 0, "enabled": True},
+    # ERIS's tastes change only here, at night (actions/gustos.evolve_tastes).
+    {"name": "evolve_tastes", "kind": "builtin", "interval": _DAY, "last_run": 0, "enabled": True,
+     "night": True},
 ]
 
 _lock = threading.Lock()
@@ -37,12 +40,32 @@ _started = False
 
 
 def _load() -> list[dict]:
+    tasks = None
     if STATE.exists():
         try:
-            return json.loads(STATE.read_text(encoding="utf-8"))
+            tasks = json.loads(STATE.read_text(encoding="utf-8"))
         except Exception:
-            pass
-    return _DEFAULTS.copy()
+            tasks = None
+    if not isinstance(tasks, list):
+        return [dict(t) for t in _DEFAULTS]
+    # A built-in task added after this install saved its list joins it.
+    have = {t.get("name") for t in tasks}
+    tasks.extend(dict(t) for t in _DEFAULTS if t["name"] not in have)
+    return tasks
+
+
+NIGHT_HOURS = range(0, 6)   # a "night" task runs between 00:00 and 05:59
+NIGHT_GAP = 20 * 3600       # once per night
+NIGHT_FALLBACK = 36 * 3600  # PC off every night: run anyway after 36 h
+
+
+def _due(task: dict, now: float, hour: int) -> bool:
+    last = task.get("last_run", 0)
+    if task.get("night"):
+        if hour in NIGHT_HOURS and (not last or now - last >= NIGHT_GAP):
+            return True
+        return now - last >= NIGHT_FALLBACK
+    return (now - last) >= task.get("interval", _WEEK)
 
 
 def _save(tasks: list[dict]):
@@ -126,6 +149,15 @@ def _run_builtin(task: dict) -> str:
         text = "\n".join(l for l in lines if l)
         _append_report(text)
         return "Reporte de salud generado → memory/maintenance_reports.md\n" + text
+    if name == "evolve_tastes":
+        from actions.gustos import evolve_tastes
+        done = evolve_tastes()
+        if not done:
+            return "Gustos: nada que cambiar esta noche."
+        from actions.gustos import _history_line
+        text = "Gustos que cambiaron esta noche:\n" + "\n".join("- " + _history_line(h) for h in done)
+        _append_report(text)
+        return text
     return f"Tarea desconocida: {name}"
 
 
@@ -232,7 +264,7 @@ def maintenance_tick() -> list[str]:
     for t in tasks:
         if not t.get("enabled", True):
             continue
-        if (now - t.get("last_run", 0)) >= t.get("interval", _WEEK):
+        if _due(t, now, time.localtime(now).tm_hour):
             executed.append(run_task(t["name"]))
     return executed
 
