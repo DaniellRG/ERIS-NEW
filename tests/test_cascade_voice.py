@@ -575,3 +575,29 @@ def test_a_typed_reply_is_spoken_like_a_voice_reply_so_the_orb_moves(monkeypatch
                         lambda *a, **k: pytest.fail("plays without moving the orb"))
     eris._gemini_chat_sync("hola")
     assert spoken == ["Hola, te escuché."]
+
+
+def test_transcriber_tells_whisper_to_expect_the_name_eris(monkeypatch):
+    """Whisper wrote "Eres"/"Aeris" for "Eris" and the wake gate missed it."""
+    import types
+    from core.runtime import cascade as runtime
+
+    calls = []
+
+    class FakeModel:
+        def __init__(self, *a, **k):
+            pass
+
+        def transcribe(self, audio, **kw):
+            calls.append(kw)
+            seg = types.SimpleNamespace(text=" Eris, hola ", no_speech_prob=0.1)
+            return [seg], None
+
+    monkeypatch.setitem(sys.modules, "faster_whisper",
+                        types.SimpleNamespace(WhisperModel=FakeModel))
+    mixin = next(v for v in vars(runtime).values()
+                 if isinstance(v, type) and hasattr(v, "_cascade_transcriber"))
+    transcribe = mixin._cascade_transcriber(None)
+    assert transcribe(_tone(300)) == "Eris, hola"
+    assert calls[0]["hotwords"] == "Eris"
+    assert calls[0]["language"] == "es"

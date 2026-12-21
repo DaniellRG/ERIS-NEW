@@ -111,8 +111,9 @@ class CascadeMixin:
 
         def transcribe(pcm: bytes) -> str:
             audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+            # hotwords: without it Whisper writes "Eres"/"Aeris" and the wake gate misses her name.
             segments, _ = model.transcribe(audio, language="es", beam_size=1, vad_filter=True,
-                                           condition_on_previous_text=False)
+                                           condition_on_previous_text=False, hotwords="Eris")
             return " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6).strip()
         return transcribe
 
