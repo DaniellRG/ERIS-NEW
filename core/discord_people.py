@@ -53,6 +53,10 @@ class People:
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(self.path)
 
+    def all(self) -> dict:
+        """Every person she remembers, by user id."""
+        return self._load()
+
     def get(self, user_id) -> dict | None:
         return self._load().get(str(user_id))
 

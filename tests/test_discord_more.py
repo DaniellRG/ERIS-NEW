@@ -19,6 +19,8 @@ def files(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "_KEYS_PATH", tmp_path / "api_keys.json")
     from core import discord_people
     monkeypatch.setattr(discord_people, "PEOPLE_PATH", tmp_path / "discord_people.json")
+    from core import discord_style
+    monkeypatch.setattr(discord_style, "STYLE_PATH", tmp_path / "discord_style.json")
     return tmp_path
 
 

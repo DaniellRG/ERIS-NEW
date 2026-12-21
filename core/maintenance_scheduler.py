@@ -33,6 +33,10 @@ _DEFAULTS = [
     # ERIS's tastes change only here, at night (actions/gustos.evolve_tastes).
     {"name": "evolve_tastes", "kind": "builtin", "interval": _DAY, "last_run": 0, "enabled": True,
      "night": True},
+    # Her way of talking in Discord picks up the group's style, at night
+    # (core/discord_style.evolve).
+    {"name": "evolve_discord_style", "kind": "builtin", "interval": _DAY, "last_run": 0,
+     "enabled": True, "night": True},
 ]
 
 _lock = threading.Lock()
@@ -156,6 +160,14 @@ def _run_builtin(task: dict) -> str:
             return "Gustos: nada que cambiar esta noche."
         from actions.gustos import _history_line
         text = "Gustos que cambiaron esta noche:\n" + "\n".join("- " + _history_line(h) for h in done)
+        _append_report(text)
+        return text
+    if name == "evolve_discord_style":
+        from core import discord_style
+        added = discord_style.evolve()
+        if not added:
+            return "Estilo de Discord: nada nuevo esta noche."
+        text = "Estilo de Discord, rasgos nuevos:\n" + "\n".join(f"- {a['texto']}" for a in added)
         _append_report(text)
         return text
     return f"Tarea desconocida: {name}"

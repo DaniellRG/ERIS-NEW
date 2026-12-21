@@ -201,6 +201,13 @@ class Brain:
                 self._chat = GeminiTextChat(tool_dispatcher=NoTools(), offer_tools=False)
                 extra = _ADDITION
             try:
+                from core.discord_style import inject
+                style = inject()
+                if style:  # what she picked up from the group, both in servers and DMs
+                    extra = f"{extra}\n\n{style}"
+            except Exception:
+                pass
+            try:
                 self._chat.refresh_system_prompt(extra=extra)
             except Exception:
                 pass
