@@ -25,7 +25,7 @@ AGENT_DEFINITIONS = {
         "description": 'Búsqueda web, navegación, scraping, investigación profunda, fetch de páginas',
         "keywords": ['buscar', 'busca', 'buscá', 'search', 'google', 'encontrar', 'navegador', 'browser', 'abrir pagina', 'web', 'sitio', 'scraping', 'scrapear', 'extraer', 'raspar', 'investigar', 'investiga', 'research', 'profundo', 'deep', 'url', 'enlace', 'link', 'pagina', 'page', 'resumir pagina', 'resumen web', 'summarize', 'fetch', 'contenido web', 'duckduckgo', 'ddg', 'bing'],
         "penalty_keywords": ['spotify', 'musica', 'codigo', 'git', 'virus', 'calendario', 'email', 'documento', 'abrir app', 'malware', 'amenaza', 'escaneá', 'escanear', 'puerto', 'exploit', 'hack', 'pentest'],
-        "tools": ['web_search', 'super_search', 'deep_research', 'webfetch', 'web_navigation', 'browser_control', 'browser_auto', 'browser_unified', 'page_summarizer', 'smart_browser', 'web_scraper', 'multi_search', 'search_info', 'research', 'rss_reader', 'browser_history'],
+        "tools": ['web_search', 'super_search', 'deep_research', 'webfetch', 'web_navigation', 'browser_control', 'browser_auto', 'browser_unified', 'page_summarizer', 'smart_browser', 'web_scraper', 'multi_search', 'research', 'rss_reader', 'browser_history'],
         "handler": 'agents.search_agent.handle_search',
     },
     # ── 3. FileAgent (file) ──

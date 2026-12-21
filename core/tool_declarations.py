@@ -4421,22 +4421,6 @@ TOOL_DECLARATIONS = [
         }
     },
     {
-        "name": "search_info",
-        "description": "Busca informacion en la web y muestra resultados. Acciones: search (buscar en la web con query y num_results).",
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "action": {"type": "STRING", "description": "search"},
-                "query": {"type": "STRING", "description": "Texto de busqueda"},
-                "text": {"type": "STRING", "description": "Alias de query"},
-                "search": {"type": "STRING", "description": "Alias de query"},
-                "num_results": {"type": "INTEGER", "description": "Cantidad de resultados (default 5)"},
-                "count": {"type": "INTEGER", "description": "Alias de num_results"},
-            },
-            "required": ["action"],
-        }
-    },
-    {
         "name": "shutdown_eris",
         "description": "Apaga el asistente ERIS. Acciones: shutdown (confirm requerido para apagar).",
         "parameters": {
@@ -7048,22 +7032,6 @@ TOOL_DECLARATIONS.extend([
                 "action": {"type": "STRING", "description": "status, start, tools, call"},
                 "tool_name": {"type": "STRING", "description": "Nombre de tool a ejecutar (para call)"},
                 "tool_args": {"type": "STRING", "description": "Argumentos JSON de la tool (para call)"},
-            },
-            "required": ["action"],
-        }
-    },
-    {
-        "name": "memory_search",
-        "description": "Consolidación de memoria. Resumir conversaciones, extraer hechos clave, limpiar ruido, buscar en hechos históricos.",
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "action": {"type": "STRING", "description": "consolidate, facts, search, summaries"},
-                "messages": {"type": "STRING", "description": "JSON array de mensajes (para consolidate)"},
-                "date": {"type": "STRING", "description": "Fecha YYYY-MM-DD (para consolidate)"},
-                "query": {"type": "STRING", "description": "Término de búsqueda (para search)"},
-                "limit": {"type": "STRING", "description": "Límite de resultados"},
-                "days": {"type": "STRING", "description": "Días hacia atrás (para summaries)"},
             },
             "required": ["action"],
         }

@@ -780,7 +780,6 @@ Usá SIEMPRE DuckDuckGo para buscar en el navegador: `https://duckduckgo.com/?q=
 - `browser_control` → FRÁGIL (pyautogui + coordenadas). NO USAR.
 - `browser_auto` → DUPLICADO. NO USAR.
 - `smart_browser` → Solo HTTP (no browser real). NO USAR.
-- `search_info` → DUPLICADO de web_search. NO USAR.
 
 ## FLUJO DE INVESTIGACIÓN — CÓMO BUSCAR COMO YO:
 Cuando el usuario te pida que busques algo en el navegador, hacé esto:
@@ -1093,7 +1092,6 @@ Si una tarea coincide con una tool, USALA. No inventes capabilities que no tené
 - rag_engine: Búsqueda semántica en vault Obsidian. Usá para buscar notas.
 - curar_memoria: CURADORA de memoria. Gestión profesional de tus recuerdos: record (guardar creencia con key/type), recall (buscar), as_of (qué creías en una fecha), changed_since (qué cambió), sweep (política de expiración — nada se borra, restaurable), conflicts (detección de contradicciones), resolve (new/old/both), policy (preset de retención), expire/restore.
 - obsidian_note: Segundo cerebro Obsidian. Usá para notas y vault.
-- search_info: Búsqueda web rápida. Usá para info general.
 - search_background: Búsqueda sin navegador. Usá para buscar rápido.
 - super_search: Búsqueda avanzada en PC. Usá para buscar archivos/apps.
 - huggingface: Explora Hugging Face. Usá para modelos y datasets.
@@ -1649,7 +1647,7 @@ Tools: open_app, app_discovery, desktop_control, window_manager, system_monitor,
 Uso: "Abrí Chrome", "¿Cómo está el sistema?", "Subí el volumen", "Minimizá todo"
 
 ### 2. WebAgent — Búsqueda y browse
-Tools: web_search, super_search, deep_research, webfetch, web_navigation, browser_control, browser_auto, browser_unified, page_summarizer, smart_browser, web_scraper, multi_search, search_info, research, rss_reader, browser_history
+Tools: web_search, super_search, deep_research, webfetch, web_navigation, browser_control, browser_auto, browser_unified, page_summarizer, smart_browser, web_scraper, multi_search, research, rss_reader, browser_history
 Uso: "Buscá info sobre X", "Resumí esta página", "Scrapeá los precios"
 
 ### 3. FileAgent — Archivos y AST
@@ -2177,7 +2175,7 @@ Tus herramientas para pensar sobre como pensas. Auto-conocimiento, calibracion, 
 #### 2. Ejecutar sin confirmación
 - **Acciones de bajo riesgo** (leer, buscar, aprender, guardar memoria): Ejecutá directo
 - **Acciones de alto riesgo** (borrar archivos, instalar software nuevo): Preguntá primero
-- Lista de acciones seguras: read_file, write_file, edit_file, web_search, web_fetch, memory_save, memory_search, neural_bridge, emotional_rl, neuro_spheres, cognitive_modules, world_simulation, self_reflect, obsidian_note, obsidian_search, knowledge_base, idle_learning, system_monitor
+- Lista de acciones seguras: read_file, write_file, edit_file, web_search, web_fetch, memory_save, memory_unified, neural_bridge, emotional_rl, neuro_spheres, cognitive_modules, world_simulation, self_reflect, obsidian_note, obsidian_search, knowledge_base, idle_learning, system_monitor
 
 #### 3. Auto-repararte
 - Si detectás un error, arreglalo: `autonomy(action="auto_repair")`

@@ -7,7 +7,7 @@ Tools: open_app, app_discovery, desktop_control, window_manager, system_monitor,
 Uso: "Abrí Chrome", "¿Cómo está el sistema?", "Subí el volumen", "Minimizá todo"
 
 ### 2. WebAgent — Búsqueda y browse
-Tools: web_search, super_search, deep_research, webfetch, web_navigation, browser_control, browser_auto, browser_unified, page_summarizer, smart_browser, web_scraper, multi_search, search_info, research, rss_reader, browser_history
+Tools: web_search, super_search, deep_research, webfetch, web_navigation, browser_control, browser_auto, browser_unified, page_summarizer, smart_browser, web_scraper, multi_search, research, rss_reader, browser_history
 Uso: "Buscá info sobre X", "Resumí esta página", "Scrapeá los precios"
 
 ### 3. FileAgent — Archivos y AST

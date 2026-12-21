@@ -233,6 +233,9 @@ class ToolDispatcher:
         from google.genai import types  # lazy: evita ~430 ms de arranque del SDK
         name = fc.name
         args = dict(fc.args or {})
+        # Old name of a merged tool -> the tool that really runs (gate included).
+        from core.tool_aliases import resolve as resolve_alias
+        name, args = resolve_alias(name, args)
         task_id = generate_task_id(name, args)
         resilient = get_manager()
         # Loop de evento para run_in_executor (usado por gate, dispatch, hooks)

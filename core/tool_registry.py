@@ -450,7 +450,6 @@ _TOOLS = {
     "creative_generation":   ("core.cognitive_modules", "creative_generation"),
     "meta_communication":    ("core.cognitive_modules", "meta_communication"),
     "bias_detection":        ("core.cognitive_modules", "bias_detection"),
-    "search_info":           ("actions.search_info", "search_info"),
     "shutdown_eris":         ("actions.shutdown_eris", "shutdown_eris"),
     "sleep_mode":            ("actions.sleep_mode", "sleep_mode"),
     "sms":                   ("actions.sms", "sms"),
@@ -620,7 +619,6 @@ _TOOLS = {
     "test_generator":        ("core.test_generator", "test_generator"),
     # ── Mappings for renamed declarations ──
     "self_improve":          ("core.self_modify", "self_modify_tool"),
-    "memory_search":         ("core.memory_consolidation", "memory_consolidation_tool"),
     "file_organizer":        ("actions.smart_file_organizer", "smart_file_organizer"),
 
     # ── CEREBRO de ERIS (homúnculo + expresión humana) ──
@@ -749,6 +747,18 @@ def get_tool(tool_name: str) -> Callable | None:
                 _failed[tool_name] = (module_path, func_name, prev[2] + 1)
                 _cache[tool_name] = None
                 return None
+
+        # Old names of merged tools (core/tool_aliases.py)
+        from core.tool_aliases import ALIASES, resolve
+        if tool_name in ALIASES:
+            def _alias(parameters: dict = None, player=None, _old=tool_name):
+                canon, mapped = resolve(_old, parameters or {})
+                func = get_tool(canon)
+                if func is None:
+                    return f"Error: la herramienta {canon} no está disponible."
+                return func(mapped, player=player)
+            _cache[tool_name] = _alias
+            return _alias
 
         # Check PluginManager for dynamic plugin tools
         try:

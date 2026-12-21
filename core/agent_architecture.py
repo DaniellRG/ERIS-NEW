@@ -633,6 +633,9 @@ def _run_tool(name: str, args: dict, player=None, *, gated: bool = True) -> str:
     """
     if args is None:
         args = {}
+    # Old name of a merged tool -> the tool that really runs, before the gate.
+    from core.tool_aliases import resolve as resolve_alias
+    name, args = resolve_alias(name, args)
     if gated:
         # Gate exactly what the tool will receive (no `or {}`: falsy
         # non-dict params would be assessed as an empty call).
