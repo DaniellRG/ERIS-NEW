@@ -502,3 +502,114 @@ def test_a_requested_audio_that_fails_is_admitted_in_the_chat():
 def test_the_brain_knows_it_must_not_fake_sending_audio():
     note = tc._ADDITION.lower()
     assert "nota de voz" in note and "herramienta" in note
+
+
+# ── Photos: ERIS looks at what the owner sends ──────────────────────────────
+
+def _photo(caption=None, sender=111, chat=111):
+    msg = {"photo": [{"file_id": "small", "width": 90}, {"file_id": "big", "width": 1280}],
+           "from": {"id": sender}, "chat": {"id": chat, "type": "private"}}
+    if caption is not None:
+        msg["caption"] = caption
+    return {"update_id": 7, "message": msg}
+
+
+def _photo_channel(api, see=None, brain=None):
+    seen = {}
+
+    def _see(image, mime, question):
+        seen.update(image=image, mime=mime, question=question)
+        return "Un menú en inglés: Fried chicken 10 USD."
+    ch = tc.TelegramChannel(api, brain=brain or (lambda text: f"eco: {text}"), who=OWNER,
+                            log=lambda *_: None, see=see or _see)
+    return ch, seen
+
+
+def test_a_photo_from_the_owner_is_queued_with_its_caption():
+    ch, _ = _photo_channel(FakeAPI())
+    assert ch.handle_update(_photo("traducime esto")) == "queued"
+    assert ch._inbox.get_nowait() == ("photo", ("big", "traducime esto", "image/jpeg"))
+
+
+def test_an_image_sent_as_a_file_is_queued_too():
+    ch, _ = _photo_channel(FakeAPI())
+    update = {"update_id": 8, "message": {
+        "document": {"file_id": "doc", "mime_type": "image/png", "file_size": 2000},
+        "from": {"id": 111}, "chat": {"id": 111, "type": "private"}}}
+    assert ch.handle_update(update) == "queued"
+    assert ch._inbox.get_nowait() == ("photo", ("doc", "", "image/png"))
+
+
+def test_a_strangers_photo_is_never_downloaded():
+    api = FakeAPI()
+    ch, seen = _photo_channel(api)
+    assert ch.handle_update(_photo(sender=999, chat=999)) == "ignored"
+    assert api.calls == [] and seen == {}
+
+
+def test_eris_looks_at_the_photo_and_answers_with_what_she_saw():
+    api, told = FakeAPI(), []
+    ch, seen = _photo_channel(api, brain=lambda text: told.append(text) or "Dice pollo frito, 10 dólares.")
+    ch.process("photo", ("big", "traducime esto", "image/jpeg"))
+    assert seen["image"] == b"OggS-fake-voice" and seen["mime"] == "image/jpeg"
+    assert "traducime esto" in seen["question"]
+    assert "Fried chicken" in told[0] and "traducime esto" in told[0]
+    assert api.sent()[-1]["text"] == "Dice pollo frito, 10 dólares."
+    assert not getattr(api, "uploads", [])
+
+
+def test_a_photo_without_a_caption_still_gets_an_answer():
+    api, told = FakeAPI(), []
+    ch, _ = _photo_channel(api, brain=lambda text: told.append(text) or "Veo un menú.")
+    ch.process("photo", ("big", "", "image/jpeg"))
+    assert "Fried chicken" in told[0] and api.sent()[-1]["text"] == "Veo un menú."
+
+
+def test_a_caption_asking_for_an_audio_gets_a_voice_note():
+    api = FakeAPI()
+    ch, _ = _photo_channel(api)
+    ch.speaker = lambda text: b"OggS" + text.encode()
+    ch.process("photo", ("big", "leémelo en un audio", "image/jpeg"))
+    assert api.sent() == [] and api.uploads[-1][0] == "sendVoice"
+
+
+def test_when_she_cannot_see_the_photo_she_says_so_and_skips_the_brain():
+    api, told = FakeAPI(), []
+
+    def blind(image, mime, question):
+        raise RuntimeError("ningún modelo de visión respondió")
+    ch, _ = _photo_channel(api, see=blind, brain=lambda text: told.append(text) or "x")
+    ch.process("photo", ("big", "", "image/jpeg"))
+    assert told == [] and "No pude ver la foto" in api.sent()[-1]["text"]
+
+
+def test_an_unsupported_message_lists_photos_too():
+    api = FakeAPI()
+    ch, _ = _photo_channel(api)
+    sticker = {"update_id": 9, "message": {"sticker": {"file_id": "s"},
+                                           "from": {"id": 111}, "chat": {"id": 111, "type": "private"}}}
+    assert ch.handle_update(sticker) == "unsupported"
+    assert "fotos" in api.sent()[-1]["text"]
+
+
+def test_the_vision_request_carries_the_image_and_never_puts_the_key_in_the_url(monkeypatch):
+    import base64
+    from actions import video_analyzer
+    sent = {}
+
+    def fake_vision(parts):
+        sent["parts"] = parts
+        return "Un gato.", None
+    monkeypatch.setattr(video_analyzer, "_gemini_vision", fake_vision)
+    assert tc.see_image(b"\x89PNG", "image/png", "qué es") == "Un gato."
+    image = [p for p in sent["parts"] if "inline_data" in p][0]["inline_data"]
+    assert image == {"mime_type": "image/png", "data": base64.b64encode(b"\x89PNG").decode()}
+    assert "qué es" in sent["parts"][0]["text"]
+    monkeypatch.setattr(video_analyzer, "_gemini_vision", lambda parts: (None, "sin cuota"))
+    with pytest.raises(RuntimeError, match="sin cuota"):
+        tc.see_image(b"x", "image/jpeg", "")
+
+
+def test_the_brain_knows_a_photo_was_already_seen():
+    note = tc._ADDITION.lower()
+    assert "foto" in note and "captura" in note

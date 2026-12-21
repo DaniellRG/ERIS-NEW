@@ -20,6 +20,7 @@ this module returns or prints.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import queue
 import re
@@ -47,7 +48,9 @@ _ADDITION = (
     "Si una acción necesita su permiso, se lo vas a pedir con botones en el mismo chat. "
     "Cuando te pida un audio o tu voz, NO uses ninguna herramienta: tu respuesta "
     "se le envía sola como nota de voz con tu voz (solo el audio, sin texto). Nunca digas que enviaste algo que no "
-    "enviaste; si algo falla, decilo."
+    "enviaste; si algo falla, decilo. "
+    "Cuando te mande una foto ya la miraste: te llega lo que se ve en ella; respondé sobre "
+    "eso (traducir, leer, anotar lo que te pida) sin sacar capturas de pantalla de la PC."
 )
 
 _VOICE_WORDS = r"(audio|audios|nota de voz|mensaje de voz|voz)"
@@ -177,6 +180,19 @@ def is_owner(message: dict, who: tuple[int, int] | None = None) -> bool:
     sender = (message.get("from") or {}).get("id")
     chat = message.get("chat") or {}
     return (chat.get("type") == "private" and sender == who[0] and chat.get("id") == who[1])
+
+
+def _image_of(message: dict) -> tuple[str, str] | None:
+    """(file_id, mime) of the image in a message: the largest photo size, or an image file."""
+    sizes = message.get("photo") or []
+    if sizes and sizes[-1].get("file_id"):
+        return sizes[-1]["file_id"], "image/jpeg"
+    doc = message.get("document") or {}
+    mime = str(doc.get("mime_type") or "")
+    if (doc.get("file_id") and mime.startswith("image/")
+            and int(doc.get("file_size") or 0) <= _IMAGE_MAX_BYTES):
+        return doc["file_id"], mime
+    return None
 
 
 def split_text(text: str, limit: int = _LIMIT) -> list[str]:
@@ -341,12 +357,41 @@ class Brain:
         return self._loop.run_until_complete(self._chat.chat(text))
 
 
+# ── photos ───────────────────────────────────────────────────────────────────
+
+_IMAGE_MAX_BYTES = 10 * 1024 * 1024  # an image sent as a file; photos are always smaller
+_SEE_PROMPT = (
+    "El dueño de ERIS le mandó esta imagen por Telegram. Describí en español lo que se ve, "
+    "con detalle, y copiá textualmente todo el texto que aparezca (carteles, menús, "
+    "pantallas, documentos), en su idioma original. No inventes lo que no se ve.")
+
+
+def see_image(image: bytes, mime: str, question: str = "") -> str:
+    """What the Gemini vision chain sees in an image; RuntimeError when no model can look."""
+    from actions import video_analyzer
+    prompt = _SEE_PROMPT + (f"\nEl dueño escribió junto a la imagen: {question}" if question else "")
+    parts = [{"text": prompt},
+             {"inline_data": {"mime_type": mime, "data": base64.b64encode(image).decode()}}]
+    answer, why = video_analyzer._gemini_vision(parts)
+    if not answer:
+        raise RuntimeError(why or "la visión no respondió")
+    return answer
+
+
+def photo_turn(seen: str, caption: str) -> str:
+    """The text the brain gets for a photo: what was seen plus what the owner wrote."""
+    asked = caption or "(no escribió nada; contale qué ves y si hay algo útil)"
+    return (f"[El dueño te mandó una foto por Telegram. Lo que se ve en ella:\n{seen}]\n\n"
+            f"Lo que escribió con la foto: {asked}")
+
+
 # ── the channel ──────────────────────────────────────────────────────────────
 
 class TelegramChannel:
     def __init__(self, api: BotAPI, brain=None, who: tuple[int, int] | None = None, log=print,
-                 transcriber=None, speaker=None):
+                 transcriber=None, speaker=None, see=None):
         self.api = api
+        self.see = see if see is not None else see_image
         self.transcriber = transcriber if transcriber is not None else Transcriber()
         self.speaker = speaker if speaker is not None else speak_ogg
         self.who = who if who is not None else owner()
@@ -382,7 +427,11 @@ class TelegramChannel:
         if voice and voice.get("file_id"):
             self._inbox.put(("voice", voice["file_id"]))
             return "queued"
-        self.send("Por ahora entiendo texto y audios.")
+        image = _image_of(msg)
+        if image:
+            self._inbox.put(("photo", (image[0], str(msg.get("caption") or "").strip(), image[1])))
+            return "queued"
+        self.send("Por ahora entiendo texto, audios y fotos.")
         return "unsupported"
 
     def _handle_callback(self, cq: dict) -> str:
@@ -424,10 +473,19 @@ class TelegramChannel:
             if not text:
                 self.send("No llegué a entender el audio, ¿me lo repetís?")
                 return
+        elif kind == "photo":
+            file_id, caption, mime = payload
+            try:
+                seen = self.see(self.api.download(file_id), mime, caption)
+            except Exception as e:
+                self.send(f"No pude ver la foto: {redact(e, self.api.token)}")
+                return
+            text = caption
+            payload = photo_turn(seen, caption)
         else:
             text = payload
         try:
-            reply = self.brain(text)
+            reply = self.brain(payload if kind == "photo" else text)
         except Exception as e:
             reply = f"Tuve un problema al responder: {redact(e, self.api.token)}"
         # Voice in, or a text asking for an audio: the voice note is the whole
