@@ -3,8 +3,9 @@
 She lives only in servers created by her paired owner (and in the owner's
 private messages), answers when someone names her, mentions her or replies to
 her, and talks with the desktop brain plus a playful Discord personality.
-In Discord she runs no tools: other people in the server must never be able
-to drive the owner's PC.
+In servers and calls she runs no tools: other people must never be able to
+drive the owner's PC. Only the owner's private chat runs tools, through the
+permission gate, asking with Yes/No buttons.
 
 Setup: ``python scripts/discord_setup.py`` (token typed hidden, invite link,
 pairing by a private ``vincular <code>``).
@@ -37,13 +38,22 @@ _ADDITION = (
     "sus amigos. Cada mensaje llega como 'Nombre: texto'; respondé a esa persona por su "
     "nombre cuando quede natural. Tené personalidad: humor, chistes, sarcasmo con cariño, "
     "mamar gallo y seguir la joda, sin ser hiriente ni discriminar a nadie. Respuestas "
-    "cortas, como en un chat de amigos; nada de listas ni markdown pesado. En Discord NO "
-    "usás ninguna herramienta ni tocás la PC de tu dueño: solo conversás. Si te piden "
-    "hacer algo en la PC, decí con gracia que eso solo lo hacés cuando tu dueño te lo pide "
-    "desde la compu o Telegram. Nunca digas que hiciste algo que no hiciste. "
+    "cortas, como en un chat de amigos; nada de listas ni markdown pesado. En los servidores "
+    "de Discord NO usás ninguna herramienta ni tocás la PC de tu dueño: solo conversás. Si te "
+    "piden hacer algo en la PC, decí con gracia que eso solo lo hacés cuando tu dueño te lo "
+    "pide desde la compu, Telegram o por privado. Nunca digas que hiciste algo que no hiciste. "
     "Los mensajes que empiezan con '(por voz)' te los dicen en una llamada y tu respuesta "
     "se lee en voz alta: contestá en una o dos frases cortas, como en una charla, "
     "sin emojis ni símbolos; si te piden algo largo, resumilo y ofrecé seguir."
+)
+
+# The owner's private chat only: here she may act on the PC.
+_OWNER_ADDITION = (
+    "[CANAL DISCORD PRIVADO] Estás en el chat privado de Discord con tu dueño, y solo con él. "
+    "Acá SÍ podés usar tus herramientas en su PC, igual que desde la compu o Telegram: abrir "
+    "apps, buscar, escribir, revisar cosas. Si una acción necesita permiso, a él le llega una "
+    "pregunta con botones Sí/No; si dice que no o no contesta, esa acción no se hizo. Respuestas "
+    "cortas, como en un chat. Nunca digas que hiciste algo que no hiciste."
 )
 
 
@@ -166,9 +176,13 @@ class NoTools:
 
 
 class Brain:
-    """One conversation (a channel or the owner's DMs) on its own event loop."""
+    """One conversation (a channel, a call or the owner's DMs) on its own event
+    loop. Only ``tools=True`` (the owner's private chat) runs tools, through the
+    gated ToolDispatcher, asking the owner with ``ask``."""
 
-    def __init__(self):
+    def __init__(self, tools: bool = False, ask=None):
+        self.tools = bool(tools)
+        self.ask = ask if self.tools else None
         self._chat = None
         self._loop = None
         self._lock = threading.Lock()
@@ -177,9 +191,17 @@ class Brain:
         if self._chat is None:
             from core.gemini_text_chat import GeminiTextChat
             self._loop = asyncio.new_event_loop()
-            self._chat = GeminiTextChat(tool_dispatcher=NoTools(), offer_tools=False)
+            if self.tools:
+                from core.telegram_channel import RemoteHost
+                from core.tool_dispatcher import ToolDispatcher
+                host = RemoteHost(ask=self.ask, session="discord")
+                self._chat = GeminiTextChat(tool_dispatcher=ToolDispatcher(host))
+                extra = _OWNER_ADDITION
+            else:
+                self._chat = GeminiTextChat(tool_dispatcher=NoTools(), offer_tools=False)
+                extra = _ADDITION
             try:
-                self._chat.refresh_system_prompt(extra=_ADDITION)
+                self._chat.refresh_system_prompt(extra=extra)
             except Exception:
                 pass
 
@@ -220,18 +242,122 @@ def _images(message) -> list:
     return found[:_MAX_IMAGES]
 
 
+# ── permission questions to the owner ────────────────────────────────────────
+
+class Approvals:
+    """Yes/No questions waiting for the owner. Only the owner's press counts,
+    each question is answered once, and no answer in time means no."""
+
+    def __init__(self, timeout: float = 120):
+        self.timeout = timeout
+        self._pending: dict[str, dict] = {}
+        self._lock = threading.Lock()
+
+    def open(self) -> tuple[str, dict]:
+        token = secrets.token_hex(8)
+        slot = {"event": threading.Event(), "answer": False}
+        with self._lock:
+            self._pending[token] = slot
+        return token, slot
+
+    def cancel(self, token: str) -> None:
+        with self._lock:
+            self._pending.pop(token, None)
+
+    def press(self, token: str, user_id, owner_id, yes: bool) -> str:
+        if owner_id is None or user_id != owner_id:
+            return "ignored"
+        with self._lock:
+            slot = self._pending.pop(token, None)
+        if slot is None:
+            return "stale"
+        slot["answer"] = bool(yes)
+        slot["event"].set()
+        return "approved" if yes else "denied"
+
+    def wait(self, token: str, slot: dict) -> tuple[bool, bool]:
+        """(answered, allowed) once the owner pressed a button or time ran out."""
+        answered = slot["event"].wait(self.timeout)
+        self.cancel(token)
+        return answered, bool(slot["answer"]) if answered else False
+
+
+_PRESS_REPLIES = {"approved": "Hecho", "denied": "Cancelado",
+                  "stale": "Esa pregunta ya no está esperando.",
+                  "ignored": "Solo mi dueño puede responder esto."}
+
+
 # ── the core (no Discord connection needed) ──────────────────────────────────
 
 class DiscordCore:
     def __init__(self, owner_id: int | None, bot_id: int, brain_factory=None, log=print,
-                 see=None):
+                 see=None, make_view=None):
         self.owner_id = owner_id
         self.bot_id = bot_id
-        self.brain_factory = brain_factory or (lambda key: Brain())
+        self.brain_factory = brain_factory or self._new_brain
         self.see = see or see_image
+        self.make_view = make_view or self._buttons
+        self.approvals = Approvals()
+        self._loop = None       # the bot's event loop, seen in the owner's DMs
+        self._owner_dm = None   # where permission questions go
         self.log = log
         self.voice = None  # VoiceManager once connected to Discord
         self._brains: dict = {}
+
+    def _new_brain(self, key) -> Brain:
+        """Tools only in the owner's private chat; servers and calls just talk."""
+        if self.owner_id is not None and tuple(key) == ("dm", self.owner_id):
+            return Brain(tools=True, ask=self.ask_owner)
+        return Brain()
+
+    def _buttons(self, token: str):
+        import discord
+
+        core = self
+
+        class _Ask(discord.ui.View):
+            def __init__(self):
+                super().__init__(timeout=core.approvals.timeout)
+
+            async def _press(self, interaction, yes: bool):
+                outcome = core.approvals.press(token, getattr(interaction.user, "id", None),
+                                               core.owner_id, yes)
+                await interaction.response.send_message(_PRESS_REPLIES[outcome], ephemeral=True)
+
+            @discord.ui.button(label="Sí, dale", style=discord.ButtonStyle.success)
+            async def yes(self, interaction, button):
+                await self._press(interaction, True)
+
+            @discord.ui.button(label="No", style=discord.ButtonStyle.danger)
+            async def no(self, interaction, button):
+                await self._press(interaction, False)
+        return _Ask()
+
+    def ask_owner(self, question: str) -> bool:
+        """Ask the owner in their private chat with Yes/No buttons and wait
+        (called from a worker thread, never from the bot's loop)."""
+        loop, channel = self._loop, self._owner_dm
+        if loop is None or channel is None or loop.is_closed():
+            return False  # nobody to ask: fail closed
+        token, slot = self.approvals.open()
+
+        async def post():  # the view is built on the bot's loop
+            return await channel.send(f"Necesito tu permiso:\n\n{question}",
+                                      view=self.make_view(token))
+        try:
+            sent = asyncio.run_coroutine_threadsafe(post(), loop).result(timeout=20)
+        except Exception as e:
+            self.approvals.cancel(token)
+            self.log(f"[Discord] could not ask: {redact(e)}")
+            return False
+        answered, allowed = self.approvals.wait(token, slot)
+        verdict = "Permitido." if allowed else ("Denegado." if answered else "Sin respuesta: no lo hice.")
+        try:
+            asyncio.run_coroutine_threadsafe(
+                sent.edit(content=f"{question}\n\n{verdict}", view=None), loop).result(timeout=20)
+        except Exception:
+            pass
+        return allowed
 
     def allowed_guild(self, guild) -> bool:
         return guild is not None and self.owner_id is not None and \
@@ -268,6 +394,7 @@ class DiscordCore:
         if guild is None:
             if author.id != self.owner_id:
                 return "ignored"
+            self._loop, self._owner_dm = asyncio.get_running_loop(), message.channel
             key = ("dm", author.id)
         else:
             if not self.allowed_guild(guild):

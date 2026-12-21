@@ -135,3 +135,186 @@ def test_the_default_eye_is_the_telegram_vision_with_a_discord_prompt(monkeypatc
                         lambda image, mime, question="", intro=None: calls.append(intro) or "x")
     assert db.see_image(b"I", "image/png", "q") == "x"
     assert "discord" in calls[0].lower()
+
+
+# S11b: the owner's private messages can run tools, with Yes/No buttons ------
+
+class Msg:
+    """A sent Discord message that can be edited."""
+
+    def __init__(self, text, view):
+        self.content, self.view, self.edits = text, view, []
+
+    async def edit(self, content=None, view="keep"):
+        self.edits.append((content, view))
+
+
+class DMChannel(Channel):
+    def __init__(self):
+        super().__init__(cid=5)
+        self.messages = []
+
+    async def send(self, text=None, view=None, **kwargs):
+        self.sent.append(text)
+        m = Msg(text, view)
+        self.messages.append(m)
+        return m
+
+
+def test_only_the_owners_private_chat_gets_tools():
+    core = db.DiscordCore(owner_id=OWNER, bot_id=BOT)
+    dm = core.brain_factory(("dm", OWNER))
+    assert dm.tools is True and dm.ask == core.ask_owner
+    for key in (("guild", 77, 1), ("voice", 77), ("dm", 42)):
+        brain = core.brain_factory(key)
+        assert brain.tools is False and brain.ask is None
+
+
+def _fake_chat(monkeypatch):
+    built = {}
+
+    class Chat:
+        def __init__(self, tool_dispatcher=None, offer_tools=True):
+            built.update(dispatcher=tool_dispatcher, offer_tools=offer_tools)
+
+        def refresh_system_prompt(self, extra=""):
+            built["extra"] = extra
+
+    class Dispatcher:
+        def __init__(self, host):
+            self.host = host
+    import core.gemini_text_chat as gtc
+    import core.tool_dispatcher as td
+    monkeypatch.setattr(gtc, "GeminiTextChat", Chat)
+    monkeypatch.setattr(td, "ToolDispatcher", Dispatcher)
+    return built
+
+
+def test_the_private_brain_uses_the_gated_dispatcher_and_asks_in_discord(monkeypatch):
+    built = _fake_chat(monkeypatch)
+    asked = []
+    db.Brain(tools=True, ask=lambda q: asked.append(q) or True).warm()
+    host = built["dispatcher"].host
+    assert host.gate_global is False and host._session_id == "discord"
+    assert host.ask("¿Abro el bloc de notas?") is True and asked == ["¿Abro el bloc de notas?"]
+    assert built["offer_tools"] is True and built["extra"] == db._OWNER_ADDITION
+
+
+def test_a_server_brain_still_runs_no_tools(monkeypatch):
+    built = _fake_chat(monkeypatch)
+    db.Brain().warm()
+    assert isinstance(built["dispatcher"], db.NoTools) and built["offer_tools"] is False
+    assert built["extra"] == db._ADDITION
+
+
+def test_the_prompts_say_where_she_can_and_cannot_act():
+    assert "privado" in db._ADDITION.lower()
+    owner = db._OWNER_ADDITION.lower()
+    assert "herramientas" in owner and "sí/no" in owner and "nunca digas que hiciste" in owner
+
+
+def test_a_button_counts_only_from_the_owner_and_only_once():
+    ap = db.Approvals()
+    token, slot = ap.open()
+    assert ap.press(token, user_id=42, owner_id=OWNER, yes=True) == "ignored"
+    assert ap.press("other", user_id=OWNER, owner_id=OWNER, yes=True) == "stale"
+    assert ap.press(token, user_id=OWNER, owner_id=OWNER, yes=False) == "denied"
+    assert ap.press(token, user_id=OWNER, owner_id=OWNER, yes=True) == "stale"
+    assert slot["event"].is_set() and slot["answer"] is False
+
+
+def _bot_loop():
+    import threading
+    loop = asyncio.new_event_loop()
+    th = threading.Thread(target=loop.run_forever, daemon=True)
+    th.start()
+    return loop, th
+
+
+def _asking_core(timeout=2):
+    core = db.DiscordCore(owner_id=OWNER, bot_id=BOT, brain_factory=lambda k: lambda t: "ok",
+                          make_view=lambda token: ("VIEW", token))
+    core.approvals.timeout = timeout
+    loop, _ = _bot_loop()
+    channel = DMChannel()
+    core._loop, core._owner_dm = loop, channel
+    return core, loop, channel
+
+
+def _ask_in_background(core):
+    import threading
+    box = {}
+    th = threading.Thread(target=lambda: box.setdefault("r", core.ask_owner("¿Abro Spotify?")))
+    th.start()
+    return th, box
+
+
+def _wait_for(cond):
+    import time
+    end = time.time() + 2
+    while not cond() and time.time() < end:
+        time.sleep(0.01)
+
+
+def test_the_owner_says_yes_with_the_button():
+    core, loop, channel = _asking_core()
+    th, box = _ask_in_background(core)
+    _wait_for(lambda: channel.messages)
+    msg = channel.messages[0]
+    assert msg.content == "Necesito tu permiso:\n\n¿Abro Spotify?"
+    token = msg.view[1]
+    assert core.approvals.press(token, user_id=OWNER, owner_id=OWNER, yes=True) == "approved"
+    th.join(2)
+    loop.call_soon_threadsafe(loop.stop)
+    assert box["r"] is True
+    assert msg.edits == [("¿Abro Spotify?\n\nPermitido.", None)]
+
+
+def test_no_answer_in_time_means_no():
+    core, loop, channel = _asking_core(timeout=0.2)
+    th, box = _ask_in_background(core)
+    th.join(3)
+    loop.call_soon_threadsafe(loop.stop)
+    assert box["r"] is False
+    assert channel.messages[0].edits[0][0].endswith("Sin respuesta: no lo hice.")
+    assert core.approvals._pending == {}
+
+
+def test_without_a_private_chat_to_ask_in_the_answer_is_no():
+    core = db.DiscordCore(owner_id=OWNER, bot_id=BOT)
+    assert core.ask_owner("¿Borro todo?") is False
+
+
+def test_the_owners_private_message_sets_where_to_ask():
+    core, _, _ = _core()
+    channel = Channel(9)
+    run(core.on_message(_msg("hola", dm=True, channel=channel)))
+    assert core._owner_dm is channel and core._loop is not None
+
+
+def test_the_real_buttons_ignore_a_stranger_and_obey_the_owner():
+    pytest.importorskip("discord")
+    core = db.DiscordCore(owner_id=OWNER, bot_id=BOT)
+
+    class Response:
+        def __init__(self):
+            self.out = []
+
+        async def send_message(self, text, ephemeral=False):
+            self.out.append((text, ephemeral))
+
+    async def press(view, label, user):
+        button = next(b for b in view.children if b.label == label)
+        response = Response()
+        await button.callback(NS(user=NS(id=user), response=response))
+        return response.out
+
+    async def go():
+        token, slot = core.approvals.open()
+        view = core._buttons(token)
+        assert await press(view, "Sí, dale", 42) == [("Solo mi dueño puede responder esto.", True)]
+        assert not slot["event"].is_set()
+        assert await press(view, "Sí, dale", OWNER) == [("Hecho", True)]
+        assert slot["answer"] is True
+        assert await press(view, "No", OWNER) == [("Esa pregunta ya no está esperando.", True)]
+    run(go())

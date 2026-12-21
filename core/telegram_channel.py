@@ -316,9 +316,9 @@ class RemoteHost:
     muted = True
     visual_mode = False
 
-    def __init__(self, ask=None):
+    def __init__(self, ask=None, session: str = "telegram"):
         self.ui = self
-        self._session_id = "telegram"
+        self._session_id = session
         self._ask = ask
 
     def set_state(self, state):

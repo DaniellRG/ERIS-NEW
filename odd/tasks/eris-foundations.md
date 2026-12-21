@@ -36,7 +36,7 @@ Objective: fix ERIS's foundations first, then add the improvements from `C:/User
 - T10 S10 Dated tastes changed only at night. Route: inline. — done (L17)
 - T11 S11 Discord improvements. Listening in calls already existed (commits 88c64a0a..5bd9e2cd, 2026-12-15). Route: inline. — split into T11a-T11c (L20)
 - T11a S11a Images in Discord. Route: inline. — done (L21)
-- T11b S11b Owner's DMs run tools with Yes/No buttons. Risk: item 2 (permissions). Route: inline + independent verifier. — pending
+- T11b S11b Owner's DMs run tools with Yes/No buttons. Risk: item 2 (permissions). Route: inline + independent verifier. — done, verifier pending (L22)
 - T11c S11c Remember each person between conversations. Route: inline. — pending
 - T12 S12 Verified self-modification with automatic rollback. Route: inline. — done (L13)
 - T13 S13 Act on unfocused windows. Route: inline after mapping (explorer). — done for the main typing/clicking tools (L15)
@@ -66,3 +66,4 @@ Objective: fix ERIS's foundations first, then add the improvements from `C:/User
 
 - L20 (2026-12-21) "me interasa todo eso que vea imagenes, que haga cosas por vos, que recuerde a la gente" (the owner picked all three options). Then T7.
 - L21 T11a: `DiscordCore._look` reads image attachments (max 3, ≤10 MB) and asks `telegram_channel.see_image` (new `intro` param, Telegram prompt unchanged) with a Discord prompt; the description goes after the person's text; failure answers `No pude ver la imagen` and skips the brain. RED 7 failed -> GREEN; Discord+Telegram tests 102 passed. No new dependency.
+- L22 T11b: `DiscordCore._new_brain` gives `Brain(tools=True, ask=ask_owner)` only to key `("dm", owner_id)`; servers and calls keep `NoTools`. Tools go through the gated `ToolDispatcher` with `RemoteHost(session="discord")` (gate_global False, so the desktop dialog is never taken). `ask_owner` posts Yes/No buttons in the owner's DM via the bot loop; `Approvals` counts only the owner's press, once, 120 s, no answer = no; no DM seen yet = no. Real discord.py buttons checked: a stranger's press answers `Solo mi dueño puede responder esto.` and decides nothing. RED 8 failed -> GREEN 17; full suite 2130 passed, 1 skipped. Risk: item 2 (permissions) -> independent verifier.
