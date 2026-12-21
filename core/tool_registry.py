@@ -786,6 +786,32 @@ def register_tool(tool_name: str, func: Callable):
         _failed.pop(tool_name, None)
 
 
+def _install_registered_tools(BASE_DIR) -> None:
+    """Tools ERIS registered herself (actions/self_extend): name -> module and
+    function in actions/custom_registry.json. Only modules under actions/ load,
+    and a core tool is never replaced."""
+    import json
+    path = BASE_DIR / "actions" / "custom_registry.json"
+    try:
+        entries = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    if not isinstance(entries, dict):
+        return
+    for name, entry in entries.items():
+        if name in _TOOLS or not isinstance(entry, dict):
+            continue
+        module, func = str(entry.get("module", "")), str(entry.get("func", ""))
+        if not (module == "actions" or module.startswith("actions.")):
+            continue
+        try:
+            fn = getattr(importlib.import_module(module), func, None)
+        except Exception:
+            continue
+        if callable(fn):
+            register_tool(name, fn)
+
+
 def install_custom_tools(BASE_DIR):
     """Registra en runtime las tools físicas creadas en actions/custom/.
 
@@ -795,6 +821,7 @@ def install_custom_tools(BASE_DIR):
     para que sigan disponibles (la declaración se carga desde custom_tools.json).
     """
     import importlib.util
+    _install_registered_tools(BASE_DIR)
     custom_dir = BASE_DIR / "actions" / "custom"
     if not custom_dir.exists():
         return

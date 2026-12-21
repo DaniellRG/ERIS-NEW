@@ -1696,7 +1696,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "self_extend",
-        "description": "Loop seguro de auto-extension: implementa, registra y valida tools auto-generadas. Acciones: status (tools activas), implement (crear tool con tool_name + python_code, valida py_compile y sandbox), register (registrar en tool_registry/action_imports/tool_declarations), verify (correr self_regression completa), revert (desregistrar y restaurar backups), extend (ciclo completo implementar -> registrar -> verificar, con revert automatico si algo falla). Params: tool_name, python_code, description, parameters_schema (dict), test_parameters (dict), declaration (dict opcional).",
+        "description": "Loop seguro de auto-extension: implementa, registra y valida tools auto-generadas. Acciones: status (tools activas), implement (crear tool con tool_name + python_code, valida py_compile y sandbox), register (la anota en actions/custom_registry.json y actions/custom_tools.json y la activa ya; nunca edita los archivos centrales ni pisa una herramienta existente; module debe estar en actions/), verify (correr self_regression completa), revert (desregistrar y restaurar backups), extend (ciclo completo implementar -> registrar -> verificar, con revert automatico si algo falla). Params: tool_name, python_code, description, parameters_schema (dict), test_parameters (dict), declaration (dict opcional).",
         "parameters": {
             "type": "OBJECT",
             "properties": {

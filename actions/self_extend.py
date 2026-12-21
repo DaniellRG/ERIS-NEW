@@ -3,7 +3,9 @@
 self_extend.py — Loop seguro de auto-extension para ERIS.
 
 Ciclo: propuesta -> implementacion (auto_programmer: py_compile + sandbox)
-    -> registro (tool_registry + action_imports + tool_declarations)
+    -> registro (actions/custom_registry.json + actions/custom_tools.json,
+       cargados al arrancar por install_custom_tools/load_custom_tools; nunca
+       edita los archivos centrales de herramientas)
     -> verificacion (self_regression: compile total + pytest + auditoria A/B)
     -> revert si la verificacion falla (restaura backups).
 
@@ -12,8 +14,9 @@ todas las validaciones, y que nunca deja el proyecto en estado roto.
 """
 from __future__ import annotations
 
-import io
+import importlib
 import json
+import re
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -23,9 +26,10 @@ ACTIONS_DIR = PROJECT_DIR / "actions"
 CORE_DIR = PROJECT_DIR / "core"
 BACKUP_DIR = PROJECT_DIR / "data" / "self_extend_backups"
 
-_REGISTRY = CORE_DIR / "tool_registry.py"
-_IMPORTS = CORE_DIR / "action_imports.py"
-_DECLARATIONS = CORE_DIR / "tool_declarations.py"
+# The tools she creates live in these two files (eris-architecture-consolidation T6).
+_CUSTOM_REGISTRY = ACTIONS_DIR / "custom_registry.json"   # name -> {module, func}
+_CUSTOM_DECLS = ACTIONS_DIR / "custom_tools.json"         # declarations the model sees
+_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 
 _STATE_FILE = PROJECT_DIR / "memory" / "self_extend.json"
 
@@ -44,13 +48,19 @@ def _save_state(state: dict):
     _STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def _backup(targets: dict) -> dict:
-    """Copia de seguridad de los archivos a editar. Devuelve mapa relativo -> backup path."""
+def _targets() -> dict:
+    return {"custom_registry": _CUSTOM_REGISTRY, "custom_tools": _CUSTOM_DECLS}
+
+
+def _backup(targets: dict | None = None) -> dict:
+    """Copy her tool files before a change. Returns name -> backup path; a file
+    that did not exist yet is recorded as "" so a revert removes it."""
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     backups = {}
-    for name, path in targets.items():
+    for name, path in (targets or _targets()).items():
         if not path.exists():
+            backups[name] = ""
             continue
         bpath = BACKUP_DIR / f"{stamp}_{name}"
         shutil.copy2(str(path), str(bpath))
@@ -59,10 +69,15 @@ def _backup(targets: dict) -> dict:
 
 
 def _restore(backups: dict):
+    targets = _targets()
     for name, bpath in backups.items():
-        target = {"registry": _REGISTRY, "imports": _IMPORTS, "declarations": _DECLARATIONS}.get(name)
-        if target and Path(bpath).exists():
+        target = targets.get(name)
+        if target is None:
+            continue  # an old backup of a core file: never written back
+        if bpath and Path(bpath).exists():
             shutil.copy2(str(bpath), str(target))
+        elif not bpath:
+            target.unlink(missing_ok=True)
 
 
 def _implement(tool_name: str, python_code: str, description: str,
@@ -82,72 +97,69 @@ def _implement(tool_name: str, python_code: str, description: str,
     return ok, result
 
 
+def _read_json(path: Path, default):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, type(default)) else default
+    except Exception:
+        return default
+
+
+def _write_json(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
+
+
 def _register(tool_name: str, module: str, func: str, decl: dict) -> tuple[bool, str]:
-    """Paso 2: registra la tool en tool_registry, action_imports y tool_declarations."""
-    errors = []
-
-    # 1) tool_registry.py
+    """Paso 2: anota la tool en sus propios archivos y la activa ya mismo."""
+    from core import tool_registry
+    if not _NAME_RE.match(tool_name or ""):
+        return False, f"nombre inválido '{tool_name}' (minúsculas, números y _)."
+    if tool_name in tool_registry._TOOLS:
+        return False, f"'{tool_name}' ya es una herramienta del núcleo: elegí otro nombre."
+    if not (module == "actions" or module.startswith("actions.")):
+        return False, f"'{module}': solo módulos de actions/ pueden ser herramientas."
     try:
-        src = _REGISTRY.read_text(encoding="utf-8")
-        entry = f'    "{tool_name}":            ("{module}", "{func}"),\n'
-        if f'"{tool_name}"' not in src:
-            marker = '    # ── Batch 4B: Stub Tools (declared but not yet implemented) ──\n'
-            if marker in src:
-                src = src.replace(marker, entry + marker)
-            else:
-                src = src.rstrip("\n") + "\n" + entry
-            _REGISTRY.write_text(src, encoding="utf-8")
+        fn = getattr(importlib.import_module(module), func, None)
     except Exception as e:
-        errors.append(f"tool_registry: {e}")
+        return False, f"no pude importar {module}: {e}"
+    if not callable(fn):
+        return False, f"no encontré la función '{func}' en {module}."
 
-    # 2) action_imports.py — registrar la tool en el registro lazy `_LAZY`
-    # (antes se insertaba un bloque try/except; ahora action_imports es un dict
-    #  con carga diferida y self_extend agrega una entrada antes del marcador).
+    registry = _read_json(_CUSTOM_REGISTRY, {})
+    registry[tool_name] = {"module": module, "func": func}
+    decls = [d for d in _read_json(_CUSTOM_DECLS, []) if isinstance(d, dict) and d.get("name") != tool_name]
+    decls.append(dict(decl, name=tool_name))
     try:
-        src = _IMPORTS.read_text(encoding="utf-8")
-        if f'"{tool_name}":' not in src:
-            marker = "    # <<< self_extend: nuevas tools >>>"
-            entry = f'    "{tool_name}": ("{module}", "{func}"),\n'
-            if marker in src:
-                src = src.replace(marker, entry + marker, 1)
-                _IMPORTS.write_text(src, encoding="utf-8")
-            else:
-                errors.append("action_imports: falta el marcador self_extend en _LAZY")
-    except Exception as e:
-        errors.append(f"action_imports: {e}")
+        _write_json(_CUSTOM_REGISTRY, registry)
+        _write_json(_CUSTOM_DECLS, decls)
+    except OSError as e:
+        return False, f"no pude guardar la tool: {e}"
 
-    # 3) tool_declarations.py — insertar la declaracion antes del cierre del array
+    tool_registry.register_tool(tool_name, fn)
     try:
-        src = _DECLARATIONS.read_text(encoding="utf-8")
-        if f'"name": "{tool_name}"' not in src:
-            block = _build_declaration_block(decl)
-            marker = '\n    {\n        "name": "disk_wiper",'
-            if marker in src:
-                src = src.replace(marker, block + marker, 1)
-            else:
-                # ultimo "}]" del array (buscar "}\n    }\n]" real, no el primer cierre)
-                idx = src.rfind("\n    }\n]")
-                if idx >= 0:
-                    src = src[:idx] + "\n    }" + block + "\n]"
-                else:
-                    raise RuntimeError("No se encontro el cierre del array TOOL_DECLARATIONS")
-            _DECLARATIONS.write_text(src, encoding="utf-8")
-    except Exception as e:
-        errors.append(f"tool_declarations: {e}")
-
-    if errors:
-        return False, "Errores de registro:\n  " + "\n  ".join(errors)
-    return True, "Tool registrada en tool_registry, action_imports y tool_declarations."
+        from core.tool_declarations import TOOL_DECLARATIONS
+        if not any(isinstance(d, dict) and d.get("name") == tool_name for d in TOOL_DECLARATIONS):
+            TOOL_DECLARATIONS.append(dict(decl, name=tool_name))
+    except Exception:
+        pass
+    return True, (f"Tool '{tool_name}' registrada en {_CUSTOM_REGISTRY.name} y "
+                  f"{_CUSTOM_DECLS.name}; activa ya mismo y al reiniciar.")
 
 
-def _build_declaration_block(decl: dict) -> str:
-    """Construye el bloque de declaracion con el formato del archivo:
-    llaves de objeto a 4 espacios, campos a 8, alineado al estilo existente."""
-    lines = ["\n    {"]
-    for k, v in decl.items():
-        lines.append(f"        {json.dumps(k, ensure_ascii=False)}: {json.dumps(v, ensure_ascii=False)},")
-    lines.append("    },")
-    return "\n".join(lines)
+def _forget(tool_name: str) -> None:
+    """Drop a reverted tool from the running process too."""
+    from core import tool_registry
+    with tool_registry._lock:
+        tool_registry._cache.pop(tool_name, None)
+    try:
+        from core.tool_declarations import TOOL_DECLARATIONS
+        TOOL_DECLARATIONS[:] = [d for d in TOOL_DECLARATIONS
+                                if not (isinstance(d, dict) and d.get("name") == tool_name)]
+    except Exception:
+        pass
 
 
 def _verify() -> tuple[bool, dict]:
@@ -208,7 +220,7 @@ def self_extend(parameters: dict = None, player=None) -> str:
                     "required": list(params_schema.keys()),
                 },
             }
-        backups = _backup({"registry": _REGISTRY, "imports": _IMPORTS, "declarations": _DECLARATIONS})
+        backups = _backup()
         ok, msg = _register(tool_name, module, func, decl)
         if not ok:
             _restore(backups)
@@ -231,6 +243,7 @@ def self_extend(parameters: dict = None, player=None) -> str:
         if not info or not info.get("backups"):
             return f"Sin backups de registro para '{tool_name}'."
         _restore(info["backups"])
+        _forget(tool_name)
         state["tools"][tool_name]["status"] = "revertido"
         _save_state(state)
         return f"Revertido: '{tool_name}' desregistrada (backups restaurados)."
@@ -250,7 +263,7 @@ def self_extend(parameters: dict = None, player=None) -> str:
         if not ok:
             return f"✗ [1/4] Implementación falló:\n{msg}"
         # 2) registrar
-        backups = _backup({"registry": _REGISTRY, "imports": _IMPORTS, "declarations": _DECLARATIONS})
+        backups = _backup()
         decl = decl or {
             "name": tool_name,
             "description": description,
@@ -268,6 +281,7 @@ def self_extend(parameters: dict = None, player=None) -> str:
         ok, info = _verify()
         if not ok:
             _restore(backups)
+            _forget(tool_name)
             state.setdefault("tools", {})[tool_name] = {
                 "status": "fallo_verificacion", "updated_at": datetime.now().isoformat(),
             }
