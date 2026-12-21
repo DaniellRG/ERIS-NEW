@@ -613,3 +613,56 @@ def test_the_vision_request_carries_the_image_and_never_puts_the_key_in_the_url(
 def test_the_brain_knows_a_photo_was_already_seen():
     note = tc._ADDITION.lower()
     assert "foto" in note and "captura" in note
+
+
+# ── A reply survives a Telegram hiccup ──────────────────────────────────────
+
+class FlakyAPI(FakeAPI):
+    def __init__(self, failures):
+        super().__init__()
+        self.failures = list(failures)
+
+    def call(self, method, files=None, http_timeout=40, **params):
+        if method == "sendMessage" and self.failures:
+            self.calls.append(("failed", params))
+            raise self.failures.pop(0)
+        return super().call(method, files=files, http_timeout=http_timeout, **params)
+
+
+def _flaky_channel(api):
+    ch = _channel(api)
+    ch._sleep = lambda s: None
+    return ch
+
+
+def test_a_reply_is_sent_again_after_a_telegram_server_error():
+    api = FlakyAPI([tc.TelegramError("sendMessage: 502 Bad Gateway", code=502),
+                    tc.TelegramError("sendMessage: network down")])
+    _flaky_channel(api).send("Veo un gatito blanco.")
+    assert [p["text"] for p in api.sent()] == ["Veo un gatito blanco."]
+
+
+def test_a_reply_is_not_retried_forever():
+    api = FlakyAPI([tc.TelegramError("x: 502 Bad Gateway", code=502)] * 5)
+    _flaky_channel(api).send("hola")
+    assert api.sent() == [] and len([c for c in api.calls if c[0] == "failed"]) == 3
+
+
+def test_a_refused_message_is_not_retried():
+    api = FlakyAPI([tc.TelegramError("sendMessage: 400 Bad Request", code=400)])
+    _flaky_channel(api).send("hola")
+    assert len([c for c in api.calls if c[0] == "failed"]) == 1 and api.sent() == []
+
+
+def test_the_bot_api_keeps_the_telegram_error_code():
+    class Resp:
+        def json(self):
+            return {"ok": False, "error_code": 502, "description": "Bad Gateway"}
+
+    class Session:
+        def post(self, *a, **k):
+            return Resp()
+    api = tc.BotAPI(TOKEN, session=Session())
+    with pytest.raises(tc.TelegramError) as err:
+        api.call("sendMessage", chat_id=1, text="x")
+    assert err.value.code == 502

@@ -70,7 +70,16 @@ def wants_voice(text: str) -> bool:
 
 
 class TelegramError(Exception):
-    pass
+    """A failed Bot API call; ``code`` is Telegram's error code (None for a network error)."""
+
+    def __init__(self, message: str = "", code: int | None = None):
+        super().__init__(message)
+        self.code = code
+
+    @property
+    def transient(self) -> bool:
+        """Worth sending again: no answer, rate limit or a Telegram server error."""
+        return self.code is None or self.code == 429 or self.code >= 500
 
 
 def redact(text, token: str = "") -> str:
@@ -107,7 +116,7 @@ class BotAPI:
             raise TelegramError(redact(f"{method}: {e}", self.token)) from None
         if not data.get("ok"):
             raise TelegramError(redact(f"{method}: {data.get('error_code')} {data.get('description')}",
-                                       self.token))
+                                       self.token), code=data.get("error_code"))
         return data.get("result")
 
     def download(self, file_id: str, timeout: int = 60) -> bytes:
@@ -385,6 +394,9 @@ def photo_turn(seen: str, caption: str) -> str:
             f"Lo que escribió con la foto: {asked}")
 
 
+_SEND_RETRY_WAITS = (2, 5)  # seconds before the second and third try of a reply
+
+
 # ── the channel ──────────────────────────────────────────────────────────────
 
 class TelegramChannel:
@@ -402,6 +414,7 @@ class TelegramChannel:
         self._pending_lock = threading.Lock()
         self._inbox: queue.Queue = queue.Queue()
         self._stop = threading.Event()
+        self._sleep = time.sleep
         self._threads: list[threading.Thread] = []
 
     # Updates ------------------------------------------------------------------
@@ -528,11 +541,17 @@ class TelegramChannel:
             return False
 
     def send(self, text: str) -> None:
+        """Send a reply; a Telegram hiccup (network, 429, 5xx) is retried twice."""
         for part in split_text(text):
-            try:
-                self.api.call("sendMessage", chat_id=self.who[1], text=part)
-            except TelegramError as e:
-                self.log(f"[Telegram] {e}")
+            for attempt, wait in enumerate(_SEND_RETRY_WAITS + (None,)):
+                try:
+                    self.api.call("sendMessage", chat_id=self.who[1], text=part)
+                    break
+                except TelegramError as e:
+                    self.log(f"[Telegram] {e}")
+                    if wait is None or not e.transient:
+                        break
+                    self._sleep(wait)
 
     def ask_owner(self, question: str) -> bool:
         """Ask the owner with Yes/No buttons and wait; no answer in time = no."""

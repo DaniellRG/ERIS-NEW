@@ -24,7 +24,7 @@ NOT_GAMES = frozenset({
     "explorer.exe", "searchhost.exe", "shellexperiencehost.exe", "startmenuexperiencehost.exe",
     "lockapp.exe", "applicationframehost.exe", "textinputhost.exe", "logonui.exe",
     "msedge.exe", "chrome.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe",
-    "qtwebengineprocess.exe",
+    "qtwebengineprocess.exe", "snippingtool.exe", "screenclippinghost.exe",
 })
 
 

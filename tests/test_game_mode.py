@@ -105,7 +105,7 @@ def test_leaving_does_not_start_the_cloned_voice_when_it_is_not_the_chosen_voice
 # ── Which windows count as a game ──
 
 @pytest.mark.parametrize("name", ["explorer.exe", "msedge.exe", "chrome.exe", "Firefox.exe",
-                                  "LockApp.exe"])
+                                  "LockApp.exe", "SnippingTool.exe", "ScreenClippingHost.exe"])
 def test_the_desktop_and_full_screen_browsers_are_not_games(name):
     assert not game_mode.is_game_program(name, pid=1234, own_pid=1)
 
