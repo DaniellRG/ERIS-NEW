@@ -20,7 +20,7 @@ Objective: fix ERIS's foundations first, then add the improvements from `C:/User
 
 - T1 S1 Priority-based prompt sections and per-channel budget. Route: inline. — done (RED 7 failed → GREEN; suite 2020 passed)
 - T2 S2 Live check of the voice gate with the owner. Route: inline. — pending (needs the owner)
-- T3 S3 Redirect test writes to temporary paths. Route: inline. — pending
+- T3 S3 Real-data guard in tests/conftest.py plus temp paths for the 4 tests that needed the files. Route: inline. — done (RED 6 failed → GREEN; suite 2028 passed)
 - T4 S4 Rotating timestamped log; REST API on 127.0.0.1. Route: inline. — pending
 - T5 S5 Smart Turn end-of-turn model in the cascade voice. Route: inline. — pending
 - T6 S6 Consolidate duplicate tools. Route: inline. — pending
@@ -35,3 +35,4 @@ Objective: fix ERIS's foundations first, then add the improvements from `C:/User
 - L1 (2026-12-20) "si dale, arreglá lo de la personalidad cortada / y no quiero esto Twitch: se puede armar con TwitchIO, copiando cómo está hecho el bot de Discord. / lo que queria decir es mejorar lo de discord etc / bueno este dale arranca desde el primer punto realiza un plan detallado de todo lo que planea ahcer y trabajas"
 - L2 Measured on the real data: the built system text is 29,941 characters; the context head (memory, episodes, RAG) takes 14,342 and only 15,599 of the 178,319-character prompt survive, cut inside section 10. Humor (12), veracity (17), inner life (23) and the relationship section (16) never reach the model. The text chat (cascade voice, Telegram) uses the same 30,000 limit that exists only because Gemini Live drops longer instructions.
 - L3 T1 result on real data: Live keeps 13 whole sections (00 02 03 05 09 10 12 13 14 16 17 34 36) in 29,864 characters; the text chat keeps 37 whole sections (every personality section 02-24 included) in 59,771 characters. No `[CONTEXTO TRUNCADO]`. Full suite 2020 passed, 1 skipped.
+- L4 T3 evidence: an audit-hook probe over the full suite found writes to about 45 real files from 22 test files, including `memory/emotional_core.json`, `config/user_profile.json`, deletes of `memory/procedimientos.json` and `data/proactive_patterns.json`, and `tests/test_ns_fix.py` adding a fake node to the real NeuroSpheres on every run. With the guard, only 4 tests needed their file redirected; the rest swallow the refused write. `test_all.py` is not covered (separate script).

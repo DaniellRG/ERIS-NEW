@@ -5,6 +5,14 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _temp_mood_file(tmp_path, monkeypatch):
+    """Every test here reads and writes a temporary mood file, never ERIS's real one."""
+    monkeypatch.setattr("core.emotional_state._STATE_FILE", tmp_path / "emotional_state.json")
+
 
 def test_default_neutral_has_all_dimensions():
     from core.emotional_state import _DEFAULT_NEUTRAL
@@ -112,7 +120,8 @@ def test_react_to_failure_drops_happiness():
             assert after["happiness"] <= before["happiness"]
 
 
-def test_mood_description_returns_string():
+def test_mood_description_returns_string(tmp_path, monkeypatch):
+    monkeypatch.setattr("core.emotional_state._STATE_FILE", tmp_path / "emotional_state.json")
     from core.emotional_state import get_mood_description
     desc = get_mood_description()
     assert isinstance(desc, str)
@@ -131,7 +140,8 @@ def test_emotional_state_tool_status():
     assert "[EMOTIONAL STATE]" in result
 
 
-def test_emotional_state_tool_adjust():
+def test_emotional_state_tool_adjust(tmp_path, monkeypatch):
+    monkeypatch.setattr("core.emotional_state._STATE_FILE", tmp_path / "emotional_state.json")
     from core.emotional_state import emotional_state_tool
     result = emotional_state_tool({"action": "adjust", "dimension": "happiness", "delta": 0.1})
     assert "Adjusted" in result

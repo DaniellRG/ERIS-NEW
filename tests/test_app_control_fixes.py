@@ -15,11 +15,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 # --- desktop_control open_app never goes through a shell -------------------
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows launcher")
-def test_desktop_control_open_app_uses_the_windows_launcher(monkeypatch):
+def test_desktop_control_open_app_uses_the_windows_launcher(monkeypatch, tmp_path):
     import actions.desktop as desktop
     import actions.open_app as oa
 
     calls, popen = [], []
+    monkeypatch.setattr(desktop, "_STATE_FILE", tmp_path / "desktop_state.json")
+    monkeypatch.setattr(desktop, "_HISTORY_FILE", tmp_path / "desktop_history.json")
     monkeypatch.setattr(oa, "_open_windows_app", lambda name, player=None: calls.append(name) or "Abrí X.")
     monkeypatch.setattr(desktop.subprocess, "Popen", lambda *a, **k: popen.append((a, k)))
     out = desktop._open_app({"app": "calc & del x"})
