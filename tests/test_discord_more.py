@@ -17,6 +17,8 @@ BOT = 900
 def files(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "_STATE_PATH", tmp_path / "discord_state.json")
     monkeypatch.setattr(db, "_KEYS_PATH", tmp_path / "api_keys.json")
+    from core import discord_people
+    monkeypatch.setattr(discord_people, "PEOPLE_PATH", tmp_path / "discord_people.json")
     return tmp_path
 
 

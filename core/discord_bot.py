@@ -291,13 +291,18 @@ _PRESS_REPLIES = {"approved": "Hecho", "denied": "Cancelado",
 
 class DiscordCore:
     def __init__(self, owner_id: int | None, bot_id: int, brain_factory=None, log=print,
-                 see=None, make_view=None):
+                 see=None, make_view=None, people=None):
         self.owner_id = owner_id
         self.bot_id = bot_id
         self.brain_factory = brain_factory or self._new_brain
         self.see = see or see_image
         self.make_view = make_view or self._buttons
         self.approvals = Approvals()
+        if people is None:
+            from core.discord_people import People
+            people = People()
+        self.people = people
+        self._introduced: dict = {}  # conversation key -> people she already recalled there
         self._loop = None       # the bot's event loop, seen in the owner's DMs
         self._owner_dm = None   # where permission questions go
         self.log = log
@@ -373,11 +378,34 @@ class DiscordCore:
         return bool(_NAME_RE.search(_plain(getattr(message, "content", ""))))
 
     def _brain(self, key):
-        brain = self._brains.pop(key, None) or self.brain_factory(key)
+        brain = self._brains.pop(key, None)
+        if brain is None:  # a fresh conversation has heard about nobody yet
+            brain = self.brain_factory(key)
+            self._introduced.pop(key, None)
         self._brains[key] = brain  # most recent last
         while len(self._brains) > _MAX_BRAINS:
-            self._brains.pop(next(iter(self._brains)))
+            oldest = next(iter(self._brains))
+            self._brains.pop(oldest)
+            self._introduced.pop(oldest, None)
         return brain
+
+    def memory_note(self, key, user_id) -> str:
+        """What she remembers of this person, only the first time they speak
+        in this conversation."""
+        known = self._introduced.setdefault(key, set())
+        if user_id in known:
+            return ""
+        known.add(user_id)
+        try:
+            return self.people.recall(user_id)
+        except Exception:
+            return ""
+
+    def remember(self, user_id, name: str, said: str, reply: str) -> None:
+        try:
+            self.people.seen(user_id, name, said, reply)
+        except Exception as e:
+            self.log(f"[Discord] could not remember {name}: {e}")
 
     def _turn(self, message) -> str:
         text = str(getattr(message, "content", "") or "")
@@ -414,6 +442,7 @@ class DiscordCore:
             key = ("guild", guild.id, message.channel.id)
         brain = self._brain(key)
         turn = self._turn(message)
+        said = turn.split(": ", 1)[1]
         async with message.channel.typing():
             looks = await self._look(message)
             if looks is None:
@@ -421,11 +450,18 @@ class DiscordCore:
             for seen in looks:
                 turn += (f"\n[{author.display_name} mandó una imagen. Lo que se ve en ella:\n"
                          f"{seen}]")
+            if looks:
+                said = f"{said} (mandó {len(looks)} imagen/es)".strip()
+            note = self.memory_note(key, author.id)
             try:
-                reply = await asyncio.get_running_loop().run_in_executor(None, brain, turn)
+                reply = await asyncio.get_running_loop().run_in_executor(
+                    None, brain, f"{note}\n\n{turn}" if note else turn)
             except Exception as e:
                 self.log(f"[Discord] brain failed: {redact(e)}")
                 reply = "Uy, se me trabó el cerebro un segundo. ¿Me lo repetís?"
+                self._introduced.get(key, set()).discard(author.id)  # recall again next time
+            else:
+                self.remember(author.id, author.display_name, said, reply)
         for part in split_text(redact(reply)):
             await message.channel.send(part)
         return "answered"
@@ -574,6 +610,8 @@ class VoiceManager:
             transcribe=discord_ear.whisper_transcribe, brain=brain,
             say=lambda text: loop.call_soon_threadsafe(speaker.say, text),
             humans=humans, log=self.log,
+            note=lambda uid, key=("voice", guild.id): self.core.memory_note(key, uid),
+            remember=self.core.remember,
             command=lambda verb: verb == "leave" and asyncio.run_coroutine_threadsafe(
                 self.leave(guild), loop))
         listener.start()

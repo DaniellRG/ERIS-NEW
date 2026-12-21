@@ -220,8 +220,11 @@ _SPOKEN_PART = 120  # characters per spoken piece; short pieces start sooner
 class Listener:
     """Transcribe -> decide -> brain -> speak, one utterance at a time."""
 
-    def __init__(self, transcribe, brain, say, humans, log=print, command=None):
+    def __init__(self, transcribe, brain, say, humans, log=print, command=None,
+                 note=None, remember=None):
         self.command = command  # runs a spoken "join"/"leave"
+        self.note = note  # user_id -> what she remembers of them (first time only)
+        self.remember = remember  # (user_id, name, said, reply) after she answers
         self.transcribe = transcribe
         self.brain = brain
         self.say = say
@@ -249,11 +252,24 @@ class Listener:
             self.command(verb)
             return
         thinking = time.monotonic()
+        turn = f"(por voz) {name}: {text}"
+        note = ""
+        if self.note is not None:
+            try:
+                note = self.note(user_id) or ""
+            except Exception:
+                note = ""
         try:
-            reply = self.brain(f"(por voz) {name}: {text}")
+            reply = self.brain(f"{note}\n\n{turn}" if note else turn)
         except Exception as e:
             self.log(f"[Discord] voice brain failed: {e}")
             reply = "Perdón, se me trabó el cerebro. ¿Me lo repetís?"
+        else:
+            if self.remember is not None:
+                try:
+                    self.remember(user_id, name, text, str(reply or "").strip())
+                except Exception:
+                    pass
         reply = str(reply or "").strip()
         self.log(f"[Discord] respondo (pensado en {time.monotonic() - thinking:.1f} s): "
                  f"{reply[:120] or '(nada)'}")
