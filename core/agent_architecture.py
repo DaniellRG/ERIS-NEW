@@ -652,18 +652,9 @@ def _run_tool(name: str, args: dict, player=None, *, gated: bool = True) -> str:
                 player.write_log(f"[Agente] Tool: {name} {json.dumps(args, ensure_ascii=False)[:200]}")
             except Exception:
                 pass
-        sig = __import__("inspect").signature(func)
-        # Same rule as ToolDispatcher._build_kwargs: most tools take
-        # `parameters`, some (file_api, mission, ...) name their dict `params`
-        # or another first argument.
-        names = [n for n in sig.parameters if n != "player"]
-        if "parameters" in sig.parameters or not names:
-            kwargs = {"parameters": args} if "parameters" in sig.parameters else {}
-        else:
-            kwargs = {names[0]: args}
-        if "player" in sig.parameters:
-            kwargs["player"] = player
-        result = func(**kwargs)
+        # The same rule as the chat dispatcher (core.tool_args).
+        from core.tool_args import build_kwargs
+        result = func(**build_kwargs(func, args, player=player))
         return str(result)[:4000]
     except Exception as e:
         return f"[ERROR] {name}: {e}"

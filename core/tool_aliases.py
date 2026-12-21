@@ -47,6 +47,8 @@ ALIASES: dict[str, Callable[[dict], tuple[str, dict]]] = {
     "memory_search": _memory_search,
     # Same callable as self_modify (core.self_modify.self_modify_tool).
     "self_improve": lambda params: ("self_modify", dict(params)),
+    # Same callable as flow_recorder (actions.flow_recorder), same declaration.
+    "action_history": lambda params: ("flow_recorder", dict(params)),
 }
 
 

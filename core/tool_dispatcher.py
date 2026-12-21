@@ -68,6 +68,12 @@ TOOL_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="eris-tool"
 # explosion de ~12 threads OS por llamada de tool que agotaba la memoria.
 _HOOK_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="eris-hook")
 
+# Unpacked in core/tool_wrappers; the dispatcher runs them without its 60 s cap
+# (a browser task can take longer).
+_WRAPPED_NO_TIMEOUT = frozenset({
+    "browser_navigate", "browser_search", "stt_transcribe",
+    "desktop_companion", "live_reactions", "screen_companion"})
+
 # ── Politica de permisos: si el permission_gate EXCEPCIONA, estas tools NO se
 # ejecutan (fail-closed) y el resto si, para no tumbar el flujo normal.
 # Antes el bloque iba en `except Exception: pass` = fail-open: cualquier error
@@ -388,74 +394,12 @@ class ToolDispatcher:
             if name == "eris_ui_control":
                 result = self._handle_ui_control(args)
 
-            # ── Browser automation (browser-use) ──
-            elif name == "browser_navigate":
-                try:
-                    from actions.browser_tools import browse_url_sync
-                    url = args.get("url", "")
-                    task = args.get("task", "")
-                    r = await loop.run_in_executor(TOOL_EXECUTOR, lambda: browse_url_sync(url, task))
-                    return r if r else f"Navegación completada: {url}"
-                except Exception as e:
-                    return f"Error en browser_navigate: {e}"
-            elif name == "browser_search":
-                try:
-                    from actions.browser_tools import search_web_sync
-                    query = args.get("query", "")
-                    r = await loop.run_in_executor(TOOL_EXECUTOR, lambda: search_web_sync(query))
-                    return r if r else f"Búsqueda completada: {query}"
-                except Exception as e:
-                    return f"Error en browser_search: {e}"
-
-            # ── STT (Speech-to-Text via faster-whisper) ──
-            elif name == "stt_transcribe":
-                try:
-                    from core.stt_engine import transcribe_file
-                    action = args.get("action", "transcribe_file")
-                    lang = args.get("language", "es")
-                    if action == "transcribe_file":
-                        path = args.get("audio_path", "")
-                        r = await transcribe_file(path, language=lang)
-                        return r if r else "No se pudo transcribir el audio"
-                    return "Acción no soportada: " + action
-                except Exception as e:
-                    return f"Error en stt_transcribe: {e}"
-
-            # ── Desktop companion (inspired by capri-desktop) ──
-            elif name == "desktop_companion":
-                try:
-                    from actions.desktop_companion import hologram_toggle, keep_awake, auto_start, draw_on_screen, head_pat, save_file_drop
-                    action = args.get("action", "")
-                    if action == "hologram":
-                        return hologram_toggle(args.get("enable", True))
-                    elif action == "keep_awake":
-                        return keep_awake(args.get("enable", True))
-                    elif action == "auto_start":
-                        return auto_start(args.get("enable", True))
-                    elif action == "draw":
-                        return draw_on_screen(args.get("text", ""), args.get("x", 100), args.get("y", 100), args.get("color", "red"))
-                    elif action == "head_pat":
-                        return head_pat()
-                    elif action == "save_file":
-                        return save_file_drop(args.get("file_path", ""))
-                    return "Acción no soportada: " + action
-                except Exception as e:
-                    return f"Error en desktop_companion: {e}"
-
-            # ── Live reactions (capri-desktop inspired) ──
-            elif name == "live_reactions":
-                try:
-                    from actions.live_reactions import show_reaction, live_reactions_toggle, watch_along_toggle, watch_along_react
-                    action = args.get("action", "")
-                    if action == "toggle":
-                        return live_reactions_toggle(args.get("enable", True))
-                    elif action == "react":
-                        return show_reaction(args.get("text", ""), args.get("context", "game"))
-                    elif action == "watch_along":
-                        return watch_along_toggle(args.get("enable", True))
-                    return "Acción no soportada: " + action
-                except Exception as e:
-                    return f"Error en live_reactions: {e}"
+            # ── Tools whose dict is unpacked in core/tool_wrappers (one place for
+            #    the dispatcher and agent work); run without the generic 60 s cap.
+            elif name in _WRAPPED_NO_TIMEOUT:
+                from core import tool_wrappers
+                return await loop.run_in_executor(
+                    TOOL_EXECUTOR, lambda: getattr(tool_wrappers, name)(args))
             # ── Call mode (capri-desktop inspired) ──
             elif name == "call_mode":
                 try:
@@ -491,29 +435,6 @@ class ToolDispatcher:
                     return "Acción no soportada: " + action
                 except Exception as e:
                     return f"Error en pipecat_voice: {e}"
-
-            # ── Screen companion (capri-desktop inspired) ──
-            elif name == "screen_companion":
-                try:
-                    from actions.screen_companion import screenshot_analyze, teach_game_controls, get_game_controls, stealth_mode, start_clip, stop_clip, save_clip
-                    action = args.get("action", "")
-                    if action == "analyze":
-                        return screenshot_analyze(args.get("prompt", "Describe what you see on screen"))
-                    elif action == "teach_controls":
-                        return teach_game_controls(args.get("game_name", ""), args.get("controls", ""))
-                    elif action == "get_controls":
-                        return get_game_controls(args.get("game_name", ""))
-                    elif action == "stealth":
-                        return stealth_mode(args.get("enable", True))
-                    elif action == "start_clip":
-                        return start_clip(args.get("duration", 30))
-                    elif action == "stop_clip":
-                        return stop_clip()
-                    elif action == "save_clip":
-                        return save_clip(args.get("output_path", ""))
-                    return "Acción no soportada: " + action
-                except Exception as e:
-                    return f"Error en screen_companion: {e}"
 
             # ── Special: show_expression (la cara de ERIS) ──
             elif name == "show_expression":
@@ -1102,64 +1023,12 @@ class ToolDispatcher:
         return f"Unknown tool: {name}. No se encontró en tool_registry ni en actions."
 
     def _build_kwargs(self, func, args: dict) -> dict:
-        """Construye los kwargs correctos para una tool según su FIRMA real.
-
-        La mayoría de las tools reciben `parameters=<dict>` (476), pero algunas
-        (file_api, file_system, mission, network_manager, terminal_commands,
-        opencode_bridge) reciben `params=<dict>`. Otras reciben
-        un primer argumento con otro nombre. Sin esta adaptación, esas tools
-        fallan con `got an unexpected keyword argument 'parameters'`.
-        """
-        try:
-            sig = inspect.signature(func)
-        except (TypeError, ValueError):
-            return {"parameters": args, "player": self.ui}
-        params = list(sig.parameters)
-        if not params:
-            return {}
-        first = params[0]
-        # Nombre del primer parámetro posicional: aceptar el nombre real
-        if first == "parameters":
-            kwargs = {"parameters": args}
-        elif first == "params":
-            kwargs = {"params": args}
-        else:
-            kwargs = {first: args}
-        # player/speak opcionales, solo si la firma los declara
-        if "player" in sig.parameters:
-            kwargs["player"] = self.ui
-        if "speak" in sig.parameters:
-            kwargs["speak"] = self._eris.speak
-
-        # Tools con VARIOS parámetros nombrados (ej. safe_edit(filepath, old_text,
-        # new_text)): el primer param se llenó con el dict entero, lo cual está mal.
-        # Si el primer param NO se llama parameters/params y la firma declara más
-        # de un argumento requerido, mapear cada nombre desde el dict de args.
-        _named = [p for p in params if p not in ("player", "speak", "self")]
-        if first not in ("parameters", "params") and len(_named) > 1 and isinstance(args, dict):
-            required = [
-                p for p in _named
-                if sig.parameters[p].default is inspect.Parameter.empty
-                and sig.parameters[p].kind in (
-                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                    inspect.Parameter.KEYWORD_ONLY,
-                )
-            ]
-            if len(required) > 1:
-                mapped = {}
-                for p in _named:
-                    if p in args:
-                        mapped[p] = args[p]
-                    elif p == first and not args:
-                        mapped[p] = ""
-                if "player" in sig.parameters:
-                    mapped["player"] = self.ui
-                if "speak" in sig.parameters:
-                    mapped["speak"] = self._eris.speak
-                # Solo usar el mapeo si cubre todos los requeridos.
-                if all(p in mapped for p in required):
-                    return mapped
-        return kwargs
+        """Kwargs for a tool by its real signature (core.tool_args, the same
+        rule agent work uses)."""
+        from core.tool_args import build_kwargs
+        eris = self._eris
+        return build_kwargs(func, args, player=getattr(eris, "ui", None),
+                            speak=getattr(eris, "speak", None))
 
     # ── Special handlers ──
 

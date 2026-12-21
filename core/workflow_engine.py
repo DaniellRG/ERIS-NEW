@@ -81,7 +81,7 @@ def run_workflow(name: str, context: dict = None) -> dict:
             for action in wf.get("actions", []):
                 action_type = action.get("type", "")
                 action_desc = action.get("description", action_type)
-                results.append(f"  Ejecutado: {action_desc}")
+                results.append(f"  Paso: {action_desc}")
             wf["last_run"] = time.strftime("%Y-%m-%d %H:%M:%S")
             wf["run_count"] += 1
             _save_workflows(wf_data)
@@ -145,7 +145,12 @@ def workflow_engine_tool(parameters: dict = None, player=None) -> str:
         result = run_workflow(name)
         if result.get("skipped"):
             return f"Workflow '{name}' saltado: {result['reason']}"
-        return f"Workflow '{name}': {result['actions_executed']} acciones ejecutadas." if result["ok"] else result["error"]
+        if not result["ok"]:
+            return result["error"]
+        # This engine only records the steps; it runs no tool (say so, never claim it did).
+        steps = "\n".join(result["results"]) or "  (sin pasos)"
+        return (f"Workflow '{name}' anotado como corrido. Este motor no ejecuta herramientas; "
+                f"los pasos guardados son:\n{steps}\nPara hacerlos usá agent_loop o routines.")
 
     elif action == "list":
         wfs = list_workflows()

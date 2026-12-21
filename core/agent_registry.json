@@ -59,7 +59,7 @@
         "screen_see",
         "shell_executor",
         "process_manager",
-        "action_history",
+        "flow_recorder",
         "windows_settings",
         "driver_manager",
         "pc_control",

@@ -408,7 +408,6 @@ Si una tarea coincide con una tool, USALA. No inventes capabilities que no tené
 - context_engine: Motor de contexto del sistema.
 - context_menu: Menú contextual de Windows.
 - quick_actions: Acciones rápidas predefinidas.
-- action_history: Grabador de macros/flows.
 - flow_recorder: Grabador de flujos de acciones.
 - save_everywhere: Guardar en TODOS los sistemas.
 - auto_backup: Backups automáticos.

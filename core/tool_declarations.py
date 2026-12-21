@@ -27,24 +27,6 @@ TOOL_DECLARATIONS = [
         }
     },
     {
-        "name": "action_history",
-        "description": "Grabador de flujos/macros de acciones. Acciones: list (listar macros), start (iniciar grabacion), stop (detener y guardar), play (reproducir macro), record_manual (crear macro manual), delete, rename, export.",
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "action": {"type": "STRING", "description": "list, start, stop, play, record_manual, delete, rename, export"},
-                "name": {"type": "STRING", "description": "Nombre de la macro"},
-                "new_name": {"type": "STRING", "description": "Nuevo nombre (para rename)"},
-                "speed": {"type": "NUMBER", "description": "Velocidad de reproduccion (default 1.0)"},
-                "repeat": {"type": "INTEGER", "description": "Cantidad de repeticiones (default 1)"},
-                "delay": {"type": "NUMBER", "description": "Delay entre acciones en segundos (default 0.5)"},
-                "actions": {"type": "STRING", "description": "Acciones de la macro (JSON, para record_manual)"},
-                "type": {"type": "STRING", "description": "Tipo de accion: wait, click, etc."},
-            },
-            "required": ["action"],
-        }
-    },
-    {
         "name": "app_discovery",
         "description": "Descubre aplicaciones instaladas en el sistema: buscar por nombre, listar apps instaladas y obtener su ruta. Acciones: status (ver estado), search (buscar app por nombre/query).",
         "parameters": {
@@ -6538,15 +6520,15 @@ TOOL_DECLARATIONS = [
 
     {
         "name": "code_sandbox",
-        "description": "Ejecución segura de código Python en sandbox. Escribí y ejecutá código en tiempo real con timeout y restricciones de seguridad.",
+        "description": "Ejecuta un fragmento de código Python o JavaScript en un sandbox con timeout y restricciones de seguridad, y devuelve su salida.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "exec, eval, version, packages"},
-                "code": {"type": "STRING", "description": "Código Python a ejecutar (para exec/eval)"},
-                "timeout": {"type": "INTEGER", "description": "Timeout en segundos (default 30, max 60)"},
+                "code": {"type": "STRING", "description": "Código a ejecutar"},
+                "language": {"type": "STRING", "description": "python (por defecto) o javascript"},
+                "timeout": {"type": "INTEGER", "description": "Timeout en segundos (por defecto 15)"},
             },
-            "required": ["action"],
+            "required": ["code"],
         }
     },
     {
@@ -6801,15 +6783,18 @@ TOOL_DECLARATIONS = [
 TOOL_DECLARATIONS.extend([
     {
         "name": "workflow_engine",
-        "description": "Workflow/skill chaining engine. Crear, ejecutar y gestionar flujos de trabajo multi-paso con triggers, condiciones y variables.",
+        "description": "Guarda flujos si/sino con un disparador y una lista de pasos, y lleva su registro. NO ejecuta herramientas: para hacer los pasos usá agent_loop o routines.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "create, list, run, delete, log, export, import"},
+                "action": {"type": "STRING", "description": "create, run, list (por defecto), toggle, delete, logs"},
                 "name": {"type": "STRING", "description": "Nombre del workflow"},
-                "steps": {"type": "ARRAY", "items": {"type": "OBJECT"}, "description": "Lista de pasos [{step_id, tool, params, condition, on_fail}]"},
-                "vars": {"type": "OBJECT", "description": "Variables para template substitution"},
-                "workflow": {"type": "OBJECT", "description": "Workflow completo para export/import"},
+                "trigger": {"type": "STRING", "description": "Para create: time, event, threshold o manual (por defecto)"},
+                "config": {"type": "STRING", "description": "Para create: JSON con la configuración del disparador"},
+                "condition": {"type": "STRING", "description": "Para create: condición que debe cumplirse para correr"},
+                "actions": {"type": "STRING", "description": "Para create: JSON con la lista de pasos [{type, description}]"},
+                "enabled": {"type": "STRING", "description": "Para toggle: true o false"},
+                "limit": {"type": "INTEGER", "description": "Para logs: cuántas entradas (por defecto 10)"},
             },
             "required": ["action"],
         }
@@ -7879,12 +7864,11 @@ TOOL_DECLARATIONS.extend([
     },
     {
         "name": "task_engine",
-        "description": "Motor de tareas: gestiona colas de tareas, prioridades, dependencias y ejecucion asincrona.",
+        "description": "Lista las tareas guardadas del motor de tareas y muestra el detalle de una. Para hacer un trabajo de varios pasos usa agent_loop (o unattended_tasks si sigue sin el dueño).",
         "parameters": {"type": "OBJECT", "properties": {
-            "action": {"type": "STRING", "description": "create, list, status, cancel, retry, queue"},
-            "task_id": {"type": "STRING", "description": "ID de la tarea"},
-            "priority": {"type": "STRING", "description": "low, medium, high, critical"},
-        }, "required": ["action"]},
+            "action": {"type": "STRING", "description": "list (por defecto) o status"},
+            "task_id": {"type": "STRING", "description": "ID de la tarea (para status)"},
+        }, "required": []},
     },
     {
         "name": "wayland_input",
@@ -8324,6 +8308,7 @@ TOOL_DECLARATIONS.extend([
         "parameters": {
             "type": "OBJECT",
             "properties": {"vm": {"type": "STRING", "description": "VM del laboratorio: windows (WINDOWS 11, por defecto) o kali (kalilinux12)"},
+                           "snapshot": {"type": "STRING", "description": "Opcional: copia de laboratorio a restaurar (eris_lab_<app>, preparada por gui_prepare_app). Sin esto restaura la base limpia. Nunca restaura snapshots que no empiecen con eris_lab."},
                            "network": {"type": "STRING", "description": "Red de la VM: internet (por defecto: puede descargar e instalar de fuentes confiables, sin ver la PC ni la red de casa) o aislada (sin internet, para practicar herramientas de ataque)"}},
             "required": [],
         }

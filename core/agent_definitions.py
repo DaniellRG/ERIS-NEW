@@ -16,7 +16,7 @@ AGENT_DEFINITIONS = {
         "description": 'Operaciones básicas del sistema: abrir apps, escritorio, ventanas, volumen, clipboard, monitor de sistema',
         "keywords": ['abrir', 'abre', 'abri', 'iniciar', 'lanzar', 'ejecutar app', 'escritorio', 'desktop', 'ventana', 'window', 'minimizar', 'maximizar', 'volumen', 'sonido', 'audio', 'mute', 'silenciar', 'clipboard', 'copiar', 'pegar', 'portapapeles', 'monitor', 'sistema', 'cpu', 'ram', 'disco', 'procesos', 'configuracion', 'settings', 'config', 'calculadora', 'calc', 'notepad', 'bloc de notas', 'captura', 'screenshot', 'pantalla', 'control', 'pc', 'computadora'],
         "penalty_keywords": ['spotify', 'musica', 'codigo', 'git', 'virus', 'email', 'calendario', 'documento', 'buscar', 'browser', 'malware', 'amenaza'],
-        "tools": ['open_app', 'app_discovery', 'desktop_control', 'window_manager', 'system_monitor', 'system_volume', 'computer_settings', 'computer_control', 'clipboard_manager', 'screen_control', 'screen_see', 'shell_executor', 'process_manager', 'action_history', 'windows_settings', 'driver_manager', 'pc_control', 'quick_actions', 'context_menu', 'desktop_notifications'],
+        "tools": ['open_app', 'app_discovery', 'desktop_control', 'window_manager', 'system_monitor', 'system_volume', 'computer_settings', 'computer_control', 'clipboard_manager', 'screen_control', 'screen_see', 'shell_executor', 'process_manager', 'flow_recorder', 'windows_settings', 'driver_manager', 'pc_control', 'quick_actions', 'context_menu', 'desktop_notifications'],
         "handler": 'agents.system_agent.handle_system',
     },
     # ── 2. WebAgent (web) ──

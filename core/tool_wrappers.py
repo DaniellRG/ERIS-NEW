@@ -262,3 +262,161 @@ def eris_update(parameters: dict = None, player=None) -> str:
         return eris_updater({**parameters, "action": action})
     except Exception as e:
         return f"Error eris_update: {e}"
+
+
+# ── Tools whose dict the chat dispatcher used to unpack by hand ──
+# (odd/tasks/eris-architecture-consolidation.md T5). Agent work, MCP and
+# routines call the registry directly, so the unpacking lives here, once.
+
+def browser_navigate(parameters: dict = None, player=None) -> str:
+    parameters = parameters or {}
+    url = parameters.get("url", "")
+    try:
+        from actions.browser_tools import browse_url_sync
+        r = browse_url_sync(url, parameters.get("task", ""))
+        return r if r else f"Navegación completada: {url}"
+    except Exception as e:
+        return f"Error en browser_navigate: {e}"
+
+
+def browser_search(parameters: dict = None, player=None) -> str:
+    parameters = parameters or {}
+    query = parameters.get("query", "")
+    try:
+        from actions.browser_tools import search_web_sync
+        r = search_web_sync(query)
+        return r if r else f"Búsqueda completada: {query}"
+    except Exception as e:
+        return f"Error en browser_search: {e}"
+
+
+def stt_transcribe(parameters: dict = None, player=None) -> str:
+    parameters = parameters or {}
+    action = parameters.get("action", "transcribe_file")
+    try:
+        if action != "transcribe_file":
+            return "Acción no soportada: " + action
+        import asyncio
+
+        from core.stt_engine import transcribe_file
+        r = asyncio.run(transcribe_file(parameters.get("audio_path", ""),
+                                        language=parameters.get("language", "es")))
+        return r if r else "No se pudo transcribir el audio"
+    except Exception as e:
+        return f"Error en stt_transcribe: {e}"
+
+
+def desktop_companion(parameters: dict = None, player=None) -> str:
+    args = parameters or {}
+    try:
+        from actions.desktop_companion import (auto_start, draw_on_screen, head_pat,
+                                               hologram_toggle, keep_awake, save_file_drop)
+        action = args.get("action", "")
+        if action == "hologram":
+            return hologram_toggle(args.get("enable", True))
+        if action == "keep_awake":
+            return keep_awake(args.get("enable", True))
+        if action == "auto_start":
+            return auto_start(args.get("enable", True))
+        if action == "draw":
+            return draw_on_screen(args.get("text", ""), args.get("x", 100), args.get("y", 100),
+                                  args.get("color", "red"))
+        if action == "head_pat":
+            return head_pat()
+        if action == "save_file":
+            return save_file_drop(args.get("file_path", ""))
+        return "Acción no soportada: " + action
+    except Exception as e:
+        return f"Error en desktop_companion: {e}"
+
+
+def live_reactions(parameters: dict = None, player=None) -> str:
+    args = parameters or {}
+    try:
+        from actions.live_reactions import live_reactions_toggle, show_reaction, watch_along_toggle
+        action = args.get("action", "")
+        if action == "toggle":
+            return live_reactions_toggle(args.get("enable", True))
+        if action == "react":
+            return show_reaction(args.get("text", ""), args.get("context", "game"))
+        if action == "watch_along":
+            return watch_along_toggle(args.get("enable", True))
+        return "Acción no soportada: " + action
+    except Exception as e:
+        return f"Error en live_reactions: {e}"
+
+
+def screen_companion(parameters: dict = None, player=None) -> str:
+    args = parameters or {}
+    try:
+        from actions.screen_companion import (get_game_controls, save_clip, screenshot_analyze,
+                                              start_clip, stealth_mode, stop_clip,
+                                              teach_game_controls)
+        action = args.get("action", "")
+        if action == "analyze":
+            return screenshot_analyze(args.get("prompt", "Describe what you see on screen"))
+        if action == "teach_controls":
+            return teach_game_controls(args.get("game_name", ""), args.get("controls", ""))
+        if action == "get_controls":
+            return get_game_controls(args.get("game_name", ""))
+        if action == "stealth":
+            return stealth_mode(args.get("enable", True))
+        if action == "start_clip":
+            return start_clip(args.get("duration", 30))
+        if action == "stop_clip":
+            return stop_clip()
+        if action == "save_clip":
+            return save_clip(args.get("output_path", ""))
+        return "Acción no soportada: " + action
+    except Exception as e:
+        return f"Error en screen_companion: {e}"
+
+
+def ast_analyze(parameters: dict = None, player=None) -> str:
+    """Structure of a Python file: analyze (all), list_functions, list_classes, list_imports."""
+    parameters = parameters or {}
+    filepath = parameters.get("file") or parameters.get("filepath") or parameters.get("file_path") or ""
+    action = str(parameters.get("action") or "analyze").strip().lower()
+    if not filepath:
+        return "Especificá file (ruta del archivo .py) para analizar."
+    from core.ast_editor import analyze_file
+    info = analyze_file(filepath)
+    if "error" in info:
+        return f"No pude analizar {filepath}: {info['error']}"
+    pick = {"list_functions": "functions", "list_classes": "classes",
+            "list_imports": "imports"}.get(action)
+    if pick:
+        return json.dumps(info.get(pick, []), ensure_ascii=False, indent=1, default=str)
+    return json.dumps(info, ensure_ascii=False, indent=1, default=str)
+
+
+def task_engine(parameters: dict = None, player=None) -> str:
+    """Read the saved task records (list, status). Running new multi-step work is
+    agent_loop's job (or unattended_tasks when nobody is watching)."""
+    parameters = parameters or {}
+    action = str(parameters.get("action") or "list").strip().lower()
+    from core import task_engine as te
+    if action == "list":
+        tasks = te.TaskEngine.__new__(te.TaskEngine).list_tasks()
+        if not tasks:
+            return "No hay tareas guardadas."
+        return "\n".join(f"{t['id']} [{t['status']}] {t['goal']}" for t in tasks[:30])
+    if action == "status":
+        task = te.Task.load(str(parameters.get("task_id") or ""))
+        if task is None:
+            return f"No encontré la tarea '{parameters.get('task_id', '')}'."
+        return json.dumps(task.to_dict(), ensure_ascii=False, indent=1)
+    return ("task_engine solo lista tareas guardadas (list, status). Para hacer un trabajo de "
+            "varios pasos usá agent_loop, o unattended_tasks si querés que siga sin vos.")
+
+
+def pipecat_voice(parameters: dict = None, player=None) -> str:
+    """The pipeline runs until it is stopped, so only the chat dispatcher starts
+    it (its own branch); from agent work this only answers."""
+    action = str((parameters or {}).get("action") or "").strip().lower()
+    if action == "stop":
+        return "Pipecat pipeline detenido"
+    if action == "start":
+        return ("pipecat_voice se arranca desde la charla con ERIS (corre hasta que lo "
+                "frenen), no desde una tarea del agente.")
+    return "Acción no soportada: " + action
