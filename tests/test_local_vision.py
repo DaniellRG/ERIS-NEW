@@ -182,3 +182,10 @@ def test_click_finding_error_names_both_failures(monkeypatch):
     monkeypatch.setattr(sg, "_ask_gemini", lambda parts: (None, "Gemini HTTP 429"))
     with pytest.raises(sg.GroundingError, match="Gemini HTTP 429; visión local"):
         sg.verify("se abre", b"x", b"y")
+
+
+def test_gemini_point_is_never_swapped(monkeypatch):
+    from core import screen_grounding as sg
+    monkeypatch.setattr(sg, "_ask_gemini", lambda parts: ('{"point": [100, 900]}', None))
+    monkeypatch.setattr(lv, "ask", lambda *a, **k: pytest.fail("local model used while Gemini answered"))
+    assert json.loads(sg._ask([{"text": "[y, x]"}])[0])["point"] == [100, 900]
