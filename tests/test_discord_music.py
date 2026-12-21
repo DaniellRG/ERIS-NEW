@@ -393,3 +393,58 @@ def test_a_play_word_inside_another_request_is_not_music(text):
 ])
 def test_a_request_that_opens_with_the_play_word_is_music(text, query):
     assert dm.music_command(text) == ("play", query)
+
+
+# Review advisories R1-001, R4-002, R4-003 ------------------------------------
+
+def test_stop_while_a_song_is_being_looked_up_cancels_it():
+    import time
+    opened = []
+
+    def resolve(q):
+        time.sleep(0.2)
+        return [dm.Track(q, q)]
+    player = dm.MusicPlayer(dm.Mixer(), kick=lambda: None, resolve=resolve,
+                            open_source=lambda t: opened.append(t) or SlowSource(t.title),
+                            log=lambda *a: None)
+
+    async def go():
+        task = asyncio.get_running_loop().create_task(player.handle(("play", "a")))
+        await asyncio.sleep(0.05)
+        player.stop()
+        return await task
+    assert run(go()) == "Cancelé esa canción."
+    assert opened == [] and not player.queue and not player.busy
+
+
+def test_a_full_queue_and_too_many_searches_skip_the_lookup():
+    import threading
+    looked, gate = [], threading.Event()
+
+    def resolve(q):
+        looked.append(q)
+        gate.wait(1)
+        return [dm.Track(q, q)]
+    player = dm.MusicPlayer(dm.Mixer(), kick=lambda: None, resolve=resolve,
+                            open_source=lambda t: SlowSource(t.title), log=lambda *a: None)
+
+    async def go():
+        player.queue.extend(dm.Track(str(i), str(i)) for i in range(dm.MAX_QUEUE))
+        assert await player.handle(("play", "x")) == f"La cola está llena ({dm.MAX_QUEUE} canciones)."
+        player.queue.clear()
+        player.now = dm.Track("now", "now")
+        loop = asyncio.get_running_loop()
+        busy = [loop.create_task(player.handle(("play", f"s{i}"))) for i in range(dm.MAX_LOOKUPS)]
+        await asyncio.sleep(0.05)
+        assert await player.handle(("play", "extra")) == "Esperá, todavía estoy buscando otras canciones."
+        gate.set()
+        await asyncio.gather(*busy)
+    run(go())
+    assert "x" not in looked and "extra" not in looked
+
+
+def test_a_stalled_stream_times_out_instead_of_freezing_her_voice(monkeypatch):
+    made = {}
+    monkeypatch.setattr(dm, "stream_url", lambda q: "https://x")
+    dm.open_source(dm.Track("t", "q"), audio_cls=lambda src, **kw: made.update(kw))
+    assert "-rw_timeout 15000000" in made["before_options"]

@@ -32,6 +32,7 @@ DEFAULT_VOLUME = 50
 VOLUME_STEP = 15
 MAX_PLAYLIST = 50
 MAX_QUEUE = 100
+MAX_LOOKUPS = 2  # searches running at once per server
 _SHOWN_IN_QUEUE = 5
 _MAX_PAGE = 3_000_000
 
@@ -236,8 +237,10 @@ def open_source(track: Track, audio_cls=None):
         import discord
         audio_cls = discord.FFmpegPCMAudio
     return audio_cls(stream_url(track.query), executable=_ffmpeg(),
+                     # -rw_timeout (microseconds): a stalled stream ends instead of
+                     # blocking the mixer, and with it her voice
                      before_options="-nostdin -reconnect 1 -reconnect_streamed 1 "
-                                    "-reconnect_delay_max 5",
+                                    "-reconnect_delay_max 5 -rw_timeout 15000000",
                      options="-vn")
 
 
@@ -354,6 +357,7 @@ class MusicPlayer:
         self._starting = False
         self._gen = 0  # bumped by stop(): a start that was in flight drops its song
         self._start_lock = asyncio.Lock()  # one song starts at a time
+        self._lookups = 0
 
     @property
     def busy(self) -> bool:
@@ -388,6 +392,12 @@ class MusicPlayer:
     async def _play(self, query: str) -> str:
         if not query.strip():
             return "¿Qué querés que ponga?"
+        if len(self.queue) >= MAX_QUEUE:
+            return f"La cola está llena ({MAX_QUEUE} canciones)."
+        if self._lookups >= MAX_LOOKUPS:
+            return "Esperá, todavía estoy buscando otras canciones."
+        gen = self._gen
+        self._lookups += 1
         try:
             tracks = await asyncio.get_running_loop().run_in_executor(None, self._resolve, query)
         except MusicError as e:
@@ -395,6 +405,10 @@ class MusicPlayer:
         except Exception as e:
             self.log(f"[Discord] music search failed: {e}")
             return "No pude buscar esa canción."
+        finally:
+            self._lookups -= 1
+        if gen != self._gen:  # stopped or left while it was searching
+            return "Cancelé esa canción."
         if not tracks:
             return "No encontré esa canción."
         room = MAX_QUEUE - len(self.queue)
@@ -403,7 +417,6 @@ class MusicPlayer:
         tracks = list(tracks)[:room]
         self.queue.extend(tracks)
         if self.now is None and not self._starting:
-            gen = self._gen
             started = await self._start_next()
             if started is None:
                 return ("Cancelé esa canción." if gen != self._gen else
