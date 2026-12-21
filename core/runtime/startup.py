@@ -204,6 +204,16 @@ class StartupMixin:
         except Exception as _gm_e:
             print(f"[ERIS] Game mode init: {_gm_e}")
 
+        # Code from the owner's other PC: check GitHub every few minutes and
+        # offer the new commits on a floating card (core/code_sync.py).
+        try:
+            if hasattr(self.ui, "show_update"):
+                from core import code_sync as _code_sync
+                self._code_sync = _code_sync.Watcher(self.ui.show_update)
+                self._code_sync.start()
+        except Exception as _cs_e:
+            print(f"[ERIS] Code sync init: {_cs_e}")
+
         # Gemini text chat with tools (for when Live mode is unavailable)
         self._gemini_text_chat = None
         try:

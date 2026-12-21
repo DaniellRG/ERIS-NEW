@@ -76,6 +76,8 @@ class MainWindow(QMainWindow):
     _state_sig = pyqtSignal(str)
     _chunk_sig = pyqtSignal(str)
     _shutdown_sig = pyqtSignal()
+    _update_sig = pyqtSignal(dict)
+    _upload_sig = pyqtSignal(dict)
 
     def __init__(self, float_orb=None, vrm_avatar=None):
         super().__init__()
@@ -544,6 +546,10 @@ class MainWindow(QMainWindow):
         show_a.triggered.connect(lambda: (self.show(), self.raise_(), self.activateWindow()))
         settings_a = menu.addAction("Configuración")
         settings_a.triggered.connect(self._open_settings)
+        update_a = menu.addAction("Buscar actualizaciones")
+        update_a.triggered.connect(self._check_updates)
+        upload_a = menu.addAction("Subir mis cambios")
+        upload_a.triggered.connect(self._prepare_upload)
         menu.addSeparator()
         quit_a = menu.addAction("Salir")
         quit_a.triggered.connect(self._quit_app)
@@ -560,6 +566,41 @@ class MainWindow(QMainWindow):
     def _setup_signals(self):
         self._state_sig.connect(self._apply_state)
         self._chunk_sig.connect(self._on_chunk)
+        self._update_sig.connect(self.show_update_card)
+        self._upload_sig.connect(self.show_upload_card)
+
+    # ── Code from the owner's other PC (core/code_sync.py) ────────────────
+    def _check_updates(self):
+        """Tray "Buscar actualizaciones": ask GitHub off the Qt thread, then show the card."""
+        def work():
+            from core import code_sync
+            self._update_sig.emit(code_sync.check())
+        threading.Thread(target=work, name="eris-code-check", daemon=True).start()
+
+    def show_update_card(self, info: dict):
+        from gui.widgets.update_card import UpdateCard
+        old = getattr(self, "_update_card", None)
+        if old is not None:
+            old.close()
+        self._update_card = UpdateCard(info, quit_app=self._quit_app)
+        self._update_card.place()
+        self._update_card.show()
+
+    def _prepare_upload(self):
+        """Tray "Subir mis cambios": see what would go (asks GitHub), then show the card."""
+        def work():
+            from core import code_sync
+            self._upload_sig.emit(code_sync.preview_upload())
+        threading.Thread(target=work, name="eris-code-preview", daemon=True).start()
+
+    def show_upload_card(self, preview: dict):
+        from gui.widgets.update_card import UploadCard
+        old = getattr(self, "_upload_card", None)
+        if old is not None:
+            old.close()
+        self._upload_card = UploadCard(preview)
+        self._upload_card.place()
+        self._upload_card.show()
 
     def _open_settings(self):
         current_theme = C.get_theme()
@@ -1005,6 +1046,7 @@ class _NullWindow:
     def show_expression(self, *a, **kw): pass
     def visual_mode(self): return "orb"
     def show_main(self): pass
+    def show_update_card(self, *a, **kw): pass
     def stream_eris_chunk(self, *a, **kw): pass
     def clear_eris_response(self): pass
     def _toggle_terminal(self): pass

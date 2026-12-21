@@ -184,6 +184,10 @@ class ErisUI:
     def set_state(self, state: str):
         self._marshal(self._win.set_state, state)
 
+    def show_update(self, info: dict):
+        """Thread-safe: show the floating "update available" card (core/code_sync)."""
+        self._marshal(self._win.show_update_card, info)
+
     def inject_text(self, text: str):
         """API pública (thread-safe): inyecta texto en la GUI.
 
