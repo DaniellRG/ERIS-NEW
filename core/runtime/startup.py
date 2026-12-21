@@ -496,11 +496,12 @@ class StartupMixin:
             except Exception as _me:
                 print(f"[MAIN] Error iniciando endpoint de salud: {_me}")
 
-        # API REST server (puerto 8080) — accesible externamente en 0.0.0.0
+        # API REST server (port 8080): host from its own config, 127.0.0.1 by
+        # default (it used to listen on every interface, reachable from the LAN).
         if _api_server:
             try:
-                _api_server({"action": "start", "host": "0.0.0.0", "port": 8080})
-                print("[MAIN] API REST server iniciado en http://0.0.0.0:8080")
+                _api_msg = _api_server({"action": "start", "port": 8080})
+                print(f"[MAIN] API REST: {_api_msg}")
             except Exception as _ae:
                 print(f"[MAIN] Error iniciando API REST: {_ae}")
 

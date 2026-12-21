@@ -108,12 +108,60 @@ def get_obsidian_vault() -> Path:
     return candidates[0]
 
 
-def setup_logging():
-    """Redirect stdout/stderr to log file and suppress subprocess console windows."""
+_ERIS_ENTRIES = {"run.py", "main.py", "boot.py", "eris_cli.py"}
+
+
+def _is_eris_entry() -> bool:
+    """True when this process was started as ERIS (run.py, main.py, boot.py,
+    eris_cli.py), not when pytest or test_all.py merely import main."""
+    try:
+        return os.path.basename(sys.argv[0] or "").lower() in _ERIS_ENTRIES
+    except Exception:
+        return False
+
+
+class _StampedFile:
+    """Writes to the log file with the time at the start of every line."""
+
+    def __init__(self, fh):
+        self._fh = fh
+        self._line_start = True
+
+    def write(self, data):
+        if not data:
+            return
+        import time as _t
+        stamp = _t.strftime("%H:%M:%S ")
+        out = []
+        for piece in data.splitlines(keepends=True):
+            if self._line_start:
+                out.append(stamp)
+            out.append(piece)
+            self._line_start = piece.endswith("\n")
+        self._fh.write("".join(out))
+
+    def flush(self):
+        self._fh.flush()
+
+    def fileno(self):
+        return self._fh.fileno()
+
+
+def setup_logging(log_path=None):
+    """Redirect stdout/stderr to the log file and suppress subprocess console windows.
+
+    With no ``log_path`` the default ``eris.log`` is used, and only when this
+    process is ERIS itself: pytest and test_all.py import main and used to
+    erase the running ERIS's log. The log is appended to (a header marks each
+    session; it rotates at 2 MB) and every line starts with the time.
+    """
     import logging as _logging
-    
+
     _logging.basicConfig(level=_logging.WARNING, force=True)
-    
+    if log_path is None and not _is_eris_entry():
+        return
+    _target = Path(log_path) if log_path is not None else LOG_PATH
+
     _ALSA_STDERR_RESTORED = None
     
     # ── Suppress ALSA/sounddevice stderr spam on Linux ────────────────────
@@ -155,8 +203,8 @@ def setup_logging():
 
     try:
         # Purge any stale backup files beyond eris.log.2
-        _log_dir = LOG_PATH.parent
-        for _stale in sorted(_log_dir.glob("eris.log.*"), reverse=True):
+        _log_dir = _target.parent
+        for _stale in sorted(_log_dir.glob(_target.name + ".*"), reverse=True):
             try:
                 _idx = int(_stale.suffix.split(".")[-1])
                 if _idx > 2:
@@ -164,14 +212,14 @@ def setup_logging():
             except (ValueError, OSError):
                 pass
 
-        if LOG_PATH.exists() and LOG_PATH.stat().st_size > _MAX_LOG_MB * 1024 * 1024:
-            _old2 = LOG_PATH.with_name("eris.log.2")
-            _old1 = LOG_PATH.with_name("eris.log.1")
+        if _target.exists() and _target.stat().st_size > _MAX_LOG_MB * 1024 * 1024:
+            _old2 = _target.with_name(_target.name + ".2")
+            _old1 = _target.with_name(_target.name + ".1")
             if _old2.exists():
                 _old2.unlink(missing_ok=True)
             if _old1.exists():
                 _old1.rename(_old2)
-            LOG_PATH.rename(_old1)
+            _target.rename(_old1)
             _rotate_msg = f"[ERIS] Log rotated: eris.log >{_MAX_LOG_MB}MB -> eris.log.1"
     except Exception:
         pass
@@ -179,7 +227,11 @@ def setup_logging():
     # ── Redirect output to log file (pythonw.exe has no console) ─
     try:
         import io as _io
-        _log_fh = open(LOG_PATH, "w", encoding="utf-8", buffering=1)
+        _log_fh = open(_target, "a", encoding="utf-8", buffering=1)
+        import time as _time
+        _log_fh.write("\n===== ERIS session {} (pid {}) =====\n".format(
+            _time.strftime("%Y-%m-%d %H:%M:%S"), os.getpid()))
+        _log_stream = _StampedFile(_log_fh)
 
         class _TeeStream:
             """Escribe a N streams a la vez (pantalla + archivo de log).
@@ -248,13 +300,17 @@ def setup_logging():
             def write_through(self):
                 return True
 
-        sys.stdout = _TeeStream(sys.stdout, _log_fh, tag="stdout")
-        sys.stderr = _TeeStream(sys.stderr, _log_fh, tag="stderr")
-        try:
-            _pid_file.parent.mkdir(parents=True, exist_ok=True)
-            _pid_file.write_text(str(os.getpid()), encoding="utf-8")
-        except Exception:
-            pass
+        sys.stdout = _TeeStream(sys.stdout, _log_stream, tag="stdout")
+        sys.stderr = _TeeStream(sys.stderr, _log_stream, tag="stderr")
+        # basicConfig bound its handler to the old sys.stderr, which is None
+        # under pythonw: every warning raised "NoneType has no attribute write".
+        _logging.basicConfig(level=_logging.WARNING, force=True)
+        if log_path is None:
+            try:
+                _pid_file.parent.mkdir(parents=True, exist_ok=True)
+                _pid_file.write_text(str(os.getpid()), encoding="utf-8")
+            except Exception:
+                pass
         if _rotate_msg:
             print(_rotate_msg)
     except Exception:

@@ -26,9 +26,9 @@ if str(BASE) not in sys.path:
     sys.path.insert(0, str(BASE))
 
 
-def test_tee_fileno_no_rompe():
+def test_tee_fileno_no_rompe(tmp_path):
     from core.logging_setup import setup_logging
-    setup_logging()
+    setup_logging(log_path=tmp_path / "eris.log")
     try:
         fd_out = sys.stdout.fileno()
         fd_err = sys.stderr.fileno()
@@ -40,12 +40,12 @@ def test_tee_fileno_no_rompe():
     assert sys.stderr.writable() is True
 
 
-def test_traceback_cae_al_buffer():
+def test_traceback_cae_al_buffer(tmp_path):
     from core import error_buffer as eb
     # setup_logging de nuevo acá: pytest reemplaza sys.stderr por su objeto de
     # captura en cada test, así que sin esta llamada el tracer no vería nada.
     from core.logging_setup import setup_logging
-    setup_logging()
+    setup_logging(log_path=tmp_path / "eris.log")
     eb.clear_errors()
     try:
         1 / 0

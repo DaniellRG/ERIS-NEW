@@ -11,7 +11,8 @@ import pytest
 # folders while she runs. Tests used to rewrite and even delete them (memory/
 # procedimientos.json, memory/emotional_core.json, config/user_profile.json).
 # For the whole test process, any write, delete, rename or mkdir there raises
-# PermissionError; reading stays allowed. A test that needs such a file
+# PermissionError, and so does touching eris.log (the running ERIS's log);
+# reading stays allowed. A test that needs such a file
 # redirects the module's path to tmp_path. ERIS_TESTS_ALLOW_REAL_DATA=1 turns
 # the guard off.
 _ROOT = os.path.normcase(str(Path(__file__).resolve().parent.parent))
@@ -30,7 +31,8 @@ def _protected(path) -> bool:
         full = os.path.normcase(os.path.abspath(os.fsdecode(path)))
     except Exception:
         return False
-    return full.startswith(_PROTECTED)
+    return full.startswith(_PROTECTED) or (os.path.basename(full).startswith("eris.log")
+                                           and os.path.dirname(full) == _ROOT)
 
 
 def _real_data_guard(event, args):
