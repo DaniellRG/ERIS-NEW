@@ -30,14 +30,15 @@ Objective: fix ERIS's foundations first, then add the improvements from `C:/User
 - T4 S4 Appending timestamped log owned only by ERIS; REST API on 127.0.0.1. Route: inline. — done (RED 6 failed → GREEN; suite 2039 passed; live check)
 - T5 S5 Smart Turn end-of-turn model in the cascade voice. Route: inline. — done, RED 7 -> GREEN, live check L9-L10
 - T6 S6 Consolidate duplicate tools. Route: inline (explorer mapped first). — done for the true duplicates (L11); follow-ups listed there
-- T7 S7 Local grounding model and vision fallback. Route: inline. — pending
+- T7 S7 Local grounding model and vision fallback. Route: inline. — deferred by the owner (L24): needs Ollama + qwen3-vl install
 - T8 S8 Scene-cut frames and on-screen OCR in video watch. Route: inline. — done (L18)
 - T9 S9 Skill proposals from successful agent_loop runs. Route: inline. — done (L16)
 - T10 S10 Dated tastes changed only at night. Route: inline. — done (L17)
-- T11 S11 Discord improvements. Listening in calls already existed (commits 88c64a0a..5bd9e2cd, 2026-12-15). Route: inline. — split into T11a-T11c (L20)
+- T11 S11 Discord improvements. Listening in calls already existed (commits 88c64a0a..5bd9e2cd, 2026-12-15). Route: inline. — done via T11a-T11d
 - T11a S11a Images in Discord. Route: inline. — done (L21)
 - T11b S11b Owner's DMs run tools with Yes/No buttons. Risk: item 2 (permissions). Route: inline + independent verifier. — done, verifier PASS (L23)
 - T11c S11c Remember each person between conversations. Route: inline. — done (L23)
+- T11d S11 (eris-discord S6) Her way of talking in Discord evolves from the group's conversations. Route: inline. — pending
 - T12 S12 Verified self-modification with automatic rollback. Route: inline. — done (L13)
 - T13 S13 Act on unfocused windows. Route: inline after mapping (explorer). — done for the main typing/clicking tools (L15)
 - T14 S14 Busy animation on both orbs. Route: inline. — done (L14), owner look pending
@@ -68,3 +69,4 @@ Objective: fix ERIS's foundations first, then add the improvements from `C:/User
 - L21 T11a: `DiscordCore._look` reads image attachments (max 3, ≤10 MB) and asks `telegram_channel.see_image` (new `intro` param, Telegram prompt unchanged) with a Discord prompt; the description goes after the person's text; failure answers `No pude ver la imagen` and skips the brain. RED 7 failed -> GREEN; Discord+Telegram tests 102 passed. No new dependency.
 - L22 T11b: `DiscordCore._new_brain` gives `Brain(tools=True, ask=ask_owner)` only to key `("dm", owner_id)`; servers and calls keep `NoTools`. Tools go through the gated `ToolDispatcher` with `RemoteHost(session="discord")` (gate_global False, so the desktop dialog is never taken). `ask_owner` posts Yes/No buttons in the owner's DM via the bot loop; `Approvals` counts only the owner's press, once, 120 s, no answer = no; no DM seen yet = no. Real discord.py buttons checked: a stranger's press answers `Solo mi dueño puede responder esto.` and decides nothing. RED 8 failed -> GREEN 17; full suite 2130 passed, 1 skipped. Risk: item 2 (permissions) -> independent verifier.
 - L23 T11b verifier (independent, read-only): PASS, no blocker; only `("dm", owner_id)` gets tools, the gate always asks through the Discord owner (never the desktop dialog), no deadlock. Note: an image the owner sends in private becomes text for the tool brain (prompt injection path), the gate still asks for risky tools. T11c: `core/discord_people.People` (seen/recall/get) in gitignored `data/discord_people.json`; `DiscordCore.memory_note` gives the note once per person per conversation (reset when a brain is created or evicted, and after a brain failure), `remember` after each answered turn; `discord_ear.Listener` takes `note`/`remember` so calls use it too. Tests isolate `discord_people.PEOPLE_PATH`. RED collection error -> GREEN 10; full suite 2140 passed, 1 skipped.
+- L24 (2026-12-21) "DESPUES sigue adelannte con las demas tareas" (answer to installing Ollama + qwen3-vl:4b for T7): T7 later; continue with the rest. Next: T11d (Discord style evolves, eris-discord S6), then eris-architecture-consolidation T5, T6, T8.
