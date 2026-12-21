@@ -155,3 +155,38 @@ graphify-out/
 # atomic-write leftovers of secret/state files
 config/*.tmp
 data/*.tmp
+
+# ── Each PC keeps its own (odd/tasks/eris-sync-update.md, S4) ───────────────
+# Only code travels between the owner's PCs. Everything ERIS writes while
+# running stays on the PC that wrote it: an upload never sends it and an
+# update never brings it. tests/test_sync_paths.py pins these rules.
+memory/*
+!memory/*.py
+data/*
+!data/knowledge/
+data/knowledge/*_vivo.md
+data/knowledge/learning_engine/
+!data/skills/
+vault/
+skills/user_created/
+skills/evolution_learning/
+skills/skills_index.json
+config/eris_state.json
+config/eris_style.json
+config/eris_tasks.json
+config/eris_nudges.json
+config/eris_predictions.json
+config/eris_sandbox_history.json
+config/goals.json
+config/morning_brief_state.json
+config/self_heal_history.json
+config/vision_guardian_state.json
+config/voice_profile.json
+config/notification_settings.json
+config/rgb_config.json
+config/smart_home_config.json
+config/auto_backup.json
+config/theme.json
+core/sub_agent_registry.json
+actions/custom_registry.json
+actions/custom_tools.json
