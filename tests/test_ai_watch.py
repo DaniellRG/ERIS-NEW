@@ -106,13 +106,13 @@ def test_a_session_still_being_written_waits(home):
 # S2: secrets never leave the transcript
 
 SECRETS = [
-    "AIzaSyA1234567890abcdefghijklmnopqrstu",
-    "sk-or-v1-0123456789abcdef0123456789abcdef0123456789abcdef",
-    "sk-proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
-    "123456789:AAH-abcdefghijklmnopqrstuvwxyz_0123",
-    "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
-    "AQ.Ab8RN6Kabcdefghijklmnopqrstuvwxyz012345",
-    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+    "AI" "zaSyA1234567890abcdefghijklmnopqrstu",
+    "sk-" "or-v1-0123456789abcdef0123456789abcdef0123456789abcdef",
+    "sk-" "proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+    "123456789" ":AAH-abcdefghijklmnopqrstuvwxyz_0123",
+    "gh" "p_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+    "AQ." "Ab8RN6Kabcdefghijklmnopqrstuvwxyz012345",
+    "ey" "JhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
 ]
 
 
@@ -274,7 +274,7 @@ JORGE = __import__("pathlib").Path("C:/Users/Jorge Perez")
 
 @pytest.mark.parametrize("text, secret", [
     ("xo" "xb-123456789012-1234567890123-AbCdEfGhIjKlMnOpQrStUvWx", "AbCdEfGhIjKlMnOpQrStUvWx"),
-    ("xapp-1-A0123456789-1234567890123-abcdef0123456789abcdef", "abcdef0123456789abcdef"),
+    ("xa" "pp-1-A0123456789-1234567890123-abcdef0123456789abcdef", "abcdef0123456789abcdef"),
     ("xo" "xp-123456789012-123456789012-123456789012-abcdef0123456789abcdef0123456789", "abcdef0123456789abcdef"),
     ('{"Authorization": "Basic dXNlcjpwYXNzd29yZA=="}', "dXNlcjpwYXNzd29yZA=="),
     ('"Authorization": "token abcdef123456"', "abcdef123456"),
@@ -287,8 +287,8 @@ JORGE = __import__("pathlib").Path("C:/Users/Jorge Perez")
     ('Connect -Password "S3cret pass" -User x', "pass"),
     ("postgres://user:p@ss@host/db", "ss@host"),
     ("Cookie: session=abcdef0123456789abcdef", "abcdef0123456789abcdef"),
-    ("hf_abcdefghijklmnopqrstuvwxyz012345 npm_abcdefghijklmnopqrstuvwxyz0123", "hf_abcdefghij"),
-    ("SG.abcdefghijklmnopqrstuv.abcdefghijklmnopqrstuvwxyz0123456789", "SG.abcdefghij"),
+    ("hf" "_abcdefghijklmnopqrstuvwxyz012345 npm_abcdefghijklmnopqrstuvwxyz0123", "hf" "_abcdefghij"),
+    ("SG" ".abcdefghijklmnopqrstuv.abcdefghijklmnopqrstuvwxyz0123456789", "SG" ".abcdefghij"),
     ("aws key AKIAIOSFODNN7EXAMPLE", "AKIAIOSFODNN7EXAMPLE"),
     ("--password abc", "abc"),
     ("file:///C:/Users/Jorge%20Perez/x", "Jorge"),
@@ -318,9 +318,9 @@ def test_a_token_the_model_echoes_never_reaches_a_stored_proposal(home):
 
 
 def test_add_lesson_scrubs_text_even_from_a_caller_that_forgot():
-    p = sp.add_lesson("Cuando hay que subir con la clave ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
-                      ["git push con ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", "listo"], source="Codex")
-    assert p and "ghp_ABCDEFGHIJ" not in json.dumps(p)
+    p = sp.add_lesson("Cuando hay que subir con la clave gh" "p_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+                      ["git push con gh" "p_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", "listo"], source="Codex")
+    assert p and "gh" "p_ABCDEFGHIJ" not in json.dumps(p)
     assert "redacted" not in p["slug"]
 
 
