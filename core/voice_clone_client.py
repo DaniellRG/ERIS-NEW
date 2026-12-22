@@ -43,6 +43,7 @@ _SPEAK_LOCK = threading.Lock()
 # it is stopped after a while without speaking and started again on demand.
 _LAST_USE = [time.monotonic()]
 _IDLE_STOPPED = threading.Event()
+_WAKE_LOCK = threading.Lock()
 
 
 class VoiceCloneUnavailable(RuntimeError):
@@ -114,13 +115,13 @@ def stream_pcm(text: str, chunk_bytes: int = 4800) -> Iterator[bytes]:
     Gemini's voice says the text instead.
     """
     from core import game_mode
+    touch()
     if game_mode.active():
         from core import gemini_voice
         pcm = gemini_voice.synthesize_pcm(_fit(text))
         if not pcm:
             raise VoiceCloneUnavailable("game mode: Gemini voice unavailable")
         return iter([pcm[i:i + chunk_bytes] for i in range(0, len(pcm), chunk_bytes)])
-    touch()
     conn_info = _connection()
     text = _fit(text)
     if conn_info is None or not text:
@@ -529,11 +530,14 @@ def _in_background(fn: Callable[[], None]) -> None:
 def stop_if_idle(limit_s: float, now: Optional[float] = None) -> Optional[str]:
     """Stop the server when nothing was said for ``limit_s`` seconds; None if kept."""
     from core import game_mode
-    now = time.monotonic() if now is None else now
+    t0 = time.monotonic()
+    now = t0 if now is None else now
     if game_mode.active() or now - _LAST_USE[0] < limit_s:
         return None
     with _LIFECYCLE_LOCK:
         if _SHUTTING_DOWN.is_set() or _health() is None:
+            return None
+        if now + (time.monotonic() - t0) - _LAST_USE[0] < limit_s:  # a reply started meanwhile
             return None
         result = _stop_server()
         if result.startswith("Voz clonada detenida"):
@@ -544,9 +548,12 @@ def stop_if_idle(limit_s: float, now: Optional[float] = None) -> Optional[str]:
 def wake() -> bool:
     """Start the server again in the background after an idle stop (True when started)."""
     from core import game_mode
-    if not _IDLE_STOPPED.is_set() or game_mode.active() or _SHUTTING_DOWN.is_set():
+    if game_mode.active() or _SHUTTING_DOWN.is_set():
         return False
-    _IDLE_STOPPED.clear()
+    with _WAKE_LOCK:
+        if not _IDLE_STOPPED.is_set():
+            return False
+        _IDLE_STOPPED.clear()
     touch()
     _in_background(lambda: print("[ERIS] Waking the cloned voice: " + ensure_server()))
     return True

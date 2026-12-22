@@ -137,6 +137,7 @@ class GameModeWatcher:
     def _leave(self, cfg: dict) -> None:
         from core import voice_clone_client
         _ACTIVE.clear()
+        voice_clone_client.touch()  # the idle clock starts again with the reload
         print("[ERIS] Game mode off.")
         if cfg.get("tts_backend") == "qwen_clone":
             self._restart(lambda: print("[ERIS] " + voice_clone_client.ensure_server()))

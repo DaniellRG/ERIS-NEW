@@ -98,3 +98,53 @@ def test_the_watcher_follows_the_config(server, monkeypatch):
         calls.clear()
         voice_idle.VoiceIdleWatcher(config=lambda c=cfg: c).tick()
         assert calls == expected, cfg
+
+
+def test_leaving_game_mode_restarts_the_idle_clock(server, monkeypatch):
+    vc.touch(now=0.0)
+    watcher = game_mode.GameModeWatcher(detect=lambda: None, restart=lambda fn: fn())
+    game_mode._ACTIVE.set()
+    watcher._leave({"tts_backend": "qwen_clone"})
+    assert vc.stop_if_idle(20 * 60) is None
+    assert server["stops"] == 0
+
+
+def test_speaking_in_game_mode_counts_as_use(server, monkeypatch):
+    from core import gemini_voice
+    vc.touch(now=0.0)
+    game_mode._ACTIVE.set()
+    monkeypatch.setattr(gemini_voice, "synthesize_pcm", lambda text: b"\x00\x00" * 10)
+    list(vc.stream_pcm("hola"))
+    game_mode._ACTIVE.clear()
+    assert vc.stop_if_idle(20 * 60) is None
+
+
+def test_a_reply_that_starts_while_checking_keeps_the_voice(server, monkeypatch):
+    vc.touch(now=0.0)
+    real_health = vc._health
+
+    def health(timeout=0.5):
+        vc.touch()  # a reply starts right after the idle check
+        return real_health(timeout)
+
+    monkeypatch.setattr(vc, "_health", health)
+    assert vc.stop_if_idle(60) is None
+    assert server["stops"] == 0
+
+
+def test_many_wakes_at_once_start_one_server(server):
+    import threading
+    vc._IDLE_STOPPED.set()
+    started = []
+    barrier = threading.Barrier(8)
+
+    def go():
+        barrier.wait()
+        started.append(vc.wake())
+
+    threads = [threading.Thread(target=go) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert started.count(True) == 1 and server["starts"] == 1
