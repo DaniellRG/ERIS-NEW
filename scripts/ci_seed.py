@@ -30,6 +30,7 @@ _DIRS = (
     "data/workflows",
     "data/tasks",
     "memory/htn_plans",
+    "memory/undo_backups",
     "skills/synced",
 )
 

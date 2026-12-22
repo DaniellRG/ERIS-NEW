@@ -80,16 +80,14 @@ def test_diagnostico_expone_el_buffer(monkeypatch):
     assert "memoria" in rend
 
 
-def test_eris_log_existe_y_escribe(monkeypatch, tmp_path):
-    from core.logging_setup import LOG_PATH
-    # El archivo debe existir tras setup_logging (main.py lo llama al arrancar).
-    setup = None
-    try:
-        from core.logging_setup import setup_logging as _s
-        setup = _s
-    except Exception:
-        pass
+def test_eris_log_existe_y_escribe(tmp_path):
+    from core.logging_setup import LOG_PATH, setup_logging
     assert LOG_PATH.parent == BASE or LOG_PATH.parent == BASE.parent
-    # En esta máquina el archivo ya se ha creado con el run del suite.
-    assert LOG_PATH.exists(), "eris.log no existe: main.py y eris_cli.py lo crean con setup_logging()"
-    assert LOG_PATH.stat().st_size >= 0
+    # setup_logging creates the log and what ERIS prints lands in it (a fresh
+    # clone has no eris.log yet, so the test writes its own).
+    log = tmp_path / "eris.log"
+    setup_logging(log_path=log)
+    print("marca_de_log_xyz")
+    sys.stdout.flush()
+    assert log.exists(), "setup_logging() no creó el log"
+    assert "marca_de_log_xyz" in log.read_text(encoding="utf-8", errors="replace")
