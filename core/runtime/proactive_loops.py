@@ -139,7 +139,7 @@ class ProactiveMixin:
                         quiet_s=_quiet, input_idle_s=presence.system_idle_seconds(),
                         away=observer.is_away(), muted=bool(getattr(self.ui, "muted", False)),
                         busy=audio_busy, gaming=game_mode.active(), cfg=_pcfg()):
-                    _line = presence.small_talk_line(time.localtime().tm_hour)
+                    _line = presence.next_small_talk(time.localtime().tm_hour)
                     self.ui.write_log("[ERIS al vuelo] " + _line)
                     self._announce(_line)
                     observer.record_comment(_line, voice=True)

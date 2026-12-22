@@ -38,6 +38,14 @@ class ReplyMemory:
             return
         self._recent.append(text)
 
+    def opened_with(self, words: list) -> bool:
+        """A recent reply started with these words (or the same first three)."""
+        for reply in self._recent:
+            head = _words(reply)
+            if head[:len(words)] == words or (len(words) >= 3 and head[:3] == words[:3]):
+                return True
+        return False
+
     def _openings(self) -> list:
         out = []
         for reply in self._recent:
@@ -72,6 +80,37 @@ class ReplyMemory:
                        "muletillas, y variá el largo y la forma de la respuesta.")
 
 
+_FIRST_SENTENCE = re.compile(r"^\s*([^.!?…]{2,80}[.!?…]+)\s+(\S.*)$", re.S)
+_MEANINGFUL = {"no", "nunca", "tampoco", "ni", "nada", "nadie"}
+
+
+def _capitalize(text: str) -> str:
+    for i, ch in enumerate(text):
+        if ch.isalpha():
+            return text[:i] + ch.upper() + text[i + 1:]
+    return text
+
+
+def trim_repeated_opening(reply: str, memory: ReplyMemory) -> str:
+    """Drop a short first sentence that opened one of her last replies.
+
+    The prompt note asks her to open differently, but the model still copies
+    an opening it sees ("Listo, Soul." five times in a row), so a repeated
+    one is taken out after the fact. A negation, a reply with nothing else
+    to stand on and a single sentence are left alone.
+    """
+    m = _FIRST_SENTENCE.match(reply or "")
+    if not m:
+        return reply
+    first, rest = m.group(1), m.group(2)
+    words = _words(first)
+    if not 2 <= len(words) <= 8 or _MEANINGFUL & set(words) or len(_words(rest)) < 4:
+        return reply
+    if not memory.opened_with(words):
+        return reply
+    return _capitalize(rest.strip())
+
+
 def mood_line() -> str:
     """Her feeling right now, in one line."""
     from core import emotional_core
@@ -102,4 +141,7 @@ def build(user_text: str, memory: ReplyMemory, recall: bool = False) -> str:
             part = ""
         if part:
             parts.append(part)
+    if recall:
+        from core.memory_tags import HINT
+        parts.append(HINT)
     return "\n\n".join(parts)

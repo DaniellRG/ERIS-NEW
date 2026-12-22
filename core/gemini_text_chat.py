@@ -884,6 +884,12 @@ class GeminiTextChat:
             reply = await reply_coro
         finally:
             _TURN_NOTE.reset(token)
+        # her own memory tags never reach a chat; only the owner's chats keep them
+        from core import memory_tags
+        facts, follow, reply = memory_tags.split(reply)
+        if (facts or follow) and getattr(self, "_recall_memories", False):
+            await _asyncio.to_thread(memory_tags.save, facts, follow)
+        reply = turn_notes.trim_repeated_opening(reply, self._replies)
         self._replies.add(reply)
         return reply
 

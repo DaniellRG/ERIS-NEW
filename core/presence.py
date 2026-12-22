@@ -61,6 +61,19 @@ def small_talk_line(hour: int, rng: random.Random | None = None) -> str:
     return variety.pick("small_talk", _LINES[_part_of_day(hour)] + _LINES["siempre"], rng=rng)
 
 
+def next_small_talk(hour: int) -> str:
+    """A question she kept for later (`core.memory_tags`), asked once, or a line for the hour."""
+    try:
+        from core import memory_tags
+        item = memory_tags.due_followup()
+        if item:
+            memory_tags.mark_asked(item["id"])
+            return item["text"]
+    except Exception as e:
+        print(f"[ERIS] Seguimiento no disponible: {e}")
+    return small_talk_line(hour)
+
+
 def system_idle_seconds() -> float:
     """Seconds since the last mouse or keyboard input (Windows); 0 elsewhere."""
     if os.name != "nt":
