@@ -196,3 +196,33 @@ def test_phrases_one_person_said_while_she_was_busy_are_joined():
     assert len(turns) == 3
     assert "cambiá la música" in turns[1] and "otra diferente" in turns[1] and "Soul" in turns[1]
     assert "qué onda" in turns[2] and "Juan" in turns[2]
+
+
+# ── review advisories ────────────────────────────────────────────────────────
+
+def _bare_voice(asked):
+    return CascadeVoice(transcribe=lambda a: "hola", respond=lambda t: asked.append(t) or "Dale.",
+                        speak=lambda t: None, detector=UtteranceDetector(end_silence_ms=300))
+
+
+def test_the_tail_of_her_own_voice_is_not_kept_as_his_words():
+    voice = _bare_voice([])
+    voice._busy, voice._deaf_until = True, time.monotonic() + 5  # she just stopped speaking
+    voice.feed_mic(_silence(300) + _tone(600) + _silence(500))
+    assert voice._held is None
+
+
+def test_an_old_cut_note_is_forgotten():
+    asked = []
+    voice = _bare_voice(asked)
+    voice._cut = ("[TE CORTÓ apenas empezaste a hablar]", time.monotonic() - 60)
+    voice._answer("qué hora es")
+    assert asked == ["qué hora es"]
+
+
+def test_a_fresh_cut_note_reaches_the_next_turn():
+    asked = []
+    voice = _bare_voice(asked)
+    voice._cut = ("[TE CORTÓ apenas empezaste a hablar]", time.monotonic())
+    voice._answer("qué hora es")
+    assert asked == ["[TE CORTÓ apenas empezaste a hablar]\nqué hora es"]

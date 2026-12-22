@@ -31,6 +31,7 @@ SAMPLE_RATE = 16000
 
 MAX_EXTRA_MS = 600     # ceiling of the learned extra end-of-turn wait
 QUICK_FOLLOW_S = 1.2   # he spoke again this soon after his turn ended: it ended too early
+CUT_NOTE_TTL_S = 30.0  # a cut note older than this is not about his next words
 CHARS_PER_SECOND = 14.0  # about how fast her voice reads Spanish
 FIRST_AUDIO_S = 0.7      # before the first sound of a reply
 
@@ -358,7 +359,7 @@ class CascadeVoice:
         self._held: Optional[bytes] = None  # heard while she was thinking, answered next
         self._turn_at = 0.0   # when his last turn ended
         self._spoke_at = 0.0  # when she started speaking the current reply
-        self._cut: Optional[str] = None  # note for the turn after he cut her off
+        self._cut: Optional[tuple[str, float]] = None  # (note, when) after he cut her off
 
     def feed_mic(self, pcm: bytes) -> None:
         """Mic audio at 16 kHz int16 (any thread). Ignored while ERIS answers."""
@@ -370,7 +371,8 @@ class CascadeVoice:
                     self._barge_queue.put((utterance, self._speaking))
                     break
                 return
-            if self._busy and self._speaking is None and not self._is_muted():
+            if (self._busy and self._speaking is None and not self._is_muted()
+                    and time.monotonic() >= self._deaf_until):
                 # she is thinking: keep what he says (it used to be dropped,
                 # so he had to say it again); the newest one is answered next
                 for utterance in self._detector.feed(pcm):
@@ -422,7 +424,8 @@ class CascadeVoice:
     def _answer(self, text: str) -> Optional[str]:
         with self._lock:
             cut, self._cut = self._cut, None
-        reply = (self._respond(f"{cut}\n{text}" if cut else text) or "").strip()
+        note = cut[0] if cut and time.monotonic() - cut[1] < CUT_NOTE_TTL_S else ""
+        reply = (self._respond(f"{note}\n{text}" if note else text) or "").strip()
         if not reply:
             return None
         with self._lock:
@@ -434,11 +437,9 @@ class CascadeVoice:
         finally:
             with self._lock:
                 self._speaking = None
+                # the tail of her own voice is never kept as his words
+                self._deaf_until = time.monotonic() + self._echo_tail
         return reply
-
-    def _still_speaking(self, reply: str) -> bool:
-        with self._lock:
-            return self._speaking is reply
 
     def _barge(self, audio: bytes, reply: str) -> None:
         """Judge one utterance heard while ERIS was speaking ``reply``."""
@@ -449,8 +450,7 @@ class CascadeVoice:
             if is_phantom(text):
                 return
             if is_stop_phrase(text):
-                if self._still_speaking(reply):
-                    self._mark_cut(reply)
+                if self._cut_if_speaking(reply):
                     self._interrupt()
                 return
             if is_echo(text, reply):
@@ -459,15 +459,19 @@ class CascadeVoice:
             if not text:
                 return
             self._queue.put(text)
-            if self._still_speaking(reply):
-                self._mark_cut(reply)
+            if self._cut_if_speaking(reply):
                 self._interrupt()
         except Exception as exc:
             print(f"[ERIS] Cascade barge-in error: {type(exc).__name__}: {exc}")
 
-    def _mark_cut(self, reply: str) -> None:
+    def _cut_if_speaking(self, reply: str) -> bool:
+        """Note what she got to say, in one step with the check that she still speaks."""
         with self._lock:
-            self._cut = cut_note(reply, time.monotonic() - self._spoke_at)
+            if self._speaking is not reply:
+                return False
+            now = time.monotonic()
+            self._cut = (cut_note(reply, now - self._spoke_at), now)
+            return True
 
     def start(self) -> None:
         if self._thread is None:
