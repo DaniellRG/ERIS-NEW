@@ -274,7 +274,7 @@ def main():
         if not need_keys and not first_day.needs_owner():
             return
         from PyQt6.QtWidgets import QApplication
-        QApplication.instance() or QApplication(sys.argv)
+        app = QApplication.instance() or QApplication(sys.argv)  # an unreferenced QApplication dies at once
         from gui.widgets.first_day_dialog import ask
         if not ask(ask_keys=need_keys, keys=keys):
             sys.exit(0)
