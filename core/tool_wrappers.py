@@ -340,7 +340,13 @@ def live_reactions(parameters: dict = None, player=None) -> str:
         if action == "react":
             return show_reaction(args.get("text", ""), args.get("context", "game"))
         if action == "watch_along":
-            return watch_along_toggle(args.get("enable", True))
+            if args.get("enable", True) is False:
+                return watch_along_toggle(False)
+            from actions import pc_senses
+            return pc_senses.watch(args.get("seconds"), args.get("question", ""))
+        if action == "listen":
+            from actions import pc_senses
+            return pc_senses.listen(args.get("seconds"), args.get("question", ""))
         return "Acción no soportada: " + action
     except Exception as e:
         return f"Error en live_reactions: {e}"

@@ -7677,11 +7677,13 @@ TOOL_DECLARATIONS.extend([
 TOOL_DECLARATIONS.extend([
     {
         "name": "live_reactions",
-        "description": "Reacciones en vivo sobre juegos/apps en pantalla completa. Acciones: toggle (activar/desactivar), react (mostrar reacción), watch_along (reaccionar a video en pantalla).",
+        "description": "Tus oídos y ojos en la PC. listen: escuchás lo que suena en la PC (música, video, llamada) unos segundos y te digo qué es (qué canción suena, de qué habla el video). watch_along: mirás la pantalla y escuchás a la vez (ver un video o un partido juntos). toggle/react: reacciones en vivo sobre juegos en pantalla completa.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "toggle, react, watch_along"},
+                "action": {"type": "STRING", "description": "listen, watch_along, toggle, react"},
+                "seconds": {"type": "INTEGER", "description": "Segundos a escuchar (listen/watch_along, 2-30, por defecto 10)"},
+                "question": {"type": "STRING", "description": "Qué te preguntaron sobre lo que suena o se ve (opcional)"},
                 "enable": {"type": "BOOLEAN", "description": "Activar/desactivar (para toggle)"},
                 "text": {"type": "STRING", "description": "Texto de reacción (opcional, aleatorio si vacío)"},
                 "context": {"type": "STRING", "description": "game o video"},
