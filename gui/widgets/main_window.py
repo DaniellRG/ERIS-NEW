@@ -479,13 +479,16 @@ class MainWindow(QMainWindow):
         self._orb.wheel_callback = self.handle_orb_petal  # petals of the big orb
         layout.addWidget(self._orb, 1)
 
+        # ERIS's face takes the orb's place when chosen in Settings. It must
+        # live in the layout: a parentless widget shows as a loose window.
+        self._face = FaceWidget("neutral")
+        self._face.setStyleSheet("background: #000000;")
+        layout.addWidget(self._face, 1)
+        self._face.hide()
+
         # Subtitles with ERIS's latest words (fade when idle)
         self._caption = _SubtitleLabel()
         layout.addWidget(self._caption)
-
-        # Compatibilidad: face widget oculto (el c?digo de ERIS puede llamar a self._face)
-        self._face = FaceWidget("neutral")
-        self._face.hide()
 
         # Paneles laterales (compatibilidad, ocultos)
         class _StubPanel(QWidget):
