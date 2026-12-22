@@ -39,12 +39,10 @@ class ReplyMemory:
         self._recent.append(text)
 
     def opened_with(self, words: list) -> bool:
-        """A recent reply started with these words (or the same first three)."""
-        for reply in self._recent:
-            head = _words(reply)
-            if head[:len(words)] == words or (len(words) >= 3 and head[:3] == words[:3]):
-                return True
-        return False
+        """A recent reply opened with exactly this sentence; one that only
+        starts the same way may be a new answer ("La capital de Italia...")."""
+        return any(_words(_FIRST_SENTENCE.match(r).group(1)) == words
+                   for r in self._recent if _FIRST_SENTENCE.match(r))
 
     def _openings(self) -> list:
         out = []

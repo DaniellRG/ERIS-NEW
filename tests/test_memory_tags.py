@@ -31,10 +31,10 @@ def test_a_repeated_opening_sentence_is_dropped():
     assert out == "Algo con energía para cambiar el aire."
 
 
-def test_an_opening_with_the_same_first_three_words_is_dropped_too():
-    m = _memory("¡Ay, Soul, qué lío me armaste! Eso del código raro me tiene intrigada.")
-    out = turn_notes.trim_repeated_opening("¡Ay, Soul, qué carácter! ¿Y ahora qué querés que te ponga?", m)
-    assert out == "¿Y ahora qué querés que te ponga?"
+def test_an_answer_that_only_starts_like_an_old_one_is_kept():
+    m = _memory("La capital de Francia es París. Es una ciudad hermosa y enorme.")
+    reply = "La capital de Italia es Roma. Es una ciudad hermosa con mucha historia."
+    assert turn_notes.trim_repeated_opening(reply, m) == reply
 
 
 @pytest.mark.parametrize("reply", [
