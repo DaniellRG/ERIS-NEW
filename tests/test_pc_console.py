@@ -72,7 +72,9 @@ def test_key_aliases_are_accepted(desk):
     assert desk.events[0] == ("key", "winleft", True)
 
 
-def test_unknown_key_is_refused(desk):
+def test_unknown_key_is_refused(desk, monkeypatch):
+    # Key names come from pyautogui, which a machine without a display cannot import.
+    monkeypatch.setattr(pc, "_valid_keys", lambda: {"ctrl", "shift", "esc", "winleft", "r"})
     with pytest.raises(pc.PCConsoleError):
         pc.press("ctrl+banana")
     assert desk.events == []

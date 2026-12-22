@@ -121,6 +121,7 @@ def test_uia_type_writes_into_element(monkeypatch):
 
 
 def test_ocr_action_returns_screen_text(monkeypatch):
+    monkeypatch.setattr(uia, "_IS_WINDOWS", True)
     monkeypatch.setattr(uia, "_ocr_screen", lambda: "Texto leido de la pantalla")
     out = uia.uia_control({"action": "ocr"})
     assert "fallback ocr" in out.lower()
@@ -155,6 +156,7 @@ def test_ocr_degrades_cleanly_on_failure(monkeypatch):
     def boom():
         raise RuntimeError("no screenshot")
 
+    monkeypatch.setattr(uia, "_IS_WINDOWS", True)
     monkeypatch.setattr(uia, "_ocr_screen", boom)
     out = uia.uia_control({"action": "ocr"})
     low = out.lower()

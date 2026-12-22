@@ -1,8 +1,13 @@
 """agent_loop coding flow: failures, checks, workspace, diff (odd/tasks/eris-coding-flow.md)."""
+import sys
+
 import pytest
 
 import core.agent_architecture as aa
 from tests.test_task_record import _done, _only_record, _plan, _script_chat, _tc, loop_env  # noqa: F401
+
+# Backslashes and drive letters are path syntax only on Windows; on Linux they are file names.
+_WINDOWS_PATHS = pytest.mark.skipif(sys.platform != "win32", reason="Windows path syntax")
 
 
 def _run(monkeypatch, plan, chat, tool_results, verdict=True, **params):
@@ -160,7 +165,7 @@ def test_run_checks_uses_argv_without_shell_and_bounded_timeout(tmp_path, monkey
     assert seen["timeout"] == rc.TIMEOUT_MAX
 
 
-@pytest.mark.parametrize("paths", ["../outside.py", "-k evil", "C:/Windows/win.ini"])
+@pytest.mark.parametrize("paths", ["../outside.py", "-k evil", pytest.param("C:/Windows/win.ini", marks=_WINDOWS_PATHS)])
 def test_run_checks_rejects_paths_outside_workspace_or_options(tmp_path, paths):
     from actions.run_checks import run_checks
     out = run_checks({"kind": "test", "workspace": str(_ws(tmp_path)), "paths": paths})
@@ -313,7 +318,7 @@ def _recorder(results=None):
     return ran, run_tool
 
 
-@pytest.mark.parametrize("target", ["outside", "escape"])
+@pytest.mark.parametrize("target", ["outside", pytest.param("escape", marks=_WINDOWS_PATHS)])
 def test_write_outside_the_workspace_is_denied_before_running(loop_env, monkeypatch, ws, tmp_path, target):
     path = str(tmp_path / "otro.py") if target == "outside" else "..\\escape.py"
     ran, run_tool = _recorder()
@@ -468,7 +473,7 @@ def test_relative_write_lands_inside_the_workspace(loop_env, monkeypatch, ws, tm
     {"action": "write", "file": "OUT"},
     {"action": "copy", "path": "a.py", "dst": "OUT"},
     {"action": "move", "path": "a.py", "target": "OUT"},
-    {"action": "rename", "path": "a.py", "new_name": "..\\..\\escapado.py"},
+    pytest.param({"action": "rename", "path": "a.py", "new_name": "..\\..\\escapado.py"}, marks=_WINDOWS_PATHS),
 ])
 def test_other_path_keys_cannot_escape(ws, tmp_path, args):
     args = {k: (str(tmp_path / "x.py") if v == "OUT" else v) for k, v in args.items()}
