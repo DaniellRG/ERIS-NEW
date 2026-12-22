@@ -24,7 +24,7 @@ memoria del vault Obsidian, las tareas/agenda y los recursos del sistema.
 1. Obtener fecha/hora actual (`eris_time_now`).
 2. Leer pendientes y notas del vault Obsidian (`obsidian_note` action `search`/`read` o `obsidian_brain`).
 3. Leer tareas pendientes (`db_tasks` action `list`).
-4. Saludar a Daniel con: hora, clima si está configurado, N pendientes del vault,
+4. Saludar a la persona por su nombre con: hora, clima si está configurado, N pendientes del vault,
    N tareas pendientes, y la primera prioridad sugerida.
 5. Si hay algo urgente, decirlo primero.
 

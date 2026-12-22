@@ -94,7 +94,8 @@ def inyect_intereses() -> str:
         lines.append("- " + "; ".join(f"{t['texto']} ({t['veces']} veces)" for t in temas[:5]))
         if van == 0:
             lines.append("Todavía no estudiaste ninguno solo: cuando estés aburrida, "
-                         "elegí uno y investigalo (web_search), después contáselo a Daniel.")
+                         "elegí uno y investigalo (web_search), después contáselo a "
+                         + _owner_label() + ".")
         return "\n".join(lines)
 
 
@@ -124,3 +125,8 @@ def intereses_tool(parameters: dict = None, player=None) -> str:
         return inyect_intereses()
     return ("Acciones de Intereses: listar, agregar (tema), estudiar (elige uno "
             "para investigar), inyecta.")
+
+
+def _owner_label() -> str:
+    from core import owner
+    return owner.owner_label()

@@ -107,7 +107,7 @@ def _inbox(player=None) -> str:
     notes = _vault_notes_today()
     tasks = _task_list()
     out = [
-        f"☀️ Buenos días, Daniel. Son las {_now()}.",
+        f"☀️ {_greet('Buenos días')}. Son las {_now()}.",
         f"Vault Obsidian: {'✓ disponible' if vault_ok else '✗ no encontrado'}.",
     ]
     if notes:
@@ -178,5 +178,10 @@ def _cierre(player=None) -> str:
     )
     path = _write_vault_note(f"Resumen-{_date_slug()}.md", resume)
     out.append(f"Resumen guardado en el vault: {path}")
-    out.append("Buenas noches, Daniel. Descansa.")
+    out.append(f"{_greet('Buenas noches')}. Descansa.")
     return "\n".join(out)
+
+
+def _greet(phrase: str) -> str:
+    from core import owner
+    return owner.greet(phrase)

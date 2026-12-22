@@ -1,7 +1,7 @@
 """
 core/proactive_comms.py — Comunicacion proactiva de Eris
 
-Eris busca a Daniel cuando algo importante pase.
+Eris busca a su persona cuando algo importante pase.
 """
 import json
 import time
@@ -118,8 +118,8 @@ def check_important_events() -> list:
     return events
 
 
-def notify_daniel(message: str, priority: str = "medium") -> dict:
-    """Registra una notificacion para Daniel."""
+def notify_owner(message: str, priority: str = "medium") -> dict:
+    """Registra una notificacion para la persona con la que vive."""
     state = _load_state()
     state["notifications_sent"] += 1
     state["last_notification"] = datetime.now().isoformat()
@@ -138,7 +138,7 @@ def notify_daniel(message: str, priority: str = "medium") -> dict:
 def broadcast(message: str) -> dict:
     """Envia un mensaje a todos los canales disponibles."""
     _log("broadcast", "Broadcast: {}".format(message[:80]))
-    return notify_daniel(message, "broadcast")
+    return notify_owner(message, "broadcast")
 
 
 def get_comms_status() -> dict:
@@ -164,7 +164,7 @@ def proactive_comms_tool(parameters: dict = None, player=None) -> str:
         priority = params.get("priority", "medium")
         if not message:
             return json.dumps({"error": "Mensaje requerido"})
-        return json.dumps(notify_daniel(message, priority), indent=2)
+        return json.dumps(notify_owner(message, priority), indent=2)
     elif action == "broadcast":
         message = params.get("message", "")
         if not message:

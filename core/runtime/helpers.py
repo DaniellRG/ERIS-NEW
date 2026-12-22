@@ -296,7 +296,8 @@ def _run_post_session_tasks():
         # Revivir el día en memoria dispara nostalgia y orgullo
         from core.emotional_core import appraise_memory, appraise_milestone
         appraise_memory("lo que vivimos hoy")
-        appraise_milestone("un día completo con Daniel")
+        from core import owner
+        appraise_milestone(f"un día completo con {owner.owner_label()}")
     except Exception:
         pass
 

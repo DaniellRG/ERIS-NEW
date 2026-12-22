@@ -4326,7 +4326,7 @@ TOOL_DECLARATIONS = [
             "properties": {
                 "category": {"type": "STRING", "description": "Memory category. Examples: 'user_info', 'preferences', 'notes', 'projects', 'habits'"},
                 "key": {"type": "STRING", "description": "Memory key/name. Examples: 'user_name', 'user_game', 'user_hobby'"},
-                "value": {"type": "STRING", "description": "The fact to remember. Examples: 'Daniel', 'Ya no juego Aion2'"},
+                "value": {"type": "STRING", "description": "The fact to remember. Examples: 'Ana', 'Ya no juego Aion2'"},
             },
             "required": ["key", "value"],
         }
@@ -5023,7 +5023,7 @@ TOOL_DECLARATIONS = [
     # ── Proactive Communication ──
     {
         "name": "proactive_comms",
-        "description": "Comunicacion proactiva: Eris busca a Daniel cuando algo importante pase (metas vencidas, errores, disco bajo, milestones). Acciones: status, check, notify, broadcast.",
+        "description": "Comunicacion proactiva: Eris busca a su persona cuando algo importante pase (metas vencidas, errores, disco bajo, milestones). Acciones: status, check, notify, broadcast.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -8029,7 +8029,7 @@ TOOL_DECLARATIONS.extend([
         "description": "LA VIDA SOCIAL de Eris: perfiles vivos por persona (no solo el usuario). registrar (persona, valor: actualiza perfil con lo que ves/notás), nota (persona, valor: agrega una nota), gusto (persona, valor: agrega un gusto), trato (persona, valor: vos/usted/che/especial/formal/cercano), listar (ver personas y su estado). Úsala para saber quién le habla y cómo resulta ser cada uno.",
         "parameters": {"type": "OBJECT", "properties": {
             "action": {"type": "STRING", "description": "registrar, nota, gusto, trato, listar"},
-            "persona": {"type": "STRING", "description": "Nombre de la persona (default Daniel)"},
+            "persona": {"type": "STRING", "description": "Nombre de la persona (default: la persona con la que vive)"},
             "valor": {"type": "STRING", "description": "Nota/gusto/trato/lo que ve de la persona"},
         }, "required": ["action"]},
     },

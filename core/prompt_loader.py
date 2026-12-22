@@ -37,6 +37,18 @@ def _portabilize(text: str) -> str:
     return text
 
 
+def _inject_owner(text: str) -> str:
+    """Replace @OWNER@ with the name of the person ERIS lives with on this PC.
+
+    Applied on every load (never cached), so a name told later is used at once.
+    """
+    try:
+        from core import owner
+        return owner.fill(text)
+    except Exception:
+        return text
+
+
 def _inject_live_counts(text: str) -> str:
     """Deriva los números vivos (@TOOLS@, @AGENTES@) del registro REAL.
 
@@ -150,7 +162,7 @@ def load_system_prompt_within(budget: int) -> str | None:
     texts = {}
     for name, text in sections:
         try:
-            text = _inject_live_counts(_portabilize(text))
+            text = _inject_owner(_inject_live_counts(_portabilize(text)))
         except Exception:
             pass
         texts[name] = text
@@ -200,7 +212,7 @@ def load_system_prompt() -> str:
             and st_mtime == _prompt_cache["mtime"]
             and _prompt_cache["size"] >= 0
         ):
-            return _prompt_cache["text"]
+            return _inject_owner(_prompt_cache["text"])
     except Exception:
         pass
 
@@ -225,4 +237,4 @@ def load_system_prompt() -> str:
         _prompt_cache = {"mtime": st.st_mtime, "size": st.st_size, "text": text}
     except Exception:
         _prompt_cache = {"mtime": -1.0, "size": -1, "text": text}
-    return text
+    return _inject_owner(text)

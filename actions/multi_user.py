@@ -276,7 +276,8 @@ def _get_all_profiles() -> dict:
     if not default.exists():
         profile = dict(DEFAULT_PROFILE)
         profile["name"] = "default"
-        profile["display_name"] = "Daniel"
+        from core import owner
+        profile["display_name"] = owner.owner_name() or "Usuario"
         profile["created"] = datetime.now().isoformat()
         _save_profile("default", profile)
         profiles["default"] = profile

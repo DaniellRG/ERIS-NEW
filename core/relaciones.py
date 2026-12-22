@@ -157,7 +157,8 @@ def inject_relaciones_vivas() -> str:
 def relaciones_tool(parameters: dict = None, player=None) -> str:
     params = parameters or {}
     action = str(params.get("action", "listar")).strip().lower()
-    nombre = str(params.get("persona") or "").strip() or "Daniel"
+    from core import owner
+    nombre = str(params.get("persona") or "").strip() or owner.owner_key()
     valor = str(params.get("valor") or "").strip()
 
     if action in ("registrar", "interaccion"):

@@ -265,110 +265,32 @@ def main():
     from core.app import bootstrap
     bootstrap()
 
-    def _ensure_both_api_keys():
-        cfg = {}
-        if API_CONFIG_PATH.exists():
-            try:
-                cfg = json.loads(API_CONFIG_PATH.read_text(encoding="utf-8"))
-            except Exception:
-                pass
-        
-        gemini = cfg.get("gemini_api_key", "").strip()
-        openrouter = cfg.get("openrouter_api_key", "").strip()
-
-        from memory.memory_manager import load_memory, save_memory
-
-        # Check if name is already set in memory
-        mem = load_memory()
-        existing_name = mem.get("identity", {}).get("name", {}).get("value", "")
-
-        # openrouter es OPCIONAL (solo fallback de agentes): no debe bloquear el arranque
-        if gemini and existing_name:
+    def _first_day(ask_keys: bool):
+        """First start on this PC: who she lives with (and the Gemini key on Windows)."""
+        from core import first_day
+        from memory.config_manager import load_api_keys
+        keys = load_api_keys()
+        need_keys = ask_keys and not str(keys.get("gemini_api_key", "")).strip()
+        if not need_keys and not first_day.needs_owner():
             return
-            
-        from PyQt6.QtWidgets import QApplication, QDialog, QVBoxLayout, QLabel, QLineEdit, QPushButton, QMessageBox
-        from PyQt6.QtCore import Qt
-        
-        # We need an app instance before dialogs
-        app = QApplication.instance() or QApplication(sys.argv)
-        
-        dialog = QDialog()
-        dialog.setWindowTitle("Configuración Inicial de ERIS")
-        dialog.resize(450, 320)
-        dialog.setWindowFlags(dialog.windowFlags() | Qt.WindowType.WindowStaysOnTopHint)
-        layout = QVBoxLayout(dialog)
-        
-        lbl_info = QLabel("¡Bienvenido a ERIS!\n\nPor favor, ingresa tus API keys y tu nombre para continuar.\nEstos datos se guardarán localmente y de forma segura.")
-        lbl_info.setStyleSheet("font-size: 14px; font-weight: bold; margin-bottom: 10px;")
-        layout.addWidget(lbl_info)
-        
-        lbl_name = QLabel("¿Cómo quieres que te llame?")
-        layout.addWidget(lbl_name)
-        inp_name = QLineEdit()
-        inp_name.setText(existing_name)
-        layout.addWidget(inp_name)
-        
-        lbl_gemini = QLabel("Gemini API Key:")
-        layout.addWidget(lbl_gemini)
-        inp_gemini = QLineEdit()
-        inp_gemini.setText(gemini)
-        inp_gemini.setEchoMode(QLineEdit.EchoMode.Password)
-        layout.addWidget(inp_gemini)
-        
-        lbl_openrouter = QLabel("OpenRouter API Key:")
-        layout.addWidget(lbl_openrouter)
-        inp_openrouter = QLineEdit()
-        inp_openrouter.setText(openrouter)
-        inp_openrouter.setEchoMode(QLineEdit.EchoMode.Password)
-        layout.addWidget(inp_openrouter)
-        
-        btn_save = QPushButton("Guardar y Continuar")
-        btn_save.setStyleSheet("background-color: #0078D7; color: white; font-weight: bold; padding: 8px; border-radius: 4px;")
-        layout.addWidget(btn_save)
-        
-        def on_save():
-            g = inp_gemini.text().strip()
-            o = inp_openrouter.text().strip()
-            n = inp_name.text().strip()
-            if not g or not o:
-                QMessageBox.warning(dialog, "Error", "Las claves de API son obligatorias.")
-                return
-            if not n:
-                QMessageBox.warning(dialog, "Error", "Por favor, dime cómo quieres que te llame.")
-                return
-                
-            cfg["gemini_api_key"] = g
-            cfg["openrouter_api_key"] = o
-            API_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-            API_CONFIG_PATH.write_text(json.dumps(cfg, indent=4), encoding="utf-8")
-            
-            # Save name to long term memory
-            memory = load_memory()
-            if "identity" not in memory: memory["identity"] = {}
-            if "name" not in memory["identity"]: memory["identity"]["name"] = {}
-            memory["identity"]["name"]["value"] = n
-            save_memory(memory)
-            
-            dialog.accept()
-            
-        btn_save.clicked.connect(on_save)
-        
-        result = dialog.exec()
-        if result != QDialog.DialogCode.Accepted:
+        from PyQt6.QtWidgets import QApplication
+        QApplication.instance() or QApplication(sys.argv)
+        from gui.widgets.first_day_dialog import ask
+        if not ask(ask_keys=need_keys, keys=keys):
             sys.exit(0)
 
     if os.name == "nt":
-        _ensure_both_api_keys()
+        _first_day(ask_keys=True)
     else:
-        # ← Linux/Wayland: primer arranque con el wizard portable.
-        #   _ensure_both_api_keys() es un dialog Win32; aca el setup lo hace
-        #   setup_wizard.py (requeridas + opcionales) y luego sigue main.
+        # Linux/Wayland: keys come from the portable setup_wizard, then the
+        # same first-day dialog asks who she lives with.
         try:
             import setup_wizard
             if setup_wizard.needs_setup():
                 setup_wizard.run_setup(launch_after=False)
         except Exception as _sw_e:
             print(f"[ERIS] wizard skip: {_sw_e}")
+        _first_day(ask_keys=False)
 
     ui = ErisUI("face.png")
 
