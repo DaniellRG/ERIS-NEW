@@ -191,6 +191,11 @@ class TextRouterMixin:
                 user_active()
             except Exception:
                 pass
+            try:
+                from core import voice_clone_client
+                voice_clone_client.wake()  # reload a voice freed while idle
+            except Exception:
+                pass
             _orb = get_orb_color()
             if _orb:
                 self.ui.set_orb_emotional_color(_orb[0], _orb[1], _orb[2])

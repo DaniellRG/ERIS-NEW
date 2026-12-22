@@ -125,6 +125,11 @@ class CascadeMixin:
             user_active()
         except Exception:
             pass
+        try:
+            from core import voice_clone_client
+            voice_clone_client.wake()  # reload a voice freed while idle
+        except Exception:
+            pass
         return self._gemini_get_response(text)
 
     def _cascade_owner_check(self):

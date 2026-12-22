@@ -204,6 +204,14 @@ class StartupMixin:
         except Exception as _gm_e:
             print(f"[ERIS] Game mode init: {_gm_e}")
 
+        # Idle voice: free the cloned voice's memory after a while without speaking.
+        try:
+            from core.voice_idle import VoiceIdleWatcher
+            self._voice_idle = VoiceIdleWatcher()
+            self._voice_idle.start()
+        except Exception as _vi_e:
+            print(f"[ERIS] Voice idle init: {_vi_e}")
+
         # Code from the owner's other PC: check GitHub every few minutes and
         # offer the new commits on a floating card (core/code_sync.py).
         try:

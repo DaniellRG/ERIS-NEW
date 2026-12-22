@@ -23,6 +23,7 @@ import re
 import secrets
 import subprocess
 import threading
+import time
 from pathlib import Path
 from typing import Callable, Iterable, Iterator, Optional
 
@@ -38,6 +39,10 @@ CONNECT_TIMEOUT = 2.0
 READ_TIMEOUT = 30.0
 
 _SPEAK_LOCK = threading.Lock()
+# Idle shutdown (core/voice_idle.py): the server holds ~7 GB while loaded, so
+# it is stopped after a while without speaking and started again on demand.
+_LAST_USE = [time.monotonic()]
+_IDLE_STOPPED = threading.Event()
 
 
 class VoiceCloneUnavailable(RuntimeError):
@@ -115,9 +120,12 @@ def stream_pcm(text: str, chunk_bytes: int = 4800) -> Iterator[bytes]:
         if not pcm:
             raise VoiceCloneUnavailable("game mode: Gemini voice unavailable")
         return iter([pcm[i:i + chunk_bytes] for i in range(0, len(pcm), chunk_bytes)])
+    touch()
     conn_info = _connection()
     text = _fit(text)
     if conn_info is None or not text:
+        if text and wake():
+            raise VoiceCloneUnavailable("voice server waking up after being idle")
         raise VoiceCloneUnavailable("voice server not started")
     port, token = conn_info
     try:
@@ -507,6 +515,41 @@ def _stop_server() -> str:
     except FileNotFoundError:
         pass
     return "Voz clonada detenida: liberé la memoria de la placa de video."
+
+
+def touch(now: Optional[float] = None) -> None:
+    """Mark the voice as used now (a reply, or the owner talking to her)."""
+    _LAST_USE[0] = time.monotonic() if now is None else now
+
+
+def _in_background(fn: Callable[[], None]) -> None:
+    threading.Thread(target=fn, daemon=True, name="eris-voice-wake").start()
+
+
+def stop_if_idle(limit_s: float, now: Optional[float] = None) -> Optional[str]:
+    """Stop the server when nothing was said for ``limit_s`` seconds; None if kept."""
+    from core import game_mode
+    now = time.monotonic() if now is None else now
+    if game_mode.active() or now - _LAST_USE[0] < limit_s:
+        return None
+    with _LIFECYCLE_LOCK:
+        if _SHUTTING_DOWN.is_set() or _health() is None:
+            return None
+        result = _stop_server()
+        if result.startswith("Voz clonada detenida"):
+            _IDLE_STOPPED.set()
+        return result
+
+
+def wake() -> bool:
+    """Start the server again in the background after an idle stop (True when started)."""
+    from core import game_mode
+    if not _IDLE_STOPPED.is_set() or game_mode.active() or _SHUTTING_DOWN.is_set():
+        return False
+    _IDLE_STOPPED.clear()
+    touch()
+    _in_background(lambda: print("[ERIS] Waking the cloned voice: " + ensure_server()))
+    return True
 
 
 def stop_server() -> str:
