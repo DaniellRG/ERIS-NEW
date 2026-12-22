@@ -294,6 +294,10 @@ JORGE = __import__("pathlib").Path("C:/Users/Jorge Perez")
     ("file:///C:/Users/Jorge%20Perez/x", "Jorge"),
     ("C:\\Users\\JORGEP~1\\x", "JORGEP"),
     ("cat /home/jorge/.bashrc", "jorge"),
+    ("export DB_PASS=hunter2 && psql -h db", "hunter2"),
+    ("set SMTP_PASS=mailpw99", "mailpw99"),
+    ("AUTH_KEY=abc123xyz STRIPE_KEY=rk9live ENCRYPTION_KEY=e2e2e2", "abc123xyz"),
+    ("MAPS_KEY: mapsvalue77", "mapsvalue77"),
 ])
 def test_review_probes_do_not_leak(text, secret):
     assert secret not in aw.redact(text, JORGE)

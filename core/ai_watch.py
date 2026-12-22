@@ -49,15 +49,15 @@ _LOCK = threading.Lock()
 
 _PEM = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:.*?-----END [A-Z ]*PRIVATE KEY-----|[^\n]*)", re.S)
 _VAL = r"""(?:"[^"\n]*"|'[^'\n]*'|[^\s'",;}&]+)"""  # a quoted value keeps its spaces
-_NAME = (r"[\w.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key"
-         r"|cred|credential|cookie|session)[\w.-]*")
+# A name holding any of these (DB_PASS, STRIPE_KEY, AUTH_TOKEN, ...) has a secret value.
+_NAME = r"[\w.-]*(?:pass|pwd|secret|token|key|cred|cookie|session)[\w.-]*"
 _SECRET_PATTERNS = [
     (re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._~+/=\-]+"), r"\1[REDACTED]"),
     (re.compile(r"(?i)(Authorization[\"']?\s*[:=]\s*[\"']?(?:Basic\s+|Bearer\s+|token\s+)?)"
                 r"[^\s'\",;}]+"), r"\1[REDACTED]"),
     (re.compile(r"(?i)((?:^|[\s;])(?:Set-)?Cookie\s*:\s*)[^\n]+"), r"\1[REDACTED]"),
     # PASSWORD=x, CLIENT_SECRET_VALUE=x, "api_key": "x", key: x
-    (re.compile(rf"(?i)((?:{_NAME}|\bkey)[\"']?\s*[=:]\s*)" + _VAL), r"\1[REDACTED]"),
+    (re.compile(rf"(?i)({_NAME}[\"']?\s*[=:]\s*)" + _VAL), r"\1[REDACTED]"),
     # --password x, -Password "x y", --key x
     (re.compile(r"(?i)((?:^|\s)--?(?:password|passwd|pwd|secret|token|api[_-]?key|apikey|key|pass)\s+)" + _VAL),
      r"\1[REDACTED]"),
