@@ -354,7 +354,9 @@ def test_a_new_request_while_she_speaks_stops_her_and_is_answered():
         deadline = time.time() + 3
         while len(responded) < 2 and time.time() < deadline:
             time.sleep(0.05)
-        assert responded == ["Contame del clima", "¿Qué hora es?"]
+        assert responded[0] == "Contame del clima" and len(responded) == 2
+        # she is told he cut her off (odd/tasks/eris-personality.md T8)
+        assert responded[1].startswith("[TE CORTÓ") and responded[1].endswith("¿Qué hora es?")
     finally:
         interrupted.set()
         voice.stop()

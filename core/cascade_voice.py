@@ -29,6 +29,30 @@ import numpy as np
 SAMPLE_RATE = 16000
 
 
+MAX_EXTRA_MS = 600     # ceiling of the learned extra end-of-turn wait
+QUICK_FOLLOW_S = 1.2   # he spoke again this soon after his turn ended: it ended too early
+CHARS_PER_SECOND = 14.0  # about how fast her voice reads Spanish
+FIRST_AUDIO_S = 0.7      # before the first sound of a reply
+
+
+def cut_note(reply: str, elapsed: float) -> str:
+    """What her next turn is told after he cut her off ``elapsed`` s into ``reply``.
+
+    Only the time is known, so what she got to say is estimated from her
+    speaking pace; the rest he never heard (idea: Open-LLM-VTuber keeps only
+    the heard part of an interrupted reply).
+    """
+    n = int(max(0.0, elapsed - FIRST_AUDIO_S) * CHARS_PER_SECOND)
+    said = reply[:n]
+    if n < len(reply):
+        said = said.rsplit(" ", 1)[0] if " " in said else ""
+    said = said.strip()
+    if len(said) < 12:
+        return "[TE CORTÓ apenas empezaste a hablar: no escuchó tu respuesta anterior.]"
+    return (f"[TE CORTÓ mientras hablabas: llegaste a decir más o menos «{said[-160:]}…» "
+            "y el resto no lo escuchó.]")
+
+
 class UtteranceDetector:
     """Split a 16 kHz mono int16 PCM stream into utterances."""
 
@@ -51,7 +75,16 @@ class UtteranceDetector:
         self._pre_roll: deque[bytes] = deque(maxlen=max(1, pre_roll_ms // frame_ms))
         self._floor = min_level / floor_ratio
         self._pending = b""
+        self.extra_ms = 0  # learned: he keeps talking after short pauses (lengthen/relax)
         self.reset()
+
+    def lengthen(self, step: int = 100) -> None:
+        """He spoke again right after his turn ended: wait a little longer next time."""
+        self.extra_ms = min(MAX_EXTRA_MS, self.extra_ms + step)
+
+    def relax(self, step: int = 10) -> None:
+        """A normal turn: the learned extra wait fades slowly."""
+        self.extra_ms = max(0, self.extra_ms - step)
 
     def reset(self) -> None:
         """Forget any speech in progress (the noise floor is kept)."""
@@ -60,7 +93,7 @@ class UtteranceDetector:
         self._speech: Optional[bytearray] = None
         self._voiced_ms = 0
         self._silence_ms = 0
-        self._wait_ms = self._end_silence_ms  # silence that ends this pause
+        self._wait_ms = self._end_silence_ms + self.extra_ms  # silence that ends this pause
 
     def _threshold(self) -> float:
         return max(self._min_level, self._floor * self._floor_ratio)
@@ -92,7 +125,7 @@ class UtteranceDetector:
         if voiced:
             self._voiced_ms += self._frame_ms
             self._silence_ms = 0
-            self._wait_ms = self._end_silence_ms
+            self._wait_ms = self._end_silence_ms + self.extra_ms
         else:
             self._silence_ms += self._frame_ms
             crossed = (self._silence_ms >= self._turn_check_ms
@@ -103,7 +136,7 @@ class UtteranceDetector:
         if self._silence_ms >= self._wait_ms or len(self._speech) >= self._max_bytes:
             speech, voiced_ms = bytes(self._speech), self._voiced_ms
             self._speech, self._voiced_ms, self._silence_ms = None, 0, 0
-            self._wait_ms = self._end_silence_ms
+            self._wait_ms = self._end_silence_ms + self.extra_ms
             if voiced_ms >= self._min_speech_ms:
                 return speech
         return None
@@ -115,10 +148,10 @@ class UtteranceDetector:
         except Exception:
             finished = None
         if finished is True:
-            return self._turn_check_ms
+            return self._turn_check_ms + self.extra_ms
         if finished is False:
             return self._max_silence_ms
-        return self._end_silence_ms
+        return self._end_silence_ms + self.extra_ms
 
 
 _PHANTOM_PATTERNS = (
@@ -322,6 +355,10 @@ class CascadeVoice:
         self._speaking: Optional[str] = None  # reply being spoken now
         self._barge_queue: "queue.Queue[Optional[tuple[bytes, str]]]" = queue.Queue()
         self._barge_thread: Optional[threading.Thread] = None
+        self._held: Optional[bytes] = None  # heard while she was thinking, answered next
+        self._turn_at = 0.0   # when his last turn ended
+        self._spoke_at = 0.0  # when she started speaking the current reply
+        self._cut: Optional[str] = None  # note for the turn after he cut her off
 
     def feed_mic(self, pcm: bytes) -> None:
         """Mic audio at 16 kHz int16 (any thread). Ignored while ERIS answers."""
@@ -333,12 +370,25 @@ class CascadeVoice:
                     self._barge_queue.put((utterance, self._speaking))
                     break
                 return
+            if self._busy and self._speaking is None and not self._is_muted():
+                # she is thinking: keep what he says (it used to be dropped,
+                # so he had to say it again); the newest one is answered next
+                for utterance in self._detector.feed(pcm):
+                    self._detector.reset()
+                    began = time.monotonic() - len(utterance) / (2 * SAMPLE_RATE)
+                    if began - self._turn_at < QUICK_FOLLOW_S:
+                        self._detector.lengthen()  # his turn ended too early
+                    self._held = utterance
+                    break
+                return
             if self._busy or time.monotonic() < self._deaf_until or self._is_muted():
                 self._detector.reset()
                 return
             for utterance in self._detector.feed(pcm):
                 self._busy = True
                 self._detector.reset()
+                self._detector.relax()
+                self._turn_at = time.monotonic()
                 self._queue.put(utterance)
                 break
 
@@ -370,11 +420,14 @@ class CascadeVoice:
             return False
 
     def _answer(self, text: str) -> Optional[str]:
-        reply = (self._respond(text) or "").strip()
+        with self._lock:
+            cut, self._cut = self._cut, None
+        reply = (self._respond(f"{cut}\n{text}" if cut else text) or "").strip()
         if not reply:
             return None
         with self._lock:
             self._speaking = reply
+            self._spoke_at = time.monotonic()
             self._detector.reset()
         try:
             self._speak(reply)
@@ -397,6 +450,7 @@ class CascadeVoice:
                 return
             if is_stop_phrase(text):
                 if self._still_speaking(reply):
+                    self._mark_cut(reply)
                     self._interrupt()
                 return
             if is_echo(text, reply):
@@ -406,9 +460,14 @@ class CascadeVoice:
                 return
             self._queue.put(text)
             if self._still_speaking(reply):
+                self._mark_cut(reply)
                 self._interrupt()
         except Exception as exc:
             print(f"[ERIS] Cascade barge-in error: {type(exc).__name__}: {exc}")
+
+    def _mark_cut(self, reply: str) -> None:
+        with self._lock:
+            self._cut = cut_note(reply, time.monotonic() - self._spoke_at)
 
     def start(self) -> None:
         if self._thread is None:
@@ -453,6 +512,11 @@ class CascadeVoice:
                 print(f"[ERIS] Cascade voice error: {type(exc).__name__}: {exc}")
             finally:
                 with self._lock:
-                    self._busy = False
-                    self._deaf_until = time.monotonic() + self._echo_tail
+                    held, self._held = self._held, None
+                    if held is not None:  # he spoke while she thought: still busy
+                        self._queue.put(held)
+                        self._turn_at = time.monotonic()
+                    else:
+                        self._busy = False
+                        self._deaf_until = time.monotonic() + self._echo_tail
                     self._detector.reset()

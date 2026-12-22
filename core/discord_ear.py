@@ -312,6 +312,25 @@ def voice_parts(reply: str) -> list[str]:
     return [first] + (split_for_voice(rest, _SPOKEN_PART) if rest else [])
 
 
+_JOIN_GAP = b"\x00\x00" * 4000   # 0.25 s of silence between joined phrases
+_JOIN_MAX = 30 * 32000             # Whisper reads up to 30 s at once
+
+
+def join_by_person(batch: list) -> list:
+    """Phrases one person said while she was busy become one, in first-heard order.
+
+    "Eris cambiá la música" ... "otra diferente" used to be answered one by
+    one, late (idea: discord-voice-companion drops older queued phrases).
+    """
+    joined: dict = {}
+    for user_id, name, pcm16 in batch:
+        if user_id in joined:
+            joined[user_id][2] = (joined[user_id][2] + _JOIN_GAP + pcm16)[-_JOIN_MAX:]
+        else:
+            joined[user_id] = [user_id, name, pcm16]
+    return [tuple(v) for v in joined.values()]
+
+
 class Listener:
     """Transcribe -> decide -> brain -> speak, one utterance at a time."""
 
@@ -455,10 +474,23 @@ class Listener:
             item = self._queue.get()
             if item is None:
                 return
-            try:
-                self.handle(*item)
-            except Exception as e:
-                self.log(f"[Discord] listener failed: {e}")
+            batch, stop = [item], False
+            while True:  # what piled up while she was busy
+                try:
+                    more = self._queue.get_nowait()
+                except queue.Empty:
+                    break
+                if more is None:
+                    stop = True
+                    break
+                batch.append(more)
+            for user_id, name, pcm16 in join_by_person(batch):
+                try:
+                    self.handle(user_id, name, pcm16)
+                except Exception as e:
+                    self.log(f"[Discord] listener failed: {e}")
+            if stop:
+                return
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, daemon=True, name="eris-discord-ear")
