@@ -391,7 +391,27 @@ def _chat_chain() -> list[str]:
 
 # model -> time until which it is skipped (429: quota spent, 404: not available)
 _MODEL_COOLDOWN: dict[str, float] = {}
-_MODEL_SKIP_SECONDS = {"429": 3600, "404": 86400}
+_MODEL_SKIP_SECONDS = {"429": 3600, "404": 86400, "timeout": 600, "5xx": 120}
+
+EMPTY_REPLY = "respuesta vacía"
+
+
+def _empty(provider: str) -> str:
+    """An empty model reply reads as that provider's error, so the turn moves
+    on; it used to become "Listo." and ERIS answered that to everything."""
+    print(f"[GeminiText] {provider}: {EMPTY_REPLY}, paso al siguiente")
+    return f"Error de {provider}: {EMPTY_REPLY}"
+
+
+def _transient_code(err: str) -> str | None:
+    """A hung request or an overloaded model (5xx): the next model may answer."""
+    import re as _re
+    if _re.match(r"\W*(?:\w+Error:\s*)?5\d\d\b", err) or any(
+            w in err for w in ("UNAVAILABLE", "INTERNAL", "DEADLINE_EXCEEDED")):
+        return "5xx"
+    if "timed out" in err.lower() or "timeout" in err.lower():
+        return "timeout"
+    return None
 
 
 def _chat_models() -> list[str]:
@@ -1139,6 +1159,8 @@ class GeminiTextChat:
             if _round == 0:
                 _remember("user", user_text)
 
+            if not tool_calls and not (content or "").strip() and _round == 0:
+                return _empty("Ollama")
             if not tool_calls:
                 _remember("model", content or "Listo.", "; ".join(_trace))
                 return content or "Listo."
@@ -1227,16 +1249,20 @@ class GeminiTextChat:
                 )
                 if r.status_code == 401:
                     return None  # trigger retry con rotacion de key
-                if r.status_code in _OPENROUTER_RETRY_STATUS and i + 1 < len(models):
+                last = i + 1 == len(models)
+                if r.status_code in _OPENROUTER_RETRY_STATUS and not last:
                     print(f"[ERIS] OpenRouter {model}: {r.status_code} -> next model", file=sys.stderr)
                     continue
-                break
-            r.raise_for_status()
-            data = r.json()
-            c = data["choices"][0]["message"]
-            return c.get("content", ""), c.get("tool_calls", [])
+                r.raise_for_status()
+                c = r.json()["choices"][0]["message"]
+                content, calls = c.get("content") or "", c.get("tool_calls") or []
+                if not content.strip() and not calls and not last:
+                    print(f"[ERIS] OpenRouter {model}: {EMPTY_REPLY} -> next model", file=sys.stderr)
+                    continue
+                return content, calls
 
         # Reintentos con rotación de key ante 401 (key vencida → key_manager rota)
+        ran_tools = False
         for attempt in range(3):
             try:
                 rr = _round_response()
@@ -1274,8 +1300,11 @@ class GeminiTextChat:
             content, tool_calls = rr
 
             if not tool_calls:
+                if not content.strip() and not ran_tools:
+                    return _empty("OpenRouter")
                 self._append_model_content(content)
                 return content or "Listo."
+            ran_tools = True
 
             tool_results = []
             for tc in tool_calls:
@@ -1393,6 +1422,8 @@ class GeminiTextChat:
                     return f"Error de xKiro: key 401 (intento {attempt+1}/3)."
 
                 content, tool_calls = rr
+                if not tool_calls and not (content or "").strip() and _round == 0:
+                    return _empty("xKiro")
                 if not tool_calls:
                     self._append_model_content(content)
                     return content or "Listo."
@@ -1531,6 +1562,8 @@ class GeminiTextChat:
                 else:
                     return f"Error de Groq: {e}"
 
+            if not tool_calls and not (content or "").strip() and _round == 0:
+                return _empty("Groq")
             if not tool_calls:
                 self._append_model_content(content)
                 if on_token:
@@ -1673,6 +1706,8 @@ class GeminiTextChat:
                 else:
                     return f"Error de Groq: {e}"
 
+            if not tool_calls and not (content or "").strip() and _round == 0:
+                return _empty("Groq")
             if not tool_calls:
                 self._append_model_content(content)
                 if on_token:
@@ -1773,8 +1808,9 @@ class GeminiTextChat:
                 except Exception as e:
                     last_error = e
                     err_str = str(e)
-                    code = _skip_code(err_str)
+                    code = _skip_code(err_str) or _transient_code(err_str)
                     if code is None:
+                        print(f"[GeminiText] {model}: {err_str[:200]}")
                         break
                     left = [m for m in models if m != model]
                     if left:  # another model has its own quota: no waiting
@@ -1800,16 +1836,22 @@ class GeminiTextChat:
 
             text_parts = []
             function_calls = []
-            for part in response.candidates[0].content.parts:
+            cand = response.candidates[0] if response.candidates else None
+            content = getattr(cand, "content", None)
+            for part in getattr(content, "parts", None) or []:
                 if part.text:
                     text_parts.append(part.text)
                 if part.function_call:
                     function_calls.append(part.function_call)
 
-            self._history.append(response.candidates[0].content)
+            reply = " ".join(text_parts).strip()
+            if not function_calls and not reply and _round == 0:
+                return _empty("Gemini")
+
+            self._history.append(content)
 
             if not function_calls:
-                return " ".join(text_parts).strip() or "Listo."
+                return reply or "Listo."
 
             tool_responses = []
             for fc in function_calls:

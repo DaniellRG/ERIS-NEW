@@ -116,13 +116,15 @@ def test_every_model_out_of_quota_still_reads_as_a_quota_error(monkeypatch):
 
 def test_other_errors_keep_the_old_behaviour(monkeypatch):
     chat, asked = _chain_chat(monkeypatch, {
-        "m1": RuntimeError("500 INTERNAL"), "m2": "hola", "m3": "no"})
-    assert asyncio.run(chat._chat_gemini("hola")).startswith("Error de Gemini: 500")
+        "m1": RuntimeError("400 INVALID_ARGUMENT"), "m2": "hola", "m3": "no"})
+    assert asyncio.run(chat._chat_gemini("hola")).startswith("Error de Gemini: 400")
     assert asked == ["m1"]
 
 
 def test_a_server_error_that_only_mentions_429_does_not_rest_the_model(monkeypatch):
     chat, asked = _chain_chat(monkeypatch, {
         "m1": RuntimeError("500 INTERNAL trace 14049 4290"), "m2": "hola", "m3": "no"})
-    assert asyncio.run(chat._chat_gemini("hola")).startswith("Error de Gemini: 500")
-    assert asked == ["m1"] and gtc._MODEL_COOLDOWN == {}
+    assert asyncio.run(chat._chat_gemini("hola")) == "hola"  # a 5xx tries the next model
+    assert asked == ["m1", "m2"]
+    rest = gtc._MODEL_COOLDOWN["m1"] - gtc.time.time()
+    assert 0 < rest <= gtc._MODEL_SKIP_SECONDS["5xx"]  # a short rest, never the hour of a 429
