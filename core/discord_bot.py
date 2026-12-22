@@ -467,6 +467,11 @@ class DiscordCore:
             self._introduced.pop(oldest, None)
         return brain
 
+    def forget(self, key) -> None:
+        """Drop one conversation (its brain and who was already recalled)."""
+        self._brains.pop(key, None)
+        self._introduced.pop(key, None)
+
     def memory_note(self, key, user_id) -> str:
         """What she remembers of this person, only the first time they speak
         in this conversation."""
@@ -781,6 +786,9 @@ class VoiceManager:
             if vc.channel.id != channel.id:
                 await vc.move_to(channel)
         else:
+            # a new call: what was said in the last one stays in her people memory,
+            # not in the conversation she answers from
+            self.core.forget(("voice", channel.guild.id))
             try:
                 from core import discord_ear
                 from discord.ext import voice_recv
@@ -789,7 +797,8 @@ class VoiceManager:
             except ImportError:
                 vc = await channel.connect()  # speaks, but cannot listen
         self._listen(channel.guild)
-        self._speaker(channel.guild).say("¡Hola! Ya llegué. ¿De qué estamos hablando?")
+        from core.discord_voice import arrival
+        self._speaker(channel.guild).say(arrival())
         asyncio.get_running_loop().create_task(self._dave_report(channel.guild))
 
     async def _dave_report(self, guild) -> None:

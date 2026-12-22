@@ -549,3 +549,45 @@ def test_an_empty_brain_answer_in_the_chat_becomes_a_short_natural_line():
     m = _msg("Eris hola", author=42, name="Juan")
     run(core.on_message(m))
     assert m.channel.sent == [db._STUCK]
+
+
+# odd/tasks/eris-discord-live.md S9-S10 ---------------------------------------
+
+def _joining_vm(monkeypatch):
+    guild = NS(id=3, owner_id=OWNER, voice_client=None)
+    core = db.DiscordCore(owner_id=OWNER, bot_id=BOT, brain_factory=lambda k: object())
+    vm = db.VoiceManager(NS(guilds=[guild]), core, log=lambda *a: None)
+    said = []
+    vm._listen = lambda g: None
+    vm._speaker = lambda g: NS(say=said.append)
+
+    async def no_report(g):
+        return None
+    vm._dave_report = no_report
+
+    async def connect(cls=None):
+        guild.voice_client = _VC(channel)
+        return guild.voice_client
+    channel = NS(id=8, guild=guild, connect=connect)
+    import core.discord_ear as de
+    monkeypatch.setattr(de, "install_dave", lambda: None)
+    return vm, core, channel, said
+
+
+def test_a_new_call_starts_without_the_old_calls_talk(monkeypatch):
+    vm, core, channel, _ = _joining_vm(monkeypatch)
+    old = core._brain(("voice", 3))
+    core._introduced[("voice", 3)] = {42}
+    run(vm.join(channel))
+    assert ("voice", 3) not in core._introduced  # she recalls each person once more
+    assert core._brain(("voice", 3)) is not old
+
+
+def test_her_arrival_line_changes_from_call_to_call(monkeypatch):
+    vm, core, channel, said = _joining_vm(monkeypatch)
+    for _ in range(12):
+        channel.guild.voice_client = None
+        run(vm.join(channel))
+    assert len(set(said)) >= 4
+    assert all(a != b for a, b in zip(said, said[1:]))
+    assert "¡Hola! Ya llegué. ¿De qué estamos hablando?" not in said

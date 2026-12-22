@@ -638,3 +638,46 @@ def test_taking_it_away_stops_the_music(text):
 ])
 def test_stop_and_movie_words_do_not_swallow_other_phrases(text, expected):
     assert dm.music_command(text) == expected
+
+
+# odd/tasks/eris-discord-live.md S8 ------------------------------------------
+
+class _Frames:
+    def __init__(self, src, frames, **kw):
+        self.src, self.kw, self.frames = src, kw, list(frames)
+
+    def read(self):
+        return self.frames.pop(0) if self.frames else b""
+
+    def cleanup(self):
+        self.cleaned = True
+
+
+def test_ffmpeg_gets_the_browser_name_youtube_gave_the_link_to(monkeypatch):
+    monkeypatch.setattr(dm, "_extract", lambda q: {"url": "https://a/" + q[-1],
+                                                   "http_headers": {"User-Agent": "Mozilla/5.0 (X) Chrome"}})
+    made = []
+    src = dm.open_source(dm.Track("One More Time", "q1"),
+                         audio_cls=lambda s, **kw: made.append(_Frames(s, [b"x"], **kw)) or made[-1])
+    assert "-user_agent 'Mozilla/5.0 (X) Chrome'" in made[0].kw["before_options"]
+    assert src.read() == b"x"  # the frame used to check the stream is not lost
+
+
+def test_a_stream_youtube_refuses_tries_the_next_result_and_never_plays_silence(monkeypatch):
+    monkeypatch.setattr(dm, "_extract", lambda q: {"url": "https://a/" + q, "http_headers": {}})
+    monkeypatch.setattr(dm, "_ytdl", lambda q, flat: {"entries": [
+        {"title": "One More Time", "url": "bad"}, {"title": "One More Time (Audio)", "url": "ok"}]})
+    opened = []
+
+    def audio(src, **kw):
+        opened.append(src)
+        return _Frames(src, [] if src.endswith("bad") else [b"x"])
+    src = dm.open_source(dm.Track("Daft Punk - One More Time", "bad"), audio_cls=audio)
+    assert opened == ["https://a/bad", "https://a/ok"] and src.read() == b"x"
+
+
+def test_when_no_result_gives_audio_it_is_an_error_not_a_silent_song(monkeypatch):
+    monkeypatch.setattr(dm, "_extract", lambda q: {"url": "https://a/" + q, "http_headers": {}})
+    monkeypatch.setattr(dm, "_ytdl", lambda q, flat: {"entries": []})
+    with pytest.raises(dm.MusicError):
+        dm.open_source(dm.Track("x", "bad"), audio_cls=lambda s, **kw: _Frames(s, []))

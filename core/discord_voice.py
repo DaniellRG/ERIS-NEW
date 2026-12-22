@@ -29,6 +29,28 @@ _GOODBYES = (
 )
 
 
+# what she says when she comes into a call; never the same line twice in a row
+_ARRIVALS = (
+    "¡Llegué! ¿Qué me perdí?",
+    "Buenas, buenas. ¿Quién está acá?",
+    "Ya estoy. Arranquen, que los escucho.",
+    "¡Hola, gente! ¿Qué onda?",
+    "Acá estoy. ¿De qué se están riendo?",
+    "Entré. Prometo portarme bien. Más o menos.",
+    "¡Presente! ¿Cómo vienen?",
+    "Hola, hola. Llegó la que faltaba.",
+    "¿Qué tal? Me sumo a la charla.",
+    "Ya llegué, no se asusten.",
+)
+_last_arrival: list = [None]
+
+
+def arrival() -> str:
+    line = random.choice([a for a in _ARRIVALS if a != _last_arrival[0]])
+    _last_arrival[0] = line
+    return line
+
+
 def greeting(name: str) -> str:
     return random.choice(_GREETINGS).format(name=name)
 

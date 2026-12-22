@@ -347,8 +347,11 @@ class Listener:
             self.log(f"[Discord] could not transcribe: {e}")
             return
         if text:
+            waiting = self._queue.qsize()
             self.log(f"[Discord] {name} dijo: {text[:120]} "
-                     f"(escuchado en {time.monotonic() - started:.1f} s)")
+                     f"({len(pcm16) / 32000:.1f} s de audio, escuchado en "
+                     f"{time.monotonic() - started:.1f} s"
+                     + (f", {waiting} en espera" if waiting else "") + ")")
         humans = self.humans()
         partner = self.in_window(user_id)
         speaking = bool(self.speaking()) if self.speaking is not None else False

@@ -147,3 +147,10 @@ def test_the_memory_reaches_the_call_too(people):
     assert heard[1] == "(por voz) Juan: eris qué tal"
     assert people.get(42)["talks"][-1] == {
         "when": people.get(42)["talks"][-1]["when"], "said": "eris qué tal", "reply": "bien"}
+
+
+def test_the_note_says_old_talks_are_background(tmp_path):
+    p = dp.People(tmp_path / "people.json")
+    p.seen(7, "Juan", "las fixtures volando", "jaja")
+    note = p.recall(7)
+    assert "no los saques" in note

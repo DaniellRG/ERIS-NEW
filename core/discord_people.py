@@ -101,5 +101,6 @@ class People:
         for talk in person["talks"]:
             lines.append(f"- {talk.get('when', '')[:10]} dijo: {talk.get('said', '')} | "
                          f"vos: {talk.get('reply', '')}")
-        lines.append("Usalo con naturalidad si viene al caso; no lo recites.]")
+        lines.append("Son charlas de otros días: no los saques como tema ni los recites; "
+                     "usalo solo si esa persona habla de eso o viene muy al caso.]")
         return "\n".join(lines)

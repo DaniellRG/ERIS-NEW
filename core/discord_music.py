@@ -303,15 +303,27 @@ def resolve(query: str, fetch=_fetch, ytdl=_ytdl) -> list[Track]:
     return _youtube_tracks(ytdl(f"ytsearch1:{query}", True))
 
 
-def stream_url(query: str) -> str:
+_AGENTS: dict = {}  # stream URL -> the User-Agent YouTube gave it to (403 without it)
+
+
+def _extract(query: str) -> dict:
     import yt_dlp
     opts = {"quiet": True, "no_warnings": True, "format": "bestaudio/best", "noplaylist": True}
     with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(query, download=False) or {}
+        return ydl.extract_info(query, download=False) or {}
+
+
+def stream_url(query: str) -> str:
+    info = _extract(query)
     if info.get("entries"):
         info = info["entries"][0] or {}
     if not info.get("url"):
         raise MusicError("No pude abrir el audio de esa canción.")
+    agent = (info.get("http_headers") or {}).get("User-Agent")
+    if agent:
+        if len(_AGENTS) > 50:
+            _AGENTS.clear()
+        _AGENTS[info["url"]] = str(agent)
     return info["url"]
 
 
@@ -323,11 +335,52 @@ def _ffmpeg() -> str:
         return "ffmpeg"
 
 
-def _playable_url(track: Track) -> str:
-    """The stream of the song; when YouTube refuses that video ("Sign in to
-    confirm you're not a bot"), the next search results for the same song."""
+class _Primed:
+    """A started stream: the frame read to prove it plays comes first."""
+
+    def __init__(self, source, first: bytes):
+        self._source, self._first = source, first
+
+    def read(self) -> bytes:
+        if self._first is not None:
+            frame, self._first = self._first, None
+            return frame
+        return self._source.read()
+
+    def is_opus(self) -> bool:
+        return False
+
+    def cleanup(self) -> None:
+        _cleanup(self._source)
+
+
+def _open(url: str, audio_cls):
+    """One ffmpeg stream (the URL is one argv item, never a shell); a stream that
+    gives no audio (YouTube answered 403) is an error, never a silent song."""
+    import shlex
+    agent = _AGENTS.get(url)
+    before = "-nostdin " + (f"-user_agent {shlex.quote(agent)} " if agent else "")
+    # -rw_timeout (microseconds): a stalled stream ends instead of blocking the
+    # mixer, and with it her voice
+    before += "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -rw_timeout 15000000"
+    source = audio_cls(url, executable=_ffmpeg(), before_options=before, options="-vn")
+    if not hasattr(source, "read"):
+        return source
+    first = source.read()
+    if not first:
+        _cleanup(source)
+        raise MusicError("YouTube no me dejó abrir esa canción.")
+    return _Primed(source, first)
+
+
+def open_source(track: Track, audio_cls=None):
+    """The song's stream; when YouTube refuses that video ("Sign in to confirm
+    you're not a bot", or a 403 on the audio), the next search results for it."""
+    if audio_cls is None:
+        import discord
+        audio_cls = discord.FFmpegPCMAudio
     try:
-        return stream_url(track.query)
+        return _open(stream_url(track.query), audio_cls)
     except Exception as first:
         try:
             info = _ytdl(f"ytsearch4:{track.title}", True)
@@ -337,23 +390,10 @@ def _playable_url(track: Track) -> str:
             if alt.query == track.query:
                 continue
             try:
-                return stream_url(alt.query)
+                return _open(stream_url(alt.query), audio_cls)
             except Exception:
                 continue
         raise first
-
-
-def open_source(track: Track, audio_cls=None):
-    """An ffmpeg stream of the song; the URL is one argv item, never a shell."""
-    if audio_cls is None:
-        import discord
-        audio_cls = discord.FFmpegPCMAudio
-    return audio_cls(_playable_url(track), executable=_ffmpeg(),
-                     # -rw_timeout (microseconds): a stalled stream ends instead of
-                     # blocking the mixer, and with it her voice
-                     before_options="-nostdin -reconnect 1 -reconnect_streamed 1 "
-                                    "-reconnect_delay_max 5 -rw_timeout 15000000",
-                     options="-vn")
 
 
 # ── the mixer: music plus her voice, one source ──────────────────────────────
