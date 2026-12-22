@@ -85,9 +85,35 @@ def _find_window(desktop, title: str):
     return None
 
 
+_MAX_DEPTH = 8
+_MAX_NODES = 600
+
+
+def _walk(window):
+    """Every element inside the window, breadth first (apps nest their controls
+    in unnamed panes, e.g. Notepad's text area), bounded in depth and count."""
+    level, seen = list(window.children()), 0
+    for _depth in range(_MAX_DEPTH):
+        nxt = []
+        for el in level:
+            seen += 1
+            if seen > _MAX_NODES:
+                return
+            yield el
+            try:
+                nxt.extend(el.children())
+            except Exception:
+                continue
+        if not nxt:
+            return
+        level = nxt
+
+
 def _find_element(window, name: str, control_type: str = ""):
     name = (name or "").strip().lower()
-    for child in window.children():
+    if not name and not control_type:
+        return None
+    for child in _walk(window):
         info = getattr(child, "element_info", None)
         if info is None:
             continue
@@ -131,12 +157,14 @@ def _inspect(desktop, title: str) -> str:
     if w is None:
         return _ocr_fallback("no encontré la ventana '{}'".format(title))
     lines = []
-    for child in w.children():
+    for child in _walk(w):
         info = getattr(child, "element_info", None)
         if info is None:
             continue
         name = str(getattr(info, "name", "") or "")[:80]
         role = str(getattr(info, "control_type", "") or "")[:24]
+        if not name and role in ("Pane", "Group", "Custom", ""):
+            continue  # layout containers: their contents are listed instead
         aid = str(getattr(info, "automation_id", "") or "")[:30]
         lines.append("- {} | {} | {} | {}".format(name, role, aid, _rect_text(child)))
     if not lines:
@@ -151,19 +179,32 @@ def _click(desktop, title: str, name: str, control_type: str = "") -> str:
     el = _find_element(w, name, control_type)
     if el is None:
         return "No encontré el elemento '{}'.".format(name)
-    el.click_input()
-    return "Clic en '{}' ({}).".format(name, _rect_text(el))
+    from core import background_input
+    ok, how = background_input.click(w, el)
+    if not ok:
+        return "No hice clic en '{}': {}.".format(name, how)
+    note = " sin necesitar foco" if how == "background" else ""
+    return "Clic en '{}' ({}){}.".format(name, _rect_text(el), note)
 
 
-def _type(desktop, title: str, name: str, text: str, control_type: str = "") -> str:
+def _type(desktop, title: str, name: str, text: str, control_type: str = "",
+          append: bool = True) -> str:
     w = _find_window(desktop, title)
     if w is None:
         return "No encontré la ventana '{}'.".format(title)
-    el = _find_element(w, name, control_type)
+    from core import background_input
+    if name or control_type:
+        el = _find_element(w, name, control_type)
+    else:  # no element named: the window's text area
+        el = background_input.editable_element(_walk(w))
     if el is None:
-        return "No encontré el elemento '{}'.".format(name)
-    el.type_keys(text, with_spaces=True)
-    return "Escribí '{}' en '{}'.".format(str(text)[:60], name)
+        return "No encontré el elemento '{}'.".format(name or control_type)
+    label = name or str(getattr(el.element_info, "name", "") or "") or control_type
+    ok, how = background_input.write(w, el, text, append=append)
+    if not ok:
+        return "No escribí en '{}': {}.".format(label, how)
+    note = " (sin necesitar foco)" if how == "background" else ""
+    return "Escribí '{}' en '{}'{}.".format(str(text)[:60], label, note)
 
 
 def _find(desktop, title: str, name: str) -> str:
@@ -171,7 +212,7 @@ def _find(desktop, title: str, name: str) -> str:
     if w is None:
         return "No encontré la ventana '{}'.".format(title)
     hits = []
-    for child in w.children():
+    for child in _walk(w):
         info = getattr(child, "element_info", None)
         if info is None:
             continue
@@ -211,7 +252,8 @@ def uia_control(parameters: dict, player=None) -> str:
         if action in ("type", "escribir", "set_value"):
             return _type(desktop, str(params.get("window") or params.get("title") or ""),
                          str(params.get("name") or ""), str(params.get("text") or ""),
-                         str(params.get("control_type") or params.get("role") or ""))
+                         str(params.get("control_type") or params.get("role") or ""),
+                         append=str(params.get("mode") or "append").lower() != "replace")
         if action in ("find", "buscar", "locate"):
             return _find(desktop, str(params.get("window") or params.get("title") or ""),
                          str(params.get("name") or ""))

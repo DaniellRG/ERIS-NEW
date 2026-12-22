@@ -602,6 +602,23 @@ def user_active():
         _save(data)
 
 
+def is_away() -> bool:
+    """The owner did not answer her last line: he is away until he speaks again."""
+    with _LOCK:
+        data = _load()
+    return bool(data.get("flag", {}).get("en_silencio"))
+
+
+def last_comment_at() -> float:
+    """Time of the last line ERIS said on her own (0 when none)."""
+    with _LOCK:
+        data = _load()
+    try:
+        return float(data.get("comment", {}).get("last") or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 # ── Comentarios y "tiempo de ella" ────────────────────────────────────────
 def record_comment(text: str, voice: bool) -> str:
     """Anota el último comentario espontáneo de Eris (para continuidad)."""
@@ -646,6 +663,9 @@ def should_voice(cooldown_min: int | None = None, max_hour: int | None = None) -
             return False
     except Exception:
         pass
+    # The owner is away (he did not answer her last line): quiet until he speaks.
+    if is_away():
+        return False
 
     # Filtro anti-repetición: si ya comentó este contexto exacto antes, no repite.
     # Excepción: si hay una tarea activa (debugging, iteración de código) se omite

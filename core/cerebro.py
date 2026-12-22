@@ -188,7 +188,7 @@ def _limbico() -> dict:
             "say": s.get("say_phrase", ""),
         }
         try:
-            feelings = get_person_feeling("Daniel")
+            feelings = get_person_feeling(_owner_key())
             if feelings and feelings.get("emotion") not in (None, "—"):
                 out["feelings"] = feelings.get("emotion", "")
         except Exception:
@@ -420,7 +420,7 @@ def cerebro_tool(parameters: dict = None, player=None) -> str:
         return record_marker(label, params.get("tipo", "momento"))
 
     if action in ("relacion", "persona"):
-        nombre = str(params.get("person") or "Daniel")
+        nombre = str(params.get("person") or _owner_key())
         nota = str(params.get("nota") or q)
         warm = float(str(params.get("warm", 0.5)))
         return update_relation(nombre, nota, warm)
@@ -432,3 +432,8 @@ def cerebro_tool(parameters: dict = None, player=None) -> str:
             f"recordar (temporal, query), pensar (frontal, query), "
             f"automatico (cerebelo, query), expresar (cómo decirlo), "
             f"identidad (quién soy), marcar (label), relacion (person, nota, warm).")
+
+
+def _owner_key() -> str:
+    from core import owner
+    return owner.owner_key()

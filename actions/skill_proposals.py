@@ -17,7 +17,7 @@ def skill_proposals(parameters: dict | None = None, player=None) -> str:
         sp.refresh()
         items = sp.list_proposals()
         if not items:
-            return "No hay propuestas de skill: ningún instinto llegó a madurar todavía."
+            return "No hay propuestas de skill: ningún instinto maduró y ninguna tarea larga terminó bien todavía."
         lines = [f"Propuestas de skill ({len(items)}):"]
         for p in items:
             lines.append(f"- {p['id']} [{p.get('status')}] {p.get('slug')}: "

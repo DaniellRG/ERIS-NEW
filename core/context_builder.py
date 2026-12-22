@@ -77,11 +77,19 @@ def _instincts_block(host=None) -> str:
         return ""
 
 
-def build_system_prompt(host=None) -> str:
+# Gemini Live (native audio) stops answering with a system instruction over
+# ~40K characters (probes: 20-30K fine, 60K dead), so Live keeps 30K. The text
+# chat (cascade voice, Telegram, GUI) has no such limit and gets more room.
+MAX_SYSTEM_CHARS = 30000
+TEXT_SYSTEM_CHARS = 60000
+
+
+def build_system_prompt(host=None, max_chars: int = MAX_SYSTEM_CHARS) -> str:
     """Arma el *system instruction* completo (bloques + sys_prompt + trim).
 
     Es el cuerpo extraído de `main.py:_build_config`. Devuelve el texto listo
-    para `system_instruction`. Nunca lanza.
+    para `system_instruction`, de a lo sumo ``max_chars`` caracteres. Nunca
+    lanza.
     """
 
     from core.time_utils import get_time_context
@@ -488,6 +496,13 @@ def build_system_prompt(host=None) -> str:
         _proposals = ""
     if _proposals:
         parts.append(_proposals)
+    try:
+        from core.gui_prepare import pending_hint as _prep_hint
+        _prepared = _prep_hint()
+    except Exception:
+        _prepared = ""
+    if _prepared:
+        parts.append(_prepared)
     # ── Contexto de conversación reciente (sobrevive a reconexiones) ──
     _convo_ctx = _g(host, "_convo_ctx", None)
     if _convo_ctx:
@@ -623,25 +638,29 @@ def build_system_prompt(host=None) -> str:
     except Exception:
         pass
 
-    # ── Smart trim: nunca cortar lo esencial (personalidad, relación,
-    #    estilo, memoria, digest). Se recorta solo la cola del prompt base.
-    #    30000 chars ≈ ~7.5K tokens. Gemini Live (native audio) deja de
-    #    responder (timeout → runtime lo ve como 1011 y reconecta en loop)
-    #    con system_instruction > ~40K. Verificado con probes: 20-30K OK,
-    #    60K muerto. El prompt base completo (~136K) se recorta; las
-    #    secciones críticas (identidad, motores 3D) están al inicio y
-    #    sobreviven. ──
-    MAX_SYSTEM_CHARS = 30000
+    # ── Fit: the context blocks (memory, digest, relationship...) always
+    #    stay; the base prompt keeps whole sections chosen by priority
+    #    (core/prompts/PRIORITY.txt: personality first) instead of losing its
+    #    tail. The old character cut is only the fallback when the sections
+    #    are unavailable. ──
     parts.append(sys_prompt)
     system_text = "\n".join(parts)
-    if len(system_text) > MAX_SYSTEM_CHARS:
+    if len(system_text) > max_chars:
         _essential = "\n".join(parts[:-1])
-        _budget = MAX_SYSTEM_CHARS - len(_essential) - 80
+        _budget = max_chars - len(_essential) - 1
+        _fitted = None
         if _budget > 2000:
-            sys_prompt = sys_prompt[:_budget] + "\n[CONTEXTO TRUNCADO]"
+            try:
+                _fitted = _prompt_loader.load_system_prompt_within(_budget)
+            except Exception:
+                _fitted = None
+        if _fitted:
+            system_text = _essential + "\n" + _fitted
+        elif _budget > 2000:
+            sys_prompt = sys_prompt[:_budget - 80] + "\n[CONTEXTO TRUNCADO]"
             system_text = _essential + "\n" + sys_prompt
         else:
-            system_text = system_text[:MAX_SYSTEM_CHARS] + "\n[CONTEXTO TRUNCADO]"
+            system_text = system_text[:max_chars - 20] + "\n[CONTEXTO TRUNCADO]"
     return system_text
 
 

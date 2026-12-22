@@ -2,7 +2,6 @@
 """
 gui/widgets/eris_ui.py — ErisUI de ERIS.
 
-Extraído de ui.py durante el refactor Fase 2.
 Contiene la clase pública ErisUI (API de integración con main.py).
 """
 from __future__ import annotations
@@ -86,14 +85,22 @@ class ErisUI:
                 )
                 raise
         self._float_orb.show_main_callback = self._orb_clicked
+        if not server_mode:
+            self._float_orb.petal_callback = self._win.handle_orb_petal
         if self._vrm_avatar:
             self._vrm_avatar.show_main_callback = self._orb_clicked
         self._app.processEvents()
         if not server_mode:
-            self._splash.finish(self._win)
-            self._win.show()
-            self._win.raise_()
-            self._win.activateWindow()
+            from core.eris_autostart import start_minimized
+            if start_minimized():
+                # Started with Windows: stay in the tray, only the orb shows.
+                self._splash.close()
+            else:
+                self._splash.finish(self._win)
+                self._win.show()
+                self._win.raise_()
+                self._win.activateWindow()
+            self._win._sync_small_orb()  # the small orb shows only without the window
 
         class _RootShim:
             def mainloop(self):
@@ -108,6 +115,14 @@ class ErisUI:
             def protocol(self, *a): pass
         self.root = _RootShim()
         self._ready = False
+
+    def show_and_activate(self):
+        """Bring the main window back (used when the wake word is heard)."""
+        self._marshal(self._win.show_main)
+
+    @property
+    def tray_icon(self):
+        return getattr(self._win, "_tray", None)
 
     @property
     def muted(self) -> bool:
@@ -168,6 +183,10 @@ class ErisUI:
 
     def set_state(self, state: str):
         self._marshal(self._win.set_state, state)
+
+    def show_update(self, info: dict):
+        """Thread-safe: show the floating "update available" card (core/code_sync)."""
+        self._marshal(self._win.show_update_card, info)
 
     def inject_text(self, text: str):
         """API pública (thread-safe): inyecta texto en la GUI.

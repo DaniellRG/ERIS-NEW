@@ -29,6 +29,13 @@ if str(BASE) not in sys.path:
 from core import context_builder as cb  # noqa: E402
 
 
+
+def _eris_source() -> str:
+    """main.py plus core/runtime/ (T4 moved ErisLive code there verbatim)."""
+    base = Path(__file__).resolve().parent.parent
+    parts = [base / "main.py"] + sorted((base / "core" / "runtime").glob("*.py"))
+    return "\n".join(f.read_text(encoding="utf-8") for f in parts)
+
 def _patch(monkeypatch, modname, **attrs):
     try:
         mod = importlib.import_module(modname)
@@ -169,7 +176,7 @@ def test_no_facts_section_when_store_empty(quiet):
 
 
 def test_main_build_config_delegates():
-    src = (BASE / "main.py").read_text(encoding="utf-8")
+    src = _eris_source()
     assert "from core.context_builder import build_system_prompt" in src
     assert "system_text = build_system_prompt(self)" in src
     # Lo específico de Live sigue en main.py:

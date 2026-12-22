@@ -27,24 +27,6 @@ TOOL_DECLARATIONS = [
         }
     },
     {
-        "name": "action_history",
-        "description": "Grabador de flujos/macros de acciones. Acciones: list (listar macros), start (iniciar grabacion), stop (detener y guardar), play (reproducir macro), record_manual (crear macro manual), delete, rename, export.",
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "action": {"type": "STRING", "description": "list, start, stop, play, record_manual, delete, rename, export"},
-                "name": {"type": "STRING", "description": "Nombre de la macro"},
-                "new_name": {"type": "STRING", "description": "Nuevo nombre (para rename)"},
-                "speed": {"type": "NUMBER", "description": "Velocidad de reproduccion (default 1.0)"},
-                "repeat": {"type": "INTEGER", "description": "Cantidad de repeticiones (default 1)"},
-                "delay": {"type": "NUMBER", "description": "Delay entre acciones en segundos (default 0.5)"},
-                "actions": {"type": "STRING", "description": "Acciones de la macro (JSON, para record_manual)"},
-                "type": {"type": "STRING", "description": "Tipo de accion: wait, click, etc."},
-            },
-            "required": ["action"],
-        }
-    },
-    {
         "name": "app_discovery",
         "description": "Descubre aplicaciones instaladas en el sistema: buscar por nombre, listar apps instaladas y obtener su ruta. Acciones: status (ver estado), search (buscar app por nombre/query).",
         "parameters": {
@@ -116,7 +98,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "uia_control",
-        "description": "UI Automation de Windows (pywinauto uia): leer y accionar elementos por nombre/rol/bounds, no por coordenadas. Acciones: list_windows, inspect (arbol con bounds), find (buscar por nombre), click (invocar elemento), type (escribir en elemento), ocr (fallback: captura y lee la pantalla). Cuando UIA no expone elementos/ventanas, cae automaticamente a OCR. Solo Windows; degrada en Linux.",
+        "description": "UI Automation de Windows (pywinauto uia): leer y accionar elementos por nombre/rol/bounds, no por coordenadas. click y type funcionan aunque la ventana NO este al frente ni enfocada (si una app no lo permite, la trae al frente y lo comprueba; si no puede, no escribe). Usalo para escribir en Bloc de notas, Word u otra app abierta. Acciones: list_windows, inspect (arbol con bounds), find (buscar por nombre), click (invocar elemento), type (escribir en elemento), ocr (fallback: captura y lee la pantalla). Cuando UIA no expone elementos/ventanas, cae automaticamente a OCR. Solo Windows; degrada en Linux.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -124,7 +106,8 @@ TOOL_DECLARATIONS = [
                 "window": {"type": "STRING", "description": "Titulo o parte del titulo de la ventana (alias: title)"},
                 "name": {"type": "STRING", "description": "Nombre del elemento UIA (para find/click/type)"},
                 "control_type": {"type": "STRING", "description": "Rol UIA opcional: Button, Edit, Text, etc. (alias: role)"},
-                "text": {"type": "STRING", "description": "Texto a escribir (accion type)"},
+                "text": {"type": "STRING", "description": "Texto a escribir (accion type). Sin 'name' ni 'control_type' va al area de texto de la ventana."},
+                "mode": {"type": "STRING", "description": "append (default, agrega al final) o replace (reemplaza todo el texto)"},
             },
             "required": ["action"],
         }
@@ -289,13 +272,14 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "gustos",
-        "description": "Ver, agregar y quitar gustos de ERIS y del usuario. ERIS tiene gustos propios (comida, música, hobbies, etc.) y también recuerda los tuyos.",
+        "description": "Ver, agregar y quitar gustos de ERIS y del usuario. ERIS tiene gustos propios (comida, música, hobbies, etc.) y también recuerda los tuyos. Los gustos de ERIS cambian despacio: eris_add/eris_remove solo anotan el cambio y se decide de noche (máximo 2 por noche, con fecha); historial muestra cómo cambiaron.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "list_all (ver todo), eris_add, eris_remove, user_add, user_remove, categorias, eris_categoria_list, user_categoria_list, reset"},
+                "action": {"type": "STRING", "description": "list_all (ver todo), eris_add, eris_remove, historial, user_add, user_remove, categorias, eris_categoria_list, user_categoria_list, reset"},
                 "categoria": {"type": "STRING", "description": "Categoría: comida, bebida, musica, artista, color, hobby, pelicula, serie, libro, arte, lugar, animal, estacion, deporte, etc."},
                 "valor": {"type": "STRING", "description": "El gusto en sí, ej: 'pizza', 'rock', 'gatos'"},
+                "motivo": {"type": "STRING", "description": "Por qué cambia un gusto de ERIS (eris_add/eris_remove), queda en el historial"},
             },
             "required": ["action"],
         }
@@ -810,17 +794,14 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "telegram_bot",
-        "description": "Integracion con Telegram: enviar mensajes/archivos al telefono del dueno (chat_id ya configurado por defecto, no hace falta pasarlo). Acciones: send_message, send_file, get_updates, list_chats.",
+        "description": "Telegram con el dueño: mandarle un mensaje o un archivo a su celular (por defecto a él; avisale así cuando termines algo), y prender, apagar o ver el canal donde él te escribe y te manda audios. El canal solo le contesta al dueño vinculado (python scripts/telegram_pair.py). Acciones: send_message, send_file, start_bot, stop_bot, status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "send_message, send_file, get_updates, list_chats"},
-                "chat_id": {"type": "STRING", "description": "ID del chat (opcional, ya hay uno por defecto)"},
-                "text": {"type": "STRING", "description": "Texto del mensaje"},
+                "action": {"type": "STRING", "description": "send_message, send_file, start_bot, stop_bot o status"},
+                "text": {"type": "STRING", "description": "Texto del mensaje (o leyenda del archivo)"},
                 "file_path": {"type": "STRING", "description": "Ruta del archivo a enviar"},
-                "limit": {"type": "INTEGER", "description": "Max de actualizaciones a obtener (para get_updates)"},
-                "parse_mode": {"type": "STRING", "description": "Modo de parseo: HTML, Markdown"},
-                "poll_interval": {"type": "INTEGER", "description": "Intervalo de sondeo en segundos (para get_updates)"},
+                "chat_id": {"type": "STRING", "description": "Otro chat (opcional; por defecto el dueño)"},
             },
             "required": ["action"],
         }
@@ -1146,6 +1127,7 @@ TOOL_DECLARATIONS = [
                 "end_x": {"type": "INTEGER", "description": "X final del arrastre (para drag)"},
                 "end_y": {"type": "INTEGER", "description": "Y final del arrastre (para drag)"},
                 "text": {"type": "STRING", "description": "Text to type (para type/smart_type/open_and_type)"},
+                "window": {"type": "STRING", "description": "Titulo (o parte) de la ventana donde escribir con action=type: escribe ahi aunque no este enfocada. Sin window escribe donde este el foco."},
                 "key": {"type": "STRING", "description": "Key or hotkey combination (para press/hotkey)"},
                 "keys": {"type": "STRING", "description": "Combinacion de teclas (para hotkey)"},
                 "app": {"type": "STRING", "description": "App name to open (para action=open_and_type): notepad, calc, word, excel, paint, chrome, cmd, etc."},
@@ -1243,17 +1225,21 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "self_modify",
-        "description": "Modifica el propio codigo de ERIS para anadir nuevas capacidades o corregir bugs. Lee el archivo, aplica el cambio con reemplazo exacto, verifica sintaxis y reporta el diff. Acciones: modify (modificar con backup automatico), add_function (agregar nueva funcion a un archivo), add_import (agregar import a un archivo), read_first (leer antes de modificar).",
+        "description": "Cambia tu propio codigo de forma segura. Primero read_first (lee el archivo y te dice que pruebas lo cubren), despues probá con dry_run=true, y recién ahí aplicá. Cada cambio necesita 'reason', solo toca archivos dentro de ERIS y se revisa solo: tiene que compilar, importar y no romper sus pruebas; si algo empeora se deshace al instante y te devuelve el error para que lo corrijas. Acciones: read_first, apply (o modify), add_function, add_import, rollback (deshace el ultimo cambio), status, analyze (busca problemas en un archivo), self_improve (analiza core/*.py).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "modify, add_function, add_import, read_first"},
+                "action": {"type": "STRING", "description": "read_first, apply, modify, add_function, add_import, rollback, status, analyze, self_improve"},
                 "file": {"type": "STRING", "description": "Ruta relativa al proyecto. Ej: 'actions/gustos.py'"},
-                "target": {"type": "STRING", "description": "Texto exacto a buscar y reemplazar (para modify)"},
-                "replacement": {"type": "STRING", "description": "Texto nuevo (para modify)"},
-                "function_code": {"type": "STRING", "description": "Codigo completo de la funcion a agregar (para add_function)"},
-                "after_line": {"type": "STRING", "description": "Texto de referencia despues del cual insertar (para add_function/add_import)"},
-                "import_line": {"type": "STRING", "description": "Linea de import a agregar (para add_import)"},
+                "old_code": {"type": "STRING", "description": "Texto exacto a reemplazar (apply/modify)"},
+                "new_code": {"type": "STRING", "description": "Texto nuevo (apply/modify)"},
+                "target": {"type": "STRING", "description": "Igual que old_code"},
+                "replacement": {"type": "STRING", "description": "Igual que new_code"},
+                "function_code": {"type": "STRING", "description": "Codigo completo de la funcion (add_function)"},
+                "import_line": {"type": "STRING", "description": "Linea de import (add_import)"},
+                "after_line": {"type": "STRING", "description": "Texto de referencia despues del cual insertar (add_function/add_import)"},
+                "reason": {"type": "STRING", "description": "Qué cambiás y por qué (obligatorio para cambiar codigo)"},
+                "dry_run": {"type": "STRING", "description": "true: solo revisa si el cambio pasaria, sin dejarlo"},
             },
             "required": ["action"],
         }
@@ -1710,7 +1696,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "self_extend",
-        "description": "Loop seguro de auto-extension: implementa, registra y valida tools auto-generadas. Acciones: status (tools activas), implement (crear tool con tool_name + python_code, valida py_compile y sandbox), register (registrar en tool_registry/action_imports/tool_declarations), verify (correr self_regression completa), revert (desregistrar y restaurar backups), extend (ciclo completo implementar -> registrar -> verificar, con revert automatico si algo falla). Params: tool_name, python_code, description, parameters_schema (dict), test_parameters (dict), declaration (dict opcional).",
+        "description": "Loop seguro de auto-extension: implementa, registra y valida tools auto-generadas. Acciones: status (tools activas), implement (crear tool con tool_name + python_code, valida py_compile y sandbox), register (la anota en actions/custom_registry.json y actions/custom_tools.json y la activa ya; nunca edita los archivos centrales ni pisa una herramienta existente; module debe estar en actions/), verify (correr self_regression completa), revert (desregistrar y restaurar backups), extend (ciclo completo implementar -> registrar -> verificar, con revert automatico si algo falla). Params: tool_name, python_code, description, parameters_schema (dict), test_parameters (dict), declaration (dict opcional).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -4340,7 +4326,7 @@ TOOL_DECLARATIONS = [
             "properties": {
                 "category": {"type": "STRING", "description": "Memory category. Examples: 'user_info', 'preferences', 'notes', 'projects', 'habits'"},
                 "key": {"type": "STRING", "description": "Memory key/name. Examples: 'user_name', 'user_game', 'user_hobby'"},
-                "value": {"type": "STRING", "description": "The fact to remember. Examples: 'Daniel', 'Ya no juego Aion2'"},
+                "value": {"type": "STRING", "description": "The fact to remember. Examples: 'Ana', 'Ya no juego Aion2'"},
             },
             "required": ["key", "value"],
         }
@@ -4419,22 +4405,6 @@ TOOL_DECLARATIONS = [
             "properties": {
                 "action": {"type": "STRING", "description": "status, check, compact"},
                 "messages": {"type": "STRING", "description": "Para check/compact: JSON array de mensajes"},
-            },
-            "required": ["action"],
-        }
-    },
-    {
-        "name": "search_info",
-        "description": "Busca informacion en la web y muestra resultados. Acciones: search (buscar en la web con query y num_results).",
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "action": {"type": "STRING", "description": "search"},
-                "query": {"type": "STRING", "description": "Texto de busqueda"},
-                "text": {"type": "STRING", "description": "Alias de query"},
-                "search": {"type": "STRING", "description": "Alias de query"},
-                "num_results": {"type": "INTEGER", "description": "Cantidad de resultados (default 5)"},
-                "count": {"type": "INTEGER", "description": "Alias de num_results"},
             },
             "required": ["action"],
         }
@@ -5000,21 +4970,6 @@ TOOL_DECLARATIONS = [
     },
 
     # ── Self-Improvement ──
-    {
-        "name": "self_improve",
-        "description": "Auto-mejora de codigo: analiza archivos core/*.py, detecta mejoras (funciones largas, codigo duplicado, sin docstring), y las aplica con backup automatico y rollback si falla. Acciones: status, analyze (analizar archivo), self_improve (analizar todo), apply (aplicar cambio), rollback (restaurar ultimo backup).",
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "action": {"type": "STRING", "description": "status, analyze, self_improve, apply, rollback"},
-                "file": {"type": "STRING", "description": "Archivo a analizar/modificar"},
-                "old_code": {"type": "STRING", "description": "Codigo original a reemplazar (para apply)"},
-                "new_code": {"type": "STRING", "description": "Codigo nuevo (para apply)"},
-                "reason": {"type": "STRING", "description": "Razon del cambio"},
-            },
-            "required": ["action"],
-        }
-    },
 
     # ── Goal Setting ──
     {
@@ -5068,7 +5023,7 @@ TOOL_DECLARATIONS = [
     # ── Proactive Communication ──
     {
         "name": "proactive_comms",
-        "description": "Comunicacion proactiva: Eris busca a Daniel cuando algo importante pase (metas vencidas, errores, disco bajo, milestones). Acciones: status, check, notify, broadcast.",
+        "description": "Comunicacion proactiva: Eris busca a su persona cuando algo importante pase (metas vencidas, errores, disco bajo, milestones). Acciones: status, check, notify, broadcast.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -6565,15 +6520,15 @@ TOOL_DECLARATIONS = [
 
     {
         "name": "code_sandbox",
-        "description": "Ejecución segura de código Python en sandbox. Escribí y ejecutá código en tiempo real con timeout y restricciones de seguridad.",
+        "description": "Ejecuta un fragmento de código Python o JavaScript en un sandbox con timeout y restricciones de seguridad, y devuelve su salida.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "exec, eval, version, packages"},
-                "code": {"type": "STRING", "description": "Código Python a ejecutar (para exec/eval)"},
-                "timeout": {"type": "INTEGER", "description": "Timeout en segundos (default 30, max 60)"},
+                "code": {"type": "STRING", "description": "Código a ejecutar"},
+                "language": {"type": "STRING", "description": "python (por defecto) o javascript"},
+                "timeout": {"type": "INTEGER", "description": "Timeout en segundos (por defecto 15)"},
             },
-            "required": ["action"],
+            "required": ["code"],
         }
     },
     {
@@ -6828,15 +6783,18 @@ TOOL_DECLARATIONS = [
 TOOL_DECLARATIONS.extend([
     {
         "name": "workflow_engine",
-        "description": "Workflow/skill chaining engine. Crear, ejecutar y gestionar flujos de trabajo multi-paso con triggers, condiciones y variables.",
+        "description": "Guarda flujos si/sino con un disparador y una lista de pasos, y lleva su registro. NO ejecuta herramientas: para hacer los pasos usá agent_loop o routines.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "create, list, run, delete, log, export, import"},
+                "action": {"type": "STRING", "description": "create, run, list (por defecto), toggle, delete, logs"},
                 "name": {"type": "STRING", "description": "Nombre del workflow"},
-                "steps": {"type": "ARRAY", "items": {"type": "OBJECT"}, "description": "Lista de pasos [{step_id, tool, params, condition, on_fail}]"},
-                "vars": {"type": "OBJECT", "description": "Variables para template substitution"},
-                "workflow": {"type": "OBJECT", "description": "Workflow completo para export/import"},
+                "trigger": {"type": "STRING", "description": "Para create: time, event, threshold o manual (por defecto)"},
+                "config": {"type": "STRING", "description": "Para create: JSON con la configuración del disparador"},
+                "condition": {"type": "STRING", "description": "Para create: condición que debe cumplirse para correr"},
+                "actions": {"type": "STRING", "description": "Para create: JSON con la lista de pasos [{type, description}]"},
+                "enabled": {"type": "STRING", "description": "Para toggle: true o false"},
+                "limit": {"type": "INTEGER", "description": "Para logs: cuántas entradas (por defecto 10)"},
             },
             "required": ["action"],
         }
@@ -7051,22 +7009,6 @@ TOOL_DECLARATIONS.extend([
                 "action": {"type": "STRING", "description": "status, start, tools, call"},
                 "tool_name": {"type": "STRING", "description": "Nombre de tool a ejecutar (para call)"},
                 "tool_args": {"type": "STRING", "description": "Argumentos JSON de la tool (para call)"},
-            },
-            "required": ["action"],
-        }
-    },
-    {
-        "name": "memory_search",
-        "description": "Consolidación de memoria. Resumir conversaciones, extraer hechos clave, limpiar ruido, buscar en hechos históricos.",
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "action": {"type": "STRING", "description": "consolidate, facts, search, summaries"},
-                "messages": {"type": "STRING", "description": "JSON array de mensajes (para consolidate)"},
-                "date": {"type": "STRING", "description": "Fecha YYYY-MM-DD (para consolidate)"},
-                "query": {"type": "STRING", "description": "Término de búsqueda (para search)"},
-                "limit": {"type": "STRING", "description": "Límite de resultados"},
-                "days": {"type": "STRING", "description": "Días hacia atrás (para summaries)"},
             },
             "required": ["action"],
         }
@@ -7735,11 +7677,13 @@ TOOL_DECLARATIONS.extend([
 TOOL_DECLARATIONS.extend([
     {
         "name": "live_reactions",
-        "description": "Reacciones en vivo sobre juegos/apps en pantalla completa. Acciones: toggle (activar/desactivar), react (mostrar reacción), watch_along (reaccionar a video en pantalla).",
+        "description": "Tus oídos y ojos en la PC. listen: escuchás lo que suena en la PC (música, video, llamada) unos segundos y te digo qué es (qué canción suena, de qué habla el video). watch_along: mirás la pantalla y escuchás a la vez (ver un video o un partido juntos). toggle/react: reacciones en vivo sobre juegos en pantalla completa.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "toggle, react, watch_along"},
+                "action": {"type": "STRING", "description": "listen, watch_along, toggle, react"},
+                "seconds": {"type": "INTEGER", "description": "Segundos a escuchar (listen/watch_along, 2-30, por defecto 10)"},
+                "question": {"type": "STRING", "description": "Qué te preguntaron sobre lo que suena o se ve (opcional)"},
                 "enable": {"type": "BOOLEAN", "description": "Activar/desactivar (para toggle)"},
                 "text": {"type": "STRING", "description": "Texto de reacción (opcional, aleatorio si vacío)"},
                 "context": {"type": "STRING", "description": "game o video"},
@@ -7922,12 +7866,11 @@ TOOL_DECLARATIONS.extend([
     },
     {
         "name": "task_engine",
-        "description": "Motor de tareas: gestiona colas de tareas, prioridades, dependencias y ejecucion asincrona.",
+        "description": "Lista las tareas guardadas del motor de tareas y muestra el detalle de una. Para hacer un trabajo de varios pasos usa agent_loop (o unattended_tasks si sigue sin el dueño).",
         "parameters": {"type": "OBJECT", "properties": {
-            "action": {"type": "STRING", "description": "create, list, status, cancel, retry, queue"},
-            "task_id": {"type": "STRING", "description": "ID de la tarea"},
-            "priority": {"type": "STRING", "description": "low, medium, high, critical"},
-        }, "required": ["action"]},
+            "action": {"type": "STRING", "description": "list (por defecto) o status"},
+            "task_id": {"type": "STRING", "description": "ID de la tarea (para status)"},
+        }, "required": []},
     },
     {
         "name": "wayland_input",
@@ -8086,7 +8029,7 @@ TOOL_DECLARATIONS.extend([
         "description": "LA VIDA SOCIAL de Eris: perfiles vivos por persona (no solo el usuario). registrar (persona, valor: actualiza perfil con lo que ves/notás), nota (persona, valor: agrega una nota), gusto (persona, valor: agrega un gusto), trato (persona, valor: vos/usted/che/especial/formal/cercano), listar (ver personas y su estado). Úsala para saber quién le habla y cómo resulta ser cada uno.",
         "parameters": {"type": "OBJECT", "properties": {
             "action": {"type": "STRING", "description": "registrar, nota, gusto, trato, listar"},
-            "persona": {"type": "STRING", "description": "Nombre de la persona (default Daniel)"},
+            "persona": {"type": "STRING", "description": "Nombre de la persona (default: la persona con la que vive)"},
             "valor": {"type": "STRING", "description": "Nota/gusto/trato/lo que ve de la persona"},
         }, "required": ["action"]},
     },
@@ -8363,19 +8306,22 @@ TOOL_DECLARATIONS.extend([
     # ── VM Lab: control de VirtualBox (P1) ──
     {
         "name": "vm_snapshot_restore",
-        "description": "Restaura la VM de laboratorio 'WINDOWS 11' al snapshot 'baseline_limpio' y la arranca. Usá para resetear el entorno antes de un experimento o pentest.",
+        "description": "Restaura una VM del laboratorio (windows o kali) a su copia limpia eris_lab_limpio y la arranca sin ventana, sin acceso a la PC ni a la red de casa: con internet (por defecto) para descargar e instalar programas, o aislada para practicar ataques. Ahí vm_exec corre cualquier comando sin pedir permiso, salvo descargas de fuentes no confiables y, con internet, herramientas de ataque. Usá para empezar de cero antes de practicar, o después de romper algo: dentro de la VM se puede hacer cualquier cosa y volver acá todas las veces que haga falta.",
         "parameters": {
             "type": "OBJECT",
-            "properties": {},
+            "properties": {"vm": {"type": "STRING", "description": "VM del laboratorio: windows (WINDOWS 11, por defecto) o kali (kalilinux12)"},
+                           "snapshot": {"type": "STRING", "description": "Opcional: copia de laboratorio a restaurar (eris_lab_<app>, preparada por gui_prepare_app). Sin esto restaura la base limpia. Nunca restaura snapshots que no empiecen con eris_lab."},
+                           "network": {"type": "STRING", "description": "Red de la VM: internet (por defecto: puede descargar e instalar de fuentes confiables, sin ver la PC ni la red de casa) o aislada (sin internet, para practicar herramientas de ataque)"}},
             "required": [],
         }
     },
     {
         "name": "vm_exec",
-        "description": "Ejecuta un comando de Windows dentro de la VM de laboratorio vía guestcontrol. Retorna stdout, stderr y exit_code.",
+        "description": "Ejecuta un comando dentro de una VM del laboratorio vía guestcontrol: cmd.exe en windows, /bin/sh en kali (el usuario eris tiene sudo sin contraseña). Retorna stdout, stderr y exit_code.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
+                "vm": {"type": "STRING", "description": "VM del laboratorio: windows (WINDOWS 11, por defecto) o kali (kalilinux12)"},
                 "cmd": {"type": "STRING", "description": "Comando a ejecutar (ej: 'dir C:\\\\', 'ipconfig', 'whoami')"},
                 "timeout": {"type": "INTEGER", "description": "Segundos de espera máxima (default 30)"},
             },
@@ -8387,7 +8333,7 @@ TOOL_DECLARATIONS.extend([
         "description": "Toma una captura de pantalla de la VM de laboratorio y la guarda como PNG en data/training/screenshots/.",
         "parameters": {
             "type": "OBJECT",
-            "properties": {},
+            "properties": {"vm": {"type": "STRING", "description": "VM del laboratorio: windows (WINDOWS 11, por defecto) o kali (kalilinux12)"}},
             "required": [],
         }
     },
@@ -8397,6 +8343,7 @@ TOOL_DECLARATIONS.extend([
         "parameters": {
             "type": "OBJECT",
             "properties": {
+                "vm": {"type": "STRING", "description": "VM del laboratorio: windows (WINDOWS 11, por defecto) o kali (kalilinux12)"},
                 "path": {"type": "STRING", "description": "Ruta dentro de la VM (ej: 'C:\\\\test\\\\archivo.txt')"},
             },
             "required": ["path"],
@@ -8408,6 +8355,7 @@ TOOL_DECLARATIONS.extend([
         "parameters": {
             "type": "OBJECT",
             "properties": {
+                "vm": {"type": "STRING", "description": "VM del laboratorio: windows (WINDOWS 11, por defecto) o kali (kalilinux12)"},
                 "process_name": {"type": "STRING", "description": "Nombre del ejecutable (ej: 'notepad.exe', 'chrome.exe')"},
             },
             "required": ["process_name"],
@@ -8418,8 +8366,92 @@ TOOL_DECLARATIONS.extend([
         "description": "Retorna el estado actual de la VM de laboratorio: running, paused u off, junto con el puerto VRDE y el snapshot activo.",
         "parameters": {
             "type": "OBJECT",
-            "properties": {},
+            "properties": {"vm": {"type": "STRING", "description": "VM del laboratorio: windows (WINDOWS 11, por defecto) o kali (kalilinux12)"}},
             "required": [],
+        }
+    },
+    {
+        "name": "vm_power_off",
+        "description": "Apaga una VM del laboratorio (windows o kali) para liberar memoria. Lo hecho adentro queda hasta el próximo vm_snapshot_restore.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {"vm": {"type": "STRING", "description": "VM del laboratorio: windows (WINDOWS 11, por defecto) o kali (kalilinux12)"}},
+            "required": [],
+        }
+    },
+    {
+        "name": "vm_practice",
+        "description": "Practicar en el laboratorio hasta lograrlo: ERIS trabaja el objetivo dentro de una VM (windows o kali) con sus herramientas de VM; un comando de chequeo dentro de la VM decide si lo logró; si no, la VM vuelve a su copia limpia y lo intenta de nuevo con lo aprendido. Adentro puede hacer cualquier cosa. Al terminar apaga la VM (salvo keep_running).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "goal": {"type": "STRING", "description": "Qué tiene que lograr dentro de la VM"},
+                "check": {"type": "STRING", "description": "Comando dentro de la VM que sale con código 0 cuando el objetivo está logrado (ej: 'test -f /tmp/ok' en kali, 'if exist C:\\x\\y.txt (exit 0) else (exit 1)' en windows)"},
+                "expect": {"type": "STRING", "description": "Texto que además debe aparecer en la salida del chequeo (opcional)"},
+                "vm": {"type": "STRING", "description": "VM del laboratorio: windows (por defecto) o kali"},
+                "max_attempts": {"type": "INTEGER", "description": "Intentos máximos, cada uno desde la VM limpia (default 3, máximo 10)"},
+                "max_steps": {"type": "INTEGER", "description": "Pasos por intento (default 8, máximo 20)"},
+                "keep_running": {"type": "BOOLEAN", "description": "Dejar la VM encendida al terminar (default false)"},
+                "network": {"type": "STRING", "description": "Red de la VM: internet (por defecto: puede descargar e instalar de fuentes confiables, sin ver la PC ni la red de casa) o aislada (sin internet, para practicar herramientas de ataque)"},
+            },
+            "required": ["goal", "check"],
+        }
+    },
+    {
+        "name": "gui_train",
+        "description": "Entrenar a ERIS en un ejercicio del curriculum de apps (con el mouse y los ojos): restaura la VM limpia, prepara la condición, ERIS persigue el objetivo visual con computer_use, y un comando dentro de la VM decide si lo logró de verdad; si no, reintenta pasándole la lección a los ojos. Se elige por 'exercise' (id) o por 'os' + 'tier'. Guarda cada corrida en memory/gui_training.json.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "exercise": {"type": "STRING", "description": "Id del ejercicio (ej: 'win-medio-notepad-save'). Si falta, se elige por os y tier."},
+                "os": {"type": "STRING", "description": "Sistema de la VM: windows o kali (si no se da 'exercise')"},
+                "tier": {"type": "STRING", "description": "Nivel: facil, medio, dificil o extra (opcional, junto con os)"},
+                "max_attempts": {"type": "INTEGER", "description": "Intentos máximos, cada uno desde la VM limpia (default 3, máximo 10)"},
+                "network": {"type": "STRING", "description": "Red de la VM: aislada (por defecto) o internet (para instalar lo que falte)"},
+                "keep_running": {"type": "BOOLEAN", "description": "Dejar la VM encendida al terminar (default false)"},
+            },
+            "required": [],
+        }
+    },
+    {
+        "name": "gui_training_report",
+        "description": "Resumen de cómo viene ERIS entrenando con las apps (cuántos ejercicios logró, por nivel y app, cuáles se le resisten). Solo lee memory/gui_training.json. Opcional: 'day' (YYYY-MM-DD) para un día puntual.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "day": {"type": "STRING", "description": "Día puntual en formato YYYY-MM-DD (opcional; sin él, todo el historial)"},
+            },
+            "required": [],
+        }
+    },
+    {
+        "name": "gui_prepare_app",
+        "description": "Preparar en segundo plano una app que un ejercicio necesita (LibreOffice, Blender): la instala una sola vez en la VM del laboratorio, comprueba que quedó y guarda la VM como copia lista (eris_lab_<app>). Responde enseguida; ERIS puede seguir con otra cosa y recibe un aviso cuando termina. Desde ahí gui_train arranca de esa copia sin reinstalar. action='status' muestra cómo van las preparaciones.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "exercise": {"type": "STRING", "description": "Id del ejercicio cuya app preparar (p. ej. win-dificil-libre-writer)"},
+                "os": {"type": "STRING", "description": "windows o kali (si no se da 'exercise')"},
+                "tier": {"type": "STRING", "description": "Nivel (dificil, extra) si no se da 'exercise'"},
+                "action": {"type": "STRING", "description": "start (por defecto) o status"},
+                "force": {"type": "BOOLEAN", "description": "Volver a preparar aunque ya esté lista"},
+            },
+            "required": [],
+        }
+    },
+    {
+        "name": "computer_use",
+        "description": "Usar una VM del laboratorio como una persona: ERIS mira la pantalla, mueve el mouse con fluidez, hace clic, doble clic, clic derecho, arrastra, hace scroll, escribe y usa atajos, y comprueba el resultado de cada paso antes del siguiente, hasta lograr el objetivo. Por defecto en una VM protegida y encendida; con target='pc' maneja la PC real del dueño (pide permiso, nunca escribe en campos de contraseña, se detiene si el dueño mueve el mouse o lo lleva a una esquina).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "goal": {"type": "STRING", "description": "Qué tiene que lograr en la pantalla de la VM (ej: 'abrir el Bloc de notas y escribir hola')"},
+                "vm": {"type": "STRING", "description": "VM del laboratorio: windows (por defecto) o kali"},
+                "target": {"type": "STRING", "description": "Dónde actuar: vm (por defecto) o pc para la PC real del dueño"},
+                "max_steps": {"type": "INTEGER", "description": "Pasos máximos (default 15, máximo 40)"},
+                "refine": {"type": "BOOLEAN", "description": "Segunda mirada ampliada para afinar el punto exacto de cada clic (default true)"},
+            },
+            "required": ["goal"],
         }
     },
     {

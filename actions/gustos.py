@@ -1,10 +1,21 @@
+"""ERIS's tastes and the owner's.
+
+ERIS's own tastes change slowly and with dates (eris-foundations S10): during
+the day ``eris_add``/``eris_remove`` only queue a change in ``eris_pendientes``;
+the nightly maintenance task ``evolve_tastes`` applies at most
+``MAX_CHANGES_PER_NIGHT`` (oldest first) and records each one, dated, in
+``eris_historial``. The owner's tastes (``user_*``) change at once.
+"""
 import json
 import os
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 _DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 _GUSTOS_FILE = _DATA_DIR / "gustos.json"
+MAX_CHANGES_PER_NIGHT = 2
+MAX_PENDING = 20
+_HISTORY_MAX = 200
 
 _DEFAULT_GUSTOS = {
     "eris": {
@@ -34,19 +45,86 @@ def _load() -> dict:
             with open(_GUSTOS_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
             if "eris" not in data:
-                data["eris"] = dict(_DEFAULT_GUSTOS["eris"])
+                data["eris"] = json.loads(json.dumps(_DEFAULT_GUSTOS["eris"]))
             if "usuario" not in data:
                 data["usuario"] = {}
             return data
         except Exception:
-            return dict(_DEFAULT_GUSTOS)
-    return dict(_DEFAULT_GUSTOS)
+            return json.loads(json.dumps(_DEFAULT_GUSTOS))
+    # A deep copy: a change must never touch the defaults in memory.
+    return json.loads(json.dumps(_DEFAULT_GUSTOS))
 
 
 def _save(data: dict) -> None:
     _DATA_DIR.mkdir(parents=True, exist_ok=True)
     with open(_GUSTOS_FILE, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
+
+
+def _norm(value: str) -> str:
+    return " ".join(str(value or "").lower().split())
+
+
+def _has(data: dict, categoria: str, valor: str) -> bool:
+    items = data["eris"].get(categoria, [])
+    items = items if isinstance(items, list) else [items]
+    return any(_norm(i) == _norm(valor) for i in items)
+
+
+def _queue(data: dict, accion: str, categoria: str, valor: str, motivo: str) -> str:
+    """Queue one change of ERIS's tastes for the night."""
+    if accion == "add" and _has(data, categoria, valor):
+        return f"Ya me gusta {valor} ({categoria})."
+    if accion == "remove" and not _has(data, categoria, valor):
+        return f"No encontré '{valor}' en {categoria}."
+    pending = data.setdefault("eris_pendientes", [])
+    for p in pending:
+        if (p["accion"], p["categoria"], _norm(p["valor"])) == (accion, categoria, _norm(valor)):
+            return f"Ya lo tengo anotado para pensarlo esta noche: {valor}."
+    if len(pending) >= MAX_PENDING:
+        return "Tengo demasiados cambios de gustos esperando; primero dejo que pasen unas noches."
+    pending.append({"fecha": datetime.now().isoformat(timespec="seconds"), "accion": accion,
+                    "categoria": categoria, "valor": valor, "motivo": str(motivo or "")[:200]})
+    _save(data)
+    verbo = "me empieza a gustar" if accion == "add" else "me deja de gustar"
+    return f"Lo anoto: esta noche decido si {verbo} {valor} ({categoria})."
+
+
+def evolve_tastes(max_changes: int = MAX_CHANGES_PER_NIGHT, today: str = "") -> list:
+    """Nightly job: apply the oldest queued changes, at most ``max_changes``."""
+    data = _load()
+    pending = data.get("eris_pendientes", [])
+    day = today or date.today().isoformat()
+    done = []
+    while pending and len(done) < max_changes:
+        p = pending.pop(0)
+        cat, valor = p["categoria"], p["valor"]
+        items = data["eris"].get(cat, [])
+        items = items if isinstance(items, list) else [items]
+        if p["accion"] == "add":
+            if _has(data, cat, valor):
+                continue
+            items.append(valor)
+        else:
+            kept = [i for i in items if _norm(i) != _norm(valor)]
+            if len(kept) == len(items):
+                continue
+            items = kept
+        data["eris"][cat] = items
+        entry = {"fecha": day, "accion": p["accion"], "categoria": cat, "valor": valor,
+                 "motivo": p.get("motivo", ""), "pedido": p.get("fecha", "")}
+        data.setdefault("eris_historial", []).append(entry)
+        done.append(entry)
+    data["eris_pendientes"] = pending
+    data["eris_historial"] = data.get("eris_historial", [])[-_HISTORY_MAX:]
+    _save(data)
+    return done
+
+
+def _history_line(h: dict) -> str:
+    verbo = "me empezó a gustar" if h["accion"] == "add" else "me dejó de gustar"
+    motivo = f" ({h['motivo']})" if h.get("motivo") else ""
+    return f"{h['fecha']}: {verbo} {h['valor']} [{h['categoria']}]{motivo}"
 
 
 def inject_gustos() -> str:
@@ -60,6 +138,10 @@ def inject_gustos() -> str:
         elif isinstance(items, str) and items:
             cat_name = cat.replace("_", " ").title()
             lines.append(f"  {cat_name}: {items}")
+    recent = data.get("eris_historial", [])[-3:]
+    if recent:
+        lines.append("[GUSTOS QUE CAMBIARON]")
+        lines.extend("  " + _history_line(h) for h in recent)
     user = data.get("usuario", {})
     user_items = [(k, v) for k, v in user.items() if (isinstance(v, list) and v) or (isinstance(v, str) and v)]
     if user_items:
@@ -107,27 +189,14 @@ def gustos(parameters: dict = None, player=None) -> str:
         valor = params.get("valor", "").strip()
         if not categoria or not valor:
             return "Usá 'categoria' (ej: comida, musica) y 'valor' (ej: pizza)."
-        if categoria not in data["eris"]:
-            data["eris"][categoria] = []
-        if isinstance(data["eris"][categoria], list):
-            if valor not in data["eris"][categoria]:
-                data["eris"][categoria].append(valor)
-        else:
-            data["eris"][categoria] = [data["eris"][categoria], valor]
-        _save(data)
-        return f"¡Agregado a mis gustos! {categoria}: {valor}"
+        return _queue(data, "add", categoria, valor, params.get("motivo", ""))
 
     elif action in ("eris_remove", "remove_eris", "eris_quitar"):
         categoria = params.get("categoria", "").strip().lower().replace(" ", "_")
         valor = params.get("valor", "").strip()
         if not categoria or not valor:
             return "Usá 'categoria' y 'valor'."
-        items = data["eris"].get(categoria, [])
-        if isinstance(items, list) and valor in items:
-            items.remove(valor)
-            _save(data)
-            return f"Quitado de mis gustos: {valor}"
-        return f"No encontré '{valor}' en {categoria}."
+        return _queue(data, "remove", categoria, valor, params.get("motivo", ""))
 
     elif action in ("user_add", "add_user", "usuario_agregar"):
         categoria = params.get("categoria", "").strip().lower().replace(" ", "_")
@@ -183,8 +252,19 @@ def gustos(parameters: dict = None, player=None) -> str:
             out.append(f"  Tuyas: {', '.join(user_cats)}")
         return "\n".join(out)
 
+    elif action in ("historial", "history"):
+        hist = data.get("eris_historial", [])
+        pend = data.get("eris_pendientes", [])
+        out = ["Cómo cambiaron mis gustos:"] + ["  " + _history_line(h) for h in hist[-20:]]
+        if not hist:
+            out.append("  Todavía no cambió nada.")
+        if pend:
+            out.append(f"Pendientes para las próximas noches ({len(pend)}): "
+                       + ", ".join(f"{p['accion']} {p['valor']}" for p in pend[:10]))
+        return "\n".join(out)
+
     elif action == "reset":
-        data["eris"] = dict(_DEFAULT_GUSTOS["eris"])
+        data["eris"] = json.loads(json.dumps(_DEFAULT_GUSTOS["eris"]))
         _save(data)
         return "Gustos de ERIS restablecidos a valores por defecto."
 
@@ -192,8 +272,9 @@ def gustos(parameters: dict = None, player=None) -> str:
         return (
             "Acciones de gustos:\n"
             "  list_all / mostrar — Ver todos los gustos\n"
-            "  eris_add / add_eris — Agregar gusto a ERIS (categoria + valor)\n"
-            "  eris_remove / remove_eris — Quitar gusto de ERIS\n"
+            "  eris_add / add_eris — Anotar un gusto nuevo de ERIS (se decide de noche)\n"
+            "  eris_remove / remove_eris — Anotar que a ERIS deja de gustarle algo (de noche)\n"
+            "  historial — Ver cómo cambiaron los gustos de ERIS, con fecha\n"
             "  user_add / add_user — Guardar un gusto tuyo (categoria + valor)\n"
             "  user_remove / remove_user — Quitar un gusto tuyo\n"
             "  categorias — Ver categorías disponibles\n"

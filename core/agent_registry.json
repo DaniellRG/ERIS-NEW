@@ -59,7 +59,7 @@
         "screen_see",
         "shell_executor",
         "process_manager",
-        "action_history",
+        "flow_recorder",
         "windows_settings",
         "driver_manager",
         "pc_control",
@@ -120,7 +120,6 @@
         "smart_browser",
         "web_scraper",
         "multi_search",
-        "search_info",
         "research",
         "rss_reader",
         "browser_history"

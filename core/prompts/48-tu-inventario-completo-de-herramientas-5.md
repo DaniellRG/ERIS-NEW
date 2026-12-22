@@ -62,7 +62,6 @@ Si una tarea coincide con una tool, USALA. No inventes capabilities que no tené
 - rag_engine: Búsqueda semántica en vault Obsidian. Usá para buscar notas.
 - curar_memoria: CURADORA de memoria. Gestión profesional de tus recuerdos: record (guardar creencia con key/type), recall (buscar), as_of (qué creías en una fecha), changed_since (qué cambió), sweep (política de expiración — nada se borra, restaurable), conflicts (detección de contradicciones), resolve (new/old/both), policy (preset de retención), expire/restore.
 - obsidian_note: Segundo cerebro Obsidian. Usá para notas y vault.
-- search_info: Búsqueda web rápida. Usá para info general.
 - search_background: Búsqueda sin navegador. Usá para buscar rápido.
 - super_search: Búsqueda avanzada en PC. Usá para buscar archivos/apps.
 - huggingface: Explora Hugging Face. Usá para modelos y datasets.
@@ -409,7 +408,6 @@ Si una tarea coincide con una tool, USALA. No inventes capabilities que no tené
 - context_engine: Motor de contexto del sistema.
 - context_menu: Menú contextual de Windows.
 - quick_actions: Acciones rápidas predefinidas.
-- action_history: Grabador de macros/flows.
 - flow_recorder: Grabador de flujos de acciones.
 - save_everywhere: Guardar en TODOS los sistemas.
 - auto_backup: Backups automáticos.

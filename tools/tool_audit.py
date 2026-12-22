@@ -24,6 +24,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core.tool_declarations import TOOL_DECLARATIONS
+from core.tool_args import build_kwargs
 from core.tool_registry import get_tool
 
 RESERVED = {"parameters", "player", "self", "args", "kwargs"}
@@ -174,11 +175,13 @@ def main():
         named = [p for p in sig.parameters if p not in RESERVED and not p.startswith("*")]
         is_dict_style = set(named) <= {"parameters", "player"}
         has_var_kwargs = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
-        accepts_parameters_kw = "parameters" in sig.parameters
-        accepts_player_kw = "player" in sig.parameters
-        # El dispatcher llama func(parameters=args, player=...): solo es segura si
-        # absorbe ambos (por kwargs) o acepta los dos kwargs explícitos.
-        callable_safe = has_var_kwargs or (accepts_parameters_kw and accepts_player_kw)
+        # The dispatcher and agent work build the call with core.tool_args: a
+        # tool is wrong only when the whole dict lands in an argument that is
+        # not its dict (e.g. analyze_file(filepath=<dict>)).
+        probe = {"__probe__": True}
+        kwargs = build_kwargs(func, probe)
+        callable_safe = has_var_kwargs or not any(
+            value is probe for key, value in kwargs.items() if key not in ("parameters", "params"))
         if not callable_safe:
             class_c.append((name, ", ".join(sig.parameters)))
             continue
@@ -236,7 +239,7 @@ def main():
         now = time.time()
         unlogged = []
         for p in root.rglob("*.py"):
-            if ".git" in p.parts or "backups" in p.parts:
+            if {".git", "backups", ".venv", ".venv-linux", "node_modules", "__pycache__"} & set(p.parts):
                 continue
             try:
                 if now - p.stat().st_mtime < 86400 and str(p).lower() not in logged:

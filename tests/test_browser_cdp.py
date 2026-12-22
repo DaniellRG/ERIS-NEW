@@ -221,8 +221,9 @@ def test_ax_snapshot_prefers_legacy_tree_when_present():
     assert any(n["role"] == "button" for n in flat)
 
 
-def test_launch_page_falls_back_to_edge_channel():
+def test_launch_page_falls_back_to_edge_channel(monkeypatch):
     m = _import_module()
+    monkeypatch.setattr(m.sys, "platform", "win32")  # Edge is only tried on Windows
     calls = []
 
     class _Browser:

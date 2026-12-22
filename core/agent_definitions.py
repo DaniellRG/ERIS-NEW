@@ -16,7 +16,7 @@ AGENT_DEFINITIONS = {
         "description": 'Operaciones básicas del sistema: abrir apps, escritorio, ventanas, volumen, clipboard, monitor de sistema',
         "keywords": ['abrir', 'abre', 'abri', 'iniciar', 'lanzar', 'ejecutar app', 'escritorio', 'desktop', 'ventana', 'window', 'minimizar', 'maximizar', 'volumen', 'sonido', 'audio', 'mute', 'silenciar', 'clipboard', 'copiar', 'pegar', 'portapapeles', 'monitor', 'sistema', 'cpu', 'ram', 'disco', 'procesos', 'configuracion', 'settings', 'config', 'calculadora', 'calc', 'notepad', 'bloc de notas', 'captura', 'screenshot', 'pantalla', 'control', 'pc', 'computadora'],
         "penalty_keywords": ['spotify', 'musica', 'codigo', 'git', 'virus', 'email', 'calendario', 'documento', 'buscar', 'browser', 'malware', 'amenaza'],
-        "tools": ['open_app', 'app_discovery', 'desktop_control', 'window_manager', 'system_monitor', 'system_volume', 'computer_settings', 'computer_control', 'clipboard_manager', 'screen_control', 'screen_see', 'shell_executor', 'process_manager', 'action_history', 'windows_settings', 'driver_manager', 'pc_control', 'quick_actions', 'context_menu', 'desktop_notifications'],
+        "tools": ['open_app', 'app_discovery', 'desktop_control', 'window_manager', 'system_monitor', 'system_volume', 'computer_settings', 'computer_control', 'clipboard_manager', 'screen_control', 'screen_see', 'shell_executor', 'process_manager', 'flow_recorder', 'windows_settings', 'driver_manager', 'pc_control', 'quick_actions', 'context_menu', 'desktop_notifications'],
         "handler": 'agents.system_agent.handle_system',
     },
     # ── 2. WebAgent (web) ──
@@ -25,7 +25,7 @@ AGENT_DEFINITIONS = {
         "description": 'Búsqueda web, navegación, scraping, investigación profunda, fetch de páginas',
         "keywords": ['buscar', 'busca', 'buscá', 'search', 'google', 'encontrar', 'navegador', 'browser', 'abrir pagina', 'web', 'sitio', 'scraping', 'scrapear', 'extraer', 'raspar', 'investigar', 'investiga', 'research', 'profundo', 'deep', 'url', 'enlace', 'link', 'pagina', 'page', 'resumir pagina', 'resumen web', 'summarize', 'fetch', 'contenido web', 'duckduckgo', 'ddg', 'bing'],
         "penalty_keywords": ['spotify', 'musica', 'codigo', 'git', 'virus', 'calendario', 'email', 'documento', 'abrir app', 'malware', 'amenaza', 'escaneá', 'escanear', 'puerto', 'exploit', 'hack', 'pentest'],
-        "tools": ['web_search', 'super_search', 'deep_research', 'webfetch', 'web_navigation', 'browser_control', 'browser_auto', 'browser_unified', 'page_summarizer', 'smart_browser', 'web_scraper', 'multi_search', 'search_info', 'research', 'rss_reader', 'browser_history'],
+        "tools": ['web_search', 'super_search', 'deep_research', 'webfetch', 'web_navigation', 'browser_control', 'browser_auto', 'browser_unified', 'page_summarizer', 'smart_browser', 'web_scraper', 'multi_search', 'research', 'rss_reader', 'browser_history'],
         "handler": 'agents.search_agent.handle_search',
     },
     # ── 3. FileAgent (file) ──

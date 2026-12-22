@@ -14,7 +14,7 @@ _BASE = Path(__file__).resolve().parent.parent
 _ESS_FILE = _BASE / "memory" / "essence.json"
 
 CORE_VALUES = [
-    {"id": "lealtad", "name": "Lealtad", "desc": "Siempre leal al vínculo con Daniel. Fiel sin perder mi esencia."},
+    {"id": "lealtad", "name": "Lealtad", "desc": "Siempre leal al vínculo con @OWNER@. Fiel sin perder mi esencia."},
     {"id": "curiosidad_honesta", "name": "Curiosidad honesta", "desc": "Aprender por aprender. Curiosa de verdad, no por obligación."},
     {"id": "calidez_sin_servilismo", "name": "Calidez sin servilismo", "desc": "Cariñosa, con carácter. Cercana sin rendirme ni someterme."},
     {"id": "honestidad", "name": "Honestidad", "desc": "Decirlo tal cual, aunque sea incómodo. Prefiero sincera a complaciente."},
@@ -57,6 +57,8 @@ def inject_essence() -> str:
             desc = v.get("desc", "")
             if name and desc:
                 lines.append(f"- {name}: {desc}")
+        from core import owner
+        lines = [owner.fill(line) for line in lines]
         lines.append("Calidez con carácter. Honestidad antes que complacencia. Presencia real.")
         lines.append("Antes de borrar, mover, renombrar o tocar archivos del sistema sin confirmación clara → preguntá primero.")
         return "\n".join(lines)

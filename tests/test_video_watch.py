@@ -56,6 +56,7 @@ def seen(monkeypatch, sample_video):
     monkeypatch.setattr(va, "_download_video", download)
     monkeypatch.setattr(va, "_transcribe_segments", transcribe)
     monkeypatch.setattr(va, "_gemini_vision", vision)
+    monkeypatch.setattr(va, "_ocr_frame", lambda path: "")  # Windows OCR is tested below
     return seen
 
 
@@ -261,3 +262,66 @@ def test_local_answer_without_candidates_keeps_its_message(store, sample_video, 
     monkeypatch.setattr(requests, "post", lambda *a, **k: NoCandidates(200))
     out = va.video_analyzer({"action": "local", "file": str(sample_video)})
     assert "Gemini error:" in out and "SAFETY" in out
+
+
+# ── scene cuts and on-screen text (eris-foundations S8) ───────────────────────
+
+def test_frames_follow_the_scene_cuts():
+    times = va._pick_times(60, cuts=[7.0, 21.5, 40.0], max_frames=6)
+    assert len(times) == 6 and times == sorted(times)
+    for cut in (7.0, 21.5, 40.0):
+        assert any(cut < t <= cut + 1.0 for t in times)  # just after each cut
+    assert all(abs(a - b) >= 1.5 for a, b in zip(times, times[1:]))
+
+
+def test_many_cuts_are_thinned_to_the_limit():
+    cuts = [i * 2.0 for i in range(1, 40)]
+    times = va._pick_times(80, cuts=cuts, max_frames=12)
+    assert len(times) == 12 and times == sorted(times)
+    assert times[0] < 10 and times[-1] > 70  # spread over the whole video
+
+
+def test_without_cuts_the_frames_stay_spread():
+    assert va._pick_times(57, cuts=[], max_frames=12) == va._frame_times(57)
+
+
+def test_scene_cuts_come_from_ffmpeg(tmp_path):
+    """A clip that jumps from black to white at 2 s has one cut there."""
+    clip = tmp_path / "cut.mp4"
+    subprocess.run([va.FFMPEG_PATH, "-v", "error",
+                    "-f", "lavfi", "-i", "color=c=black:s=160x120:d=2:r=10",
+                    "-f", "lavfi", "-i", "color=c=white:s=160x120:d=2:r=10",
+                    "-filter_complex", "[0][1]concat=n=2:v=1", "-pix_fmt", "yuv420p", "-y", str(clip)],
+                   check=True, capture_output=True, timeout=120)
+    cuts = va._scene_cuts(clip)
+    assert len(cuts) == 1 and 1.8 <= cuts[0] <= 2.2
+
+
+def test_on_screen_text_reaches_vision_and_the_answer(store, seen, monkeypatch):
+    texts = iter(["PASO 1: instalar", "PASO 2: configurar"])  # the sample gives 2 frames
+    monkeypatch.setattr(va, "_ocr_frame", lambda path: next(texts, ""))
+    out = va.video_analyzer({"action": "watch", "url": TIKTOK})
+    sent = " ".join(p.get("text", "") for p in seen["vision"][0])
+    assert "PASO 1: instalar" in sent and "PASO 2: configurar" in sent
+    assert "Texto en pantalla (2)" in out
+
+
+def test_the_same_text_on_two_frames_is_listed_once(store, seen, monkeypatch):
+    monkeypatch.setattr(va, "_ocr_frame", lambda path: "PASO 1: instalar")
+    out = va.video_analyzer({"action": "watch", "url": TIKTOK})
+    assert "Texto en pantalla (1)" in out and out.count("PASO 1: instalar") == 1
+
+
+def test_ocr_can_be_turned_off(store, seen, monkeypatch):
+    called = []
+    monkeypatch.setattr(va, "_ocr_frame", lambda path: called.append(path) or "X")
+    va.video_analyzer({"action": "watch", "url": TIKTOK, "ocr": "false"})
+    assert called == []
+
+
+def test_ocr_frame_uses_the_windows_reader(monkeypatch, tmp_path):
+    import actions.ocr_reader as ocr
+    monkeypatch.setattr(ocr, "_ocr_image", lambda path: {"text": "  Hola   mundo \n"})
+    assert va._ocr_frame(tmp_path / "f.jpg") == "Hola mundo"
+    monkeypatch.setattr(ocr, "_ocr_image", lambda path: (_ for _ in ()).throw(OSError("x")))
+    assert va._ocr_frame(tmp_path / "f.jpg") == ""

@@ -392,14 +392,15 @@ def _analyze_local_video(file_path: str, prompt: str = "") -> str:
     if ai_text:
         lines.append("**AI Analysis:**")
         lines.append(ai_text)
-    # The messages this action always gave, kept for whoever reads them.
-    elif error == _VISION_NO_KEY:
+    # The messages this action always gave, kept for whoever reads them
+    # (judged on Gemini's reason, before the local model's one).
+    elif (gemini := error.split("; visión local", 1)[0]) == _VISION_NO_KEY:
         lines.append("Gemini API key not configured. Showing frames only.")
-    elif error.startswith(_VISION_NO_MODULES):
+    elif gemini.startswith(_VISION_NO_MODULES):
         lines.append("Could not import Gemini modules. Frame extraction only.")
-    elif error.startswith(_VISION_NO_CANDIDATES):
-        lines.append("Gemini error: " + error[len(_VISION_NO_CANDIDATES):])
-    elif error.endswith(_VISION_EMPTY):
+    elif gemini.startswith(_VISION_NO_CANDIDATES):
+        lines.append("Gemini error: " + gemini[len(_VISION_NO_CANDIDATES):])
+    elif gemini.endswith(_VISION_EMPTY):
         lines.append("Gemini returned empty response.")
     else:
         lines.append(f"Gemini analysis error: {error}")
@@ -413,6 +414,13 @@ _VISION_EMPTY = "no devolvió texto"
 
 
 def _gemini_vision(parts: list) -> tuple[str | None, str | None]:
+    """Ask about text + images: the Gemini vision chain, then the local model on this PC
+    (core.local_vision) when every Gemini model failed. (answer, None) or (None, why)."""
+    from core import local_vision
+    return local_vision.with_fallback(_gemini_vision_remote, parts)
+
+
+def _gemini_vision_remote(parts: list) -> tuple[str | None, str | None]:
     """Ask the Gemini vision model about text + images. (answer, None) or (None, why)."""
     try:
         from memory.config_manager import get_gemini_key
@@ -478,6 +486,65 @@ def _frame_times(duration: float, max_frames: int = WATCH_MAX_FRAMES) -> list[fl
     count = max(1, min(max_frames, int(duration // 3)))
     slice_len = duration / count
     return [round(slice_len * i + slice_len / 2, 2) for i in range(count)]
+
+
+SCENE_THRESHOLD = 0.3   # ffmpeg scene score that counts as a cut
+CUT_OFFSET = 0.3        # look a bit after the cut, once the new shot settled
+MIN_GAP = 1.5           # two frames closer than this show the same thing
+
+
+def _scene_cuts(video: Path, threshold: float = SCENE_THRESHOLD) -> list[float]:
+    """Times (s) where the picture changes shot, from ffmpeg's scene filter."""
+    try:
+        res = subprocess.run([FFMPEG_PATH, "-hide_banner", "-i", str(video), "-an",
+                              "-vf", f"select='gt(scene,{threshold})',showinfo", "-f", "null", "-"],
+                             capture_output=True, text=True, encoding="utf-8", errors="replace",
+                             timeout=180, check=False)
+    except Exception as e:
+        _log(f"scene detection failed: {e}")
+        return []
+    cuts = []
+    for m in re.finditer(r"pts_time:([0-9.]+)", res.stderr or ""):
+        try:
+            cuts.append(float(m.group(1)))
+        except ValueError:
+            pass
+    return sorted(set(cuts))
+
+
+def _spread(items: list[float], count: int) -> list[float]:
+    if len(items) <= count:
+        return list(items)
+    step = (len(items) - 1) / (count - 1) if count > 1 else 0
+    return [items[round(i * step)] for i in range(count)]
+
+
+def _pick_times(duration: float, cuts: list[float], max_frames: int = WATCH_MAX_FRAMES) -> list[float]:
+    """A frame just after each scene cut, filled with evenly spread ones; at most max_frames."""
+    base = _frame_times(duration, max_frames)
+    after = [round(c + CUT_OFFSET, 2) for c in cuts if 0 < c and (not duration or c + CUT_OFFSET < duration)]
+    chosen = _spread(after, max_frames)
+    for t in base:
+        if len(chosen) >= max_frames:
+            break
+        if all(abs(t - c) >= MIN_GAP for c in chosen):
+            chosen.append(t)
+    chosen.sort()
+    kept: list[float] = []
+    for t in chosen:
+        if not kept or t - kept[-1] >= MIN_GAP:
+            kept.append(t)
+    return kept
+
+
+def _ocr_frame(path: Path) -> str:
+    """Text visible in a frame (Windows' own OCR through actions.ocr_reader), or ''."""
+    try:
+        from actions.ocr_reader import _ocr_image
+        text = (_ocr_image(str(path)) or {}).get("text", "")
+    except Exception:
+        return ""
+    return " ".join(str(text or "").split())
 
 
 def _download_video(url: str, workdir: Path):
@@ -587,13 +654,26 @@ def _watch(url: str, file_path: str, params: dict) -> str:
                 duration = float(_get_local_metadata(str(video)).get("duration_sec") or 0)
             except Exception:
                 duration = 0.0
-        frames = _extract_frames(video, workdir / "frames", _frame_times(duration))
+        cuts = _scene_cuts(video)
+        frames = _extract_frames(video, workdir / "frames", _pick_times(duration, cuts))
+        want_ocr = str(params.get("ocr", True)).strip().lower() not in ("false", "0", "no", "off")
+        screen_text: list[tuple[float, str]] = []
+        if want_ocr:
+            last = ""
+            for t, path in frames:
+                text = _ocr_frame(path)
+                if text and text != last:
+                    screen_text.append((t, text[:400]))
+                last = text or last
 
         prompt = _WATCH_PROMPT
         if str(params.get("prompt") or "").strip():
             prompt += "\n\nAdemás, el usuario pide: " + str(params["prompt"]).strip()
         parts = [{"text": f"{prompt}\n\nTítulo: {info.get('title', '')}\n\n"
                           f"TRANSCRIPCIÓN:\n{transcript or '(sin voz)'}"}]
+        if screen_text:
+            parts[0]["text"] += "\n\nTEXTO EN PANTALLA (OCR, puede tener errores):\n" + "\n".join(
+                f"[{_mmss(t)}] {s}" for t, s in screen_text)
         for t, path in frames:
             parts.append({"text": f"Fotograma [{_mmss(t)}]"})
             parts.append({"inline_data": {"mime_type": "image/jpeg",
@@ -613,6 +693,9 @@ def _watch(url: str, file_path: str, params: dict) -> str:
              (transcript[:4000] + ("\n..." if len(transcript) > 4000 else "")) or "(sin voz)",
              "", f"## Lo que se ve ({len(frames)} fotogramas)"]
     lines.append(seen if seen else f"Visión no disponible: {why}. Fotogramas en: {workdir / 'frames'}")
+    if screen_text:
+        lines += ["", f"## Texto en pantalla ({len(screen_text)})"]
+        lines += [f"[{_mmss(t)}] {s}" for t, s in screen_text]
     lines += ["", f"Archivos: {workdir}"]
     result = "\n".join(lines)
     (workdir / "summary.md").write_text(result + "\n", encoding="utf-8")

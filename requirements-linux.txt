@@ -79,6 +79,13 @@ scrapegraphai
 # Video (video_analyzer watch): download any link, local transcription, frames
 yt-dlp
 faster-whisper
+# Owner-only listening (speaker embeddings; model in data/models/speaker)
+sherpa-onnx
 # faster-whisper 1.2 breaks on PyAV 18+
 av<18
 imageio-ffmpeg
+# Discord bot with DAVE-encrypted voice (pulls PyNaCl and davey).
+# Voice also needs the system Opus library: sudo pacman -S opus
+discord.py[voice]==2.7.1
+# Listening in Discord calls (DAVE layer handled in core/discord_ear.py)
+discord-ext-voice-recv==0.5.2a179

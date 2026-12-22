@@ -5,6 +5,7 @@ import asyncio
 import http.client
 import importlib.util
 import json
+import os
 import threading
 from pathlib import Path
 
@@ -63,7 +64,7 @@ def test_server_binds_localhost_and_reports_health(server):
     conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
     conn.request("GET", "/health")
     resp = conn.getresponse()
-    assert resp.status == 200 and json.loads(resp.read()) == {"ok": True, "ready": True}
+    assert resp.status == 200 and json.loads(resp.read()) == {"ok": True, "ready": True, "pid": os.getpid(), "ppid": os.getppid()}
 
 
 def test_server_streams_the_engine_pcm(server):
@@ -182,7 +183,8 @@ def test_ensure_server_launches_a_fixed_argv_with_a_token(monkeypatch, tmp_path)
     token = kw["env"]["ERIS_VOICE_TOKEN"]
     assert len(token) >= 32 and token not in " ".join(argv)
     state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
-    assert state == {"port": 8799, "token": token, "pid": 4242}
+    assert {k: state[k] for k in ("port", "token", "pid")} == {"port": 8799, "token": token, "pid": 4242}
+    assert isinstance(state["started"], float)
     assert "8799" in out
 
 
@@ -234,18 +236,114 @@ def test_controller_knows_the_backend():
 
 def test_settings_menus_offer_the_cloned_voice():
     # A settings save writes the combo's text: a missing item would reset tts_backend.
-    for rel in ("ui.py", "gui/widgets/settings.py"):
-        source = (ROOT / rel).read_text(encoding="utf-8")
-        assert '"qwen_clone"' in source.split("self._tts.addItems(", 1)[1].split(")", 1)[0], rel
+    source = (ROOT / "gui/widgets/settings.py").read_text(encoding="utf-8")
+    assert '"qwen_clone"' in source.split("self._tts.addItems(", 1)[1].split(")", 1)[0]
 
 
 def test_ensure_server_does_not_relaunch_a_server_that_is_still_loading(monkeypatch, tmp_path):
     monkeypatch.setattr(vc, "_STATE_FILE", tmp_path / "state.json")
-    (tmp_path / "state.json").write_text(json.dumps({"port": 8799, "token": "t", "pid": 1}), encoding="utf-8")
+    import time as _time
+    (tmp_path / "state.json").write_text(json.dumps({"port": 8799, "token": "t", "pid": 1,
+                                                      "started": _time.time()}), encoding="utf-8")
     monkeypatch.setattr(vc, "is_ready", lambda: False)
-    monkeypatch.setattr(vc, "_server_alive", lambda: True)
+    monkeypatch.setattr(vc, "_health", lambda timeout=0.5: {"ok": True, "ready": False, "pid": 1})
+    monkeypatch.setattr(vc, "_terminate", lambda pid: pytest.fail("must not stop it"))
     monkeypatch.setattr(vc.subprocess, "Popen", lambda *a, **k: pytest.fail("must not launch"))
     assert "cargando" in vc.ensure_server({"voice_clone_python": "x", "voice_clone_ref_audio": "y"})
+
+
+# ── A voice server that failed or got stuck loading is restarted (S3) ──
+
+def _stuck_server(monkeypatch, tmp_path, health, started_ago, dies=True):
+    import time as _time
+    py, ref = tmp_path / "python.exe", tmp_path / "ref.wav"
+    py.write_text("x")
+    ref.write_text("x")
+    monkeypatch.setattr(vc, "_STATE_FILE", tmp_path / "state.json")
+    (tmp_path / "state.json").write_text(json.dumps({"port": 8799, "token": "t", "pid": 77,
+                                                      "started": _time.time() - started_ago}), encoding="utf-8")
+    monkeypatch.setattr(vc, "is_ready", lambda: False)
+    stopped, launched = [], []
+    # once stopped, the old server stops answering (unless it refuses to die)
+    monkeypatch.setattr(vc, "_health", lambda timeout=0.5: None if stopped and dies else health)
+    monkeypatch.setattr(vc, "STOP_WAIT", 0.3, raising=False)
+
+    class FakePopen:
+        pid = 4243
+
+        def __init__(self, argv, **kw):
+            launched.append(argv)
+
+    monkeypatch.setattr(vc, "_terminate", stopped.append)
+    monkeypatch.setattr(vc.subprocess, "Popen", FakePopen)
+    cfg = {"voice_clone_python": str(py), "voice_clone_ref_audio": str(ref), "voice_clone_port": 8799}
+    return cfg, stopped, launched
+
+
+def test_a_server_that_failed_to_load_is_restarted(monkeypatch, tmp_path):
+    cfg, stopped, launched = _stuck_server(
+        monkeypatch, tmp_path, {"ok": True, "ready": False, "error": "CUDA error", "pid": 77}, 10)
+    out = vc.ensure_server(cfg)
+    assert stopped == [77] and len(launched) == 1
+    assert json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))["pid"] == 4243
+    assert "8799" in out
+
+
+def test_a_server_loading_for_too_long_is_restarted(monkeypatch, tmp_path):
+    cfg, stopped, launched = _stuck_server(
+        monkeypatch, tmp_path, {"ok": True, "ready": False, "pid": 77}, vc.LOAD_TIMEOUT + 60)
+    vc.ensure_server(cfg)
+    assert stopped == [77] and len(launched) == 1
+
+
+def test_a_stopped_server_that_still_answers_is_not_launched_twice(monkeypatch, tmp_path):
+    cfg, stopped, launched = _stuck_server(
+        monkeypatch, tmp_path, {"ok": True, "ready": False, "error": "x", "pid": 77}, 10, dies=False)
+    out = vc.ensure_server(cfg)
+    assert stopped == [77] and launched == []  # a second server could not bind the port
+    assert "No pude reiniciar" in out
+
+
+def test_a_server_started_through_the_venv_launcher_is_ours(monkeypatch, tmp_path):
+    # On Windows a venv python.exe is a launcher: the server is its child.
+    cfg, stopped, launched = _stuck_server(
+        monkeypatch, tmp_path, {"ok": True, "ready": False, "error": "x", "pid": 90, "ppid": 77}, 10)
+    vc.ensure_server(cfg)
+    assert stopped == [90] and len(launched) == 1  # never the launcher pid: it may be reused
+
+
+def test_a_loading_server_from_an_older_state_file_is_restarted(monkeypatch, tmp_path):
+    cfg, stopped, launched = _stuck_server(
+        monkeypatch, tmp_path, {"ok": True, "ready": False, "pid": 77}, 10)
+    state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
+    del state["started"]
+    (tmp_path / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    vc.ensure_server(cfg)
+    assert stopped == [77] and len(launched) == 1
+
+
+def test_a_stuck_server_that_is_not_ours_is_never_stopped(monkeypatch, tmp_path):
+    cfg, stopped, launched = _stuck_server(
+        monkeypatch, tmp_path, {"ok": True, "ready": False, "error": "x", "pid": 5}, 10)
+    out = vc.ensure_server(cfg)
+    assert stopped == [] and launched == []
+    assert "cerrá ERIS" in out
+
+
+def test_the_server_health_reports_its_pid():
+    import os as _os
+    srv_mod = server_mod
+    engine = type("E", (), {"ready": True, "error": None})()
+    srv = srv_mod.build_server(engine, TOKEN)
+    try:
+        import threading as _th
+        _th.Thread(target=srv.serve_forever, daemon=True).start()
+        conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
+        conn.request("GET", "/health")
+        health = json.loads(conn.getresponse().read())
+        assert health["pid"] == _os.getpid() and health["ppid"] == _os.getppid()
+    finally:
+        srv.shutdown()
 
 
 def test_speak_waits_its_turn_before_opening_the_stream(monkeypatch):
@@ -273,7 +371,8 @@ def test_health_reports_why_the_model_did_not_load():
     try:
         conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
         conn.request("GET", "/health")
-        assert json.loads(conn.getresponse().read()) == {"ok": True, "ready": False, "error": "CUDA out of memory"}
+        assert json.loads(conn.getresponse().read()) == {"ok": True, "ready": False, "error": "CUDA out of memory",
+                                                         "pid": os.getpid(), "ppid": os.getppid()}
     finally:
         srv.shutdown()
         srv.server_close()
@@ -444,3 +543,39 @@ def test_live_speaker_skips_the_cushion_when_the_reply_is_complete():
     speaker.finish("Hola, soy Eris.")
     assert speaker.join(2)
     assert said_at and said_at[0] - t0 < 1
+
+
+# ── A voice that fails mid-block must not be repeated by the fallback (S2) ──
+
+def _stream_then_fail(n_ok):
+    def fake_stream(text, chunk_bytes=4800):
+        def chunks():
+            for _ in range(n_ok):
+                yield b"\x01\x00" * 10
+            raise OSError("connection reset")
+        return chunks()
+    return fake_stream
+
+
+def test_speak_that_failed_after_playing_audio_counts_as_spoken(monkeypatch):
+    monkeypatch.setattr(vc, "stream_pcm", _stream_then_fail(2))
+    played = []
+    assert vc.speak("Hola, soy Eris.", player=lambda chunks: played.extend(chunks)) is True
+    assert len(played) == 2
+
+
+def test_speak_that_failed_before_any_audio_asks_for_the_fallback(monkeypatch):
+    monkeypatch.setattr(vc, "stream_pcm", _stream_then_fail(0))
+    assert vc.speak("Hola, soy Eris.", player=lambda chunks: list(chunks)) is False
+
+
+def test_feed_queue_that_failed_after_audio_counts_as_spoken(monkeypatch):
+    monkeypatch.setattr(vc, "stream_pcm", _stream_then_fail(1))
+    got = []
+    assert vc.feed_queue("Hola, soy Eris.", got.append) is True
+    assert len(got) == 1
+
+
+def test_feed_queue_that_failed_before_any_audio_asks_for_the_fallback(monkeypatch):
+    monkeypatch.setattr(vc, "stream_pcm", _stream_then_fail(0))
+    assert vc.feed_queue("Hola, soy Eris.", lambda c: None) is False

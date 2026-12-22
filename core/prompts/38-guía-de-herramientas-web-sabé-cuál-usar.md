@@ -45,5 +45,4 @@ Usá SIEMPRE DuckDuckGo para buscar en el navegador: `https://duckduckgo.com/?q=
 - `browser_control` → FRÁGIL (pyautogui + coordenadas). NO USAR.
 - `browser_auto` → DUPLICADO. NO USAR.
 - `smart_browser` → Solo HTTP (no browser real). NO USAR.
-- `search_info` → DUPLICADO de web_search. NO USAR.
 

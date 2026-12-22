@@ -122,4 +122,8 @@ def texto_de(tool_name: str, params: dict) -> str:
         v = params.get(k)
         if isinstance(v, str) and v.strip():
             partes.append(v)
+            if k in ("command", "cmd"):
+                # A disguised command (s\udo, 's'+'udo') is judged like the plain one.
+                from core.shell_unmask import variants
+                partes.extend(variants(v)[1:])
     return " ".join(partes)

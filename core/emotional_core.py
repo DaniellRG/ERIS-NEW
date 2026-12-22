@@ -628,7 +628,7 @@ def get_tastes_summary() -> dict:
 
 
 # ── Appraisal: ERIS evalúa SU situación ───────────────────────────────────
-def appraise_user_text(text: str = "", person: str = "Daniel"):
+def appraise_user_text(text: str = "", person: str | None = None):
     """Apraisal del mensaje del usuario: espeja su ánimo PERO con sentimiento
     propio, y detecta ausencia previa (inercia). Alimenta la polaridad del día
     y el vector de sentimiento hacia esa persona."""
@@ -658,7 +658,8 @@ def appraise_user_text(text: str = "", person: str = "Daniel"):
         if pairs:
             p1, p2, pole = pairs
             _apply([p1] + ([p2] if p2 else []), data)
-            _attract_person(data, person, [p1] + ([p2] if p2 else []))
+            from core import owner
+            _attract_person(data, person or owner.owner_key(), [p1] + ([p2] if p2 else []))
             data["day"]["polarity"] = data["day"].get("polarity", 0.0) + pole
             data["day"]["count"] = data["day"].get("count", 0) + 1
 

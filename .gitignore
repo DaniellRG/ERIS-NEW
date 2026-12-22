@@ -73,6 +73,9 @@ memory/*.json
 # ===== Binarios gigantes / modelos / caches =====
 android_build/
 data/vosk-model-es/
+data/models/
+# Owner voice profile (biometric data)
+data/voice_profiles/
 data/video_cache/
 data/screenshots/
 snapshots/
@@ -143,3 +146,62 @@ data/_test_*.mp3
 
 # graphify knowledge graph (rebuilt by code_graph action=build)
 graphify-out/
+
+# Agent run markers and stray logs at the root
+/.*_done
+/eris_debug.log
+/eris_error.log
+
+# atomic-write leftovers of secret/state files
+config/*.tmp
+data/*.tmp
+
+# ── Each PC keeps its own (odd/tasks/eris-sync-update.md, S4) ───────────────
+# Only code travels between the owner's PCs. Everything ERIS writes while
+# running stays on the PC that wrote it: an upload never sends it and an
+# update never brings it. Product content travels: data/knowledge (not the
+# *_vivo notes), data/skills, data/training/curriculum.json, skills/builtin and
+# skills/user_created. tests/test_sync_paths.py pins these rules.
+memory/*
+!memory/*.py
+data/*
+!data/knowledge/
+data/knowledge/*_vivo.md
+data/knowledge/learning_engine/
+# The owner's own notes, audits and lab results stay on his PCs (a fresh
+# install must not ship them).
+data/knowledge/crack/
+data/knowledge/auditoria_*.md
+data/knowledge/materia_*.md
+data/knowledge/mapa_de_la_casa.md
+data/knowledge/pentest_hallazgos.md
+data/knowledge/pentest_capture_*.pcapng
+data/knowledge/LIBRO_CONOCIMIENTO_MAESTRO.md
+!data/skills/
+!data/training/
+data/training/*
+!data/training/curriculum.json
+vault/
+skills/evolution_learning/
+skills/skills_index.json
+config/eris_state.json
+config/eris_style.json
+config/eris_tasks.json
+config/eris_nudges.json
+config/eris_predictions.json
+config/eris_sandbox_history.json
+config/goals.json
+config/morning_brief_state.json
+config/self_heal_history.json
+config/vision_guardian_state.json
+config/voice_profile.json
+config/notification_settings.json
+config/rgb_config.json
+config/smart_home_config.json
+config/auto_backup.json
+config/theme.json
+core/sub_agent_registry.json
+actions/custom_registry.json
+actions/custom_tools.json
+actions/data/*.json
+actions/data/generated_scripts/

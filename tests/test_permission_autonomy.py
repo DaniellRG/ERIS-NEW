@@ -18,6 +18,9 @@ def cfg(monkeypatch):
     monkeypatch.setattr(pg, "_reload_rules", lambda: {})
     monkeypatch.setattr(pg, "_zona_desc", lambda name, params: None)
     monkeypatch.setattr(pg.PermissionGate, "_log_decision", lambda *a, **k: None)
+    # Never read the real VirtualBox: a lab VM counts as not isolated here
+    # (tests/test_vm_lab_isolation.py covers the isolated case).
+    monkeypatch.setattr(pg, "_lab_vm_network", lambda params: None)
     return state
 
 
@@ -246,7 +249,7 @@ def test_autonomy_denies_scheduled_command(cfg):
     assert not r.allowed
 
 
-@pytest.mark.parametrize("tool", ["vm_snapshot_restore", "training_start"])
+@pytest.mark.parametrize("tool", ["vm_snapshot_restore", "training_start", "vm_practice", "computer_use", "gui_train"])
 def test_vm_state_and_background_training_need_medium_risk(tool):
     """Restoring the VM snapshot discards its state; training_start runs unattended VM commands."""
     from core.permission_gate import PermissionGate
@@ -254,7 +257,21 @@ def test_vm_state_and_background_training_need_medium_risk(tool):
     assert needs and risk == "medium"
 
 
+def test_gui_prepare_app_start_is_medium_and_status_is_safe():
+    from core.permission_gate import PermissionGate
+    gate = PermissionGate()
+    assert gate.assess_risk("gui_prepare_app", {"exercise": "win-dificil-writer"})[:2] == (True, "medium")
+    assert gate.assess_risk("gui_prepare_app", {"action": "status"})[1] == "safe"
+
+
 @pytest.mark.parametrize("tool", ["vm_status", "vm_screenshot", "training_status"])
 def test_vm_read_only_tools_stay_safe(tool):
     from core.permission_gate import PermissionGate
     assert PermissionGate().assess_risk(tool, {})[1] == "safe"
+
+
+def test_computer_use_on_the_real_pc_is_high_risk():
+    gate = pg.PermissionGate()
+    needs, risk, reason = gate.assess_risk("computer_use", {"goal": "g", "target": "pc"})
+    assert needs and risk == "high" and "tu PC" in reason
+    assert gate.assess_risk("computer_use", {"goal": "g", "vm": "windows"})[1] == "medium"

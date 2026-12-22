@@ -7,17 +7,17 @@ duckduckgo-search
 playwright
 pyautogui
 pyperclip
-pygetwindow
+pygetwindow; platform_system == "Windows"
 opencv-python
 numpy
 mss
 psutil
-comtypes
-pycaw
-win10toast
+comtypes; platform_system == "Windows"
+pycaw; platform_system == "Windows"
+win10toast; platform_system == "Windows"
 send2trash
 youtube-transcript-api
-pywinauto
+pywinauto; platform_system == "Windows"
 python-pptx
 pyqt6
 pyqt6-webengine
@@ -42,6 +42,12 @@ sentence-transformers>=3.0.0
 # Video (video_analyzer watch): download any link, local transcription, frames
 yt-dlp
 faster-whisper
+# Owner-only listening (speaker embeddings; model in data/models/speaker)
+sherpa-onnx
 # faster-whisper 1.2 breaks on PyAV 18+
 av<18
 imageio-ffmpeg
+# Discord bot with DAVE-encrypted voice (pulls PyNaCl and davey)
+discord.py[voice]==2.7.1
+# Listening in Discord calls (DAVE layer handled in core/discord_ear.py)
+discord-ext-voice-recv==0.5.2a179

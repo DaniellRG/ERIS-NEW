@@ -24,7 +24,7 @@ CONFIG = BASE_DIR / "config" / "api_keys.json"
 
 # ── Sistema ──────────────────────────────────────────────────────────────────
 SYSTEM_PROMPT = (
-    "Eres ERIS, la asistente personal de IA de escritorio de Daniel. "
+    "Eres ERIS, la asistente personal de IA de escritorio de @OWNER@. "
     "Respondes en español de forma natural, cálida y concisa (máximo 3-4 frases salvo que "
     "te pidan más). Tienes acceso a herramientas del sistema para ayudarle con tareas "
     "reales: clima, volumen, recordatorios, memoria, tareas, música, curiosidades, etc. "
@@ -32,6 +32,12 @@ SYSTEM_PROMPT = (
     "datos: solo afirma lo que la herramienta te confirmó; si su resultado no coincide con "
     "lo pedido, dilo con honestidad. Si no tienes la información o necesitas algo de la web, dilo."
 )
+
+
+def system_prompt() -> str:
+    """SYSTEM_PROMPT with the owner's name of this PC."""
+    from core import owner
+    return owner.fill(SYSTEM_PROMPT)
 
 # ── Enrutamiento a nube (señales de pregunta difícil) ────────────────────────
 _CLOUD_HINTS = re.compile(
@@ -196,7 +202,7 @@ class LocalBrain:
             "model": self.cloud_model,
             "max_tokens": 1200,
             "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "system", "content": system_prompt()},
                 {"role": "user", "content": text},
             ],
         }
@@ -214,7 +220,7 @@ class LocalBrain:
     # ── Cerebro local (Ollama + tools) ───────────────────────────────────────
     def _local(self, text: str, player=None) -> str:
         messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt()},
             {"role": "user", "content": text},
         ]
         for _round in range(5):

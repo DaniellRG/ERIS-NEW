@@ -11,7 +11,7 @@ import random
 
 from PyQt6.QtCore import QRectF, QPointF, Qt, QTimer
 from PyQt6.QtGui import (
-    QPainter, QColor, QPen, QBrush, QPainterPath, QFont, QRadialGradient,
+    QPainter, QColor, QPen, QBrush, QPainterPath, QLinearGradient, QRadialGradient,
 )
 from PyQt6.QtWidgets import QWidget
 
@@ -31,6 +31,13 @@ _BLUSH    = QColor(255, 150, 160, 120)
 _HEART_P  = QColor(255, 110, 155)
 _HEART_L  = QColor(255, 175, 200)
 _DARK     = QColor("#16202e")
+_IRIS_TOP = QColor("#2c5fc4")
+_IRIS_LOW = QColor("#8fd6ff")
+_LASH     = QColor("#1b2f5c")
+_BROW     = QColor(140, 190, 255, 210)
+_SHINE    = QColor("#ffffff")
+_CHEEK    = QColor(255, 150, 195)
+_MIN_BLUSH = 0.3
 _HORN     = QColor("#4a3a7a")
 _PARTY1   = QColor("#ff7fb0")
 _PARTY2   = QColor("#7ec3ff")
@@ -219,8 +226,12 @@ def _draw_brows(p, prm):
         y = 68 - prm["brow_lift"] * 8
         outer = x - sign * 13
         inner = x + sign * 13
-        p.setPen(_pen(_BLUE, 4))
-        p.drawLine(QPointF(outer, y - tilt * 4), QPointF(inner, y + tilt * 4))
+        path = QPainterPath()
+        path.moveTo(outer, y - tilt * 4 + 2)
+        path.quadTo(x, y - 4 + (y - tilt * 4 + y + tilt * 4) / 2 - y, inner, y + tilt * 4)
+        p.setPen(_pen(_BROW, 2.6))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(path)
 
 
 def _draw_eye(p, x, prm, sign, off, blink):
@@ -248,29 +259,63 @@ def _draw_eye(p, x, prm, sign, off, blink):
         path = QPainterPath()
         path.moveTo(x - r, y + 3)
         path.quadTo(x, ctrl, x + r, y + 3)
-        p.setPen(_pen(_BLUE, 5))
+        p.setPen(_pen(_LASH, 4.5))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(path)
+        _draw_lashes(p, x + sign * r, y + 3, sign, 0.8)
         return
     open_ = open_ * (1.0 - 0.92 * blink)
     open_ = max(0.0, min(1.5, open_))
-    w = 38.0 * (1.0 if open_ <= 1.05 else open_)
-    h_full = 42.0
+    w = 40.0 * (1.0 if open_ <= 1.05 else open_)
+    h_full = 48.0
     if open_ < 0.06:
-        p.setPen(_pen(_BLUE, 4))
+        # Closed: a soft downward curve with lashes, like a sleeping girl.
+        path = QPainterPath()
+        path.moveTo(x - w / 2 + 2, y)
+        path.quadTo(x, y + 6, x + w / 2 - 2, y)
+        p.setPen(_pen(_LASH, 4))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawLine(QPointF(x - w / 2 + 2, y), QPointF(x + w / 2 - 2, y))
+        p.drawPath(path)
+        _draw_lashes(p, x + sign * (w / 2 - 2), y, sign, 0.7)
         return
     lid_y = y + h_full / 2 - h_full * open_
     p.save()
-    p.setClipRect(QRectF(x - w / 2, lid_y, w, h_full * 2))
     p.translate(x, y)
     p.rotate(slant * 10 * sign)
     p.translate(-x, -y)
-    p.setBrush(QBrush(_BLUE))
+    p.save()
+    p.setClipRect(QRectF(x - w / 2 - 2, lid_y, w + 4, h_full * 2))
+    eye = QRectF(x - w / 2, y - h_full / 2, w, h_full)
+    iris = QLinearGradient(QPointF(x, eye.top()), QPointF(x, eye.bottom()))
+    iris.setColorAt(0.0, _IRIS_TOP)
+    iris.setColorAt(1.0, _IRIS_LOW)
+    p.setBrush(QBrush(iris))
     p.setPen(Qt.PenStyle.NoPen)
-    p.drawEllipse(QRectF(x - w / 2, y - h_full / 2, w, h_full))
+    p.drawEllipse(eye)
+    p.setBrush(QBrush(_PUPIL))
+    p.drawEllipse(QPointF(x, y + 3), w * 0.24, h_full * 0.26)
+    p.setBrush(QBrush(_SHINE))
+    p.drawEllipse(QPointF(x - w * 0.18, y - h_full * 0.17), w * 0.17, h_full * 0.14)
+    p.drawEllipse(QPointF(x + w * 0.16, y + h_full * 0.2), w * 0.07, h_full * 0.06)
     p.restore()
+    # Upper lash line follows the lid, with two lashes at the outer corner.
+    top = max(lid_y, eye.top())
+    lid = QPainterPath()
+    lid.moveTo(x - w / 2 - 1, top + 6)
+    lid.quadTo(x, top - 5, x + w / 2 + 1, top + 6)
+    p.setPen(_pen(_LASH, 4.2))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(lid)
+    _draw_lashes(p, x + sign * (w / 2 + 1), top + 6, sign, 1.0)
+    p.restore()
+
+
+def _draw_lashes(p, x, y, sign, size):
+    """Two little lashes flicking out from the outer corner of an eye."""
+    p.setPen(_pen(_LASH, 3.0))
+    for dy, length, lift in ((0.0, 9.0, 7.0), (5.0, 7.0, 3.0)):
+        p.drawLine(QPointF(x, y + dy * size - 2),
+                   QPointF(x + sign * length * size, y + (dy - lift) * size - 2))
 
 
 def _draw_mouth(p, prm):
@@ -325,14 +370,19 @@ def _draw_sweat(p, prm, clk):
 
 
 def _draw_blush(p, prm):
-    amt = prm["blush"]
-    if amt <= 0:
-        return
-    col = QColor(255, 150, 160, int(130 * min(1.0, amt)))
-    p.setBrush(QBrush(col))
+    amt = max(_MIN_BLUSH, min(1.0, prm["blush"]))
     p.setPen(Qt.PenStyle.NoPen)
     for sign in (-1, 1):
-        p.drawEllipse(QPointF(100 + sign * 44, 112), 9, 5.5)
+        cx, cy = 100 + sign * 46, 124
+        g = QRadialGradient(QPointF(cx, cy), 13)
+        inner = QColor(_CHEEK)
+        inner.setAlpha(int(150 + 90 * amt))
+        outer = QColor(_CHEEK)
+        outer.setAlpha(0)
+        g.setColorAt(0.0, inner)
+        g.setColorAt(1.0, outer)
+        p.setBrush(QBrush(g))
+        p.drawEllipse(QPointF(cx, cy), 14, 8)
 
 
 def _draw_hearts(p, prm, clk):
@@ -842,7 +892,6 @@ class FaceWidget(QWidget):
         p.save()
         p.translate(ox, oy)
         p.scale(s, s)
-        p.translate(10, 0)
         _draw(p, prm, eo, self.blink, bob, self.clock, sway)
         p.restore()
 
@@ -852,9 +901,4 @@ class FaceWidget(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.render_to(p, QRectF(0, 0, self.width(), self.height()))
-        p.setPen(QColor("#9aa3b5"))
-        font = QFont("Segoe UI", 12, QFont.Weight.DemiBold)
-        p.setFont(font)
-        p.drawText(QRectF(0, 200, 220, 30), Qt.AlignmentFlag.AlignCenter,
-                   self.expr.upper())
         p.end()

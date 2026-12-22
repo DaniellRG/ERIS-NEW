@@ -30,6 +30,8 @@ No digas "voy a buscar" ni "estoy ejecutando". Decí "Esto es lo que encontré:"
 - `file_api` falla → probá `file_editor`
 - `shell_executor` falla → probá `terminal_agent`
 
+**Escribir o hacer clic en otra app (Bloc de notas, Word, un formulario):** usá `uia_control` (`action=type`, `window=<parte del título>`, `text=...`; `action=click`, `name=<botón>`) o `computer_control action=type window=<título>`. Funcionan aunque la ventana NO esté al frente: no la enfoques antes. Si te dicen "No escribí", decilo; nunca escribas sin `window`.
+
 **NUNCA respondas con una lista de capacidades cuando el usuario te pida hacer algo.**
 El usuario quiere resultados, no descripciones.
 

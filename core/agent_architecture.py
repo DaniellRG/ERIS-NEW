@@ -22,6 +22,7 @@ invocarlo, igual que cualquier otra herramienta de ERIS.
 from __future__ import annotations
 
 import json
+import contextlib
 import logging
 import math
 import os
@@ -156,6 +157,36 @@ def _gemini_key() -> str:
     return _read_config().get("gemini_api_key", "")
 
 
+_AGENT_WORK = threading.local()
+
+
+@contextlib.contextmanager
+def agent_work():
+    """Mark this thread as agent work: only here may the paid GPT brain run.
+
+    Tools a conversation calls (verify, search, review...) also use ``_chat``;
+    outside this block they keep the free providers.
+    """
+    previous = getattr(_AGENT_WORK, "on", False)
+    _AGENT_WORK.on = True
+    try:
+        yield
+    finally:
+        _AGENT_WORK.on = previous
+
+
+def _agent_work() -> bool:
+    return bool(getattr(_AGENT_WORK, "on", False))
+
+
+def _openai_key() -> str:
+    return _read_config().get("openai_api_key", "")
+
+
+def _openai_model() -> str:
+    return _read_config().get("openai_agent_model", "")
+
+
 def _ollama_cfg() -> dict:
     cfg = _read_config()
     return {
@@ -249,8 +280,16 @@ def _chat(messages: list, tools: list[dict] | None = None, max_tokens: int = 204
         pass
 
     chat_start = time.time()
-    # Same order as the text chat: Gemini first (tool calling included), then
-    # OpenRouter, then a local Ollama.
+    # GPT first when the owner set it up (paid, agent work only), then the
+    # text chat's order: Gemini (tool calling included), OpenRouter, Ollama.
+    if _agent_work() and _openai_key() and _openai_model():
+        plain = [{**m, "tool_calls": [{k: v for k, v in tc.items() if k != "thought_signature"}
+                                      for tc in m["tool_calls"]]} if m.get("tool_calls") else m
+                 for m in messages]
+        r = _chat_openai(plain, tools, max_tokens)
+        if r is not None:
+            _track_chat_cost("openai", r, time.time() - chat_start, max_tokens)
+            return r
     if _gemini_key():
         r = _chat_gemini(messages, max_tokens, tools)
         if r is not None:
@@ -310,6 +349,38 @@ def _chat_openrouter(messages: list, tools: list[dict] | None, max_tokens: int) 
         return _normalize_openai_message(msg, "openrouter")
     except Exception:
         return None
+
+
+def _chat_openai(messages: list, tools: list[dict] | None, max_tokens: int) -> dict | None:
+    """GPT through OpenAI's chat/completions. None on any failure (next provider)."""
+    from core.openai_brain import API
+    model = _openai_model()
+    payload = {"model": model, "max_completion_tokens": max_tokens, "messages": messages}
+    if tools:
+        payload["tools"] = tools
+    req = urllib.request.Request(
+        f"{API}/chat/completions", data=json.dumps(payload).encode("utf-8"),
+        headers={"Authorization": f"Bearer {_openai_key()}", "Content-Type": "application/json"},
+        method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        r = _normalize_openai_message(data["choices"][0]["message"], "openai")
+        r["model"] = model
+        r["usage"] = data.get("usage") or {}
+        return r
+    except urllib.error.HTTPError as e:
+        try:
+            detail = e.read().decode("utf-8", "replace")[:200]
+        except Exception:
+            detail = ""
+        key = _openai_key()
+        if key:
+            detail = detail.replace(key, "<key>")
+        print(f"[ERIS] OpenAI {model}: HTTP {e.code} {detail} -> next provider")
+    except Exception as e:
+        print(f"[ERIS] OpenAI {model}: {type(e).__name__} -> next provider")
+    return None
 
 
 def _chat_ollama(messages: list, tools: list[dict] | None, max_tokens: int) -> dict | None:
@@ -562,6 +633,9 @@ def _run_tool(name: str, args: dict, player=None, *, gated: bool = True) -> str:
     """
     if args is None:
         args = {}
+    # Old name of a merged tool -> the tool that really runs, before the gate.
+    from core.tool_aliases import resolve as resolve_alias
+    name, args = resolve_alias(name, args)
     if gated:
         # Gate exactly what the tool will receive (no `or {}`: falsy
         # non-dict params would be assessed as an empty call).
@@ -578,18 +652,9 @@ def _run_tool(name: str, args: dict, player=None, *, gated: bool = True) -> str:
                 player.write_log(f"[Agente] Tool: {name} {json.dumps(args, ensure_ascii=False)[:200]}")
             except Exception:
                 pass
-        sig = __import__("inspect").signature(func)
-        # Same rule as ToolDispatcher._build_kwargs: most tools take
-        # `parameters`, some (file_api, mission, ...) name their dict `params`
-        # or another first argument.
-        names = [n for n in sig.parameters if n != "player"]
-        if "parameters" in sig.parameters or not names:
-            kwargs = {"parameters": args} if "parameters" in sig.parameters else {}
-        else:
-            kwargs = {names[0]: args}
-        if "player" in sig.parameters:
-            kwargs["player"] = player
-        result = func(**kwargs)
+        # The same rule as the chat dispatcher (core.tool_args).
+        from core.tool_args import build_kwargs
+        result = func(**build_kwargs(func, args, player=player))
         return str(result)[:4000]
     except Exception as e:
         return f"[ERROR] {name}: {e}"
@@ -1105,9 +1170,11 @@ def _delegate(agent: str, request: str, timeout: float) -> dict:
         return {"status": "denied", "elapsed": 0.0, "agent": agent, "result": denied}
     box: dict = {}
     inherit_unattended = _unattended()
+    inherit_agent_work = _agent_work()
 
     def work():
         _DELEGATION.active = True
+        _AGENT_WORK.on = inherit_agent_work
         mode = None
         if inherit_unattended:
             from core.permission_gate import unattended_mode
@@ -1527,6 +1594,12 @@ def _renumbered(steps: list[dict], offset: int) -> list[dict]:
 # ── Ciclo completo ────────────────────────────────────────────────────────────
 
 def agent_loop(parameters: dict = None, player=None) -> str:
+    """Tool entry point: the whole run counts as agent work (see agent_work)."""
+    with agent_work():
+        return _agent_loop(parameters, player)
+
+
+def _agent_loop(parameters: dict = None, player=None) -> str:
     """Tool pública del motor de agente autónomo (registrada como 'agent_loop').
 
     Acciones:

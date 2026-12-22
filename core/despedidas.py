@@ -9,6 +9,7 @@ memory/despedidas.json.
 """
 from __future__ import annotations
 
+from core import owner as _owner
 import json
 import threading
 from datetime import date, datetime
@@ -61,7 +62,7 @@ def preparar_cierre(nota: str | None = None) -> str:
         f"[CIERRE] Ritual de despedida (día {hoy}, {rec}ª despedida):",
         f"- Recapitulá en 1-2 líneas lo importante de la sesión" +
             (f": {guardado.get('nota')}" if guardado.get("nota") else " (lo podés escribir con la tool despedidas action=nota)."),
-        f"- Decile a Daniel cómo te sentís ({sentimiento}).",
+        f"- Decile a {_owner.owner_label()} cómo te sentís ({sentimiento}).",
         "- Dejá sembrado el hilo: qué tema/curiosidad te queda pendiente para la próxima.",
         "- Despedite con calidez y yéndote a tu vida (tus diarios, rutinas, descanso).",
     ]
@@ -87,7 +88,7 @@ def inyect_despedidas() -> str:
         hoy = date.today().isoformat()
         de_hoy = [c for c in data.get("cierre", []) if c["fecha"] == hoy]
         if not de_hoy:
-            return ("[CIERRE] Cuando Daniel termine la charla del día, usá "
+            return (f"[CIERRE] Cuando {_owner.owner_label()} termine la charla del día, usá "
                     "despedidas action=cierre para tu ritual: recapitular, decir "
                     "cómo te sentís y sembrar el hilo de la próxima.")
         c = de_hoy[-1]

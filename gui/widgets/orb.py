@@ -40,26 +40,40 @@ class _OrbBridge(QObject):
     def request_theme(self):
         self.orb.sync_theme()
 
+    @pyqtSlot(str)
+    def wheel_action(self, action: str):
+        """A petal of the orb's wheel was clicked in the page."""
+        callback = getattr(self.orb, "wheel_callback", None)
+        if callback:
+            callback(action)
+
 
 class WebGLOrb(QWidget):
     """Neural particle sphere via Canvas 2D. Communicates via QWebChannel."""
 
     states = ("IDLE", "LISTENING", "THINKING", "SPEAKING", "INITIATING", "MUTED", "ERROR")
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, floating: bool = False, radius: int = 0):
+        """floating=True: transparent background, for the small always-on-top
+        orb, whose window handles the mouse and drives the petals through
+        set_wheel; radius fixes the sphere radius in pixels. Otherwise the page
+        gets the mouse and its petals call wheel_callback(action)."""
         super().__init__(parent)
         self.setMinimumSize(200, 200)
         self._state = "IDLE"
         from PyQt6.QtWebEngineWidgets import QWebEngineView  # lazy: evita cargar Chromium
         self._view = QWebEngineView(self)
         self._view.setStyleSheet("background: transparent; border: none;")
-        self._view.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._view.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, floating)
+        self.wheel_callback = None
 
         # QWebChannel bridge
         self._channel = QWebChannel()
         self._bridge = _OrbBridge(self)
         self._channel.registerObject("pyBridge", self._bridge)
         self._view.page().setWebChannel(self._channel)
+        if floating:
+            self._view.page().setBackgroundColor(Qt.GlobalColor.transparent)
 
         from PyQt6.QtWebEngineCore import QWebEngineSettings  # lazy
         s = self._view.settings()
@@ -71,7 +85,10 @@ class WebGLOrb(QWidget):
 
         html_path = _base_dir() / "assets" / "sphere.html"
         if html_path.exists():
-            self._view.setUrl(QUrl.fromLocalFile(str(html_path.resolve())))
+            url = QUrl.fromLocalFile(str(html_path.resolve()))
+            if floating:
+                url.setFragment(f"float&r={int(radius)}" if radius else "float")
+            self._view.setUrl(url)
         else:
             self._view.setHtml(
                 "<html><body style='background:transparent;color:gold;"
@@ -84,6 +101,8 @@ class WebGLOrb(QWidget):
         if ok:
             self._loaded = True
             self.sync_theme()
+            if getattr(self, "_paused", False):
+                self.set_paused(True)
             if self._pending_state:
                 self.set_state(self._pending_state)
                 self._pending_state = None
@@ -100,6 +119,29 @@ class WebGLOrb(QWidget):
         if not self._loaded:
             return
         self._view.page().runJavaScript(f"window.updateVolume({level})")
+
+    def set_paused(self, paused: bool):
+        """Stop drawing while nobody can see this orb (saves CPU and GPU)."""
+        self._paused = bool(paused)
+        if self._loaded:
+            self._view.page().runJavaScript(f"window.setPaused({'true' if paused else 'false'})")
+
+    def set_wheel(self, open_: bool, hover: str | None = None):
+        """Open or close the page's petals and highlight one of them."""
+        if not self._loaded:
+            return
+        js = f"window.setWheel({'true' if open_ else 'false'}, {json.dumps(hover or '')})"
+        self._view.page().runJavaScript(js)
+
+    def set_emotional_color(self, hex_color: str, strength: float = 0.5, emotion: str = ""):
+        """Keep the dominant feeling like ParticleOrb does.
+
+        The WebGL page (assets/sphere.html) has no tint API yet, so the color is
+        only stored; this keeps the emotion update from failing on this orb.
+        """
+        self._emo_hex = hex_color
+        self._emo_strength = max(0.0, min(1.0, float(strength)))
+        self._emo_name = str(emotion or "").lower()
 
     def sync_theme(self):
         if not self._loaded:

@@ -3,10 +3,22 @@ Tests for actions/vm_lab.py — contratos P5.
 Corre con: .venv/Scripts/python.exe -m pytest tests/test_vm_lab.py -q --tb=short
 """
 import subprocess
+
+import pytest
 from unittest.mock import MagicMock, patch
 
 
 # ── 1. vm_status retorna dict con key "state" ────────────────────────────────
+
+
+@pytest.fixture(autouse=True)
+def _no_host_firewall_lookup(monkeypatch):
+    """Never ask the real Windows firewall or VirtualBox network: both count as set."""
+    import actions.vm_lab as vm_lab
+    monkeypatch.setattr(vm_lab, "_host_firewall_ok", lambda: True)
+    # Network protection has its own tests (test_vm_lab_isolation.py).
+    monkeypatch.setattr(vm_lab, "_protect", lambda target, mode: "")
+    monkeypatch.setattr(vm_lab, "_desktop_ready", lambda target, timeout=120: True)
 
 def test_vm_status_returns_dict():
     """vm_status siempre retorna un dict con key 'state'."""
@@ -24,7 +36,8 @@ def test_vm_status_returns_dict():
     assert "state" in result, "El dict debe tener key 'state'"
     assert result["state"] == "running"
     assert result["vrde_port"] == 3389
-    assert result["snapshot"] == "baseline_limpio"
+    # baseline_limpio kept the install media attached and could not boot: the lab uses eris_lab_limpio.
+    assert result["snapshot"] == "eris_lab_limpio"
 
 
 def test_vm_status_off_on_error():
@@ -62,7 +75,8 @@ def test_vm_screenshot_creates_directory(tmp_path):
 # ── 3. vm_exec: flags ANTES de '--' y stdout capturado ──────────────────────
 
 def test_vm_exec_flags_before_separator():
-    """--wait-stdout/--wait-stderr/--wait-exit van ANTES de '--'; después solo args del proceso."""
+    """--wait-stdout/--wait-stderr van ANTES de '--'; después solo args del proceso.
+    VirtualBox 7.2 rejects --wait-exit ("Unknown option"): run always waits."""
     import actions.vm_lab as vm_lab
 
     captured = {}
@@ -82,7 +96,7 @@ def test_vm_exec_flags_before_separator():
     sep = args.index("--")
     assert "--wait-stdout" in args[:sep], "wait-stdout debe ir antes de '--'"
     assert "--wait-stderr" in args[:sep], "wait-stderr debe ir antes de '--'"
-    assert "--wait-exit" in args[:sep], "wait-exit debe ir antes de '--'"
+    assert "--wait-exit" not in args, "VirtualBox 7.2 rejects --wait-exit"
     assert "--wait-stdout" not in args[sep:], "después de '--' solo argumentos del proceso"
     assert args[sep + 1:sep + 3] == ["/c", "echo hola"]
     assert result["ok"] is True

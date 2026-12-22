@@ -1,7 +1,56 @@
 """Shared test isolation: keep the suite from writing ERIS's real data files."""
+import os
 import shutil
+import sys
+from pathlib import Path
 
 import pytest
+
+# ── Real-data guard ─────────────────────────────────────────────────────────
+# ERIS keeps her memory, emotions, learned procedures and settings in these
+# folders while she runs. Tests used to rewrite and even delete them (memory/
+# procedimientos.json, memory/emotional_core.json, config/user_profile.json).
+# For the whole test process, any write, delete, rename or mkdir there raises
+# PermissionError, and so does touching eris.log (the running ERIS's log);
+# reading stays allowed. A test that needs such a file
+# redirects the module's path to tmp_path. ERIS_TESTS_ALLOW_REAL_DATA=1 turns
+# the guard off.
+_ROOT = os.path.normcase(str(Path(__file__).resolve().parent.parent))
+_PROTECTED = tuple(os.path.join(_ROOT, d) + os.sep
+                   for d in ("data", "memory", "config", "vault", "skills"))
+_WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
+_PATH_EVENTS = {"os.remove": (0,), "os.rmdir": (0,), "os.mkdir": (0,),
+                "os.rename": (0, 1), "os.replace": (0, 1), "shutil.rmtree": (0,),
+                "os.truncate": (0,), "os.unlink": (0,)}
+
+
+def _protected(path) -> bool:
+    if isinstance(path, int):
+        return False
+    try:
+        full = os.path.normcase(os.path.abspath(os.fsdecode(path)))
+    except Exception:
+        return False
+    return full.startswith(_PROTECTED) or (os.path.basename(full).startswith("eris.log")
+                                           and os.path.dirname(full) == _ROOT)
+
+
+def _real_data_guard(event, args):
+    if event == "open":
+        path, mode = args[0], args[1] if len(args) > 1 else "r"
+        flags = args[2] if len(args) > 2 else 0
+        writes = ((isinstance(mode, str) and any(c in mode for c in "wax+"))
+                  or (isinstance(flags, int) and flags & _WRITE_FLAGS))
+        if writes and _protected(path):
+            raise PermissionError(f"test tried to write ERIS's real data: {path}")
+    elif event in _PATH_EVENTS:
+        for i in _PATH_EVENTS[event]:
+            if len(args) > i and _protected(args[i]):
+                raise PermissionError(f"test tried to change ERIS's real data: {args[i]}")
+
+
+if os.environ.get("ERIS_TESTS_ALLOW_REAL_DATA") != "1":
+    sys.addaudithook(_real_data_guard)
 
 
 @pytest.fixture(autouse=True)
@@ -37,6 +86,9 @@ def _no_live_llm(monkeypatch):
     AgenticLoop reached Gemini) and spent the owner's daily free-tier quota.
     """
     import core.agent_architecture as aa
+    monkeypatch.setattr(aa, "_openai_key", lambda: "")
     monkeypatch.setattr(aa, "_gemini_key", lambda: "")
     monkeypatch.setattr(aa, "_openrouter_key", lambda: "")
     monkeypatch.setattr(aa, "_ollama_available", lambda: False)
+    import core.local_vision as lv
+    monkeypatch.setattr(lv, "_server_ready", lambda: False)

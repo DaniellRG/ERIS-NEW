@@ -139,6 +139,9 @@ DANGEROUS_TOOLS = {
     "shutdown_eris": "Apagar ERIS",
     "vm_snapshot_restore": "Restaurar el snapshot de la VM (descarta su estado)",
     "training_start": "Entrenamiento autónomo en background (ejecuta comandos en la VM)",
+    "vm_practice": "Práctica en la VM del laboratorio (restaura la VM y ejecuta comandos adentro)",
+    "gui_train": "Entrenar a ERIS manejando apps con el mouse dentro de una VM del laboratorio",
+    "computer_use": "Usar el mouse y el teclado de una VM del laboratorio mirando su pantalla (hace clic, escribe y arrastra adentro)",
     "run_checks": "Ejecutar tests, lint o compilación del workspace (corre código del proyecto)",
 }
 
@@ -171,6 +174,28 @@ _SAFE_PREFIXES = (
     "git status", "git log", "git diff", "git show", "git branch",
     "git remote -v", "git rev-parse",
 )
+
+
+def _dangerous_command(cmd: str) -> str | None:
+    """Description of the first dangerous pattern the command matches, as
+    written or with its shell disguises removed (s\\udo, 's'+'udo', r^m)."""
+    from core.shell_unmask import variants
+    for text in variants(cmd):
+        for pattern, desc in DANGEROUS_COMMANDS:
+            if pattern.search(text):
+                return desc
+    return None
+
+
+def _lab_vm_network(params: dict) -> str | None:
+    """"internet" or "isolated" when the lab VM cannot reach the host or the
+    home network, else None (fail-closed)."""
+    try:
+        from actions.vm_lab import lab_network
+        mode = lab_network(params.get("vm"))
+    except Exception:
+        return None
+    return mode if mode in ("internet", "isolated") else None
 
 
 def _is_safe_command(cmd: str) -> bool:
@@ -352,6 +377,14 @@ class PermissionGate:
         except Exception:
             return None
 
+    def _lab_call_network(self, tool_name: str, params: dict) -> str | None:
+        """The lab network mode for vm_exec on a lab VM that cannot reach the
+        host or the home network, with no owner rule (permission_rules.json)
+        asking for or denying it; else None."""
+        if tool_name != "vm_exec" or self._match_rule(tool_name, params) in ("deny", "ask"):
+            return None
+        return _lab_vm_network(params)
+
     def assess_risk(self, tool_name: str, params: dict) -> tuple[bool, str, str]:
         """
         Assess risk of a tool call.
@@ -373,6 +406,20 @@ class PermissionGate:
             config_desc = "Cambiar permisos de ERIS: no se pudo comprobar"
         if config_desc:
             return True, "high", config_desc
+
+        # ── 0.4) Lab VM that cannot reach the host or the home network (with or
+        #    without internet): the command runs inside a disposable VM, so
+        #    the host rules (zones, standing permissions, shell patterns) do not
+        #    apply. An owner deny (above or in permission_rules.json) or ask still wins;
+        #    a VM that is not isolated falls through to the host rules.
+        lab_network = self._lab_call_network(tool_name, params) if risk_rule != "ask" else None
+        if lab_network:
+            from core.lab_sources import lab_command_rule
+            cmd = params.get("cmd") or params.get("command") or ""
+            lab_rule = lab_command_rule(cmd, lab_network)
+            if lab_rule:
+                return True, "high", lab_rule
+            return False, "safe", ""
 
         # ── 0.5) ZONA (diseño §6): fail-safe, gana al "safe"/"allow" del dueño. ──
         #    SO / datos personales / red de casa → SIEMPRE pide OK. Un 'deny'
@@ -450,9 +497,9 @@ class PermissionGate:
             cmd = params.get("command", "") or params.get("cmd", "")
             if not isinstance(cmd, str) or not cmd.strip():
                 return False, "safe", ""
-            for pattern, desc in DANGEROUS_COMMANDS:
-                if pattern.search(cmd):
-                    return True, "high", f"{desc}: {cmd[:80]}"
+            desc = _dangerous_command(cmd)
+            if desc:
+                return True, "high", f"{desc}: {cmd[:80]}"
             if _is_safe_command(cmd):
                 return False, "safe", ""
             return True, "medium", f"Comando shell a confirmar: {cmd[:80]}"
@@ -468,9 +515,9 @@ class PermissionGate:
             if isinstance(cmd, str) and cmd.strip() and (actions is None or action in actions):
                 if persistent:
                     return True, "high", f"Programar comando shell ({tool_name}): {cmd[:80]}"
-                for pattern, desc in DANGEROUS_COMMANDS:
-                    if pattern.search(cmd):
-                        return True, "high", f"{desc} ({tool_name}): {cmd[:80]}"
+                desc = _dangerous_command(cmd)
+                if desc:
+                    return True, "high", f"{desc} ({tool_name}): {cmd[:80]}"
                 if _is_safe_command(cmd):
                     return False, "safe", ""
                 return True, "medium", f"Comando shell ({tool_name}): {cmd[:80]}"
@@ -506,6 +553,17 @@ class PermissionGate:
                 return True, "medium", "Construir el grafo de código (escribe graphify-out/ en el workspace)"
             return False, "safe", ""
 
+        # ── computer_use: a lab VM is medium; the owner's real PC is high ──
+        if tool_name == "computer_use" and str(params.get("target") or "").strip().lower() in (
+                "pc", "host", "mi pc", "real"):
+            return True, "high", "Manejar el mouse y el teclado de tu PC real mirando tu pantalla"
+
+        # ── gui_prepare_app: start installs an app in a lab VM; status only reads ──
+        if tool_name == "gui_prepare_app":
+            if str(params.get("action") or "start").strip().lower() == "status":
+                return False, "safe", ""
+            return True, "medium", "Instalar una app en una VM del laboratorio en segundo plano y guardarla como copia lista"
+
         # ── skill_proposals: only approve installs a skill ──
         if tool_name == "skill_proposals":
             if str(params.get("action", "")).strip().lower() == "approve":
@@ -535,25 +593,32 @@ class PermissionGate:
 
         return False, "safe", ""
 
-    def check(self, tool_name: str, params: dict, user: str = "default") -> PermissionResult:
+    def check(self, tool_name: str, params: dict, user: str = "default",
+              ask: Callable | None = None) -> PermissionResult:
         """
         Check if a tool call needs permission.
         Returns PermissionResult with allowed=True/False.
+
+        ``ask`` asks the person who made this call (a remote channel's owner);
+        when given it replaces the desktop dialog for this call only.
         """
+        callback = ask or self._ui_callback
         # Zona protegida (F4, diseño §6): SIEMPRE pide OK, ni la sesión de
         # confianza la evade. Sin UI → fail-closed.
         unattended = is_unattended()
         autonomous = unattended or _autonomy_enabled()
         refused = "deferred" if unattended else "deny_autonomous"
-        zona = _zona_desc(tool_name, params)
+        # A command inside the isolated lab VM never touches a host zone.
+        lab_call = self._lab_call_network(tool_name, params)
+        zona = None if lab_call else _zona_desc(tool_name, params)
         if zona:
             if autonomous:
                 self._log_decision(tool_name, params, False, "zona_protegida_autonomous")
                 return PermissionResult(False, f"{refused}: zona protegida: {zona}")
-            if self._ui_callback:
+            if callback:
                 try:
-                    allowed = self._ui_callback(
-                        f"[ZONA PROTEGIDA] {zona}\n\nTool: {tool_name}\n¿Ejecutar?")
+                    allowed = _coerce_allowed(callback(
+                        f"[ZONA PROTEGIDA] {zona}\n\nTool: {tool_name}\n¿Ejecutar?"))
                     self._log_decision(tool_name, params, allowed,
                                        "zona_protegida_user" if allowed else "zona_protegida_denied")
                     return PermissionResult(allowed, "user" if allowed else "denied_by_user")
@@ -574,7 +639,8 @@ class PermissionGate:
             self._log_decision(tool_name, params, False, "denied_by_policy")
             return PermissionResult(False, "denied_by_policy")
 
-        if self.is_trusted(user):
+        # A remote channel (``ask`` given) never inherits the desktop's trust.
+        if ask is None and self.is_trusted(user):
             self._log_decision(tool_name, params, True, "trusted_session")
             return PermissionResult(True, "trusted_session")
 
@@ -590,10 +656,10 @@ class PermissionGate:
         # ── Autonomía segura (fix 2026-11-12): medio/crítico SIEMPRE piden
         # confirmación al usuario cuando hay UI. Sin UI → fail-closed.
         # Solo bajo (safe) se auto-aprueba sin diálogo.
-        if self._ui_callback and risk in ("medium", "high", "critical"):
+        if callback and risk in ("medium", "high", "critical"):
             try:
                 question = f"[RIESGO {risk.upper()}] {desc}\n\nTool: {tool_name}\n¿Ejecutar?"
-                resp = self._ui_callback(question)
+                resp = callback(question)
                 ok = _coerce_allowed(resp)
                 self._log_decision(tool_name, params, ok, "user" if ok else "user_no")
                 return PermissionResult(ok, "user" if ok else "denied_by_user")
@@ -934,6 +1000,7 @@ def _check_with_capabilities(
     tool_name: str,
     params: dict,
     user: str = "default",
+    ask: Callable | None = None,
 ) -> PermissionResult:
     """Wrap check() con verificación de capabilities RBAC."""
     agent_id = params.get("agent_id") or user or "default"
@@ -945,7 +1012,7 @@ def _check_with_capabilities(
             self._log_decision(tool_name, params, False, "denied_by_capability")
             return PermissionResult(False, f"denied_by_capability: {cap}")
 
-    return _original_check(self, tool_name, params, user)
+    return _original_check(self, tool_name, params, user, ask=ask)
 
 
 PermissionGate.check = _check_with_capabilities

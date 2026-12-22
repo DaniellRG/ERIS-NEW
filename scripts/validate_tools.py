@@ -39,6 +39,33 @@ def validate(registry_names, declarations) -> list[str]:
     return errors
 
 
+def validate_custom(core_names, registry: dict, declarations, custom_modules=()) -> tuple[list[str], list[str]]:
+    """Check the tools ERIS created herself (actions/custom_registry.json and
+    actions/custom_tools.json). Errors: a name that shadows a core tool, a module
+    outside actions/, a registered tool without a declaration. Warnings: a
+    declaration with no code behind it (no registry entry, no actions/custom/<name>.py)."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    decl_names = {d.get("name") for d in declarations if isinstance(d, dict)}
+    if not isinstance(registry, dict):
+        return ["actions/custom_registry.json is not an object"], warnings
+    for name, entry in sorted(registry.items()):
+        if not isinstance(entry, dict):
+            errors.append(f"Custom tool '{name}' has a broken entry (expected module and func)")
+            continue
+        module = str(entry.get("module", ""))
+        if name in core_names:
+            errors.append(f"Custom tool '{name}' shadows a core tool")
+        if not (module == "actions" or module.startswith("actions.")):
+            errors.append(f"Custom tool '{name}' points outside actions/: '{module}'")
+        if name not in decl_names:
+            errors.append(f"Custom tool '{name}' has no declaration in custom_tools.json")
+    for name in sorted(n for n in decl_names if n):
+        if name not in registry and name not in custom_modules and name not in core_names:
+            warnings.append(f"Custom declaration '{name}' has no code (registry or actions/custom/{name}.py)")
+    return errors, warnings
+
+
 def main() -> int:
     sys.path.insert(0, str(ROOT))
     from core.tool_declarations import TOOL_DECLARATIONS
@@ -46,6 +73,21 @@ def main() -> int:
 
     registry_names = list(get_all_tool_names())
     errors = validate(registry_names, TOOL_DECLARATIONS)
+
+    import json
+    def _load(path, default):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return default
+    custom_dir = ROOT / "actions" / "custom"
+    custom_errors, custom_warnings = validate_custom(
+        set(registry_names), _load(ROOT / "actions" / "custom_registry.json", {}),
+        _load(ROOT / "actions" / "custom_tools.json", []),
+        custom_modules={p.stem for p in custom_dir.glob("*.py")} if custom_dir.exists() else set())
+    errors += custom_errors
+    for warning in custom_warnings:
+        print(f"  warning: {warning}")
     if errors:
         print(f"FAIL: {len(errors)} tool sync error(s)")
         for err in errors:
