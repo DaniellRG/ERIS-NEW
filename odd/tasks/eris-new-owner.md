@@ -21,7 +21,7 @@ Objective: a fresh install on a new PC starts clean, asks who the person is and 
 | T4 | S2, S4 | inline | done — `core/first_day.py` + `gui/widgets/first_day_dialog.py`, `main.py` `_first_day` on both OSes; welcome RED observed, dialog tests written after the dialog (passed first run) | feat(owner) commit |
 | T5 | S1-S4 | inline | done — AGENTS.md bullet | feat(owner) commit |
 
-Open decision (owner): tracked files with the owner's personal content (`data/knowledge/crack/*`, `auditoria_disco.md`, `materia_*.md`, `mapa_de_la_casa.md`, `pentest_hallazgos.md`, `config/personality_traits.json`, `config/fuentes_aprendizaje.json`) still ship with a fresh clone. Untracking them is not done without his OK.
+Resolved (L9): tracked files with the owner's personal content (`data/knowledge/crack/*`, `auditoria_disco.md`, `materia_*.md`, `mapa_de_la_casa.md`, `pentest_hallazgos.md`, `config/personality_traits.json`, `config/fuentes_aprendizaje.json`) still ship with a fresh clone. Untracking them is not done without his OK.
 
 ## Log
 
@@ -33,3 +33,4 @@ Open decision (owner): tracked files with the owner's personal content (`data/kn
 - L6: on this PC `owner_name()` = Daniel, the loaded prompt holds "Daniel" 10 times and no `@OWNER@`; differential check: every prompt source equals the base commit once `@OWNER@` reads Daniel (only "SI DANIEL" becomes "SI Daniel"). 15 new tests in `tests/test_new_owner.py`. Tracked knowledge docs about the owner (`LIBRO_CONOCIMIENTO_MAESTRO.md` "Para Daniel" notes, `asistente_opencode.md`, `manual_opencode_completo.md`, skill `build-install-eris`) left for the owner's decision; "Creador: Daniel" in `eris_self_knowledge.md` is a fact and stays.
 - L7: Engram mirror pending (mem_save refused: several active sessions match the project).
 - L8: native review lineage `review-8568c453ab573de8` (lenses readability, reliability; owner granted). One finding: `_first_day` dropped the QApplication reference, so the dialog could have no live app. Fixed in aeab65d5 (keep `app`); targeted validation approved, acknowledged. Full suite before it: 2601 passed, 1 skipped; validate_tools 557 == 557. Risk: none (requested change; prompt sources equal the base once `@OWNER@` reads Daniel). Nothing pushed.
+- L9 (2026-12-22): "sacalos de GitHub y subilo todo". The owner's crack files, audits, course notes (`materia_*`, `LIBRO_CONOCIMIENTO_MAESTRO.md`), house map, pentest notes and captures are untracked (`git rm --cached`, local copies kept) and ignored in the per-PC section of `.gitignore`; `tests/test_sync_paths.py` pins them (RED 9 failed, then 93 passed with test_code_sync). They remain in the public Git history; removing them from history needs a rewrite and force push (owner decision).

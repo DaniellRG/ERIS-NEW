@@ -168,6 +168,15 @@ data/*
 !data/knowledge/
 data/knowledge/*_vivo.md
 data/knowledge/learning_engine/
+# The owner's own notes, audits and lab results stay on his PCs (a fresh
+# install must not ship them).
+data/knowledge/crack/
+data/knowledge/auditoria_*.md
+data/knowledge/materia_*.md
+data/knowledge/mapa_de_la_casa.md
+data/knowledge/pentest_hallazgos.md
+data/knowledge/pentest_capture_*.pcapng
+data/knowledge/LIBRO_CONOCIMIENTO_MAESTRO.md
 !data/skills/
 !data/training/
 data/training/*
