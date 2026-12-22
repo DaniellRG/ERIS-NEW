@@ -813,7 +813,7 @@ class GeminiTextChat:
         if not built.strip():
             return self._system
         backend = str(getattr(self, "_backend", "") or "")
-        compact = getattr(self, "_system_compact", None)
+        compact = self.__dict__.get("_system_compact_base")  # never this turn's note
         if compact and backend.startswith(self._COMPACT_BACKENDS):
             system = compact + "\n\n" + built[: self._LOCAL_CONTEXT_HEAD]
         else:

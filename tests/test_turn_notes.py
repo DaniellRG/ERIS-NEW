@@ -161,3 +161,22 @@ def test_a_rebuilt_prompt_mid_turn_is_kept(monkeypatch):
     chat._chat_gemini = rebuilding
     asyncio.run(chat.chat("hola"))
     assert chat._system == "NUEVO"
+
+
+def test_a_prompt_refreshed_inside_a_turn_never_keeps_the_note(monkeypatch):
+    """Verifier probe: refresh on a compact backend read the note into the new base."""
+    from core import context_builder
+    monkeypatch.setattr(turn_notes, "_recall", lambda text: "")
+    monkeypatch.setattr(turn_notes, "mood_line", lambda: "NOTE<Q>")
+    monkeypatch.setattr(context_builder, "build_system_prompt", lambda host, max_chars=0: "BUILT")
+    chat = _Chat([])
+    chat._system_compact = "COMPACT"
+    chat._backend = "ollama:x"
+
+    async def refreshing(text, on_token=None):
+        chat.refresh_system_prompt()
+        return "Una respuesta cualquiera y larga."
+    chat._chat_gemini = refreshing
+    asyncio.run(chat.chat("hola"))
+    assert "NOTE" not in chat.__dict__["_system_base"]
+    assert "NOTE" not in chat.__dict__["_system_compact_base"]
