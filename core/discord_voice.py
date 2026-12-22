@@ -6,30 +6,31 @@ tested without Discord; ``core.discord_bot`` carries them out.
 from __future__ import annotations
 
 import asyncio
-import random
 import re
 import unicodedata
 
 import numpy as np
 
+from core import variety
+
 _FRAME_BYTES = 3840  # 20 ms of 48 kHz stereo int16
 
 _GREETINGS = (
     "¡Ey, {name}! Llegaste justo, estábamos hablando de vos. Mentira. ¿O no?",
-    "¡Hola, {name}! Bienvenido a la llamada.",
+    "¡Hola, {name}! Qué bueno que llegaste.",
     "¡{name}! Qué bueno que viniste, ya se estaba poniendo aburrido esto.",
-    "Miren quién llegó: {name}. Pasá, ponete cómodo.",
+    "Miren quién llegó: {name}. Pasá, que hay lugar.",
     "¡Buenas, {name}! ¿Cómo andás?",
 )
 _GOODBYES = (
     "Chau, {name}, ¡nos vemos!",
-    "Se fue {name}. Ahora sí podemos hablar de él. Chiste, chau {name}.",
+    "Se fue {name}. Ahora sí podemos hablar a sus espaldas. Chiste, chau {name}.",
     "¡Nos vemos, {name}! Cuidate.",
     "Chau, {name}. La llamada no va a ser lo mismo sin vos.",
 )
 
 
-# what she says when she comes into a call; never the same line twice in a row
+# what she says when she comes into a call; a line comes back only after half the list
 _ARRIVALS = (
     "¡Llegué! ¿Qué me perdí?",
     "Buenas, buenas. ¿Quién está acá?",
@@ -42,21 +43,18 @@ _ARRIVALS = (
     "¿Qué tal? Me sumo a la charla.",
     "Ya llegué, no se asusten.",
 )
-_last_arrival: list = [None]
 
 
 def arrival() -> str:
-    line = random.choice([a for a in _ARRIVALS if a != _last_arrival[0]])
-    _last_arrival[0] = line
-    return line
+    return variety.pick("discord_arrival", _ARRIVALS)
 
 
 def greeting(name: str) -> str:
-    return random.choice(_GREETINGS).format(name=name)
+    return variety.pick("discord_greeting", _GREETINGS).format(name=name)
 
 
 def goodbye(name: str) -> str:
-    return random.choice(_GOODBYES).format(name=name)
+    return variety.pick("discord_goodbye", _GOODBYES).format(name=name)
 
 
 def _humans(channel, bot_id: int) -> list:

@@ -25,7 +25,7 @@ class SessionMixin:
         if self._controller._llm_chat_fn is None:
             try:
                 from core.gemini_text_chat import GeminiTextChat
-                _gc = GeminiTextChat(tool_dispatcher=None)
+                _gc = GeminiTextChat(tool_dispatcher=None, turn_notes=False)
 
                 def _sync_llm(prompt: str) -> str:
                     import asyncio as _aio
@@ -50,7 +50,7 @@ class SessionMixin:
         if self._controller._llm_chat_fn is None:
             try:
                 from core.gemini_text_chat import GeminiTextChat
-                _gc = GeminiTextChat(tool_dispatcher=None)
+                _gc = GeminiTextChat(tool_dispatcher=None, turn_notes=False)
 
                 def _sync_llm(prompt: str) -> str:
                     import asyncio as _aio

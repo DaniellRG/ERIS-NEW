@@ -231,7 +231,7 @@ def should_answer(text: str, humans: int, in_window: bool = False) -> bool:
 
 TALK_WINDOW = 20.0  # seconds a person keeps talking with her without saying her name
 CUT_GRACE = 3.0  # seconds after a cut in which a stop phrase only stops her
-# a bare "Eris": a short answer, never the same twice in a row, never a complaint
+# a bare "Eris": a short answer (one said lately is not said again), never a complaint
 ACKS = ("¿Sí?", "Decime.", "Acá estoy.", "¿Qué onda?", "Te escucho, decime.", "¿Qué pasó?",
         "Dale, contame.", "¿Sí, qué hay?", "Presente.", "Mande, mande.")
 _BARE_RE = re.compile(r"^(?:[\W_]*(?:eris|eres|eri|aeris|heris)[\W_]*)+$")
@@ -323,7 +323,6 @@ class Listener:
         self.clock = clock
         self._window: dict = {}  # user_id -> until when they talk with her without her name
         self._window_lock = threading.Lock()
-        self._last_ack = None
         self._cut_at = None  # when her voice was last cut
         self.command = command  # runs a spoken "join"/"leave"
         self.music = music  # text -> True when it took the phrase as a music request
@@ -380,8 +379,8 @@ class Listener:
             self._open_window(user_id)
             return
         if _BARE_RE.match(plain):
-            ack = random.choice([a for a in ACKS if a != self._last_ack])
-            self._last_ack = ack
+            from core import variety
+            ack = variety.pick("discord_ack", ACKS)
             self._open_window(user_id)
             self.say(ack)
             return

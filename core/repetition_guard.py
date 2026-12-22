@@ -81,6 +81,8 @@ def check(text: str) -> tuple[bool, str]:
         return False, ""
     st = _load()
     rec = st.get("recent", []) or []
+    if rec and rec[-1].strip() == text.strip():
+        rec = rec[:-1]  # the reply being judged is already stored: never compare it with itself
     if not rec:
         return False, ""
 

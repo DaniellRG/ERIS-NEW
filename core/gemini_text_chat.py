@@ -4,6 +4,7 @@ Supports two backends:
   1. Ollama (local, no rate limits) — default
   2. Gemini API (cloud, rate limited) — fallback
 """
+import contextvars
 import json, time, traceback, sys
 from pathlib import Path
 
@@ -634,6 +635,17 @@ def _get_xkairo_config() -> dict:
     }
 
 
+_TURN_NOTE: "contextvars.ContextVar" = contextvars.ContextVar("eris_turn_note", default=(0, ""))
+
+
+def _with_note(chat, base):
+    """`base` plus the note of the turn `chat` is running in this context."""
+    owner, note = _TURN_NOTE.get()
+    if not base or not note or owner != id(chat):
+        return base
+    return base.rstrip() + "\n\n" + note
+
+
 class GeminiTextChat:
     """Multi-turn chat with tool execution.
 
@@ -660,8 +672,13 @@ class GeminiTextChat:
             return f"ollama:{self._ollama_model}"
         return "none"
 
-    def __init__(self, tool_dispatcher=None, offer_tools: bool = True):
+    def __init__(self, tool_dispatcher=None, offer_tools: bool = True, turn_notes: bool = True):
         self._dispatcher = tool_dispatcher
+        # Per-turn notes (mood, recall, her last replies) for chats that talk
+        # with people; internal chats (agent planning) turn them off.
+        from core.turn_notes import ReplyMemory
+        self._turn_notes = turn_notes
+        self._replies = ReplyMemory()
         # False for a chat that never runs tools (Discord): no declarations are
         # sent, which makes every request much smaller and faster.
         self._offer_tools = offer_tools
@@ -808,6 +825,50 @@ class GeminiTextChat:
         return system
 
     async def chat(self, user_text: str) -> str:
+        """One turn: the per-turn notes go into the prompt, then the failover runs."""
+        return await self._with_turn_notes(user_text, self._chat_failover(user_text))
+
+    async def stream_chat(self, user_text: str, on_token=None) -> str:
+        """Igual que chat() pero transmite tokens al callback `on_token` si se provee."""
+        return await self._with_turn_notes(
+            user_text, self._stream_failover(user_text, on_token=on_token))
+
+    async def _with_turn_notes(self, user_text: str, reply_coro) -> str:
+        """Run one turn with `core.turn_notes` added to the system prompt.
+
+        The note lives in a context variable of this turn, so two turns of the
+        same chat at once (voice and keyboard) never see or keep each other's
+        note; the reply is remembered so the next turn knows how this one opened.
+        """
+        if not getattr(self, "_turn_notes", False):
+            return await reply_coro
+        from core import turn_notes
+        token = _TURN_NOTE.set((id(self), turn_notes.build(user_text, self._replies)))
+        try:
+            reply = await reply_coro
+        finally:
+            _TURN_NOTE.reset(token)
+        self._replies.add(reply)
+        return reply
+
+    # The prompt each backend reads: the stored prompt plus this turn's note.
+    @property
+    def _system(self):
+        return _with_note(self, self.__dict__.get("_system_base", ""))
+
+    @_system.setter
+    def _system(self, value):
+        self.__dict__["_system_base"] = value
+
+    @property
+    def _system_compact(self):
+        return _with_note(self, self.__dict__.get("_system_compact_base"))
+
+    @_system_compact.setter
+    def _system_compact(self, value):
+        self.__dict__["_system_compact_base"] = value
+
+    async def _chat_failover(self, user_text: str) -> str:
         """Failover secuencial real: Gemini → OpenRouter → xKiro → Groq → Ollama.
         Cada backend que falla (devuelve 'Error de X') cede el turno al siguiente."""
         await self._compact_history()
@@ -836,8 +897,7 @@ class GeminiTextChat:
             return await self._chat_ollama(user_text)
         return "No hay backend de lenguaje disponible."
 
-    async def stream_chat(self, user_text: str, on_token=None) -> str:
-        """Igual que chat() pero transmite tokens al callback `on_token` si se provee."""
+    async def _stream_failover(self, user_text: str, on_token=None) -> str:
         await self._compact_history()
         # 1. Gemini (primario)
         if self._use_gemini:

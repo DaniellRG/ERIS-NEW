@@ -81,8 +81,7 @@ class _TfidfModel:
 
     @staticmethod
     def _tokenize(text: str) -> list:
-        import re
-        return re.findall(r"[a-záéíóúñ_]+", text.lower())
+        return _content_words(text)
 
     def encode(self, texts: list, **kwargs) -> "np.ndarray":
         """Devuelve embeddings TF-IDF para una lista de queries.
@@ -105,6 +104,26 @@ class _TfidfModel:
         return out
 
 
+# Words that say nothing about a topic (and her own name, which is in every note).
+_STOPWORDS = frozenset("""
+a al algo ante asi aun bien como con contra cual cuando de del desde donde dos
+el ella ellas ellos en entre era eres es esa ese eso esta estas este esto estoy
+fue ha hay hola la las le les lo los mas me mi mis muy nada ni no nos o otra otro
+para pero poco por porque que quien se sea ser si sin sobre son su sus tal tambien
+te tengo ti tu tus un una uno unos y ya yo vos sos vas va voy tenes hace hacer
+dale bueno che oye eris andas andar estas estan the and of to in is it for
+""".split())
+
+
+def _content_words(text: str) -> list:
+    """Lowercase words without accents, minus stopwords and 1-2 letter words."""
+    import unicodedata
+    plain = unicodedata.normalize("NFKD", (text or "").lower())
+    plain = "".join(c for c in plain if not unicodedata.combining(c))
+    return [w for w in re.findall(r"[a-zñ_]+", plain)
+            if len(w) > 2 and w not in _STOPWORDS]
+
+
 def _get_vault_path() -> Path:
     """Resuelve el vault de Obsidian real (env o get_obsidian_vault)."""
     env = os.environ.get("ERIS_OBSIDIAN_VAULT")
@@ -123,7 +142,11 @@ def _get_vault_path() -> Path:
 _VAULT_PATH = _get_vault_path()
 
 
-def _get_model():
+_tfidf_cache: dict = {}
+
+
+def _sentence_model():
+    """The sentence-transformers model, or None when it is not installed."""
     global _model
     if _model is None:
         with _load_lock:
@@ -132,16 +155,61 @@ def _get_model():
                     from sentence_transformers import SentenceTransformer
                     _model = SentenceTransformer(_model_name)
                 except Exception:
-                    # P4 FIX: fallback TF-IDF con numpy cuando sentence-transformers
-                    # no está disponible (no requiere torch/sentence-transformers).
-                    # Construye el vocabulario directamente desde _collect_notes().
-                    try:
-                        notes = _collect_notes()
-                        if notes:
-                            _model = _TfidfModel(notes)
-                    except Exception:
-                        return None
-    return _model
+                    _model = False
+    return _model or None
+
+
+def _encoder(notes: list):
+    """The model that encodes queries for an index built from `notes`.
+
+    The TF-IDF fallback has no learned weights: its vocabulary IS the indexed
+    text. It is always built from the same notes the index holds, so a query
+    vector has the index's width. Building it from today's files (as before)
+    made every recall fail once a note changed after the last index.
+    """
+    st = _sentence_model()
+    if st is not None:
+        return st
+    if not notes:
+        return None
+    key = hashlib.md5("".join(n.get("hash", "") for n in notes).encode()).hexdigest()
+    if _tfidf_cache.get("key") != key:
+        _tfidf_cache.clear()
+        _tfidf_cache.update(key=key, model=_TfidfModel(notes))
+    return _tfidf_cache["model"]
+
+
+def _get_model():
+    """Model for the saved index (or for today's notes when there is none)."""
+    _, notes = _load_index()
+    if not notes:
+        try:
+            notes = _collect_notes()
+        except Exception:
+            notes = []
+    try:
+        return _encoder(notes)
+    except Exception:
+        return None
+
+
+def _index_vectors(model, embeddings):
+    """The note vectors to search: TF-IDF recomputes them from the indexed text,
+    so an index saved by an older vocabulary still works."""
+    if isinstance(model, _TfidfModel):
+        return model._tfidf
+    return embeddings
+
+
+def _query_vector(model, query: str, embeddings):
+    """Encode `query`; None when it cannot be compared with `embeddings`."""
+    try:
+        vec = model.encode([query])[0]
+    except Exception:
+        return None
+    if embeddings is None or len(embeddings) == 0 or vec.shape[0] != embeddings.shape[1]:
+        return None
+    return vec
 
 
 def _clean_text(text: str, limit: int = 600) -> str:
@@ -291,12 +359,12 @@ def _cosine_search(query_emb, note_embs, top_k=5):
 
 def index_todo() -> str:
     """Indexa todas las fuentes. Retorna resumen. (También se usa desde daemon.)"""
-    model = _get_model()
-    if model is None:
-        return "No pude cargar sentence-transformers."
     notes = _collect_notes()
     if not notes:
         return "No encontré notas en ninguna fuente."
+    model = _encoder(notes)
+    if model is None:
+        return "No pude cargar sentence-transformers."
     chunks = [n["chunk"] for n in notes]
     # P4: si el modelo es TF-IDF fallback, encode ignora show_progress_bar/batch_size
     try:
@@ -317,15 +385,15 @@ def recall(query: str, top_k: int = 3) -> Optional[list[dict]]:
     query = (query or "").strip()
     if not query:
         return None
-    model = _get_model()
-    if model is None:
-        return None
     embeddings, notes = _load_index()
     if notes is None or len(notes) == 0:
         return None
-    try:
-        q_emb = model.encode([query])[0]
-    except Exception:
+    model = _encoder(notes)
+    if model is None:
+        return None
+    embeddings = _index_vectors(model, embeddings)
+    q_emb = _query_vector(model, query, embeddings)
+    if q_emb is None:
         return None
     results = _cosine_search(q_emb, embeddings, top_k)
     out = []
@@ -346,6 +414,41 @@ def recall_texto(query: str, top_k: int = 3) -> str:
         src = {"vault": "vault", "memoria": "estado interno", "conocimiento": "conocimiento",
                "episodica": "memoria episódica"}.get(r["source"], r["source"])
         lines.append(f"• [{src}] {r['name']} (sim {r['score']}): {r['chunk'][:150]}")
+    return "\n".join(lines)
+
+
+# Notes that are logs of her own replies and tool runs, not memories: showing
+# them back to her makes her repeat herself.
+_NOT_MEMORIES = ("vault/NeuroSpheres/", "vault/Aprendizaje/", "vault/Logs/",
+                 "vault/Crecimiento/")
+
+
+def _is_memory(note: dict) -> bool:
+    if note.get("source") == "memoria":
+        return False
+    path = note.get("path", "")
+    return not path.startswith(_NOT_MEMORIES) and not note.get("name", "").startswith("correccion_")
+
+
+def recall_for_chat(text: str, top_k: int = 3) -> str:
+    """`[RECUERDOS RELEVANTES]` for one chat message, or "".
+
+    Only notes worth remembering (diary, recipes, projects, knowledge and
+    research), never her logs; a message without two real words gets none.
+    """
+    if len(_content_words(text)) < 2:
+        return ""
+    try:
+        found = recall(text, 25) or []
+    except Exception:
+        return ""
+    found = [r for r in found if r["score"] > 0.25 and _is_memory(r)][:top_k]
+    if not found:
+        return ""
+    lines = ["[RECUERDOS RELEVANTES] Cosas que guardaste antes y vienen al caso. "
+             "Usalas solo si sirven para esta respuesta, sin recitarlas ni nombrar la nota:"]
+    for r in found:
+        lines.append(f"- {r['name']}: {r['chunk'][:220]}")
     return "\n".join(lines)
 
 
@@ -397,16 +500,16 @@ def rag_engine(parameters: dict = None, player=None) -> str:
         top_k = min(int(params.get("top_k", 5)), 15)
         if not query:
             return "Necesito una consulta. Ej: 'cómo funciona el sistema digestivo'"
-        model = _get_model()
-        if model is None:
-            return "Índice activo con TF-IDF (numpy). No se encontraron notas indexadas. Usá 'index' para crear el índice."
         embeddings, notes = _load_index()
         if notes is None or len(notes) == 0:
             return "Sin índice. Usá 'index' para crearlo."
-        try:
-            q_emb = model.encode([query])[0]
-        except Exception as e:
-            return f"Error en embedding: {e}"
+        model = _encoder(notes)
+        if model is None:
+            return "No pude cargar el modelo de búsqueda."
+        embeddings = _index_vectors(model, embeddings)
+        q_emb = _query_vector(model, query, embeddings)
+        if q_emb is None:
+            return "El índice es de otro modelo. Usá 'index' para rehacerlo."
         results = _cosine_search(q_emb, embeddings, top_k)
         lines = [f"**Resultados semánticos: {query}**\n"]
         for idx, score in results:

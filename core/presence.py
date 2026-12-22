@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import os
 import random
-from typing import Optional
 
 DEFAULT_MINUTES = 20
 PRESENT_IDLE_SEC = 120.0
@@ -25,15 +24,18 @@ _LINES = {
         "Buen día. ¿Arrancaste con algo lindo hoy?",
         "¿Ya desayunaste o seguís a puro café?",
         "Te veo activo temprano. ¿Qué tenemos para hoy?",
+        "Arrancó el día. ¿Algún plan o improvisamos?",
     ],
     "tarde": [
         "¿Cómo viene la tarde? Si necesitás una mano, acá estoy.",
         "¿Hiciste una pausa para comer algo?",
-        "Che, ¿en qué andás? Me dio curiosidad.",
+        "¿En qué andás? Me dio curiosidad.",
+        "La tarde está larga, ¿no? ¿Qué estás tramando?",
     ],
     "noche": [
         "Ya es de noche. ¿Vas a seguir un rato más?",
         "¿Cómo te fue hoy? Contame algo.",
+        "Noche tranquila. ¿Seguimos con algo o ya cortás?",
         "Acordate de descansar un poco, ¿eh?",
     ],
     "siempre": [
@@ -43,7 +45,6 @@ _LINES = {
         "Tomá un poco de agua, que no te veo moverte hace rato.",
     ],
 }
-_last_line: Optional[str] = None
 
 
 def _part_of_day(hour: int) -> str:
@@ -55,12 +56,9 @@ def _part_of_day(hour: int) -> str:
 
 
 def small_talk_line(hour: int, rng: random.Random | None = None) -> str:
-    """One short line for this time of day, never the same as the last one."""
-    global _last_line
-    rng = rng or random
-    pool = [x for x in _LINES[_part_of_day(hour)] + _LINES["siempre"] if x != _last_line]
-    _last_line = rng.choice(pool)
-    return _last_line
+    """One short line for this time of day, never one of the last few."""
+    from core import variety
+    return variety.pick("small_talk", _LINES[_part_of_day(hour)] + _LINES["siempre"], rng=rng)
 
 
 def system_idle_seconds() -> float:
