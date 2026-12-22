@@ -37,6 +37,9 @@ _DEFAULTS = [
     # (core/discord_style.evolve).
     {"name": "evolve_discord_style", "kind": "builtin", "interval": _DAY, "last_run": 0,
      "enabled": True, "night": True},
+    # She learns from the sessions other AIs leave on this PC (core/ai_watch.learn).
+    {"name": "learn_from_ais", "kind": "builtin", "interval": _DAY, "last_run": 0,
+     "enabled": True, "night": True},
 ]
 
 _lock = threading.Lock()
@@ -168,6 +171,15 @@ def _run_builtin(task: dict) -> str:
         if not added:
             return "Estilo de Discord: nada nuevo esta noche."
         text = "Estilo de Discord, rasgos nuevos:\n" + "\n".join(f"- {a['texto']}" for a in added)
+        _append_report(text)
+        return text
+    if name == "learn_from_ais":
+        from core import ai_watch
+        out = ai_watch.learn()
+        if not out["proposals"]:
+            return f"Mirando a otras IA: {out['sessions']} sesión(es) leídas, nada nuevo para proponer."
+        text = (f"Mirando a otras IA: {out['sessions']} sesión(es) leídas; propuestas de skill nuevas:\n"
+                + "\n".join(f"- {p['trigger']}" for p in out["proposals"]))
         _append_report(text)
         return text
     return f"Tarea desconocida: {name}"
