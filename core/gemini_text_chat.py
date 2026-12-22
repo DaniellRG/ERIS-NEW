@@ -646,6 +646,14 @@ def _with_note(chat, base):
     return base.rstrip() + "\n\n" + note
 
 
+def _without_note(chat, value):
+    """`value` without this turn's note, so writing the prompt back mid-turn never keeps it."""
+    owner, note = _TURN_NOTE.get()
+    if not note or owner != id(chat) or not isinstance(value, str):
+        return value
+    return value.replace("\n\n" + note, "", 1)
+
+
 class GeminiTextChat:
     """Multi-turn chat with tool execution.
 
@@ -846,8 +854,12 @@ class GeminiTextChat:
         if not getattr(self, "_turn_notes", False):
             return await reply_coro
         from core import turn_notes
-        token = _TURN_NOTE.set((id(self), turn_notes.build(
-            user_text, self._replies, recall=getattr(self, "_recall_memories", False))))
+        # built on a worker thread: recall and mood read disk and use the CPU
+        import asyncio as _asyncio
+        note = await _asyncio.to_thread(
+            turn_notes.build, user_text, self._replies,
+            recall=getattr(self, "_recall_memories", False))
+        token = _TURN_NOTE.set((id(self), note))
         try:
             reply = await reply_coro
         finally:
@@ -862,7 +874,7 @@ class GeminiTextChat:
 
     @_system.setter
     def _system(self, value):
-        self.__dict__["_system_base"] = value
+        self.__dict__["_system_base"] = _without_note(self, value)
 
     @property
     def _system_compact(self):
@@ -870,7 +882,7 @@ class GeminiTextChat:
 
     @_system_compact.setter
     def _system_compact(self, value):
-        self.__dict__["_system_compact_base"] = value
+        self.__dict__["_system_compact_base"] = _without_note(self, value)
 
     async def _chat_failover(self, user_text: str) -> str:
         """Failover secuencial real: Gemini → OpenRouter → xKiro → Groq → Ollama.

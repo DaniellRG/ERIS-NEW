@@ -137,12 +137,25 @@ def _ask(question: str, transcript: str, pcm: bytes | None, screen: str | None) 
     answer, why = _remote([{"text": prompt}] + media)
     if answer:
         return answer
+    if not transcript and not screen:
+        return f"No pude entender lo que suena: {why}"  # the local model has no ears
     # the local model has no ears: it gets the words and the screen
     local_parts = [{"text": prompt}] + [m for m in media if m["inline_data"]["mime_type"] != "audio/wav"]
     answer, why_local = _local(local_parts)
     if answer:
         return answer
     return f"No pude entender lo que suena ni lo que se ve: {why}; local: {why_local}"
+
+
+def _seconds(seconds) -> int:
+    """2-30 s; missing or unreadable is the default."""
+    if seconds is None or seconds == "":
+        return DEFAULT_SECONDS
+    try:
+        value = int(float(seconds))
+    except (TypeError, ValueError):
+        return DEFAULT_SECONDS
+    return max(2, min(MAX_SECONDS, value))
 
 
 def _hear(seconds) -> tuple[bytes | None, str | None]:
@@ -154,7 +167,7 @@ def _hear(seconds) -> tuple[bytes | None, str | None]:
         return None, f"No pude abrir el audio de la PC: {type(e).__name__}"
     if device is None:
         return None, _NO_DEVICE
-    secs = max(2, min(MAX_SECONDS, int(seconds or DEFAULT_SECONDS)))
+    secs = _seconds(seconds)
     try:
         pcm = record(sd, device, secs)
     except Exception as e:
@@ -185,7 +198,11 @@ def watch(seconds=None, question: str = "") -> str:
         return problem or "No pude ver la pantalla y no suena nada."
     transcript = _transcribe_safe(pcm) if pcm else ""
     answer = _ask(question, transcript, pcm, screen)
-    return answer if answer.startswith("No pude") else f"Miré y escuché la PC: {answer}"
+    if answer.startswith("No pude"):
+        return answer
+    if problem:  # she saw the screen but could not hear: say how to fix it
+        return f"Miré la pantalla: {answer}\n{problem}"
+    return f"Miré y escuché la PC: {answer}"
 
 
 def _transcribe_safe(pcm: bytes) -> str:

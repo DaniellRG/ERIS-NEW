@@ -143,6 +143,7 @@ _VAULT_PATH = _get_vault_path()
 
 
 _tfidf_cache: dict = {}
+_tfidf_lock = threading.Lock()
 
 
 def _sentence_model():
@@ -173,10 +174,11 @@ def _encoder(notes: list):
     if not notes:
         return None
     key = hashlib.md5("".join(n.get("hash", "") for n in notes).encode()).hexdigest()
-    if _tfidf_cache.get("key") != key:
-        _tfidf_cache.clear()
-        _tfidf_cache.update(key=key, model=_TfidfModel(notes))
-    return _tfidf_cache["model"]
+    with _tfidf_lock:  # chats on several threads recall at once
+        if _tfidf_cache.get("key") != key:
+            _tfidf_cache.clear()
+            _tfidf_cache.update(key=key, model=_TfidfModel(notes))
+        return _tfidf_cache["model"]
 
 
 def _get_model():
