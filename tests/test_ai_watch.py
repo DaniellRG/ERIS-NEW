@@ -135,7 +135,9 @@ def test_secrets_and_the_home_folder_never_reach_the_digest(home):
 
 
 def _git_bash(path):
-    """C:\\Users\\x -> /c/Users/x, the way Git Bash writes it."""
+    """C:\\Users\\x -> /c/Users/x, the way Git Bash writes it; a Linux path stays as it is."""
+    if ":" not in str(path):
+        return str(path)
     drive, rest = str(path).split(":", 1)
     return "/" + drive.lower() + rest.replace("\\", "/")
 
