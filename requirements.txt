@@ -7,17 +7,17 @@ duckduckgo-search
 playwright
 pyautogui
 pyperclip
-pygetwindow
+pygetwindow; platform_system == "Windows"
 opencv-python
 numpy
 mss
 psutil
-comtypes
-pycaw
-win10toast
+comtypes; platform_system == "Windows"
+pycaw; platform_system == "Windows"
+win10toast; platform_system == "Windows"
 send2trash
 youtube-transcript-api
-pywinauto
+pywinauto; platform_system == "Windows"
 python-pptx
 pyqt6
 pyqt6-webengine
