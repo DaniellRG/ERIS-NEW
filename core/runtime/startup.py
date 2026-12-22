@@ -218,7 +218,8 @@ class StartupMixin:
         self._gemini_text_chat = None
         try:
             from core.gemini_text_chat import GeminiTextChat
-            self._gemini_text_chat = GeminiTextChat(tool_dispatcher=self._tool_dispatcher)
+            self._gemini_text_chat = GeminiTextChat(tool_dispatcher=self._tool_dispatcher,
+                                                    recall_memories=True)
             self._restore_chat_history()
         except Exception as _gtc_e:
             print(f"[ERIS] GeminiTextChat init: {_gtc_e}")

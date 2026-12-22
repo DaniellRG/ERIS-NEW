@@ -6,7 +6,8 @@ message or how she feels now. `GeminiTextChat` adds `build(...)` to the prompt
 of each request and takes it out afterwards:
 
 - `[ÁNIMO AHORA]`: her feeling right now (`emotional_core`).
-- `[RECUERDOS RELEVANTES]`: notes about this message (`rag_engine.recall_for_chat`).
+- `[RECUERDOS RELEVANTES]`: notes about this message (`rag_engine.recall_for_chat`),
+  only in the owner's own chats (`recall=True`).
 - `[NO TE REPITAS]`: how her last replies in this chat opened and the phrases
   she already used twice, so the next one opens and jokes differently.
 
@@ -85,10 +86,16 @@ def _recall(text: str) -> str:
     return rag_engine.recall_for_chat(text)
 
 
-def build(user_text: str, memory: ReplyMemory) -> str:
-    """All the notes for this turn; a part that fails is left out."""
+def build(user_text: str, memory: ReplyMemory, recall: bool = False) -> str:
+    """All the notes for this turn; a part that fails is left out.
+
+    `recall` only for chats with the owner alone (PC, Telegram, his private
+    Discord chat): the vault holds his diary and projects, and in a Discord
+    server anyone could ask about them.
+    """
     parts = []
-    for make in (mood_line, lambda: _recall(user_text), memory.note):
+    makers = (mood_line, (lambda: _recall(user_text)) if recall else (lambda: ""), memory.note)
+    for make in makers:
         try:
             part = make()
         except Exception:

@@ -265,7 +265,7 @@ class Brain:
                 from core.telegram_channel import RemoteHost
                 from core.tool_dispatcher import ToolDispatcher
                 host = RemoteHost(ask=self.ask, session="discord")
-                self._chat = GeminiTextChat(tool_dispatcher=ToolDispatcher(host))
+                self._chat = GeminiTextChat(tool_dispatcher=ToolDispatcher(host), recall_memories=True)
                 extra = _OWNER_ADDITION
             else:
                 self._chat = GeminiTextChat(tool_dispatcher=NoTools(), offer_tools=False)

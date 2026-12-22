@@ -49,7 +49,7 @@ def test_build_joins_mood_recall_and_repetition(monkeypatch):
     monkeypatch.setattr(turn_notes, "_recall", lambda text: "[RECUERDOS RELEVANTES] perro" if "perro" in text else "")
     mem = ReplyMemory()
     mem.add("Hola, qué tal todo por ahí, contame.")
-    out = turn_notes.build("y mi perro?", mem)
+    out = turn_notes.build("y mi perro?", mem, recall=True)
     assert "[ÁNIMO AHORA] contenta" in out and "[RECUERDOS RELEVANTES] perro" in out
     assert "[NO TE REPITAS]" in out
     assert "[RECUERDOS" not in turn_notes.build("hola", mem)
@@ -180,3 +180,33 @@ def test_a_prompt_refreshed_inside_a_turn_never_keeps_the_note(monkeypatch):
     asyncio.run(chat.chat("hola"))
     assert "NOTE" not in chat.__dict__["_system_base"]
     assert "NOTE" not in chat.__dict__["_system_compact_base"]
+
+
+
+def test_recall_only_when_the_chat_is_the_owners(monkeypatch):
+    """Review R1-001: the owner's notes never reach a chat other people use."""
+    monkeypatch.setattr(turn_notes, "mood_line", lambda: "")
+    monkeypatch.setattr(turn_notes, "_recall", lambda text: "[RECUERDOS RELEVANTES] diario privado")
+    assert "diario" not in turn_notes.build("y mi perro?", ReplyMemory())
+    assert "diario" in turn_notes.build("y mi perro?", ReplyMemory(), recall=True)
+
+
+def test_a_chat_reads_notes_only_when_built_for_the_owner(monkeypatch):
+    monkeypatch.setattr(turn_notes, "mood_line", lambda: "")
+    monkeypatch.setattr(turn_notes, "_recall", lambda text: "[RECUERDOS RELEVANTES] diario privado")
+    for owner in (False, True):
+        chat = _Chat(["Una respuesta cualquiera y larga."])
+        chat._recall_memories = owner
+        asyncio.run(chat.chat("y mi perro?"))
+        assert ("diario" in chat.seen[0]) is owner
+
+
+def test_owner_channels_turn_recall_on():
+    """PC chat, Telegram and the CLI talk only with the owner."""
+    import inspect
+    from core import telegram_channel
+    from core.runtime import startup
+    for mod in (telegram_channel, startup):
+        assert "recall_memories=True" in inspect.getsource(mod)
+    from core.gemini_text_chat import GeminiTextChat
+    assert inspect.signature(GeminiTextChat).parameters["recall_memories"].default is False

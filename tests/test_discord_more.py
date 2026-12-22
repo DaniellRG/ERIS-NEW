@@ -178,8 +178,9 @@ def _fake_chat(monkeypatch):
     built = {}
 
     class Chat:
-        def __init__(self, tool_dispatcher=None, offer_tools=True):
-            built.update(dispatcher=tool_dispatcher, offer_tools=offer_tools)
+        def __init__(self, tool_dispatcher=None, offer_tools=True, recall_memories=False):
+            built.update(dispatcher=tool_dispatcher, offer_tools=offer_tools,
+                         recall_memories=recall_memories)
 
         def refresh_system_prompt(self, extra=""):
             built["extra"] = extra
@@ -202,6 +203,7 @@ def test_the_private_brain_uses_the_gated_dispatcher_and_asks_in_discord(monkeyp
     assert host.gate_global is False and host._session_id == "discord"
     assert host.ask("¿Abro el bloc de notas?") is True and asked == ["¿Abro el bloc de notas?"]
     assert built["offer_tools"] is True and built["extra"] == db._OWNER_ADDITION
+    assert built["recall_memories"] is True
 
 
 def test_a_server_brain_still_runs_no_tools(monkeypatch):
@@ -209,6 +211,13 @@ def test_a_server_brain_still_runs_no_tools(monkeypatch):
     db.Brain().warm()
     assert isinstance(built["dispatcher"], db.NoTools) and built["offer_tools"] is False
     assert built["extra"] == db._ADDITION
+
+
+def test_a_server_brain_never_reads_the_owners_notes(monkeypatch):
+    """Review R1-001: anyone in a server could ask about the owner's diary."""
+    built = _fake_chat(monkeypatch)
+    db.Brain().warm()
+    assert built["recall_memories"] is False
 
 
 def test_the_prompts_say_where_she_can_and_cannot_act():

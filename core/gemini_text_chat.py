@@ -672,12 +672,15 @@ class GeminiTextChat:
             return f"ollama:{self._ollama_model}"
         return "none"
 
-    def __init__(self, tool_dispatcher=None, offer_tools: bool = True, turn_notes: bool = True):
+    def __init__(self, tool_dispatcher=None, offer_tools: bool = True, turn_notes: bool = True,
+                 recall_memories: bool = False):
         self._dispatcher = tool_dispatcher
         # Per-turn notes (mood, recall, her last replies) for chats that talk
         # with people; internal chats (agent planning) turn them off.
         from core.turn_notes import ReplyMemory
         self._turn_notes = turn_notes
+        # The owner's notes (diary, projects) only in chats with him alone.
+        self._recall_memories = recall_memories
         self._replies = ReplyMemory()
         # False for a chat that never runs tools (Discord): no declarations are
         # sent, which makes every request much smaller and faster.
@@ -843,7 +846,8 @@ class GeminiTextChat:
         if not getattr(self, "_turn_notes", False):
             return await reply_coro
         from core import turn_notes
-        token = _TURN_NOTE.set((id(self), turn_notes.build(user_text, self._replies)))
+        token = _TURN_NOTE.set((id(self), turn_notes.build(
+            user_text, self._replies, recall=getattr(self, "_recall_memories", False))))
         try:
             reply = await reply_coro
         finally:
