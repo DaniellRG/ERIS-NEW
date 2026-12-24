@@ -172,6 +172,7 @@ _CORE_TOOLS = [
     # "Marcame el botón de inicio": ring a thing on the screen.
     "screen_mark",
     "screen_clip",
+    "flow_image",
 ]
 
 # Palabras clave por dominio para detectar el intent

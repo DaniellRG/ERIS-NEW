@@ -258,6 +258,18 @@ class StartupMixin:
         except Exception as _sc_e:
             print(f"[ERIS] Screen clip init: {_sc_e}")
 
+        # Images made in Google Flow (core.flow_images) are announced when they are ready
+        try:
+            from core import flow_images
+
+            def _image_owner(text, _self=self):
+                _self.ui.write_log("[IMAGEN] " + text)
+                if not getattr(_self.ui, "muted", False):
+                    _self._announce(text)
+            flow_images.set_notifier(_image_owner)
+        except Exception as _fi_e:
+            print(f"[ERIS] Flow images init: {_fi_e}")
+
         # Alt+Q quick menu (gui.widgets.quick_menu) over whatever is in front
         try:
             from core import screen_clip

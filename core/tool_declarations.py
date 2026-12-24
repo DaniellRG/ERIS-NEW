@@ -1405,7 +1405,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "image_generation",
-        "description": "Genera y manipula imagenes con IA. Acciones: generate (crear desde prompt), list (listar generadas), get, delete, upscale (aumentar escala x2), variations (variantes del prompt), batch (generar varias), gallery, download.",
+        "description": "Respaldo: para una imagen nueva usá primero flow_image. Genera y manipula imagenes con IA. Acciones: generate (crear desde prompt), list (listar generadas), get, delete, upscale (aumentar escala x2), variations (variantes del prompt), batch (generar varias), gallery, download.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -6815,7 +6815,7 @@ TOOL_DECLARATIONS.extend([
     },
     {
         "name": "image_generator",
-        "description": "Generador de imágenes con Pollinations.ai (gratis) y fallback a Stable Diffusion API.",
+        "description": "Respaldo: para una imagen nueva usá primero flow_image. Generador de imágenes con Pollinations.ai (gratis) y fallback a Stable Diffusion API.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -7675,6 +7675,19 @@ TOOL_DECLARATIONS.extend([
 
 # Desktop companion + live reactions (from capri-desktop)
 TOOL_DECLARATIONS.extend([
+    {
+        "name": "flow_image",
+        "description": "Haceme / creame / dibujame una imagen: la hacés en Google Flow (Nano Banana) con la cuenta secundaria del dueño, la mirás vos para ver si es lo que pidió, la corregís si salió mal (hasta 3 intentos), la guardás en Imágenes\\ERIS y se la abrís. Tarda cerca de un minuto y te aviso sola al terminar. Si Flow no puede (sin sesión, tope diario), la hace Pollinations. Usala PRIMERO para cualquier imagen nueva. prompt: escena en INGLÉS contada con frases (sujeto, acción, lugar, encuadre, luz, estilo; texto dentro de la imagen entre comillas). action=login abre Chrome para que el dueño inicie sesión una vez; status dice si está haciendo una.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "make (por defecto), login o status"},
+                "request": {"type": "STRING", "description": "Lo que pidió el dueño, con sus palabras"},
+                "prompt": {"type": "STRING", "description": "El prompt en inglés para Flow"},
+                "aspect": {"type": "STRING", "description": "1:1 (por defecto), 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, 4:5, 5:4 o 21:9"},
+            },
+        }
+    },
     {
         "name": "screen_clip",
         "description": "Grabá / grabame la pantalla / clipeá esto / listo, pará de grabar: grabás un clip de la pantalla de la PC con su sonido SOLO cuando el dueño lo pide, desde ese momento hasta que dice 'listo' (o aprieta Ctrl+Alt+R), y lo guardás en Videos\\ERIS Clips. Nunca grabás en segundo plano. start: empezar. stop: parar y guardar. status: si estás grabando.",

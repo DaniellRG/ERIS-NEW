@@ -1,0 +1,301 @@
+"""ERIS makes images in Google Flow, checks them, retries, saves and opens them."""
+import contextlib
+import threading
+import time
+
+import pytest
+
+from core import flow_images as fi
+from core import flow_site as fs
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+JPG = b"\xff\xd8\xff\xe0" + b"1" * 32
+
+
+class FakeSite:
+    def __init__(self, results):
+        self.results = list(results)
+        self.prompts = []
+
+    def generate(self, prompt, aspect="1:1"):
+        self.prompts.append((prompt, aspect))
+        item = self.results.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    state = {"opened": [], "notes": [], "judged": [], "revised": [], "fallback": []}
+    monkeypatch.setattr(fi, "_out_dir", lambda: tmp_path)
+    monkeypatch.setattr(fi, "_open", state["opened"].append)
+    monkeypatch.setattr(fi, "_notify", state["notes"].append)
+    monkeypatch.setattr(fi, "WAIT_BETWEEN", 0)
+
+    def use(site, verdicts=(), fallback=PNG):
+        verdicts = list(verdicts)
+
+        @contextlib.contextmanager
+        def session():
+            yield site
+        monkeypatch.setattr(fi, "_session", session)
+
+        def judge(request, data):
+            state["judged"].append(data)
+            return verdicts.pop(0) if verdicts else (True, "")
+        monkeypatch.setattr(fi, "judge", judge)
+
+        def revise(request, prompt, problem):
+            state["revised"].append(problem)
+            return f"{prompt} | fixed: {problem}"
+        monkeypatch.setattr(fi, "revise", revise)
+
+        def fb(prompt, aspect):
+            state["fallback"].append(prompt)
+            return fallback
+        monkeypatch.setattr(fi, "_fallback", fb)
+        return site
+    state["use"] = use
+    state["dir"] = tmp_path
+    yield state
+    fi._reset()
+
+
+def test_a_good_first_image_is_saved_and_opened(env):
+    site = env["use"](FakeSite([[PNG]]))
+    r = fi.make("un gato naranja", "an orange cat on a sofa", "16:9")
+    assert r["status"] == "done" and r["backend"] == "flow" and r["attempts"] == 1
+    assert site.prompts == [("an orange cat on a sofa", "16:9")]
+    assert r["path"].endswith(".png") and env["opened"] == [r["path"]]
+    assert open(r["path"], "rb").read() == PNG
+    assert list(env["dir"].iterdir()) == [env["dir"] / r["path"].split("\\")[-1].split("/")[-1]]
+
+
+def test_a_wrong_image_is_fixed_and_tried_again(env):
+    site = env["use"](FakeSite([[PNG], [JPG]]), verdicts=[(False, "salieron dos gatos"), (True, "")])
+    r = fi.make("un gato", "a cat", "1:1")
+    assert r["status"] == "done" and r["attempts"] == 2
+    assert env["revised"] == ["salieron dos gatos"]
+    assert site.prompts[1][0] == "a cat | fixed: salieron dos gatos"
+    assert r["path"].endswith(".jpg") and open(r["path"], "rb").read() == JPG
+
+
+def test_the_first_good_one_of_several_is_kept(env):
+    env["use"](FakeSite([[PNG, JPG]]), verdicts=[(False, "mal"), (True, "")])
+    r = fi.make("x", "x", "1:1")
+    assert r["attempts"] == 1 and r["path"].endswith(".jpg")
+
+
+def test_after_three_tries_she_shows_the_last_one_and_says_what_is_wrong(env):
+    site = env["use"](FakeSite([[PNG], [PNG], [JPG]]),
+                      verdicts=[(False, "a"), (False, "b"), (False, "sigue torcido")])
+    r = fi.make("x", "x", "1:1")
+    assert len(site.prompts) == fi.MAX_ATTEMPTS == 3
+    assert r["status"] == "done" and r["doubt"] == "sigue torcido"
+    assert env["opened"] == [r["path"]] and r["path"].endswith(".jpg")
+
+
+def test_when_she_cannot_look_she_keeps_the_image_and_says_so(env):
+    env["use"](FakeSite([[PNG]]), verdicts=[(None, "sin modelo de visión")])
+    r = fi.make("x", "x", "1:1")
+    assert r["status"] == "done" and r["unchecked"] is True and r["attempts"] == 1
+
+
+def test_not_signed_in_falls_back_to_pollinations_and_says_why(env):
+    env["use"](FakeSite([fs.FlowError("not_signed_in", "no iniciaste sesión en Flow")]))
+    r = fi.make("x", "a red apple", "1:1")
+    assert r["status"] == "done" and r["backend"] == "pollinations"
+    assert env["fallback"] == ["a red apple"]
+    assert "no iniciaste sesión" in r["why"]
+    assert env["opened"] == [r["path"]]
+
+
+def test_a_refusal_never_goes_around_google(env):
+    env["use"](FakeSite([fs.FlowError("refused", "va contra sus reglas")]))
+    r = fi.make("x", "x", "1:1")
+    assert r["status"] == "refused" and env["fallback"] == [] and env["opened"] == []
+
+
+def test_too_fast_stops_at_once_without_retrying(env):
+    site = env["use"](FakeSite([fs.FlowError("too_fast", "muy seguido"), [PNG]]))
+    r = fi.make("x", "x", "1:1")
+    assert len(site.prompts) == 1 and r["backend"] == "pollinations"
+
+
+def test_a_failed_fallback_is_a_clear_failure(env):
+    env["use"](FakeSite([fs.FlowError("changed", "la página cambió")]), fallback=None)
+    r = fi.make("x", "x", "1:1")
+    assert r["status"] == "failed" and "la página cambió" in r["why"]
+    assert env["opened"] == []
+
+
+def test_an_unknown_aspect_becomes_square(env):
+    site = env["use"](FakeSite([[PNG]]))
+    fi.make("x", "x", "7:3")
+    assert site.prompts[0][1] == "1:1"
+
+
+def test_the_job_runs_in_the_background_and_she_tells_him(env):
+    gate = threading.Event()
+
+    class SlowSite(FakeSite):
+        def generate(self, prompt, aspect="1:1"):
+            gate.wait(5)
+            return super().generate(prompt, aspect)
+    env["use"](SlowSite([[PNG]]))
+    assert fi.start("un gato", "a cat", "1:1")["status"] == "started"
+    assert fi.start("otro", "another", "1:1")["status"] == "busy"
+    assert fi.status()["busy"] is True
+    gate.set()
+    deadline = time.time() + 5
+    while fi.status()["busy"] and time.time() < deadline:
+        time.sleep(0.02)
+    assert fi.status()["busy"] is False
+    assert env["opened"] and env["opened"][0] in env["notes"][0]
+
+
+def test_a_crash_in_the_job_is_reported_not_raised(env):
+    class Boom(FakeSite):
+        def generate(self, prompt, aspect="1:1"):
+            raise RuntimeError("se colgó")
+    env["use"](Boom([]))
+    r = fi.make("x", "x", "1:1")
+    assert r["backend"] == "pollinations"
+
+
+def test_revise_without_a_model_still_names_the_problem(monkeypatch):
+    monkeypatch.setattr(fi, "_ask_text", lambda prompt: None)
+    out = fi.revise("un gato", "a cat", "salieron dos gatos")
+    assert out.startswith("a cat") and "dos gatos" in out
+
+
+def test_revise_with_a_model_uses_its_prompt(monkeypatch):
+    seen = {}
+
+    def ask(prompt):
+        seen["p"] = prompt
+        return "A single orange cat sleeping on a blue sofa."
+    monkeypatch.setattr(fi, "_ask_text", ask)
+    out = fi.revise("un gato", "a cat", "salieron dos gatos")
+    assert out == "A single orange cat sleeping on a blue sofa."
+    assert "salieron dos gatos" in seen["p"] and "a cat" in seen["p"]
+
+
+def test_judge_reads_the_vision_answer(monkeypatch):
+    monkeypatch.setattr(fi, "_ask_vision", lambda parts: '{"ok": false, "problema": "es un perro"}')
+    assert fi.judge("un gato", PNG) == (False, "es un perro")
+    monkeypatch.setattr(fi, "_ask_vision", lambda parts: '{"ok": true, "problema": ""}')
+    assert fi.judge("un gato", PNG) == (True, "")
+    monkeypatch.setattr(fi, "_ask_vision", lambda parts: None)
+    assert fi.judge("un gato", PNG)[0] is None
+    monkeypatch.setattr(fi, "_ask_vision", lambda parts: "no sé")
+    assert fi.judge("un gato", PNG)[0] is None
+
+
+@pytest.mark.parametrize("text,kind", [
+    ("You're requesting generations too quickly. Try again later.", "too_fast"),
+    ("We noticed some unusual activity", "blocked"),
+    ("This prompt might violate our policies", "refused"),
+    ("Your prompt contains a prominent person", "refused"),
+    ("You've reached your daily limit for Nano Banana 3", "limit"),
+    ("Alcanzaste el límite diario", "limit"),
+    ("Something went wrong", "failed"),
+])
+def test_flow_errors_are_classified(text, kind):
+    assert fs.classify_error(text) == kind
+
+
+def test_the_tool_answers_in_spanish(env, monkeypatch):
+    from actions import flow_image as tool
+    monkeypatch.setattr(fi, "start", lambda request, prompt, aspect: {"status": "started"})
+    assert "Flow" in tool.flow_image({"action": "make", "request": "un gato", "prompt": "a cat"})
+    monkeypatch.setattr(fi, "start", lambda request, prompt, aspect: {"status": "busy"})
+    assert "Ya estoy" in tool.flow_image({"action": "make", "request": "un gato"})
+    assert "Decime" in tool.flow_image({"action": "make"})
+    monkeypatch.setattr(fi, "login", lambda: "abrí")
+    assert tool.flow_image({"action": "login"}) == "abrí"
+    assert "No estoy" in tool.flow_image({"action": "status"})
+
+
+def test_the_prompt_defaults_to_the_request(env, monkeypatch):
+    from actions import flow_image as tool
+    seen = {}
+    monkeypatch.setattr(fi, "start", lambda request, prompt, aspect: seen.update(p=prompt, a=aspect) or {"status": "started"})
+    tool.flow_image({"action": "make", "request": "un gato naranja"})
+    assert seen == {"p": "un gato naranja", "a": "1:1"}
+
+
+def test_the_tool_is_declared():
+    from core.tool_declarations import TOOL_DECLARATIONS
+    from core.tool_registry import get_all_tool_names
+    decl = next(d for d in TOOL_DECLARATIONS if d["name"] == "flow_image")
+    assert "Flow" in decl["description"] and "imagen" in decl["description"].lower()
+    assert "flow_image" in get_all_tool_names()
+
+
+def test_the_daily_cap_of_the_best_model_moves_to_the_next(monkeypatch):
+    used = []
+
+    def gen(self, prompt, aspect, model):
+        used.append(model)
+        if model == fs.MODELS[0]:
+            raise fs.FlowError("limit", "tope diario")
+        return [PNG]
+    monkeypatch.setattr(fs.FlowSite, "_generate", gen)
+    assert fs.FlowSite(page=None).generate("a cat") == [PNG]
+    assert used == [fs.MODELS[0], fs.MODELS[1]]
+
+
+def test_other_errors_do_not_switch_models(monkeypatch):
+    used = []
+
+    def gen(self, prompt, aspect, model):
+        used.append(model)
+        raise fs.FlowError("too_fast", "muy seguido")
+    monkeypatch.setattr(fs.FlowSite, "_generate", gen)
+    with pytest.raises(fs.FlowError):
+        fs.FlowSite(page=None).generate("a cat")
+    assert used == [fs.MODELS[0]]
+
+
+class _Page:
+    def __init__(self, url, visible=()):
+        self.url = url
+        self.visible = set(visible)
+
+    def get_by_role(self, role, name=None):
+        page = self
+
+        class Loc:
+            def __init__(self):
+                self.hits = [n for n in page.visible if name.search(n)]
+
+            def count(self):
+                return len(self.hits)
+
+            def nth(self, i):
+                class Item:
+                    def is_visible(self):
+                        return True
+                return Item()
+        return Loc()
+
+
+@pytest.mark.parametrize("url,visible,signed", [
+    ("https://flow.google.com/about", (), False),
+    ("https://accounts.google.com/v3/signin", (), False),
+    ("https://flow.google.com/", ("Crear con Google Flow",), False),
+    ("https://flow.google.com/", ("Sign in",), False),
+    ("https://flow.google.com/project/abc", ("New project",), True),
+])
+def test_a_signed_out_flow_is_recognised(url, visible, signed):
+    assert fs.FlowSite(_Page(url, visible))._signed_in() is signed
+
+
+def test_a_wrong_pollinations_image_is_fixed_too(env):
+    env["use"](FakeSite([fs.FlowError("not_signed_in", "sin sesión")]),
+               verdicts=[(False, "el sillón es naranja"), (True, "")])
+    r = fi.make("un gato en un sillón azul", "a cat on a blue sofa", "16:9")
+    assert r["backend"] == "pollinations" and r["attempts"] == 2
+    assert env["fallback"] == ["a cat on a blue sofa", "a cat on a blue sofa | fixed: el sillón es naranja"]

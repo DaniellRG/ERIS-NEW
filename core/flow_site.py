@@ -1,0 +1,439 @@
+"""Google Flow (flow.google.com) driven in the installed Chrome, for images.
+
+Google refuses a sign-in in a browser that Playwright launched (navigator.webdriver
+is true), so ERIS starts the installed Chrome as a plain process with its own
+profile (``data/flow_browser/``, per PC) and a debugging port on 127.0.0.1, and
+attaches to it with Playwright ``connect_over_cdp``. The owner signs in once by
+hand (``open_login``); ERIS never types a password. A Chrome started for one job
+is closed when the job ends, so the port does not stay open.
+
+Flow's page changes often: every label and selector it uses is in ``UI``/``CSS``
+below. When a step cannot find its control the page is kept as
+``data/flow/last_error.png`` and the job fails with ``FlowError("changed")``.
+Ideas from GTAI-1/flow-mcp (ISC) and ffroliva/gflow-cli (MIT); no code copied.
+"""
+from __future__ import annotations
+
+import base64
+import contextlib
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import time
+import urllib.request
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent.parent
+PROFILE = BASE / "data" / "flow_browser"
+STATE = BASE / "memory" / "flow_browser.json"
+ERROR_SHOT = BASE / "data" / "flow" / "last_error.png"
+HOME_URL = "https://flow.google.com/"
+LOGIN_URL = "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fflow.google.com%2F"
+
+MODELS = ("Nano Banana 3", "Nano Banana 2.1", "Nano Banana 2 Lite")
+GENERATE_TIMEOUT = 180   # seconds for one generation
+POLL = 2.0
+START_WAIT = 20          # seconds for Chrome's debugging port to answer
+
+# Every label Flow shows (accessible names, English and Spanish), in one place.
+UI = {
+    "projects_tab": r"^(projects|proyectos)$",
+    "new_project": r"new project|nuevo proyecto",
+    "dismiss": r"^(get started|next|got it|close|dismiss|no thanks|comenzar|empezar|siguiente|entendido|cerrar|no, gracias)$",
+    "settings": r"settings trigger|configuraci[oó]n",
+    "image_mode": r"^(image|imagen)$",
+    "remove_command": r"remove command|quitar comando",
+    "agent": r"^(agent|agente)$",
+    "model_button": r"select model family|familia de modelos",
+    "aspect_button": r"^(aspect ratio|relaci[oó]n de aspecto)",
+    "submit": r"start generation|iniciar generaci[oó]n|^generate$|^generar$",
+    "sign_in": r"^(sign in|iniciar sesi[oó]n|acceder)$",
+    "landing": r"create with (google )?flow|crear con (google )?flow",  # signed-out home (/about)
+}
+CSS = {
+    "prompt": "textarea, [contenteditable='true'], [role='textbox']",
+    "tile_img": "img[data-media-id]",
+    "error": ".error-message-text",
+}
+_PROGRESS_RE = re.compile(r"\b\d{1,3}\s?%")
+
+
+class FlowError(Exception):
+    """kind: not_signed_in, no_browser, changed, timeout, too_fast, blocked, limit, refused, failed."""
+
+    def __init__(self, kind: str, message: str):
+        super().__init__(message)
+        self.kind = kind
+        self.message = message
+
+
+def classify_error(text: str) -> str:
+    t = (text or "").lower()
+    if re.search(r"too quickly|demasiado r[aá]pido|muy seguido", t):
+        return "too_fast"
+    if re.search(r"unusual activity|actividad (inusual|sospechosa)", t):
+        return "blocked"
+    if re.search(r"polic|violat|prominent|safety|infring|pol[ií]tica|no est[aá] permitid", t):
+        return "refused"
+    if re.search(r"limit|quota|l[ií]mite|cuota|tope", t):
+        return "limit"
+    return "failed"
+
+
+# ── Chrome with its own profile ──
+
+def _chrome_path() -> str | None:
+    if os.name == "nt":
+        roots = [os.environ.get(k, "") for k in ("ProgramFiles", "ProgramFiles(x86)", "LocalAppData")]
+        for root in roots:
+            for rel in (r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Application\msedge.exe"):
+                p = Path(root) / rel
+                if root and p.exists():
+                    return str(p)
+        return None
+    for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def _load_state() -> dict:
+    try:
+        return json.loads(STATE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _save_state(**changes) -> None:
+    data = _load_state()
+    data.update(changes)
+    try:
+        STATE.parent.mkdir(parents=True, exist_ok=True)
+        STATE.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _alive(port) -> bool:
+    if not port:
+        return False
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{int(port)}/json/version", timeout=1.5) as r:
+            return b"Browser" in r.read()
+    except Exception:
+        return False
+
+
+def launch(visible: bool, url: str = HOME_URL) -> tuple[int, bool]:
+    """(port, started_now). Reuses ERIS's Flow Chrome when it is already open."""
+    port = _load_state().get("port")
+    if _alive(port):
+        return int(port), False
+    chrome = _chrome_path()
+    if not chrome:
+        raise FlowError("no_browser", "no encontré Chrome ni Edge instalados")
+    port = _free_port()
+    PROFILE.mkdir(parents=True, exist_ok=True)
+    argv = [chrome, f"--user-data-dir={PROFILE}", f"--remote-debugging-port={port}",
+            "--no-first-run", "--no-default-browser-check",
+            "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+            "--disable-background-timer-throttling"]
+    if not visible:  # out of sight while it works; still a normal window for Google
+        argv += ["--window-position=-2400,-2400", "--window-size=1280,900"]
+    argv.append(url)
+    try:
+        subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as exc:
+        raise FlowError("no_browser", f"no pude abrir Chrome ({exc})")
+    deadline = time.time() + START_WAIT
+    while time.time() < deadline:
+        if _alive(port):
+            _save_state(port=port)
+            return port, True
+        time.sleep(0.5)
+    raise FlowError("no_browser", "Chrome no respondió; si quedó abierta una ventana de Flow, "
+                    "cerrala y probá de nuevo")
+
+
+def open_login() -> str:
+    """Open Flow's Chrome on Google's sign-in page for the owner (visible)."""
+    try:
+        launch(visible=True, url=LOGIN_URL)
+    except FlowError as exc:
+        return f"No pude abrir Chrome para Flow: {exc.message}."
+    return ("Te abrí Chrome en la página de Google. Entrá con tu cuenta secundaria, esperá a ver "
+            "Flow y después cerrá esa ventana. Tu contraseña la escribís vos: yo no la veo ni la guardo.")
+
+
+@contextlib.contextmanager
+def session(visible: bool = False):
+    """A FlowSite on a new tab of ERIS's Flow Chrome; closes a Chrome it started."""
+    from playwright.sync_api import sync_playwright
+    port, started = launch(visible)
+    pw = sync_playwright().start()
+    browser = None
+    try:
+        browser = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}", timeout=20000)
+        context = browser.contexts[0] if browser.contexts else browser.new_context()
+        page = context.new_page()
+        try:
+            yield FlowSite(page)
+        finally:
+            with contextlib.suppress(Exception):
+                page.close()
+            if started:
+                with contextlib.suppress(Exception):
+                    browser.new_browser_cdp_session().send("Browser.close")
+                _save_state(port=None)
+    finally:
+        with contextlib.suppress(Exception):
+            if browser is not None:
+                browser.close()
+        with contextlib.suppress(Exception):
+            pw.stop()
+
+
+# ── the page ──
+
+class FlowSite:
+    def __init__(self, page):
+        self.page = page
+        self.step = ""
+
+    def _name(self, key):
+        return re.compile(UI[key], re.I)
+
+    def _find(self, key, roles=("button",), timeout=6000):
+        """First visible control with that accessible name, or None."""
+        end = time.time() + timeout / 1000
+        while True:
+            for role in roles:
+                loc = self.page.get_by_role(role, name=self._name(key))
+                try:
+                    for i in range(min(loc.count(), 6)):
+                        item = loc.nth(i)
+                        if item.is_visible():
+                            return item
+                except Exception:
+                    pass
+            if time.time() >= end:
+                return None
+            time.sleep(0.3)
+
+    def _fail(self, why: str):
+        with contextlib.suppress(Exception):
+            ERROR_SHOT.parent.mkdir(parents=True, exist_ok=True)
+            self.page.screenshot(path=str(ERROR_SHOT))
+        raise FlowError("changed", f"la página de Flow cambió: {why} (guardé una captura en data/flow)")
+
+    def _dismiss(self):
+        for _ in range(3):
+            btn = self._find("dismiss", timeout=800)
+            if btn is None:
+                return
+            with contextlib.suppress(Exception):
+                btn.click(timeout=2000)
+            time.sleep(0.4)
+
+    def _signed_in(self) -> bool:
+        url = self.page.url
+        if "accounts.google.com" in url or "/about" in url:
+            return False
+        if self._find("landing", roles=("button", "link"), timeout=800) is not None:
+            return False
+        return self._find("sign_in", roles=("button", "link"), timeout=1500) is None
+
+    def _prompt_box(self):
+        loc = self.page.locator(CSS["prompt"])
+        end = time.time() + 15
+        while time.time() < end:
+            with contextlib.suppress(Exception):
+                for i in range(min(loc.count(), 6)):
+                    if loc.nth(i).is_visible():
+                        return loc.nth(i)
+            time.sleep(0.4)
+        return None
+
+    def open_project(self):
+        self.step = "abrir Flow"
+        page = self.page
+        saved = _load_state().get("project_url")
+        page.goto(saved or HOME_URL, wait_until="domcontentloaded", timeout=45000)
+        with contextlib.suppress(Exception):
+            page.wait_for_load_state("networkidle", timeout=12000)
+        if not self._signed_in():
+            raise FlowError("not_signed_in", "todavía no iniciaste sesión en Flow; decime "
+                            "«Eris, iniciá sesión en Flow» y entrá con tu cuenta secundaria")
+        self._dismiss()
+        if "/project/" in page.url and self._prompt_box() is not None:
+            return
+        self.step = "crear un proyecto"
+        if "/project/" not in page.url and saved:
+            page.goto(HOME_URL, wait_until="domcontentloaded", timeout=45000)
+            self._dismiss()
+        tab = self._find("projects_tab", roles=("tab",), timeout=2000)
+        if tab is not None:
+            with contextlib.suppress(Exception):
+                tab.click()
+        new = self._find("new_project", roles=("button", "link"), timeout=10000)
+        if new is None:
+            self._fail("no encontré el botón de proyecto nuevo")
+        new.click()
+        end = time.time() + 25
+        while "/project/" not in page.url and time.time() < end:
+            time.sleep(0.5)
+        if "/project/" not in page.url:
+            self._fail("el proyecto nuevo no abrió")
+        _save_state(project_url=page.url.split("?")[0])
+        self._dismiss()
+
+    def _choose(self, text: str) -> bool:
+        """Click an option whose name contains text in an open menu."""
+        pattern = re.compile(re.escape(text), re.I)
+        for role in ("radio", "menuitemradio", "option", "menuitem", "button"):
+            loc = self.page.get_by_role(role, name=pattern)
+            with contextlib.suppress(Exception):
+                for i in range(min(loc.count(), 6)):
+                    if loc.nth(i).is_visible():
+                        loc.nth(i).click(timeout=3000)
+                        return True
+        return False
+
+    def set_image_mode(self, aspect: str, model: str):
+        self.step = "elegir el modo Imagen"
+        page = self.page
+        image_ok = False
+        settings = self._find("settings", timeout=4000)
+        if settings is not None:
+            settings.click()
+            image = self._find("image_mode", roles=("radio", "tab", "button", "menuitemradio"), timeout=3000)
+            if image is not None:
+                image.click()
+                image_ok = True
+        if not image_ok:
+            box = self._prompt_box()
+            if box is None:
+                self._fail("no encontré la caja del prompt")
+            if self._find("remove_command", timeout=500) is None:
+                box.click()
+                box.fill("/image")
+                time.sleep(0.8)
+                page.keyboard.press("Enter")
+            image_ok = self._find("remove_command", timeout=3000) is not None
+        if not image_ok:
+            self._fail("no encontré el modo Imagen")
+        agent = self._find("agent", roles=("switch", "checkbox"), timeout=800)
+        if agent is not None:
+            with contextlib.suppress(Exception):
+                if agent.is_checked():
+                    agent.click()
+        self.step = "elegir el modelo"
+        pick = self._find("model_button", timeout=2500)
+        if pick is not None:
+            pick.click()
+            self._choose(model)
+            page.keyboard.press("Escape")
+        self.step = "elegir la relación de aspecto"
+        ratio = self._find("aspect_button", timeout=2500)
+        if ratio is not None and aspect.lower() not in (ratio.get_attribute("aria-label") or ratio.inner_text()).lower():
+            ratio.click()
+            self._choose(aspect)
+            page.keyboard.press("Escape")
+
+    def _media_ids(self) -> list:
+        with contextlib.suppress(Exception):
+            return self.page.locator(CSS["tile_img"]).evaluate_all(
+                "els => els.map(e => e.getAttribute('data-media-id'))")
+        return []
+
+    def _errors(self) -> list:
+        with contextlib.suppress(Exception):
+            return [t.strip() for t in self.page.locator(CSS["error"]).all_inner_texts() if t.strip()]
+        return []
+
+    def _busy(self) -> bool:
+        with contextlib.suppress(Exception):
+            text = self.page.locator("main").inner_text(timeout=2000)
+            return bool(_PROGRESS_RE.search(text))
+        return False
+
+    def _image_bytes(self, media_id: str) -> bytes | None:
+        img = self.page.locator(f'{CSS["tile_img"]}[data-media-id="{media_id}"]').first
+        src = img.get_attribute("src") or ""
+        if src.startswith("data:"):
+            return base64.b64decode(src.split(",", 1)[1])
+        if src:
+            with contextlib.suppress(Exception):
+                b64 = self.page.evaluate(
+                    """async (u) => { const r = await fetch(u, {credentials: 'include'});
+                       if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer());
+                       let s = ''; for (let i = 0; i < b.length; i += 32768)
+                         s += String.fromCharCode.apply(null, b.subarray(i, i + 32768));
+                       return btoa(s); }""", src)
+                if b64:
+                    return base64.b64decode(b64)
+        with contextlib.suppress(Exception):
+            return img.screenshot()
+        return None
+
+    def generate(self, prompt: str, aspect: str = "1:1") -> list:
+        """Images (bytes) for one prompt; the Nano Banana 3 daily cap moves to 2.1."""
+        try:
+            return self._generate(prompt, aspect, MODELS[0])
+        except FlowError as exc:
+            if exc.kind != "limit":
+                raise
+            return self._generate(prompt, aspect, MODELS[1])
+
+    def _generate(self, prompt: str, aspect: str, model: str) -> list:
+        try:
+            self.open_project()
+            self.set_image_mode(aspect, model)
+            self.step = "escribir el prompt"
+            before = set(self._media_ids())
+            old_errors = set(self._errors())
+            box = self._prompt_box()
+            if box is None:
+                self._fail("no encontré la caja del prompt")
+            box.click()
+            if self._find("remove_command", timeout=300) is None:
+                box.fill(prompt)
+            else:
+                self.page.keyboard.type(" " + prompt, delay=5)
+            self.step = "generar"
+            submit = self._find("submit", timeout=3000)
+            if submit is not None:
+                submit.click()
+            else:
+                self.page.keyboard.press("Enter")
+            end = time.time() + GENERATE_TIMEOUT
+            new = []
+            while time.time() < end:
+                time.sleep(POLL)
+                fresh = [e for e in self._errors() if e not in old_errors]
+                if fresh:
+                    raise FlowError(classify_error(fresh[0]), f"Flow dijo: «{fresh[0][:200]}»")
+                new = [m for m in self._media_ids() if m and m not in before]
+                if new and not self._busy():
+                    break
+            if not new:
+                raise FlowError("timeout", "Flow tardó más de 3 minutos y no mostró la imagen")
+            self.step = "bajar la imagen"
+            images = [b for b in (self._image_bytes(m) for m in dict.fromkeys(new)) if b]
+            if not images:
+                self._fail("no pude bajar la imagen")
+            return images
+        except FlowError:
+            raise
+        except Exception as exc:
+            self._fail(f"{self.step}: {type(exc).__name__}")
