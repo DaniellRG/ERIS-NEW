@@ -153,6 +153,7 @@ _TOOLS = {
     "skill_proposals":       ("actions.skill_proposals", "skill_proposals"),
     "screen_alert":          ("actions.screen_alert", "screen_alert"),
     "screen_mark":           ("core.screen_mark", "screen_mark"),
+    "screen_clip":           ("actions.screen_clip", "screen_clip"),
     "unattended_tasks":      ("actions.unattended_tasks", "unattended_tasks"),
     "parallel_agents":       ("actions.parallel_agents", "parallel_agents"),
     "workflow_runner":       ("actions.workflow_runner", "workflow_runner"),

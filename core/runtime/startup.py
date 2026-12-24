@@ -245,6 +245,19 @@ class StartupMixin:
         except Exception as _sa_e:
             print(f"[ERIS] Screen alert init: {_sa_e}")
 
+        # Screen clips (core.screen_clip): only on request or Ctrl+Alt+R, never in the background
+        try:
+            from core import screen_clip
+
+            def _clip_owner(text, _self=self):
+                _self.ui.write_log("[CLIP] " + text)
+                if not getattr(_self.ui, "muted", False):
+                    _self._announce(text)
+            screen_clip.set_notifier(_clip_owner)
+            screen_clip.start_hotkey()
+        except Exception as _sc_e:
+            print(f"[ERIS] Screen clip init: {_sc_e}")
+
         try:
             from core.self_healing import get_healer
             self._self_healer = get_healer()

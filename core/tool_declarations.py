@@ -7676,6 +7676,18 @@ TOOL_DECLARATIONS.extend([
 # Desktop companion + live reactions (from capri-desktop)
 TOOL_DECLARATIONS.extend([
     {
+        "name": "screen_clip",
+        "description": "Grabá / grabame la pantalla / clipeá esto / listo, pará de grabar: grabás un clip de la pantalla de la PC con su sonido SOLO cuando el dueño lo pide, desde ese momento hasta que dice 'listo' (o aprieta Ctrl+Alt+R), y lo guardás en Videos\\ERIS Clips. Nunca grabás en segundo plano. start: empezar. stop: parar y guardar. status: si estás grabando.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "start, stop o status"},
+                "max_minutes": {"type": "INTEGER", "description": "Paro sola a los N minutos (1-60, por defecto 10)"},
+            },
+            "required": ["action"],
+        }
+    },
+    {
         "name": "screen_mark",
         "description": "Marcame / señalame / mostrame dónde está algo EN LA PANTALLA de la PC: lo buscás en una captura y le dibujás un círculo rosa con su nombre encima unos segundos (el botón de inicio, dónde está el error, qué ícono tocar, la pestaña correcta). No hace clic ni escribe. action=mark (target = qué marcar, en sus palabras) o clear (borrar las marcas).",
         "parameters": {
