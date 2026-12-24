@@ -167,6 +167,8 @@ _CORE_TOOLS = [
     "agent_loop",
     # Tasks left for ERIS to finish while the owner is away.
     "unattended_tasks",
+    # "Avisame cuando…": watch the screen until something happens.
+    "screen_alert",
 ]
 
 # Palabras clave por dominio para detectar el intent

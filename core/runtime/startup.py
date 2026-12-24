@@ -233,6 +233,18 @@ class StartupMixin:
         except Exception as _gtc_e:
             print(f"[ERIS] GeminiTextChat init: {_gtc_e}")
 
+        # "Avisame cuando…" (core.screen_alert) tells the owner through her voice and the log
+        try:
+            from core import screen_alert
+
+            def _alert_owner(text, _self=self):
+                _self.ui.write_log("[AVISO] " + text)
+                if not getattr(_self.ui, "muted", False):
+                    _self._announce(text)
+            screen_alert.set_notifier(_alert_owner)
+        except Exception as _sa_e:
+            print(f"[ERIS] Screen alert init: {_sa_e}")
+
         try:
             from core.self_healing import get_healer
             self._self_healer = get_healer()

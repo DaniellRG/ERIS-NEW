@@ -7676,6 +7676,21 @@ TOOL_DECLARATIONS.extend([
 # Desktop companion + live reactions (from capri-desktop)
 TOOL_DECLARATIONS.extend([
     {
+        "name": "screen_alert",
+        "description": "Avisame cuando… / avisá cuando / decime cuando: mirás la pantalla de la PC en segundo plano hasta que pase algo que se VE (termine una descarga, aparezca un mensaje, se cargue una página, baje la vida en el juego) y le avisás al dueño por voz (y por Telegram si no está en la PC). start: empezar (condition = lo que hay que ver, en sus palabras). list: qué estás mirando. cancel: dejar de mirar (id o all). Usa el modelo de visión local; nunca hace clic ni escribe.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "start, list o cancel"},
+                "condition": {"type": "STRING", "description": "Lo que tiene que verse en la pantalla para avisar, p. ej. 'terminó la descarga de Chrome'"},
+                "interval_seconds": {"type": "INTEGER", "description": "Cada cuántos segundos mirar (10-600, por defecto 20)"},
+                "max_minutes": {"type": "INTEGER", "description": "Cuántos minutos mirar como mucho (1-240, por defecto 60)"},
+                "id": {"type": "STRING", "description": "Aviso a cancelar (o 'all')"},
+            },
+            "required": ["action"],
+        }
+    },
+    {
         "name": "live_reactions",
         "description": "Tus oídos y ojos en la PC. listen: escuchás lo que suena en la PC (música, video, llamada) unos segundos y te digo qué es (qué canción suena, de qué habla el video). watch_along: mirás la pantalla y escuchás a la vez (ver un video o un partido juntos). toggle/react: reacciones en vivo sobre juegos en pantalla completa.",
         "parameters": {

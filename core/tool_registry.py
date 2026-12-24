@@ -151,6 +151,7 @@ _TOOLS = {
     "run_checks":            ("actions.run_checks", "run_checks"),
     "code_graph":            ("actions.code_graph", "code_graph"),
     "skill_proposals":       ("actions.skill_proposals", "skill_proposals"),
+    "screen_alert":          ("actions.screen_alert", "screen_alert"),
     "unattended_tasks":      ("actions.unattended_tasks", "unattended_tasks"),
     "parallel_agents":       ("actions.parallel_agents", "parallel_agents"),
     "workflow_runner":       ("actions.workflow_runner", "workflow_runner"),
