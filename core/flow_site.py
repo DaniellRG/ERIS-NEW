@@ -86,6 +86,29 @@ def classify_error(text: str) -> str:
     return "failed"
 
 
+def image_size(data: bytes) -> str:
+    try:
+        import io
+        from PIL import Image
+        w, h = Image.open(io.BytesIO(data)).size
+        return f"{w}x{h}"
+    except Exception:
+        return "?"
+
+
+def shape_matches(data: bytes, aspect: str, tolerance: float = 0.04) -> bool:
+    """The image has the asked shape (width/height within 4%); unknown sizes pass."""
+    try:
+        import io
+        from PIL import Image
+        w, h = Image.open(io.BytesIO(data)).size
+        aw, ah = (int(x) for x in aspect.split(":"))
+    except Exception:
+        return True
+    want = aw / ah
+    return abs((w / h) - want) / want <= tolerance
+
+
 # ── Chrome with its own profile ──
 
 def _chrome_path() -> str | None:
@@ -388,11 +411,15 @@ class FlowSite:
             self._choose(model)
             page.keyboard.press("Escape")
         self.step = "elegir la relación de aspecto"
-        ratio = self._find("aspect_button", timeout=2500)
-        if ratio is not None and aspect.lower() not in (ratio.get_attribute("aria-label") or ratio.inner_text()).lower():
+        ratio = self._find("aspect_button", timeout=4000)
+        if ratio is None:
+            self._fail(f"no encontré dónde elegir la forma {aspect}")
+        if aspect.lower() not in (ratio.get_attribute("aria-label") or ratio.inner_text()).lower():
             ratio.click()
-            self._choose(aspect)
+            chosen = self._choose(aspect)
             page.keyboard.press("Escape")
+            if not chosen:
+                self._fail(f"no encontré la forma {aspect} en el menú")
 
     def _media_ids(self) -> list:
         with contextlib.suppress(Exception):
@@ -477,7 +504,11 @@ class FlowSite:
             images = [b for b in (self._image_bytes(m) for m in dict.fromkeys(new)) if b]
             if not images:
                 self._fail("no pude bajar la imagen")
-            return images
+            shaped = [b for b in images if shape_matches(b, aspect)]
+            if not shaped:
+                raise FlowError("changed", f"Flow hizo la imagen con otra forma ({image_size(images[0])}), "
+                                f"no {aspect}")
+            return shaped
         except FlowError:
             raise
         except Exception as exc:

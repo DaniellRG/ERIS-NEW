@@ -457,3 +457,102 @@ def test_chrome_is_preferred_over_edge_wherever_it_is_installed(tmp_path, monkey
     monkeypatch.setenv("ProgramFiles(x86)", str(tmp_path / "none"))
     monkeypatch.setenv("LocalAppData", str(local))
     assert fs._chrome_path().endswith("chrome.exe")
+
+
+# ── review R3-001 / R4: the asked shape is never dropped silently ──
+
+def _image(w, h):
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (w, h), (200, 80, 20)).save(buf, "PNG")
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("w,h,aspect,ok", [
+    (1376, 768, "16:9", True), (1024, 1024, "16:9", False), (768, 1376, "9:16", True),
+    (1024, 1024, "1:1", True), (1200, 896, "4:3", True), (1376, 768, "1:1", False),
+])
+def test_the_shape_of_an_image_is_measured(w, h, aspect, ok):
+    assert fs.shape_matches(_image(w, h), aspect) is ok
+
+
+class _Ratio:
+    def __init__(self, label):
+        self.label = label
+        self.clicked = False
+
+    def get_attribute(self, name):
+        return self.label
+
+    def inner_text(self):
+        return self.label
+
+    def click(self):
+        self.clicked = True
+
+
+def _mode_site(monkeypatch, ratio, choose=True):
+    site = fs.FlowSite(page=None)
+    found = {"settings": object(), "image_mode": object(), "remove_command": object(), "agent": None,
+             "model_button": None, "aspect_button": ratio}
+
+    class Btn:
+        def click(self):
+            pass
+    monkeypatch.setattr(site, "_find", lambda key, **kw: (Btn() if found.get(key) is not None and key != "aspect_button" else found.get(key)))
+    monkeypatch.setattr(site, "_choose", lambda text: choose)
+    monkeypatch.setattr(site, "_fail", lambda why: (_ for _ in ()).throw(fs.FlowError("changed", why)))
+
+    class Keys:
+        def press(self, key):
+            pass
+    site.page = type("P", (), {"keyboard": Keys()})()
+    return site
+
+
+def test_a_missing_shape_control_fails_instead_of_guessing(monkeypatch):
+    site = _mode_site(monkeypatch, ratio=None)
+    with pytest.raises(fs.FlowError) as err:
+        site.set_image_mode("16:9", fs.MODELS[0])
+    assert err.value.kind == "changed" and "16:9" in err.value.message
+
+
+def test_a_shape_missing_from_the_menu_fails(monkeypatch):
+    site = _mode_site(monkeypatch, ratio=_Ratio("Aspect ratio: 1:1"), choose=False)
+    with pytest.raises(fs.FlowError) as err:
+        site.set_image_mode("16:9", fs.MODELS[0])
+    assert err.value.kind == "changed"
+
+
+def test_an_already_chosen_shape_is_kept(monkeypatch):
+    ratio = _Ratio("Aspect ratio: 16:9")
+    site = _mode_site(monkeypatch, ratio=ratio)
+    site.set_image_mode("16:9", fs.MODELS[0])
+    assert ratio.clicked is False
+
+
+def test_an_image_in_another_shape_is_not_announced_as_done(monkeypatch):
+    site = fs.FlowSite(page=None)
+    ids = iter([[], ["m1"], ["m1"]])
+    for name, value in {"open_project": lambda: None, "set_image_mode": lambda a, m: None,
+                        "_media_ids": lambda: next(ids, ["m1"]), "_errors": lambda: [], "_busy": lambda: False,
+                        "_find": lambda *a, **k: None, "_image_bytes": lambda m: _image(1024, 1024)}.items():
+        monkeypatch.setattr(site, name, value)
+
+    class Box:
+        def click(self):
+            pass
+
+        def fill(self, text):
+            pass
+
+    class Keys:
+        def press(self, key):
+            pass
+    monkeypatch.setattr(site, "_prompt_box", lambda: Box())
+    site.page = type("P", (), {"keyboard": Keys()})()
+    monkeypatch.setattr(fs, "POLL", 0)
+    with pytest.raises(fs.FlowError) as err:
+        site._generate("a wide beach", "16:9", fs.MODELS[0])
+    assert err.value.kind == "changed" and "1024x1024" in err.value.message
