@@ -75,6 +75,11 @@ def _isolate_runtime_files(tmp_path_factory, monkeypatch):
     # memory/instincts/: corrections and skill proposals (the prompt builder
     # stages proposals for mature instincts).
     monkeypatch.setenv("ERIS_INSTINCTS_DIR", str(tmp / "instincts"))
+
+    # memory/learning/: every chat reply, gate answer and tool result is logged.
+    from core import learning_log
+    monkeypatch.setattr(learning_log, "LOG_DIR", tmp / "learning")
+    learning_log.reset()
     yield
 
 
