@@ -128,6 +128,20 @@ _FAIL_PREFIXES = ("error", "no configurado", "no encontrado", "not found",
 _EMPTY_HINT = "no devolvió ningún resultado"
 
 
+def _learn_tool(name: str, status: str) -> None:
+    """Inside an owner turn, the learning log keeps whether the tool worked."""
+    if status not in ("ok", "error"):
+        return
+    try:
+        from core import learning_log
+        channel = learning_log.current_channel()
+        if channel:
+            learning_log.signal("tool_ok" if status == "ok" else "tool_error",
+                                channel=channel, detail=name)
+    except Exception:
+        pass
+
+
 def _result_status(result) -> str:
     """Clasifica el resultado de una tool de forma HONESTA → 'ok' | 'error' | 'vacío'.
 
@@ -920,6 +934,7 @@ class ToolDispatcher:
                 record_tool(name, _result_status(result), str(result)[:160])
             except Exception:
                 pass
+            _learn_tool(name, _result_status(result))
 
             # ── Command Deck: marcar intent como terminado ──
             try:

@@ -130,7 +130,9 @@ class CascadeMixin:
             voice_clone_client.wake()  # reload a voice freed while idle
         except Exception:
             pass
-        return self._gemini_get_response(text)
+        from core import learning_log
+        with learning_log.channel("cascade"):  # the reply is logged as a spoken one
+            return self._gemini_get_response(text)
 
     def _cascade_owner_check(self):
         """Owner-only listening (``voice_owner_only``): another voice is ignored."""

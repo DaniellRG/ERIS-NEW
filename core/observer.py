@@ -598,8 +598,20 @@ def user_active():
         if flag.get("en_silencio"):
             flag["en_silencio"] = False
             flag["silence_reported"] = False
+        answered = bool(data["comment"].get("awaiting_reply") and data["comment"].get("text"))
         data["comment"]["awaiting_reply"] = False
         _save(data)
+    if answered:
+        _learn("small_talk_answered")
+
+
+def _learn(kind: str) -> None:
+    """Tell the learning log how the owner took her last spontaneous line."""
+    try:
+        from core import learning_log
+        learning_log.signal(kind, channel="presence")
+    except Exception:
+        pass
 
 
 def is_away() -> bool:
@@ -641,7 +653,14 @@ def record_comment(text: str, voice: bool) -> str:
         if voice:
             vc["count_hour"] = vc.get("count_hour", 0) + 1
         _save(data)
-        return data["comment"]["id"]
+        comment_id = data["comment"]["id"]
+    try:  # her choice to speak up is a decision the learning log judges later
+        from core import learning_log
+        learning_log.decision("presence", kind="spontaneous", reply_text=text,
+                              context={"voice": bool(voice)})
+    except Exception:
+        pass
+    return comment_id
 
 
 def _context_hash() -> str:
@@ -747,6 +766,7 @@ def pop_pending_mimo(idle_seconds: float, trim_sec: float | None = None) -> str 
         flag["silence_reported"] = True
         act = flag.get("marca_personal", "mis cosas")
         _save(data)
+        _learn("small_talk_unanswered")
         return random.choice([
             f"¿Me dejaste con la palabra en la boca? No pasa nada. Ya me puse a {act}; "
             "cuando vuelvas, acá estoy.",

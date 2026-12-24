@@ -304,6 +304,22 @@ class PermissionResult:
         self.time = time.time()
 
 
+# Reasons that mean the owner himself answered the question.
+_OWNER_ANSWERS = frozenset({"user", "user_no", "zona_protegida_user", "zona_protegida_denied"})
+
+
+def _learn_permission(tool_name: str, allowed: bool, reason: str) -> None:
+    """The learning log keeps the owner's own yes/no (never one the rules gave)."""
+    if reason not in _OWNER_ANSWERS:
+        return
+    try:
+        from core import learning_log
+        learning_log.signal("permission_approved" if allowed else "permission_denied",
+                            channel=learning_log.current_channel(), detail=tool_name)
+    except Exception:
+        pass
+
+
 class PermissionGate:
     """
     Checks if a tool call is risky and requests confirmation if needed.
@@ -677,6 +693,7 @@ class PermissionGate:
         return PermissionResult(True, "auto_allow_low")
 
     def _log_decision(self, tool_name: str, params: dict, allowed: bool, reason: str):
+        _learn_permission(tool_name, allowed, reason)
         try:
             log = []
             if _PERMISSION_LOG.exists():

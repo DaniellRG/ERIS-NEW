@@ -178,9 +178,10 @@ def _fake_chat(monkeypatch):
     built = {}
 
     class Chat:
-        def __init__(self, tool_dispatcher=None, offer_tools=True, recall_memories=False):
+        def __init__(self, tool_dispatcher=None, offer_tools=True, recall_memories=False,
+                     learning_channel=None):
             built.update(dispatcher=tool_dispatcher, offer_tools=offer_tools,
-                         recall_memories=recall_memories)
+                         recall_memories=recall_memories, learning_channel=learning_channel)
 
         def refresh_system_prompt(self, extra=""):
             built["extra"] = extra

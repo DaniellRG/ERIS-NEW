@@ -391,7 +391,7 @@ async def chat_loop():
 
     try:
         dispatcher = ToolDispatcher(stub)
-        chat = GeminiTextChat(tool_dispatcher=dispatcher, recall_memories=True)
+        chat = GeminiTextChat(tool_dispatcher=dispatcher, recall_memories=True, learning_channel="cli")
     except Exception as e:
         print(f"{C.RED}Error inicializando: {e}{C.RESET}")
         print(f"{C.DIM}{traceback.format_exc()}{C.RESET}")

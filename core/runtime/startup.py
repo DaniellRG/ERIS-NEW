@@ -227,7 +227,8 @@ class StartupMixin:
         try:
             from core.gemini_text_chat import GeminiTextChat
             self._gemini_text_chat = GeminiTextChat(tool_dispatcher=self._tool_dispatcher,
-                                                    recall_memories=True)
+                                                    recall_memories=True,
+                                                    learning_channel="pc_text")
             self._restore_chat_history()
         except Exception as _gtc_e:
             print(f"[ERIS] GeminiTextChat init: {_gtc_e}")

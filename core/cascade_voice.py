@@ -451,6 +451,7 @@ class CascadeVoice:
                 return
             if is_stop_phrase(text):
                 if self._cut_if_speaking(reply):
+                    self._learn_cut("stop_phrase", text)
                     self._interrupt()
                 return
             if is_echo(text, reply):
@@ -460,6 +461,7 @@ class CascadeVoice:
                 return
             self._queue.put(text)
             if self._cut_if_speaking(reply):
+                self._learn_cut("barge_in", text)
                 self._interrupt()
         except Exception as exc:
             print(f"[ERIS] Cascade barge-in error: {type(exc).__name__}: {exc}")
@@ -471,7 +473,17 @@ class CascadeVoice:
                 return False
             now = time.monotonic()
             self._cut = (cut_note(reply, now - self._spoke_at), now)
+            self._cut_after = now - self._spoke_at
             return True
+
+    def _learn_cut(self, kind: str, heard: str) -> None:
+        """The learning log keeps that he cut this reply, and after how long."""
+        try:
+            from core import learning_log
+            learning_log.signal(kind, channel="cascade",
+                                value=round(getattr(self, "_cut_after", 0.0), 2), detail=heard)
+        except Exception:
+            pass
 
     def start(self) -> None:
         if self._thread is None:

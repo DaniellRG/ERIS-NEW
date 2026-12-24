@@ -16,7 +16,7 @@ Branch: `feature/eris-architecture-consolidation` · delivery: ask-on-risk · ru
 ## Tasks
 
 - [x] T1 (S2, S4, S5) `core/learning_log.py`: event store (append JSONL, redact, size bound, flag) + tests — inline; RED (module missing) → GREEN 15 passed
-- [ ] T2 (S2, S3, S5) hooks: reply decisions in owner chats, barge-in/stop, repeat/correction, small talk, permission, tool outcome + tests — inline
+- [x] T2 (S2, S3, S5) hooks: reply decisions in owner chats, barge-in/stop, repeat/correction, small talk, permission, tool outcome + tests — inline; RED 10 failed → GREEN 30 passed; full suite 2703 passed, 1 failed (Discord fake chat lacked the new optional argument, fixed: 23 passed)
 - [ ] T3 (S6) `core/learning_eval.py` + `scripts/learning_report.py` + tests; AGENTS.md note — inline
 
 Route evidence: one understood design per task, each under ~400 lines; no parallel units, so no writer reason. Forecast ~700 authored lines.

@@ -656,6 +656,16 @@ def _get_xkairo_config() -> dict:
 
 
 _TURN_NOTE: "contextvars.ContextVar" = contextvars.ContextVar("eris_turn_note", default=(0, ""))
+# which backend answered this turn, for the learning log (a dict per turn)
+_TURN_PROVIDER: "contextvars.ContextVar" = contextvars.ContextVar("eris_turn_provider", default=None)
+
+
+def _won(provider: str, result):
+    """`result`, noting that `provider` answered the running turn."""
+    holder = _TURN_PROVIDER.get()
+    if holder is not None:
+        holder["provider"] = provider
+    return result
 
 
 def _with_note(chat, base):
@@ -701,7 +711,7 @@ class GeminiTextChat:
         return "none"
 
     def __init__(self, tool_dispatcher=None, offer_tools: bool = True, turn_notes: bool = True,
-                 recall_memories: bool = False):
+                 recall_memories: bool = False, learning_channel: "str | None" = None):
         self._dispatcher = tool_dispatcher
         # Per-turn notes (mood, recall, her last replies) for chats that talk
         # with people; internal chats (agent planning) turn them off.
@@ -709,6 +719,8 @@ class GeminiTextChat:
         self._turn_notes = turn_notes
         # The owner's notes (diary, projects) only in chats with him alone.
         self._recall_memories = recall_memories
+        # the learning log's channel name (core.learning_log.OWNER_CHANNELS)
+        self._learning_channel = learning_channel
         self._replies = ReplyMemory()
         # False for a chat that never runs tools (Discord): no declarations are
         # sent, which makes every request much smaller and faster.
@@ -880,10 +892,17 @@ class GeminiTextChat:
             turn_notes.build, user_text, self._replies,
             recall=getattr(self, "_recall_memories", False))
         token = _TURN_NOTE.set((id(self), note))
+        answered = {}
+        provider_token = _TURN_PROVIDER.set(answered)
+        learning = self._learning_turn()
+        started = time.monotonic()
         try:
-            reply = await reply_coro
+            with learning["scope"]:
+                reply = await reply_coro
         finally:
             _TURN_NOTE.reset(token)
+            _TURN_PROVIDER.reset(provider_token)
+        latency_ms = int((time.monotonic() - started) * 1000)
         # her own memory tags never reach a chat; only the owner's chats keep them
         from core import memory_tags
         facts, follow, reply = memory_tags.split(reply)
@@ -891,7 +910,42 @@ class GeminiTextChat:
             await _asyncio.to_thread(memory_tags.save, facts, follow)
         reply = turn_notes.trim_repeated_opening(reply, self._replies)
         self._replies.add(reply)
+        if learning["channel"] and user_text:
+            await self._log_decision(learning, user_text, reply, answered.get("provider"),
+                                     latency_ms)
         return reply
+
+    def _learning_turn(self) -> dict:
+        """The learning log's turn: channel, reply id and the scope tools see.
+
+        Only the owner's chats have one; any other chat gets an empty scope.
+        """
+        import contextlib
+        empty = {"channel": None, "id": None, "scope": contextlib.nullcontext()}
+        if not getattr(self, "_recall_memories", False):
+            return empty
+        try:
+            from core import learning_log
+            channel = learning_log.current_channel() or getattr(self, "_learning_channel", None)
+            if not channel:
+                return empty
+            did = learning_log.new_id()
+            return {"channel": channel, "id": did,
+                    "scope": learning_log.channel(channel, decision_id=did)}
+        except Exception:
+            return empty
+
+    async def _log_decision(self, learning, user_text, reply, provider, latency_ms) -> None:
+        """Keep this reply in the learning log; a failure never reaches the turn."""
+        try:
+            from core import learning_log
+            import asyncio as _asyncio
+            await _asyncio.to_thread(
+                learning_log.decision, learning["channel"], user_text=user_text,
+                reply_text=reply, decision_id=learning["id"],
+                context={"provider": provider, "latency_ms": latency_ms})
+        except Exception:
+            pass
 
     # The prompt each backend reads: the stored prompt plus this turn's note.
     @property
@@ -918,25 +972,25 @@ class GeminiTextChat:
         if self._use_gemini:
             result = await self._chat_gemini(user_text)
             if result and not result.startswith("Error de Gemini"):
-                return result or "Listo."
+                return _won("gemini", result or "Listo.")
         # 2. OpenRouter (fallback 1)
         if self._use_openrouter:
             result = await self._chat_openrouter(user_text)
             if result and not result.startswith("Error de OpenRouter"):
-                return result or "Listo."
+                return _won("openrouter", result or "Listo.")
         # 2.5. xKiro (failover intermedio — proveedor con scoped-key capability)
         if self._use_xkairo:
             result = await self._chat_xkairo(user_text)
             if result and not result.startswith("Error de xKiro"):
-                return result or "Listo."
+                return _won("xkiro", result or "Listo.")
         # 3. Groq (fallback 2)
         if self._use_groq:
             result = await self._chat_groq(user_text)
             if result and not result.startswith("Error de Groq"):
-                return result or "Listo."
+                return _won("groq", result or "Listo.")
         # 4. Ollama (fallback 3, local)
         if self._use_ollama:
-            return await self._chat_ollama(user_text)
+            return _won("ollama", await self._chat_ollama(user_text))
         return "No hay backend de lenguaje disponible."
 
     async def _stream_failover(self, user_text: str, on_token=None) -> str:
@@ -945,25 +999,25 @@ class GeminiTextChat:
         if self._use_gemini:
             result = await self._chat_gemini(user_text, on_token=on_token)
             if result and not result.startswith("Error de Gemini"):
-                return result or "Listo."
+                return _won("gemini", result or "Listo.")
         # 2. OpenRouter (fallback 1)
         if self._use_openrouter:
             result = await self._chat_openrouter(user_text, on_token=on_token)
             if result and not result.startswith("Error de OpenRouter"):
-                return result or "Listo."
+                return _won("openrouter", result or "Listo.")
         # 2.5. xKiro (failover intermedio — proveedor con scoped-key capability)
         if self._use_xkairo:
             result = await self._chat_xkairo(user_text, on_token=on_token)
             if result and not result.startswith("Error de xKiro"):
-                return result or "Listo."
+                return _won("xkiro", result or "Listo.")
         # 3. Groq (fallback 2)
         if self._use_groq:
             result = await self._chat_groq(user_text, on_token=on_token)
             if result and not result.startswith("Error de Groq"):
-                return result or "Listo."
+                return _won("groq", result or "Listo.")
         # 4. Ollama (fallback 3, local)
         if self._use_ollama:
-            return await self._chat_ollama(user_text, on_token=on_token)
+            return _won("ollama", await self._chat_ollama(user_text, on_token=on_token))
         return "No hay backend de lenguaje disponible."
 
     # ── Compactación de contexto ──

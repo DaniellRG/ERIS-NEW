@@ -358,7 +358,7 @@ class Brain:
             from core.tool_dispatcher import ToolDispatcher
             self._loop = asyncio.new_event_loop()
             self._chat = GeminiTextChat(tool_dispatcher=ToolDispatcher(RemoteHost(self._ask)),
-                                        recall_memories=True)
+                                        recall_memories=True, learning_channel="telegram")
             try:
                 self._chat.refresh_system_prompt(extra=_ADDITION)
             except Exception:

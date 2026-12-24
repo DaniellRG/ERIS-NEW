@@ -12,6 +12,8 @@ kept (never Discord servers or calls, web pages or tool output).
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import json
 import logging
 import os
@@ -32,7 +34,9 @@ TEXT_LIMIT = 500
 REPEAT_WINDOW_S = 120.0
 CORRECTION_WINDOW_S = 600.0
 
-OWNER_CHANNELS = frozenset({"pc_text", "cascade", "telegram", "discord_owner", "cli"})
+# "presence": the lines she starts on her own (small talk, comments)
+OWNER_CHANNELS = frozenset({"pc_text", "cascade", "telegram", "discord_owner", "cli",
+                            "presence"})
 SIGNALS = frozenset({
     "barge_in", "stop_phrase", "repeat", "correction",
     "small_talk_answered", "small_talk_unanswered",
@@ -51,6 +55,8 @@ _NOTE = re.compile(r"^\s*\[[^\]]*\]\s*")
 _LOCK = threading.Lock()
 _last: dict = {}  # channel -> {"id", "ts", "words"}
 _enabled_cache = (0.0, True)  # (valid until, value)
+# the owner turn running in this context: its channel and its reply's id
+_TURN: "contextvars.ContextVar" = contextvars.ContextVar("eris_learning_turn", default=None)
 
 
 def _config() -> dict:
@@ -77,6 +83,29 @@ def reset() -> None:
     """Forget the last reply of every channel (tests, a new session)."""
     with _LOCK:
         _last.clear()
+
+
+@contextlib.contextmanager
+def channel(name: str, decision_id: Optional[str] = None):
+    """Run an owner turn: signals inside it go to this turn's reply.
+
+    The chat opens one per reply with the id its decision will be logged
+    under, so a tool run during the turn is linked to that reply.
+    """
+    token = _TURN.set({"channel": name, "id": decision_id})
+    try:
+        yield
+    finally:
+        _TURN.reset(token)
+
+
+def current_channel() -> Optional[str]:
+    turn = _TURN.get()
+    return turn["channel"] if turn else None
+
+
+def new_id() -> str:
+    return uuid.uuid4().hex[:12]
 
 
 def _events_path() -> Path:
@@ -140,7 +169,7 @@ def _context(context: Optional[dict], now: float) -> dict:
 
 def decision(channel: str, *, kind: str = "reply", user_text: str = "", reply_text: str = "",
              action=None, probability: float = 1.0, context: Optional[dict] = None,
-             now: Optional[float] = None) -> Optional[str]:
+             decision_id: Optional[str] = None, now: Optional[float] = None) -> Optional[str]:
     """Record one decision; returns its id, or None when it was not recorded.
 
     Asking nearly the same thing again within ``REPEAT_WINDOW_S`` adds a
@@ -153,7 +182,7 @@ def decision(channel: str, *, kind: str = "reply", user_text: str = "", reply_te
             return None
         raw_user = _NOTE.sub("", str(user_text or ""))
         words = _words(raw_user)
-        did = uuid.uuid4().hex[:12]
+        did = decision_id or new_id()
         event = {
             "type": "decision", "id": did, "ts": now, "channel": channel, "kind": kind,
             "action": action, "probability": float(probability),
@@ -190,6 +219,9 @@ def signal(kind: str, *, decision_id: Optional[str] = None, channel: Optional[st
         if kind not in SIGNALS or not enabled(now):
             return False
         with _LOCK:
+            turn = _TURN.get()
+            if decision_id is None and turn and turn["id"] and channel in (None, turn["channel"]):
+                decision_id, channel = turn["id"], turn["channel"]
             if decision_id is None and channel in _last:
                 decision_id = _last[channel]["id"]
             _append(_signal_event(kind, decision_id, channel, value, detail, now))
