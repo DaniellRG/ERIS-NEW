@@ -299,3 +299,151 @@ def test_a_wrong_pollinations_image_is_fixed_too(env):
     r = fi.make("un gato en un sillón azul", "a cat on a blue sofa", "16:9")
     assert r["backend"] == "pollinations" and r["attempts"] == 2
     assert env["fallback"] == ["a cat on a blue sofa", "a cat on a blue sofa | fixed: el sillón es naranja"]
+
+
+# ── regressions from the independent check ──
+
+class _Proc:
+    pid = 777
+
+
+def _fake_playwright(monkeypatch, connect):
+    import sys
+    import types
+
+    class PW:
+        class chromium:
+            connect_over_cdp = staticmethod(connect)
+
+        def stop(self):
+            pass
+
+    mod = types.ModuleType("playwright.sync_api")
+    mod.sync_playwright = lambda: types.SimpleNamespace(start=lambda: PW())
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", mod)
+
+
+@pytest.fixture
+def state(tmp_path, monkeypatch):
+    monkeypatch.setattr(fs, "STATE", tmp_path / "flow_browser.json")
+    monkeypatch.setattr(fs, "PROFILE", tmp_path / "profile")
+    killed = []
+    monkeypatch.setattr(fs, "_kill", killed.append)
+    return killed
+
+
+def test_a_chrome_she_started_is_closed_even_when_attaching_fails(state, monkeypatch):
+    monkeypatch.setattr(fs, "_chrome_path", lambda: "chrome.exe")
+    monkeypatch.setattr(fs.subprocess, "Popen", lambda argv, **kw: _Proc())
+    alive = {"n": 0}
+
+    def fake_alive(port):
+        alive["n"] += 1
+        return alive["n"] > 1  # not running before, answering after the launch
+    monkeypatch.setattr(fs, "_alive", fake_alive)
+
+    def connect(url, timeout=0):
+        raise RuntimeError("connect timed out")
+    _fake_playwright(monkeypatch, connect)
+    with pytest.raises(RuntimeError):
+        with fs.session():
+            pass
+    assert state == [777]
+    assert fs._load_state().get("port") is None
+
+
+def test_login_reopens_a_running_window_in_front(state, monkeypatch):
+    fs._save_state(port=5555, pid=4444, visible=False)
+    launched = []
+    monkeypatch.setattr(fs, "_alive", lambda port: port == 5555 and not state)
+    monkeypatch.setattr(fs, "launch", lambda visible, url=fs.HOME_URL: launched.append((visible, url)) or (6000, True))
+    assert "Te abrí Chrome" in fs.open_login()
+    assert state == [4444] and launched == [(True, fs.LOGIN_URL)]
+
+
+def test_login_waits_while_an_image_is_being_made(monkeypatch):
+    monkeypatch.setattr(fi, "status", lambda: {"busy": True, "last": None})
+    monkeypatch.setattr(fs, "open_login", lambda: pytest.fail("must not close the job's window"))
+    assert "Estoy usando Flow" in fi.login()
+
+
+def test_a_stale_hidden_window_is_closed_at_startup(state):
+    fs._save_state(port=5555, pid=4444, visible=False)
+    fs.cleanup_stale()
+    assert state == [4444] and fs._load_state()["port"] is None
+
+
+def test_the_owners_login_window_is_left_alone_at_startup(state):
+    fs._save_state(port=5555, pid=4444, visible=True)
+    fs.cleanup_stale()
+    assert state == [] and fs._load_state()["port"] == 5555
+
+
+def test_a_repeated_refusal_with_the_same_words_is_still_seen(monkeypatch):
+    msg = "This prompt might violate our policies"
+    site = fs.FlowSite(page=None)
+    calls = {"n": 0}
+
+    def errors():
+        calls["n"] += 1
+        return [msg] if calls["n"] == 1 else [msg, msg]
+    for name, value in {"open_project": lambda: None, "set_image_mode": lambda a, m: None,
+                        "_media_ids": lambda: [], "_errors": errors, "_busy": lambda: False,
+                        "_find": lambda *a, **k: None}.items():
+        monkeypatch.setattr(site, name, value)
+
+    class Box:
+        def click(self):
+            pass
+
+        def fill(self, text):
+            pass
+
+    class Keys:
+        def press(self, key):
+            pass
+    monkeypatch.setattr(site, "_prompt_box", lambda: Box())
+    site.page = type("P", (), {"keyboard": Keys()})()
+    monkeypatch.setattr(fs, "POLL", 0)
+    with pytest.raises(fs.FlowError) as err:
+        site._generate("bad", "1:1", fs.MODELS[0])
+    assert err.value.kind == "refused"
+
+
+@pytest.mark.parametrize("answer", ["true", "[]", '"ok"', "null"])
+def test_judge_never_raises_on_an_odd_answer(monkeypatch, answer):
+    monkeypatch.setattr(fi, "_ask_vision", lambda parts: answer)
+    assert fi.judge("un gato", PNG)[0] is None
+
+
+def test_a_later_flow_error_keeps_the_image_she_already_has(env):
+    env["use"](FakeSite([[PNG], fs.FlowError("too_fast", "muy seguido")]),
+               verdicts=[(False, "le falta el sombrero")])
+    r = fi.make("un gato con sombrero", "a cat with a hat", "1:1")
+    assert r["backend"] == "flow" and r["doubt"] == "le falta el sombrero"
+    assert env["fallback"] == [] and open(r["path"], "rb").read() == PNG
+
+
+def test_a_matching_image_beats_one_she_could_not_check(env):
+    env["use"](FakeSite([[PNG, JPG]]), verdicts=[(None, "no pude"), (True, "")])
+    r = fi.make("x", "x", "1:1")
+    assert r["path"].endswith(".jpg") and r["unchecked"] is False
+
+
+@pytest.mark.parametrize("text", ["This may go against our guidelines", "Va contra nuestras normas",
+                                  "I can't generate that", "It may contain harmful content"])
+def test_more_refusal_wordings(text):
+    assert fs.classify_error(text) == "refused"
+
+
+def test_chrome_is_preferred_over_edge_wherever_it_is_installed(tmp_path, monkeypatch):
+    monkeypatch.setattr(fs.os, "name", "nt")
+    pf, local = tmp_path / "pf", tmp_path / "local"
+    (pf / "Microsoft/Edge/Application").mkdir(parents=True)
+    (pf / "Microsoft/Edge/Application/msedge.exe").write_text("x")
+    (local / "Google/Chrome/Application").mkdir(parents=True)
+    (local / "Google/Chrome/Application/chrome.exe").write_text("x")
+    monkeypatch.setenv("ProgramFiles", str(pf))
+    monkeypatch.setenv("ProgramFiles(x86)", str(tmp_path / "none"))
+    monkeypatch.setenv("LocalAppData", str(local))
+    assert fs._chrome_path().endswith("chrome.exe")

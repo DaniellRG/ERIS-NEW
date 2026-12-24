@@ -69,6 +69,8 @@ def _session():
 
 
 def login() -> str:
+    if status()["busy"]:
+        return "Estoy usando Flow para una imagen; cuando termine te abro la página para iniciar sesión."
     return flow_site.open_login()
 
 
@@ -113,6 +115,8 @@ def judge(request: str, data: bytes) -> tuple:
     try:
         parsed = json.loads(match.group(0) if match else answer)
     except (ValueError, AttributeError):
+        return None, "el modelo de visión no contestó claro"
+    if not isinstance(parsed, dict):
         return None, "el modelo de visión no contestó claro"
     ok = parsed.get("ok")
     if not isinstance(ok, bool):
@@ -187,22 +191,30 @@ def _attempts(produce, request: str, prompt: str, aspect: str) -> dict:
     chosen, last, doubt, unchecked, attempts = None, None, "", False, 0
     while attempts < MAX_ATTEMPTS:
         attempts += 1
-        images = produce(prompt, aspect)
+        try:
+            images = produce(prompt, aspect)
+        except FlowError as exc:
+            if exc.kind == "refused" or last is None:
+                raise
+            break  # keep the image she already has (with its doubt)
         if not images:
             break
-        problem = ""
-        for data in images:
-            ok, problem = judge(request, data)
-            if ok is None:
-                chosen, unchecked = data, True
-            elif ok:
+        problem, unseen, wrong = "", None, None
+        for data in images:  # a matching image wins over one she could not check
+            ok, why = judge(request, data)
+            if ok is True:
                 chosen = data
-            if chosen is not None:
                 break
+            if ok is None and unseen is None:
+                unseen = data
+            elif ok is False and wrong is None:
+                wrong, problem = data, why
+        if chosen is None and unseen is not None:
+            chosen, unchecked = unseen, True
         if chosen is not None:
             doubt = ""
             break
-        last, doubt = images[-1], problem
+        last, doubt = (wrong if wrong is not None else images[-1]), problem
         if attempts < MAX_ATTEMPTS:
             prompt = revise(request, prompt, problem)
             time.sleep(WAIT_BETWEEN)
@@ -229,7 +241,7 @@ def make(request: str, prompt: str = "", aspect: str = "1:1") -> dict:
             return {"status": "refused", "why": exc.message}
         why = exc.message
     except Exception as exc:
-        why = f"Flow falló ({type(exc).__name__}: {exc})"
+        why = f"Flow falló ({type(exc).__name__})"  # never the raw text: it can hold the browser address
     if got is None or got["image"] is None:
         backend = "pollinations"
         got = _attempts(_pollinations, request, prompt, aspect)

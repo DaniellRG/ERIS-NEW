@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+from collections import Counter
 import json
 import os
 import re
@@ -76,7 +77,9 @@ def classify_error(text: str) -> str:
         return "too_fast"
     if re.search(r"unusual activity|actividad (inusual|sospechosa)", t):
         return "blocked"
-    if re.search(r"polic|violat|prominent|safety|infring|pol[ií]tica|no est[aá] permitid", t):
+    if re.search(r"polic|violat|prominent|safety|infring|guideline|harmful|inappropriate|"
+                 r"can.?t (generate|create)|cannot (generate|create)|pol[ií]tica|normas|pautas|"
+                 r"no est[aá] permitid|no puedo (generar|crear)|da[ñn]in|inapropiad", t):
         return "refused"
     if re.search(r"limit|quota|l[ií]mite|cuota|tope", t):
         return "limit"
@@ -86,10 +89,11 @@ def classify_error(text: str) -> str:
 # ── Chrome with its own profile ──
 
 def _chrome_path() -> str | None:
+    """Installed Chrome (any install location) first, Edge as backup."""
     if os.name == "nt":
         roots = [os.environ.get(k, "") for k in ("ProgramFiles", "ProgramFiles(x86)", "LocalAppData")]
-        for root in roots:
-            for rel in (r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Application\msedge.exe"):
+        for rel in (r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Application\msedge.exe"):
+            for root in roots:
                 p = Path(root) / rel
                 if root and p.exists():
                     return str(p)
@@ -134,9 +138,40 @@ def _alive(port) -> bool:
         return False
 
 
+def _kill(pid) -> None:
+    """Close ERIS's Flow Chrome (the process ERIS started, with its children)."""
+    if not pid:
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(int(pid)), "/T", "/F"], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=15,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        else:
+            os.kill(int(pid), 15)
+    except Exception:
+        pass
+
+
+def close_ours() -> None:
+    """Close the Flow Chrome ERIS started and forget its port."""
+    state = _load_state()
+    if state.get("pid"):
+        _kill(state["pid"])
+    _save_state(port=None, pid=None, visible=None)
+
+
+def cleanup_stale() -> None:
+    """At startup: a hidden job window left by a crash or an exit mid-job is closed."""
+    state = _load_state()
+    if state.get("port") and not state.get("visible"):
+        close_ours()
+
+
 def launch(visible: bool, url: str = HOME_URL) -> tuple[int, bool]:
     """(port, started_now). Reuses ERIS's Flow Chrome when it is already open."""
-    port = _load_state().get("port")
+    state = _load_state()
+    port = state.get("port")
     if _alive(port):
         return int(port), False
     chrome = _chrome_path()
@@ -152,21 +187,24 @@ def launch(visible: bool, url: str = HOME_URL) -> tuple[int, bool]:
         argv += ["--window-position=-2400,-2400", "--window-size=1280,900"]
     argv.append(url)
     try:
-        subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except OSError as exc:
-        raise FlowError("no_browser", f"no pude abrir Chrome ({exc})")
+        proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        raise FlowError("no_browser", "no pude abrir Chrome")
+    _save_state(port=port, pid=proc.pid, visible=bool(visible))
     deadline = time.time() + START_WAIT
     while time.time() < deadline:
         if _alive(port):
-            _save_state(port=port)
             return port, True
         time.sleep(0.5)
+    close_ours()
     raise FlowError("no_browser", "Chrome no respondió; si quedó abierta una ventana de Flow, "
                     "cerrala y probá de nuevo")
 
 
 def open_login() -> str:
     """Open Flow's Chrome on Google's sign-in page for the owner (visible)."""
+    if _alive(_load_state().get("port")):
+        close_ours()  # an old or hidden window: reopen it in front, on the sign-in page
     try:
         launch(visible=True, url=LOGIN_URL)
     except FlowError as exc:
@@ -177,30 +215,31 @@ def open_login() -> str:
 
 @contextlib.contextmanager
 def session(visible: bool = False):
-    """A FlowSite on a new tab of ERIS's Flow Chrome; closes a Chrome it started."""
-    from playwright.sync_api import sync_playwright
+    """A FlowSite on a new tab of ERIS's Flow Chrome; a Chrome it started is always closed."""
     port, started = launch(visible)
-    pw = sync_playwright().start()
-    browser = None
+    pw = browser = page = None
     try:
+        from playwright.sync_api import sync_playwright
+        pw = sync_playwright().start()
         browser = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}", timeout=20000)
         context = browser.contexts[0] if browser.contexts else browser.new_context()
         page = context.new_page()
-        try:
-            yield FlowSite(page)
-        finally:
-            with contextlib.suppress(Exception):
-                page.close()
-            if started:
-                with contextlib.suppress(Exception):
-                    browser.new_browser_cdp_session().send("Browser.close")
-                _save_state(port=None)
+        yield FlowSite(page)
     finally:
+        with contextlib.suppress(Exception):
+            if page is not None:
+                page.close()
+        if started:
+            with contextlib.suppress(Exception):
+                if browser is not None:
+                    browser.new_browser_cdp_session().send("Browser.close")
+            close_ours()
         with contextlib.suppress(Exception):
             if browser is not None:
                 browser.close()
         with contextlib.suppress(Exception):
-            pw.stop()
+            if pw is not None:
+                pw.stop()
 
 
 # ── the page ──
@@ -400,8 +439,9 @@ class FlowSite:
             self.open_project()
             self.set_image_mode(aspect, model)
             self.step = "escribir el prompt"
+            prompt = " ".join(prompt.split())  # a newline would submit early
             before = set(self._media_ids())
-            old_errors = set(self._errors())
+            old_errors = Counter(self._errors())
             box = self._prompt_box()
             if box is None:
                 self._fail("no encontré la caja del prompt")
@@ -420,7 +460,7 @@ class FlowSite:
             new = []
             while time.time() < end:
                 time.sleep(POLL)
-                fresh = [e for e in self._errors() if e not in old_errors]
+                fresh = list((Counter(self._errors()) - old_errors).elements())
                 if fresh:
                     raise FlowError(classify_error(fresh[0]), f"Flow dijo: «{fresh[0][:200]}»")
                 new = [m for m in self._media_ids() if m and m not in before]

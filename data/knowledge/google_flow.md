@@ -4,13 +4,13 @@ Herramienta: `flow_image` (action `make`, `login`, `status`). Página: https://f
 
 ## Cómo se usa la página
 
-1. Entro a un proyecto. Si no hay uno, creo uno con "New project" (en español "Nuevo proyecto"). Uso siempre el mismo proyecto: "ERIS".
+1. Entro a un proyecto. Si no hay uno, creo uno con "New project" (en español "Nuevo proyecto"). Después recuerdo ese proyecto y vuelvo siempre al mismo.
 2. En la caja del prompt elijo el modo **Image** (Imagen), no video. Si no aparece el selector, escribo `/image` en la caja.
 3. Dejo apagado el **Agent** (Agente), porque si está prendido el agente elige el modelo por mí.
 4. Elijo el modelo (botón "Select model family") y la relación de aspecto (botón "Aspect ratio: …").
 5. Escribo el prompt y aprieto "Start generation" (o Enter).
 6. Espero a que aparezca la imagen nueva en la grilla; mientras se hace muestra un porcentaje.
-7. La bajo: paso el mouse por la imagen y uso More → Download → "1K Original size". Si no puedo, tomo la imagen directamente de la página.
+7. Tomo la imagen directamente de la grilla de la página, en el tamaño en que la muestra Flow. Desde la página también se puede bajar con More → Download → "1K Original size".
 
 ## Modelos de imagen (diciembre 2026)
 

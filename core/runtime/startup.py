@@ -267,6 +267,8 @@ class StartupMixin:
                 if not getattr(_self.ui, "muted", False):
                     _self._announce(text)
             flow_images.set_notifier(_image_owner)
+            from core import flow_site
+            flow_site.cleanup_stale()  # a hidden Flow window left by an exit mid-job
         except Exception as _fi_e:
             print(f"[ERIS] Flow images init: {_fi_e}")
 
