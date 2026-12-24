@@ -52,6 +52,17 @@ UI = {
     "aspect_button": r"^(aspect ratio|relaci[oó]n de aspecto)",
     "submit": r"start generation|iniciar generaci[oó]n|^generate$|^generar$",
     "sign_in": r"^(sign in|iniciar sesi[oó]n|acceder)$",
+    # the agent panel of a project (Flow since late 2026)
+    "agent_settings": r"^(configuraci[oó]n del agente|agent settings)$",
+    "confirm_never": r"^(nunca|never)\b",
+    "image_defaults": r"valores predeterminados de imagen|image defaults",
+    "one_result": r"^x1$",
+    "back": r"^(atr[aá]s|back)$",
+    "prompt_box": r"qu[eé] quieres crear|what do you want to create",
+    # the image viewer: the tile is a small preview, the download menu has the original size
+    "download": r"descargar contenido multimedia|^download",
+    "original_size": r"^1K|tama[ñn]o original|original size",
+    "viewer_back": r"volver a la p[aá]gina anterior|go back|^back$",
     "landing": r"create with (google )?flow|crear con (google )?flow",  # signed-out home (/about)
 }
 CSS = {
@@ -60,6 +71,8 @@ CSS = {
     "error": ".error-message-text",
 }
 _PROGRESS_RE = re.compile(r"\b\d{1,3}\s?%")
+# Flow's agent can also make videos (which cost credits); every prompt it gets asks for one image.
+IMAGE_ONLY = "Make one image only, not a video. "
 
 
 class FlowError(Exception):
@@ -276,6 +289,7 @@ class FlowSite:
     def __init__(self, page):
         self.page = page
         self.step = ""
+        self.agent = False  # True when the project's agent panel took the settings
 
     def _name(self, key):
         return re.compile(UI[key], re.I)
@@ -320,16 +334,19 @@ class FlowSite:
             return False
         return self._find("sign_in", roles=("button", "link"), timeout=1500) is None
 
-    def _prompt_box(self):
+    def _prompt_box(self, timeout=15):
+        named = self.page.get_by_role("textbox", name=self._name("prompt_box"))
         loc = self.page.locator(CSS["prompt"])
-        end = time.time() + 15
-        while time.time() < end:
-            with contextlib.suppress(Exception):
-                for i in range(min(loc.count(), 6)):
-                    if loc.nth(i).is_visible():
-                        return loc.nth(i)
+        end = time.time() + timeout
+        while True:
+            for candidates in (named, loc):
+                with contextlib.suppress(Exception):
+                    for i in range(min(candidates.count(), 6)):
+                        if candidates.nth(i).is_visible():
+                            return candidates.nth(i)
+            if time.time() >= end:
+                return None
             time.sleep(0.4)
-        return None
 
     def open_project(self):
         self.step = "abrir Flow"
@@ -356,13 +373,25 @@ class FlowSite:
         if new is None:
             self._fail("no encontré el botón de proyecto nuevo")
         new.click()
-        end = time.time() + 25
-        while "/project/" not in page.url and time.time() < end:
-            time.sleep(0.5)
-        if "/project/" not in page.url:
+        url = self._wait_for_project(45)
+        if not url:
             self._fail("el proyecto nuevo no abrió")
-        _save_state(project_url=page.url.split("?")[0])
+        _save_state(project_url=url)
         self._dismiss()
+
+    def _wait_for_project(self, seconds: float) -> str:
+        """The new project's address, or "" (asks the page: page.url is stale between calls)."""
+        end = time.time() + seconds
+        while True:
+            url = ""
+            with contextlib.suppress(Exception):
+                url = self.page.evaluate("location.href") or ""
+            url = url or self.page.url
+            if "/project/" in url:
+                return url.split("?")[0]
+            if time.time() >= end:
+                return ""
+            time.sleep(0.5)
 
     def _choose(self, text: str) -> bool:
         """Click an option whose name contains text in an open menu."""
@@ -376,9 +405,79 @@ class FlowSite:
                         return True
         return False
 
+    def _click_label(self, text: str) -> bool:
+        """Click a visible <label> that contains text (Flow's model choices)."""
+        with contextlib.suppress(Exception):
+            loc = self.page.locator("label", has_text=text)
+            for i in range(min(loc.count(), 6)):
+                if loc.nth(i).is_visible():
+                    loc.nth(i).click(timeout=3000)
+                    return True
+        return False
+
+    def _agent_defaults(self, aspect: str, model: str) -> bool:
+        """Set the agent panel: never ask before generating, the model, the shape and one result.
+
+        False when the project has no agent panel (an older Flow page)."""
+        page = self.page
+        panel = self._find("agent_settings", timeout=4000)
+        if panel is None:
+            return False
+        self.step = "abrir la configuración del agente"
+        panel.click()
+        never = self._find("confirm_never", roles=("radio", "button"), timeout=4000)
+        if never is not None and (never.get_attribute("aria-checked") or "").lower() != "true":
+            never.click()  # otherwise the agent waits for a confirmation nobody gives
+        self.step = "abrir los valores de imagen"
+        defaults = self._find("image_defaults", timeout=4000)
+        if defaults is None:
+            self._fail("no encontré los valores predeterminados de imagen")
+        defaults.click()
+        time.sleep(0.6)
+        self.step = "elegir el modelo"
+        if not (self._choose(model) or self._click_label(model)):
+            self._fail(f"no encontré el modelo {model}")
+        self.step = "elegir la relación de aspecto"
+        ratio = self._find("aspect_button", timeout=4000)
+        if ratio is None:
+            self._fail(f"no encontré dónde elegir la forma {aspect}")
+        ratio.click()
+        time.sleep(0.4)
+        if not self._choose(aspect):
+            page.keyboard.press("Escape")
+            self._fail(f"no encontré la forma {aspect} en el menú")
+        time.sleep(0.4)
+        one = self._find("one_result", roles=("radio", "button"), timeout=2000)
+        if one is not None:
+            one.click()
+        # The values apply at once. The panel's "Actualizar" button sells a paid plan: never press it.
+        self.step = "volver al chat del agente"
+        time.sleep(0.6)
+        kept = False
+        for _ in range(4):
+            if self._prompt_box(timeout=1) is not None:
+                break
+            summary = self._find("image_defaults", timeout=1500)
+            if summary is not None:
+                with contextlib.suppress(Exception):
+                    kept = kept or aspect in summary.inner_text()
+            back = self._find("back", timeout=1500)
+            if back is None:
+                break
+            back.click()
+            time.sleep(0.8)
+        if not kept:
+            self._fail(f"Flow no guardó la forma {aspect}")
+        if self._prompt_box(timeout=3) is None:
+            self._fail("no pude volver a la caja del prompt")
+        self.agent = True
+        return True
+
     def set_image_mode(self, aspect: str, model: str):
         self.step = "elegir el modo Imagen"
         page = self.page
+        if self._agent_defaults(aspect, model):
+            return
         image_ok = False
         settings = self._find("settings", timeout=4000)
         if settings is not None:
@@ -438,7 +537,38 @@ class FlowSite:
             return bool(_PROGRESS_RE.search(text))
         return False
 
+    def _download_full(self, media_id: str) -> bytes | None:
+        """The image at its original size, through the viewer's download menu (None if it fails)."""
+        page = self.page
+        data = None
+        try:
+            page.locator(f'{CSS["tile_img"]}[data-media-id="{media_id}"]').first.click(timeout=5000)
+            button = self._find("download", timeout=8000)
+            if button is not None:
+                button.click()
+                item = self._find("original_size", roles=("menuitem", "menuitemradio", "button"), timeout=4000)
+                if item is not None:
+                    with page.expect_download(timeout=60000) as info:
+                        item.click()
+                    data = Path(info.value.path()).read_bytes() or None
+                else:
+                    page.keyboard.press("Escape")
+        except Exception:
+            data = None
+        with contextlib.suppress(Exception):  # back to the project grid
+            if "/edit/" in (page.evaluate("location.href") or ""):
+                back = self._find("viewer_back", timeout=2000)
+                if back is not None:
+                    back.click()
+                else:
+                    page.go_back()
+                page.locator(CSS["tile_img"]).first.wait_for(timeout=10000)
+        return data
+
     def _image_bytes(self, media_id: str) -> bytes | None:
+        full = self._download_full(media_id)
+        if full:
+            return full
         img = self.page.locator(f'{CSS["tile_img"]}[data-media-id="{media_id}"]').first
         src = img.get_attribute("src") or ""
         if src.startswith("data:"):
@@ -472,6 +602,8 @@ class FlowSite:
             self.set_image_mode(aspect, model)
             self.step = "escribir el prompt"
             prompt = " ".join(prompt.split())  # a newline would submit early
+            if self.agent:
+                prompt = IMAGE_ONLY + prompt
             before = set(self._media_ids())
             old_errors = Counter(self._errors())
             box = self._prompt_box()

@@ -4,13 +4,17 @@ Herramienta: `flow_image` (action `make`, `login`, `status`). Página: https://f
 
 ## Cómo se usa la página
 
-1. Entro a un proyecto. Si no hay uno, creo uno con "New project" (en español "Nuevo proyecto"). Después recuerdo ese proyecto y vuelvo siempre al mismo.
-2. En la caja del prompt elijo el modo **Image** (Imagen), no video. Si no aparece el selector, escribo `/image` en la caja.
-3. Dejo apagado el **Agent** (Agente), porque si está prendido el agente elige el modelo por mí.
-4. Elijo el modelo (botón "Select model family") y la relación de aspecto (botón "Aspect ratio: …").
-5. Escribo el prompt y aprieto "Start generation" (o Enter).
-6. Espero a que aparezca la imagen nueva en la grilla; mientras se hace muestra un porcentaje.
-7. Tomo la imagen directamente de la grilla de la página, en el tamaño en que la muestra Flow. Desde la página también se puede bajar con More → Download → "1K Original size".
+La página está en español y cada proyecto tiene a la derecha un **agente** con el que hablo.
+
+1. Entro a un proyecto. Si no hay uno, creo uno con "Nuevo proyecto". Después recuerdo ese proyecto y vuelvo siempre al mismo.
+2. Abro "Configuración del agente" (el engranaje del panel del agente):
+   - En "Confirmar antes de generar" elijo **Nunca**, así no se queda esperando que alguien confirme.
+   - En "Valores predeterminados de imagen" elijo el modelo (🍌 Nano Banana 3), la relación de aspecto (por ejemplo "3:4 Retrato") y **x1** resultado. Los valores se guardan solos.
+   - En ese panel hay un botón **"Actualizar"**: **no lo toco nunca**. No guarda nada, es para pagar un plan.
+   - Vuelvo con la flecha "Atrás" hasta ver otra vez la caja "¿Qué quieres crear?". En el resumen de los valores reviso que diga la forma que elegí.
+3. En "¿Qué quieres crear?" escribo el prompt empezando por "Make one image only, not a video." (el agente también hace videos, y esos sí gastan créditos) y aprieto "Iniciar generación".
+4. Espero: mientras trabaja muestra un porcentaje, y en unos 20 segundos aparece la imagen en la grilla.
+5. La grilla muestra una miniatura chica. Para bajarla entera hago clic en la imagen, "Descargar contenido multimedia" y **"1K Tamaño original"**. Las opciones 2K y 4K son "resolución mejorada": no las uso.
 
 ## Modelos de imagen (diciembre 2026)
 

@@ -1,4 +1,5 @@
 """ERIS makes images in Google Flow, checks them, retries, saves and opens them."""
+import base64
 import contextlib
 import threading
 import time
@@ -556,3 +557,133 @@ def test_an_image_in_another_shape_is_not_announced_as_done(monkeypatch):
     with pytest.raises(fs.FlowError) as err:
         site._generate("a wide beach", "16:9", fs.MODELS[0])
     assert err.value.kind == "changed" and "1024x1024" in err.value.message
+
+
+# ── the real Flow UI (late 2026): settings live in the project's agent panel ──
+
+class _AgentPanel:
+    """A project page whose agent panel holds the image defaults."""
+
+    def __init__(self, shown_aspect=None):
+        self.clicks = []
+        self.chosen = None
+        self.shown_aspect = shown_aspect  # what the summary shows (None: the chosen one)
+
+    def button(self, key):
+        panel = self
+
+        class Btn:
+            def click(self, timeout=None):
+                panel.clicks.append(key)
+
+            def get_attribute(self, name):
+                return "false"
+
+            def inner_text(self):
+                if key != "image_defaults":
+                    return key
+                aspect = panel.shown_aspect or panel.chosen or "16:9"
+                return f"Valores predeterminados de imagen Nano Banana 3, {aspect}, 1 resultado"
+        return Btn()
+
+
+def _agent_site(monkeypatch, panel):
+    site = fs.FlowSite(page=None)
+    keys = {"agent_settings", "confirm_never", "image_defaults", "aspect_button", "one_result", "back"}
+    monkeypatch.setattr(site, "_find", lambda key, **kw: panel.button(key) if key in keys else None)
+
+    def choose(text):
+        panel.clicks.append(f"choose:{text}")
+        if ":" in text:
+            panel.chosen = text
+        return True
+    monkeypatch.setattr(site, "_choose", choose)
+    monkeypatch.setattr(site, "_prompt_box", lambda timeout=15: object() if panel.clicks[-1:] == ["back"] else None)
+    monkeypatch.setattr(site, "_fail", lambda why: (_ for _ in ()).throw(fs.FlowError("changed", why)))
+
+    class Keys:
+        def press(self, key):
+            panel.clicks.append(f"key:{key}")
+    site.page = type("P", (), {"keyboard": Keys()})()
+    return site
+
+
+def test_the_agent_panel_is_set_to_one_image_in_the_asked_shape(monkeypatch):
+    panel = _AgentPanel()
+    site = _agent_site(monkeypatch, panel)
+    site.set_image_mode("3:4", fs.MODELS[0])
+    order = [c for c in panel.clicks if not c.startswith("key:")]
+    assert order == ["agent_settings", "confirm_never", "image_defaults", f"choose:{fs.MODELS[0]}",
+                     "aspect_button", "choose:3:4", "one_result", "back"]
+    assert "update" not in panel.clicks  # "Actualizar" there upgrades to a paid plan
+    assert site.agent is True
+
+
+def test_a_shape_the_agent_panel_did_not_keep_fails(monkeypatch):
+    panel = _AgentPanel(shown_aspect="16:9")
+    site = _agent_site(monkeypatch, panel)
+    with pytest.raises(fs.FlowError) as err:
+        site.set_image_mode("3:4", fs.MODELS[0])
+    assert err.value.kind == "changed" and "3:4" in err.value.message
+
+
+def test_the_agent_is_told_to_make_only_an_image(monkeypatch):
+    site = fs.FlowSite(page=None)
+    typed = []
+    ids = iter([[], ["m1"]])
+
+    def mode(aspect, model):
+        site.agent = True
+    for name, value in {"open_project": lambda: None, "set_image_mode": mode,
+                        "_media_ids": lambda: next(ids, ["m1"]), "_errors": lambda: [], "_busy": lambda: False,
+                        "_find": lambda *a, **k: None, "_image_bytes": lambda m: _image(768, 1024)}.items():
+        monkeypatch.setattr(site, name, value)
+
+    class Box:
+        def click(self):
+            pass
+
+        def fill(self, text):
+            typed.append(text)
+    monkeypatch.setattr(site, "_prompt_box", lambda timeout=15: Box())
+
+    class Keys:
+        def press(self, key):
+            pass
+    site.page = type("P", (), {"keyboard": Keys()})()
+    monkeypatch.setattr(fs, "POLL", 0)
+    assert len(site._generate("a sorceress", "3:4", fs.MODELS[0])) == 1
+    assert typed and typed[0].startswith(fs.IMAGE_ONLY) and typed[0].endswith("a sorceress")
+
+
+def test_a_new_project_is_seen_even_when_page_url_is_stale(monkeypatch):
+    class Stale:
+        url = "https://flow.google.com/"  # the sync API only refreshes it during a call
+
+        def evaluate(self, script):
+            return "https://flow.google.com/project/abc?x=1"
+    site = fs.FlowSite(Stale())
+    monkeypatch.setattr(fs.time, "sleep", lambda s: None)
+    assert site._wait_for_project(5) == "https://flow.google.com/project/abc"
+
+
+def test_the_original_size_download_is_preferred_over_the_tile(monkeypatch):
+    site = fs.FlowSite(page=None)
+    monkeypatch.setattr(site, "_download_full", lambda media_id: b"full-size")
+    assert site._image_bytes("m1") == b"full-size"
+
+
+def test_the_tile_is_used_when_the_download_fails(monkeypatch):
+    class Img:
+        def get_attribute(self, name):
+            return "data:image/png;base64," + base64.b64encode(b"tile").decode()
+
+    class Loc:
+        first = Img()
+
+    class Page:
+        def locator(self, css):
+            return Loc()
+    site = fs.FlowSite(Page())
+    monkeypatch.setattr(site, "_download_full", lambda media_id: None)
+    assert site._image_bytes("m1") == b"tile"
