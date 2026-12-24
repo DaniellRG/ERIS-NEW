@@ -455,8 +455,30 @@ class CascadeVoice:
         reply = (self._respond(f"{note}\n{text}" if note else text) or "").strip()
         if not reply:
             return None
+        self._say(reply)
+        return reply
+
+    def announce(self, text: str) -> bool:
+        """Say ``text`` on her own (small talk, an alert) after the turn in progress.
+
+        It goes through the same worker as his turns, so it never talks over a
+        reply, and he can cut it like one. False when the voice is not running.
+        """
+        text = (text or "").strip()
+        if not text or self._thread is None:
+            return False
+        self._queue.put(("announce", text))
+        return True
+
+    def _say(self, reply: str, channel: str = "cascade") -> None:
+        """Speak ``reply``; barge-in listens while it plays.
+
+        ``channel`` is the learning log's: a cut of a line she started on her own
+        judges that line (``presence``), not his last turn.
+        """
         with self._lock:
             self._speaking = reply
+            self._say_channel = channel
             self._spoke_at = time.monotonic()
             self._detector.reset()
         try:
@@ -466,7 +488,6 @@ class CascadeVoice:
                 self._speaking = None
                 # the tail of her own voice is never kept as his words
                 self._deaf_until = time.monotonic() + self._echo_tail
-        return reply
 
     def _barge(self, audio: bytes, reply: str) -> None:
         """Judge one utterance heard while ERIS was speaking ``reply``."""
@@ -526,7 +547,8 @@ class CascadeVoice:
         """He was listening: the learning log keeps it as a good sign, not a cut."""
         try:
             from core import learning_log
-            learning_log.signal("backchannel", channel="cascade", detail=heard)
+            learning_log.signal("backchannel", channel=getattr(self, "_say_channel", "cascade"),
+                                detail=heard)
         except Exception:
             pass
 
@@ -534,7 +556,7 @@ class CascadeVoice:
         """The learning log keeps that he cut this reply, and after how long."""
         try:
             from core import learning_log
-            learning_log.signal(kind, channel="cascade",
+            learning_log.signal(kind, channel=getattr(self, "_say_channel", "cascade"),
                                 value=round(getattr(self, "_cut_after", 0.0), 2), detail=heard)
         except Exception:
             pass
@@ -572,7 +594,13 @@ class CascadeVoice:
             if audio is None:
                 return
             try:
-                if isinstance(audio, str):  # a request heard while she spoke
+                if isinstance(audio, tuple):  # ("announce", text): she speaks on her own
+                    if self._is_muted():
+                        continue
+                    with self._lock:
+                        self._busy = True
+                    self._say(audio[1], channel="presence")
+                elif isinstance(audio, str):  # a request heard while she spoke
                     with self._lock:
                         self._busy = True
                     self._answer(audio)

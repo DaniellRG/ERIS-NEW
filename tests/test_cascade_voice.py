@@ -683,3 +683,75 @@ def test_a_no_in_the_middle_of_her_reply_is_still_ignored_as_before():
     voice, reply, cut = _speaking("no")
     voice._barge(b"\x00" * 3200, reply)
     assert cut == [] and _queued(voice) == []
+
+
+# ── She can speak on her own in cascade mode (small talk, alerts) ──
+
+def test_announce_speaks_on_the_worker_after_the_turn_in_progress():
+    spoken, order = [], []
+    gate = threading.Event()
+
+    def speak(text):
+        order.append(text)
+        if text == "Respuesta larga.":
+            gate.wait(2)
+        spoken.append(text)
+
+    voice = CascadeVoice(transcribe=lambda a: "", respond=lambda t: "Respuesta larga.",
+                         speak=speak)
+    voice.start()
+    try:
+        voice._queue.put("contame algo")  # a turn is being answered
+        time.sleep(0.2)
+        assert voice.announce("¡Terminó la descarga!") is True
+        time.sleep(0.2)
+        assert order == ["Respuesta larga."]  # never over her own reply
+        gate.set()
+        deadline = time.time() + 3
+        while len(spoken) < 2 and time.time() < deadline:
+            time.sleep(0.05)
+        assert spoken == ["Respuesta larga.", "¡Terminó la descarga!"]
+    finally:
+        gate.set()
+        voice.stop()
+
+
+def test_announce_is_refused_when_the_voice_is_not_running():
+    voice = CascadeVoice(transcribe=lambda a: "", respond=lambda t: "", speak=lambda t: None)
+    assert voice.announce("hola") is False
+
+
+def test_an_announcement_can_be_cut_like_a_reply():
+    voice = CascadeVoice(transcribe=lambda a: "para", respond=lambda t: "",
+                         speak=lambda t: None)
+    seen = []
+    voice._speak = lambda text: seen.append(voice._speaking)
+    voice._say("¡Terminó la descarga!")
+    assert seen == ["¡Terminó la descarga!"]
+    assert voice._speaking is None
+
+
+def test_the_runtime_announce_uses_the_cascade_voice_when_it_runs():
+    from core.runtime.speech import SpeechMixin
+
+    class Voice:
+        def __init__(self):
+            self.said = []
+
+        def announce(self, text):
+            self.said.append(text)
+            return True
+
+    class UI:
+        def express_emotion(self, text):
+            pass
+
+    class Host(SpeechMixin):
+        pass
+
+    host = Host()
+    host.ui = UI()
+    host._cascade_voice_obj = Voice()
+    host.audio_in_queue = None
+    host._announce("¡Terminó la descarga!")
+    assert host._cascade_voice_obj.said == ["¡Terminó la descarga!"]

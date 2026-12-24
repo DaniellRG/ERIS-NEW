@@ -93,7 +93,21 @@ class SpeechMixin:
         self.speak(f"I'm afraid {tool_name} ran into a problem, sir. {short}")
 
     def _announce(self, text: str):
-        """Speak a local announcement via Edge TTS in a daemon thread, without Gemini."""
+        """Speak a line she starts on her own, without Gemini.
+
+        In cascade mode it goes through the cascade voice (her cloned voice, after
+        the turn in progress); the old path queues audio for Gemini Live, whose
+        queue does not exist in cascade mode, so those lines used to be silent.
+        """
+        voice = getattr(self, "_cascade_voice_obj", None)
+        if voice is not None:
+            try:
+                self.ui.express_emotion(text)
+            except Exception:
+                pass
+            if voice.announce(text):
+                return
+
         def _job():
             try:
                 import asyncio

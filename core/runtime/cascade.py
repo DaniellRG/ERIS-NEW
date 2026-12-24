@@ -177,6 +177,7 @@ class CascadeMixin:
                                         if self._cascade_barge_in_enabled() else None),
                              is_owner=is_owner, detector=detector)
         voice.start()
+        self._cascade_voice_obj = voice  # _announce speaks through it
         try:
             mic_device = resolve_mic()
         except Exception:
