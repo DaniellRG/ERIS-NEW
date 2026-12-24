@@ -367,13 +367,23 @@ def test_login_waits_while_an_image_is_being_made(monkeypatch):
     assert "Estoy usando Flow" in fi.login()
 
 
-def test_a_stale_hidden_window_is_closed_at_startup(state):
+def test_a_stale_hidden_window_is_closed_at_startup(state, monkeypatch):
+    monkeypatch.setattr(fs, "_alive", lambda port: True)
     fs._save_state(port=5555, pid=4444, visible=False)
     fs.cleanup_stale()
     assert state == [4444] and fs._load_state()["port"] is None
 
 
-def test_the_owners_login_window_is_left_alone_at_startup(state):
+def test_a_dead_saved_pid_is_never_killed_at_startup(state, monkeypatch):
+    monkeypatch.setattr(fs, "_alive", lambda port: False)
+    fs._save_state(port=5555, pid=999, visible=False)
+    fs.cleanup_stale()
+    assert state == []
+    assert fs._load_state()["port"] is None and fs._load_state()["pid"] is None
+
+
+def test_the_owners_login_window_is_left_alone_at_startup(state, monkeypatch):
+    monkeypatch.setattr(fs, "_alive", lambda port: True)
     fs._save_state(port=5555, pid=4444, visible=True)
     fs.cleanup_stale()
     assert state == [] and fs._load_state()["port"] == 5555

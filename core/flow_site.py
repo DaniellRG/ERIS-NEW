@@ -164,7 +164,12 @@ def close_ours() -> None:
 def cleanup_stale() -> None:
     """At startup: a hidden job window left by a crash or an exit mid-job is closed."""
     state = _load_state()
-    if state.get("port") and not state.get("visible"):
+    if not state.get("port"):
+        return
+    if not _alive(state["port"]):
+        # nothing answers: after a reboot that pid may belong to another program
+        _save_state(port=None, pid=None, visible=None)
+    elif not state.get("visible"):
         close_ours()
 
 
