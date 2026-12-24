@@ -7676,6 +7676,19 @@ TOOL_DECLARATIONS.extend([
 # Desktop companion + live reactions (from capri-desktop)
 TOOL_DECLARATIONS.extend([
     {
+        "name": "screen_mark",
+        "description": "Marcame / señalame / mostrame dónde está algo EN LA PANTALLA de la PC: lo buscás en una captura y le dibujás un círculo rosa con su nombre encima unos segundos (el botón de inicio, dónde está el error, qué ícono tocar, la pestaña correcta). No hace clic ni escribe. action=mark (target = qué marcar, en sus palabras) o clear (borrar las marcas).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "mark (por defecto) o clear"},
+                "target": {"type": "STRING", "description": "Qué marcar en la pantalla, p. ej. 'el botón de inicio' o 'el error en rojo'"},
+                "seconds": {"type": "INTEGER", "description": "Cuántos segundos queda la marca (2-60, por defecto 8)"},
+            },
+            "required": [],
+        }
+    },
+    {
         "name": "screen_alert",
         "description": "Avisame cuando… / avisá cuando / decime cuando: mirás la pantalla de la PC en segundo plano hasta que pase algo que se VE (termine una descarga, aparezca un mensaje, se cargue una página, baje la vida en el juego) y le avisás al dueño por voz (y por Telegram si no está en la PC). start: empezar (condition = lo que hay que ver, en sus palabras). list: qué estás mirando. cancel: dejar de mirar (id o all). Usa el modelo de visión local; nunca hace clic ni escribe.",
         "parameters": {

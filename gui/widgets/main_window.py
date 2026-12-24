@@ -97,6 +97,11 @@ class MainWindow(QMainWindow):
         self._setup_tray()
         self._setup_signals()
         self._setup_shortcuts()
+        try:  # the see-through window where she rings things on the screen (screen_mark)
+            from gui.widgets import screen_marks
+            screen_marks.install()
+        except Exception as _sm_e:
+            print(f"[ERIS] Screen marks: {_sm_e}")
         self.show()
         # _try_acrylic deshabilitado: causa transparencia no deseada
 

@@ -169,6 +169,8 @@ _CORE_TOOLS = [
     "unattended_tasks",
     # "Avisame cuando…": watch the screen until something happens.
     "screen_alert",
+    # "Marcame el botón de inicio": ring a thing on the screen.
+    "screen_mark",
 ]
 
 # Palabras clave por dominio para detectar el intent

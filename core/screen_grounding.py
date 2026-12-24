@@ -45,7 +45,9 @@ def _ask(parts: list) -> tuple[str | None, str | None]:
 
 def _xy_parts(parts: list) -> list:
     """The request for the local model: Qwen3-VL points as [x, y], its own order."""
-    return [{**p, "text": p["text"].replace("[y, x]", "[x, y]")} if p.get("text") else p for p in parts]
+    return [{**p, "text": p["text"].replace("[y, x]", "[x, y]")
+             .replace("[ymin, xmin, ymax, xmax]", "[xmin, ymin, xmax, ymax]")}
+            if p.get("text") else p for p in parts]
 
 
 def _yx_answer(text: str) -> str:
@@ -60,6 +62,9 @@ def _yx_answer(text: str) -> str:
         point = data.get(key)
         if isinstance(point, list) and len(point) == 2:
             data[key] = [point[1], point[0]]
+    box = data.get("box")
+    if isinstance(box, list) and len(box) == 4:
+        data["box"] = [box[1], box[0], box[3], box[2]]
     return json.dumps(data, ensure_ascii=False)
 
 
@@ -180,6 +185,33 @@ def next_action(goal: str, screenshot_png: bytes, width: int, height: int, histo
     if history:
         prompt.append("Pasos anteriores (no repitas lo que no funcionó):\n" + "\n".join(str(h) for h in history))
     return _validate(_ask_json([{"text": "\n".join(prompt)}, _image_part(screenshot_png)]), width, height)
+
+
+def locate(target: str, png: bytes, width: int, height: int) -> dict:
+    """Where ``target`` is on the screenshot, to point at it (never to click).
+
+    ``{"found": True, "point": (x, y), "box": (x1, y1, x2, y2) | None, "label": str}``
+    in pixels, or ``{"found": False, "why": str}``. A malformed answer raises
+    GroundingError: a mark is never guessed.
+    """
+    prompt = (
+        f"La captura mide {width}x{height}. Buscá en ella: {target}. "
+        "Si está, respondé solo JSON "
+        '{"found": true, "point": [y, x], "box": [ymin, xmin, ymax, xmax], "label": "nombre corto"} '
+        "con el centro exacto y el recuadro del elemento, normalizados de 0 a 1000 sobre la captura. "
+        'Si no está en la pantalla, respondé {"found": false, "why": "qué ves en su lugar"}.')
+    data = _ask_json([{"text": prompt}, _image_part(png)])
+    if data.get("found") is False:
+        return {"found": False, "why": str(data.get("why") or "no lo veo en la pantalla")[:200]}
+    x, y = _to_pixels(data.get("point"), width, height)
+    box = None
+    raw = data.get("box")
+    if isinstance(raw, list) and len(raw) == 4:
+        x1, y1 = _to_pixels(raw[:2], width, height)
+        x2, y2 = _to_pixels(raw[2:], width, height)
+        if x2 > x1 and y2 > y1:
+            box = (x1, y1, x2, y2)
+    return {"found": True, "point": (x, y), "box": box, "label": str(data.get("label") or "")[:60]}
 
 
 def _crop(png: bytes, box: tuple[int, int, int, int], scale: int) -> bytes:
