@@ -603,3 +603,83 @@ def test_transcriber_tells_whisper_to_expect_the_name_eris(monkeypatch):
     assert transcribe(_tone(300)) == "Eris, hola"
     assert calls[0]["hotwords"] == "Eris"
     assert calls[0]["language"] == "es"
+
+
+# ── A quick "ajá" or a laugh while she speaks is not a cut (idea: Capri desktop) ──
+
+from core.cascade_voice import is_backchannel  # noqa: E402
+
+
+def test_short_agreement_and_laughter_are_backchannels():
+    for text in ("Ajá.", "sí", "Sí, sí.", "claro", "Mhm", "jajaja", "Jaja, sí", "dale dale",
+                 "(risas)", "ah, ok", "exacto"):
+        assert is_backchannel(text), text
+
+
+def test_a_real_request_or_a_stop_phrase_is_not_a_backchannel():
+    for text in ("sí, abrí la calculadora", "para", "no, eso no", "qué hora es",
+                 "sí sí sí sí", ""):
+        assert not is_backchannel(text), text
+
+
+def _speaking(heard, *, reply=None, spoke_for=2.0):
+    cut = []
+    voice = CascadeVoice(transcribe=lambda audio: heard, respond=lambda t: "",
+                         speak=lambda t: None, interrupt=lambda: cut.append(True))
+    reply = reply or ("Hoy hace un día soleado en Buenos Aires, con veinte grados y "
+                      "algo de viento del sur que va a seguir toda la tarde y la noche.")
+    voice._speaking = reply
+    voice._spoke_at = time.monotonic() - spoke_for
+    return voice, reply, cut
+
+
+def _queued(voice):
+    out = []
+    while not voice._queue.empty():
+        out.append(voice._queue.get_nowait())
+    return out
+
+
+def test_an_aja_in_the_middle_of_her_reply_neither_cuts_her_nor_becomes_a_turn():
+    voice, reply, cut = _speaking("Ajá.")
+    voice._barge(b"\x00" * 3200, reply)
+    assert cut == []
+    assert _queued(voice) == []
+
+
+def test_a_si_at_the_end_of_her_reply_is_answered_without_cutting_her():
+    voice, reply, cut = _speaking("sí", reply="¿Querés que lo abra?", spoke_for=3.0)
+    voice._barge(b"\x00" * 3200, reply)
+    assert cut == []
+    assert _queued(voice) == ["sí"]
+
+
+def test_a_real_request_over_her_still_cuts_her():
+    voice, reply, cut = _speaking("Qué hora es en Madrid")
+    voice._barge(b"\x00" * 3200, reply)
+    assert cut == [True]
+    assert _queued(voice) == ["Qué hora es en Madrid"]
+
+
+def test_the_learning_log_keeps_the_backchannel_and_no_cut(monkeypatch, tmp_path):
+    from core import learning_log
+    monkeypatch.setattr(learning_log, "_enabled_cache", (float("inf"), True))
+    did = learning_log.decision("cascade", user_text="contame del clima", reply_text="Hoy...")
+    voice, reply, cut = _speaking("jajaja")
+    voice._barge(b"\x00" * 3200, reply)
+    sigs = [(e["kind"], e["decision_id"]) for e in learning_log.read_events()
+            if e["type"] == "signal"]
+    assert sigs == [("backchannel", did)]
+
+
+def test_a_no_at_the_end_of_her_question_is_answered_like_a_si():
+    voice, reply, cut = _speaking("No.", reply="¿Querés que lo abra?", spoke_for=3.0)
+    voice._barge(b"\x00" * 3200, reply)
+    assert cut == []
+    assert _queued(voice) == ["No."]
+
+
+def test_a_no_in_the_middle_of_her_reply_is_still_ignored_as_before():
+    voice, reply, cut = _speaking("no")
+    voice._barge(b"\x00" * 3200, reply)
+    assert cut == [] and _queued(voice) == []

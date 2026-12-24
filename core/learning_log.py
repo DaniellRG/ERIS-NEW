@@ -38,7 +38,7 @@ CORRECTION_WINDOW_S = 600.0
 OWNER_CHANNELS = frozenset({"pc_text", "cascade", "telegram", "discord_owner", "cli",
                             "presence"})
 SIGNALS = frozenset({
-    "barge_in", "stop_phrase", "repeat", "correction",
+    "barge_in", "stop_phrase", "backchannel", "repeat", "correction",
     "small_talk_answered", "small_talk_unanswered",
     "permission_approved", "permission_denied",
     "tool_ok", "tool_error",

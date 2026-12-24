@@ -34,6 +34,7 @@ QUICK_FOLLOW_S = 1.2   # he spoke again this soon after his turn ended: it ended
 CUT_NOTE_TTL_S = 30.0  # a cut note older than this is not about his next words
 CHARS_PER_SECOND = 14.0  # about how fast her voice reads Spanish
 FIRST_AUDIO_S = 0.7      # before the first sound of a reply
+NEAR_END_CHARS = 40      # a "sí" with less than this left may answer her question
 
 
 def cut_note(reply: str, elapsed: float) -> str:
@@ -192,6 +193,32 @@ def is_stop_phrase(text: str) -> bool:
         return False
     return (all(w in _STOP_WORDS or w in _STOP_FILLER for w in words)
             and any(w in _STOP_WORDS for w in words))
+
+
+# A quick "ajá", "sí" or a laugh while she speaks: he is listening, not cutting her
+# (idea: Capri desktop keeps talking over a laugh or a quick yeah).
+_BACKCHANNEL_WORDS = {"si", "aja", "ajam", "aha", "uhum", "mhm", "mm", "mmm", "hm", "hmm",
+                      "claro", "dale", "ok", "okey", "bien", "exacto", "obvio", "ya", "ah",
+                      "oh", "uh", "re", "posta", "sisi", "risas", "risa"}
+_LAUGH_RE = re.compile(r"^(?:j+[aeiou]+)+j*$|^(?:h+a+){2,}h*$")
+
+
+def is_backchannel(text: str) -> bool:
+    """True for at most 3 words of agreement or laughter ("ajá", "sí, sí", "jajaja")."""
+    words = _plain(text or "").replace(".", " ").split()
+    if not words or len(words) > 3:
+        return False
+    return all(w in _BACKCHANNEL_WORDS or _LAUGH_RE.match(w) for w in words)
+
+
+_NO_WORDS = {"no", "nop", "nah", "nones"}
+
+
+def is_short_no(text: str) -> bool:
+    """A bare "no" (at most 3 words): weighed like a "sí", so neither answer is favored."""
+    words = _plain(text or "").replace(".", " ").split()
+    return 0 < len(words) <= 3 and all(w in _NO_WORDS or w in _BACKCHANNEL_WORDS
+                                       for w in words) and any(w in _NO_WORDS for w in words)
 
 
 def _content_words(text: str) -> list[str]:
@@ -454,6 +481,16 @@ class CascadeVoice:
                     self._learn_cut("stop_phrase", text)
                     self._interrupt()
                 return
+            if is_backchannel(text) or is_short_no(text):
+                # mid-reply he is only listening; near the end it may answer her question
+                if not self._near_end(reply):
+                    if is_backchannel(text):
+                        self._learn_backchannel(text)
+                    return
+                text = self._accept(text)
+                if text:
+                    self._queue.put(text)  # answered after her reply, which goes on
+                return
             if is_echo(text, reply):
                 return
             text = self._accept(text)
@@ -475,6 +512,23 @@ class CascadeVoice:
             self._cut = (cut_note(reply, now - self._spoke_at), now)
             self._cut_after = now - self._spoke_at
             return True
+
+    def _near_end(self, reply: str) -> bool:
+        """She finished ``reply`` or has about ``NEAR_END_CHARS`` of it left."""
+        with self._lock:
+            if self._speaking is not reply:
+                return True
+            elapsed = time.monotonic() - self._spoke_at
+        said = int(max(0.0, elapsed - FIRST_AUDIO_S) * CHARS_PER_SECOND)
+        return len(reply) - said <= NEAR_END_CHARS
+
+    def _learn_backchannel(self, heard: str) -> None:
+        """He was listening: the learning log keeps it as a good sign, not a cut."""
+        try:
+            from core import learning_log
+            learning_log.signal("backchannel", channel="cascade", detail=heard)
+        except Exception:
+            pass
 
     def _learn_cut(self, kind: str, heard: str) -> None:
         """The learning log keeps that he cut this reply, and after how long."""
