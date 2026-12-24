@@ -301,23 +301,8 @@ def _on_hotkey() -> None:
 
 
 def _register_hotkey_thread() -> None:
-    import ctypes
-    from ctypes import wintypes
-
-    def loop():
-        user32 = ctypes.windll.user32
-        if not user32.RegisterHotKey(None, HOTKEY_ID, HOTKEY_MODS, HOTKEY_VK):
-            print("[ERIS] Clip shortcut Ctrl+Alt+R is taken by another program.")
-            return
-        try:
-            msg = wintypes.MSG()
-            while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-                if msg.message == 0x0312 and msg.wParam == HOTKEY_ID:  # WM_HOTKEY
-                    _on_hotkey()
-        finally:
-            user32.UnregisterHotKey(None, HOTKEY_ID)
-
-    threading.Thread(target=loop, daemon=True, name="eris-clip-hotkey").start()
+    from core import hotkeys
+    hotkeys.register(HOTKEY_ID, HOTKEY_MODS, HOTKEY_VK, _on_hotkey, name="Ctrl+Alt+R")
 
 
 def start_hotkey() -> bool:

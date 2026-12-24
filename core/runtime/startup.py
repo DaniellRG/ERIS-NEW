@@ -258,6 +258,30 @@ class StartupMixin:
         except Exception as _sc_e:
             print(f"[ERIS] Screen clip init: {_sc_e}")
 
+        # Alt+Q quick menu (gui.widgets.quick_menu) over whatever is in front
+        try:
+            from core import screen_clip
+            from gui.widgets import quick_menu, screen_marks
+
+            def _hush(_self=self):
+                if getattr(_self, "_cascade_voice_obj", None) is not None:
+                    _self._cascade_interrupt()
+                else:
+                    _self.ui.write_log("SYS: Callate solo corta la voz en cascada.")
+            quick_menu.configure(
+                send=self._on_text_command,
+                toggle_clip=screen_clip._on_hotkey,
+                clip_recording=lambda: screen_clip.status()["recording"],
+                toggle_mute=self.ui._win.toggle_mute_quiet,
+                is_muted=lambda _self=self: bool(_self.ui.muted),
+                stop_speaking=_hush,
+                clear_marks=screen_marks.clear,
+                show_main=self.ui._win.show_main,
+            )
+            quick_menu.start_hotkey(self.ui._marshal)
+        except Exception as _qm_e:
+            print(f"[ERIS] Quick menu init: {_qm_e}")
+
         try:
             from core.self_healing import get_healer
             self._self_healer = get_healer()
