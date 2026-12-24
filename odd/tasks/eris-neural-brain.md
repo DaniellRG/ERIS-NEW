@@ -17,7 +17,7 @@ Branch: `feature/eris-architecture-consolidation` · delivery: ask-on-risk · ru
 
 - [x] T1 (S2, S4, S5) `core/learning_log.py`: event store (append JSONL, redact, size bound, flag) + tests — inline; RED (module missing) → GREEN 15 passed
 - [x] T2 (S2, S3, S5) hooks: reply decisions in owner chats, barge-in/stop, repeat/correction, small talk, permission, tool outcome + tests — inline; RED 10 failed → GREEN 30 passed; full suite 2703 passed, 1 failed (Discord fake chat lacked the new optional argument, fixed: 23 passed)
-- [ ] T3 (S6) `core/learning_eval.py` + `scripts/learning_report.py` + tests; AGENTS.md note — inline
+- [x] T3 (S6) `core/learning_eval.py` + `scripts/learning_report.py` + tests; AGENTS.md note — inline; tests written first but RED not run before the code (exception), GREEN 8 passed; real log: "No learning events yet." (ERIS not restarted); validate_tools 557 == 557
 
 Route evidence: one understood design per task, each under ~400 lines; no parallel units, so no writer reason. Forecast ~700 authored lines.
 
@@ -25,3 +25,4 @@ Route evidence: one understood design per task, each under ~400 lines; no parall
 
 - L1 2026-12-24 User request (verbatim): "si dale, que tenga una red que aprenda de verdad tenga su redneuronal, anntes investiga, mira videos, repositorios, paginas busca en todas partes innformate coges ideas etc para que se lo puedas implemenntar a Eris pueda utilizarlo crear una red neuronal de verdad que de verdad aprenda entienda evolucione constantemente"
 - L2 2026-12-24 Research done (deep-research, 4 researchers); report recommends a small CPU brain (frozen encoder + friction head + bandits) after a phase 0 log. User approved: "ok dale".
+- L3 2026-12-24 Decision: the provider is logged, the Gemini model is not (it changes inside the failover loop; phase 1 can add it). Phase 0 done: T1 0571bebe, T2 644abbdf, T3 (this commit). Next: restart ERIS so the log fills, then phase 1 (friction head in shadow mode) after the owner approves it.
