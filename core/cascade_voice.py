@@ -22,7 +22,7 @@ import threading
 import time
 import unicodedata
 from collections import deque
-from typing import Callable, Iterator, Optional
+from typing import Any, Callable, Iterator, Optional
 
 import numpy as np
 
@@ -277,6 +277,34 @@ VOICE_BLOCK_CHARS = 300
 
 class _Stopped(Exception):
     pass
+
+
+SPEAKER_RETRY_WAIT = 1.0  # seconds before opening a speaker that just failed again
+
+
+def open_speaker(opener: Callable[[Any], Any], device: Any, *, sleep: Callable[[float], None] = None):
+    """``opener(device)``, retried once when the device vanished for a moment, then the default output.
+
+    A sound driver that restarts (FxSound, a headset plugged in) makes PortAudio fail with
+    "no driver installed"; the whole reply used to be lost. Other errors are raised as they are."""
+    def portaudio(exc: Exception) -> bool:
+        return type(exc).__name__ == "PortAudioError"
+
+    sleep = sleep or time.sleep
+    try:
+        return opener(device)
+    except Exception as exc:
+        if not portaudio(exc):
+            raise
+        print(f"[ERIS] Speaker failed ({exc}); trying again")
+    sleep(SPEAKER_RETRY_WAIT)
+    try:
+        return opener(device)
+    except Exception as exc:
+        if device is None or not portaudio(exc):
+            raise
+        print(f"[ERIS] Speaker {device} still failing; using the default output")
+    return opener(None)
 
 
 def play_blocks(blocks: list[str], *, feed: Callable[[str, Callable[[bytes], None]], bool],

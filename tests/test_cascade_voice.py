@@ -755,3 +755,75 @@ def test_the_runtime_announce_uses_the_cascade_voice_when_it_runs():
     host.audio_in_queue = None
     host._announce("¡Terminó la descarga!")
     assert host._cascade_voice_obj.said == ["¡Terminó la descarga!"]
+
+
+def test_a_speaker_that_vanishes_for_a_moment_gets_another_try():
+    import sounddevice as sd
+    from core.cascade_voice import open_speaker
+    tries = []
+
+    def opener(device):
+        tries.append(device)
+        if len(tries) == 1:
+            raise sd.PortAudioError("Unanticipated host error: no driver installed [MME error 6]")
+        return "stream"
+    assert open_speaker(opener, 5, sleep=lambda s: None) == "stream"
+    assert tries == [5, 5]
+
+
+def test_a_speaker_that_stays_gone_falls_back_to_the_default_output():
+    import sounddevice as sd
+    from core.cascade_voice import open_speaker
+    tries = []
+
+    def opener(device):
+        tries.append(device)
+        if device is not None:
+            raise sd.PortAudioError("Unanticipated host error [MME error 6]")
+        return "default"
+    assert open_speaker(opener, 5, sleep=lambda s: None) == "default"
+    assert tries == [5, 5, None]
+
+
+def test_other_speaker_errors_are_not_hidden():
+    from core.cascade_voice import open_speaker
+    tries = []
+
+    def opener(device):
+        tries.append(device)
+        raise ValueError("bad sample rate")
+    with pytest.raises(ValueError):
+        open_speaker(opener, 5, sleep=lambda s: None)
+    assert tries == [5]
+
+
+def test_her_reply_still_plays_after_a_speaker_hiccup(monkeypatch):
+    import sounddevice as sd
+    main = _import_main()
+    from core import voice_clone_client
+    import core.cascade_voice as cv
+
+    class _UI:
+        def set_audio_level(self, level): pass
+
+    eris = object.__new__(main.ErisLive)
+    eris.ui = _UI()
+    monkeypatch.setattr(eris, "set_speaking", lambda on: None, raising=False)
+    played, opened = [], []
+
+    class _Out:
+        def __init__(self, **kw):
+            opened.append(kw.get("device"))
+            if len(opened) == 1:
+                raise sd.PortAudioError("Unanticipated host error [MME error 6]")
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def write(self, chunk): played.append(chunk)
+
+    import core.audio_config as audio_config
+    monkeypatch.setattr(voice_clone_client, "feed_queue", lambda block, put: put(b"\x01\x00" * 10) or True)
+    monkeypatch.setattr(main.sd, "RawOutputStream", _Out)
+    monkeypatch.setattr(audio_config, "resolve_speaker", lambda: 7)
+    monkeypatch.setattr(cv, "SPEAKER_RETRY_WAIT", 0)
+    eris._cascade_speak("Hola, acá estoy.")
+    assert opened == [7, 7] and played

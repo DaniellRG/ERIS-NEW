@@ -41,11 +41,10 @@ def set_notifier(fn) -> None:
 
 
 def _notify(text: str) -> None:
+    print(f"[ERIS] [IMAGEN] {text}")  # in eris.log too, not only in the window
     try:
         if _notifier is not None:
             _notifier(text)
-        else:
-            print(f"[ERIS] {text}")
     except Exception as exc:
         print(f"[ERIS] Image notice failed: {exc}")
 

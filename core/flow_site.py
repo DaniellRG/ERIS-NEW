@@ -393,17 +393,30 @@ class FlowSite:
                 return ""
             time.sleep(0.5)
 
-    def _choose(self, text: str) -> bool:
-        """Click an option whose name contains text in an open menu."""
+    def _choose(self, text: str, timeout: float = 5.0) -> bool:
+        """Click an option whose name contains text in an open menu.
+
+        Flow's menus animate in, so the options are looked for until timeout. A visually
+        hidden radio input (about 1 px; its label takes the click) is skipped."""
         pattern = re.compile(re.escape(text), re.I)
-        for role in ("radio", "menuitemradio", "option", "menuitem", "button"):
-            loc = self.page.get_by_role(role, name=pattern)
-            with contextlib.suppress(Exception):
-                for i in range(min(loc.count(), 6)):
-                    if loc.nth(i).is_visible():
-                        loc.nth(i).click(timeout=3000)
-                        return True
-        return False
+        end = time.time() + timeout
+        while True:
+            for role in ("radio", "menuitemradio", "option", "menuitem", "button"):
+                loc = self.page.get_by_role(role, name=pattern)
+                with contextlib.suppress(Exception):
+                    for i in range(min(loc.count(), 6)):
+                        item = loc.nth(i)
+                        if not item.is_visible():
+                            continue
+                        box = item.bounding_box() or {}
+                        if box and (box.get("width", 0) < 4 or box.get("height", 0) < 4):
+                            continue
+                        with contextlib.suppress(Exception):
+                            item.click(timeout=2000)
+                            return True
+            if time.time() >= end:
+                return False
+            time.sleep(0.3)
 
     def _click_label(self, text: str) -> bool:
         """Click a visible <label> that contains text (Flow's model choices)."""

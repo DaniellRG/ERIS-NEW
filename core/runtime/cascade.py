@@ -52,15 +52,17 @@ class CascadeMixin:
         ``_cascade_interrupt()`` (barge-in) cuts the stream and skips the rest.
         """
         from core import voice_clone_client
-        from core.cascade_voice import VOICE_BLOCK_CHARS, play_blocks, split_for_voice
+        from core.cascade_voice import VOICE_BLOCK_CHARS, open_speaker, play_blocks, split_for_voice
         from core.audio_config import resolve_speaker
 
         hush = self._cascade_hush
         hush.clear()
 
+        def speaker(device):
+            return sd.RawOutputStream(samplerate=24000, channels=1, dtype="int16", device=device)
+
         def player(chunks):
-            with sd.RawOutputStream(samplerate=24000, channels=1, dtype="int16",
-                                    device=resolve_speaker()) as out:
+            with open_speaker(speaker, resolve_speaker()) as out:
                 for chunk in chunks:
                     arr = np.frombuffer(chunk, dtype=np.int16)
                     if arr.size:

@@ -687,3 +687,80 @@ def test_the_tile_is_used_when_the_download_fails(monkeypatch):
     site = fs.FlowSite(Page())
     monkeypatch.setattr(site, "_download_full", lambda media_id: None)
     assert site._image_bytes("m1") == b"tile"
+
+
+class _MenuPage:
+    """A page whose menu items show up only after a few looks (Flow's menu animates in)."""
+
+    def __init__(self, items, appear_after=0):
+        self.items = items  # (role, name, box, fails)
+        self.looks = 0
+        self.appear_after = appear_after
+        self.clicked = []
+
+    def get_by_role(self, role, name=None):
+        page = self
+        if role == page.items[0][0]:
+            page.looks += 1
+        ready = page.looks > page.appear_after
+        hits = [it for it in page.items if ready and it[0] == role and name.search(it[1])]
+
+        class Item:
+            def __init__(self, it):
+                self.it = it
+
+            def is_visible(self):
+                return True
+
+            def bounding_box(self):
+                return self.it[2]
+
+            def click(self, timeout=None):
+                if self.it[3]:
+                    raise RuntimeError("another element intercepts pointer events")
+                page.clicked.append(self.it[1])
+
+        class Loc:
+            def count(self):
+                return len(hits)
+
+            def nth(self, i):
+                return Item(hits[i])
+        return Loc()
+
+
+def _menu_site(monkeypatch, page):
+    site = fs.FlowSite(page)
+    monkeypatch.setattr(fs.time, "sleep", lambda s: None)
+    return site
+
+
+def test_a_menu_option_that_appears_late_is_still_chosen(monkeypatch):
+    page = _MenuPage([("menuitemradio", "1:1 Perfil", {"width": 114, "height": 36}, False)],
+                     appear_after=3)
+    assert _menu_site(monkeypatch, page)._choose("1:1") is True
+    assert page.clicked == ["1:1 Perfil"]
+
+
+def test_a_hidden_radio_is_skipped_for_the_visible_option(monkeypatch):
+    page = _MenuPage([("radio", "Nano Banana 3", {"width": 1, "height": 1}, True),
+                      ("menuitemradio", "Nano Banana 3", {"width": 200, "height": 40}, False)])
+    assert _menu_site(monkeypatch, page)._choose("Nano Banana 3") is True
+    assert page.clicked == ["Nano Banana 3"]
+
+
+def test_an_option_that_never_appears_is_not_chosen(monkeypatch):
+    page = _MenuPage([("radio", "16:9", {"width": 100, "height": 30}, False)])
+    site = _menu_site(monkeypatch, page)
+    clock = iter(range(0, 1000))
+    monkeypatch.setattr(fs.time, "time", lambda: next(clock))
+    assert site._choose("1:1") is False
+    assert page.clicked == []
+
+
+def test_every_image_notice_is_also_written_to_the_log(capsys, monkeypatch):
+    heard = []
+    monkeypatch.setattr(fi, "_notifier", heard.append)
+    fi._notify("Listo, tu imagen está en C:/x.jpg")
+    assert heard == ["Listo, tu imagen está en C:/x.jpg"]
+    assert "[IMAGEN] Listo, tu imagen está en C:/x.jpg" in capsys.readouterr().out
