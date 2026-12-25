@@ -224,8 +224,10 @@ def launch(visible: bool, url: str = HOME_URL) -> tuple[int, bool]:
             "--no-first-run", "--no-default-browser-check",
             "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
             "--disable-background-timer-throttling"]
-    if not visible:  # out of sight while it works; still a normal window for Google
-        argv += ["--window-position=-2400,-2400", "--window-size=1280,900"]
+    if not visible:  # a job window: out of sight unless he wants to watch; a normal window for Google
+        where = SHOWN_BOUNDS if show_browser() else HIDDEN_BOUNDS
+        argv += [f"--window-position={where['left']},{where['top']}",
+                 f"--window-size={where['width']},{where['height']}"]
     argv.append(url)
     try:
         proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -240,6 +242,75 @@ def launch(visible: bool, url: str = HOME_URL) -> tuple[int, bool]:
     close_ours()
     raise FlowError("no_browser", "Chrome no respondió; si quedó abierta una ventana de Flow, "
                     "cerrala y probá de nuevo")
+
+
+# ── watching her work ──
+
+SHOWN_BOUNDS = {"left": 60, "top": 40, "width": 1280, "height": 900}
+HIDDEN_BOUNDS = {"left": -2400, "top": -2400, "width": 1280, "height": 900}
+
+
+def show_browser() -> bool:
+    """True when the owner asked to watch her make images (``flow_show_browser``)."""
+    with contextlib.suppress(Exception):
+        from memory.config_manager import load_api_keys
+        return bool(load_api_keys().get("flow_show_browser"))
+    return False
+
+
+def set_show_browser(on: bool) -> None:
+    from memory.config_manager import load_api_keys, save_api_keys
+    keys = load_api_keys()
+    keys["flow_show_browser"] = bool(on)
+    save_api_keys(keys)
+
+
+def _cdp_json(port, path: str):
+    with urllib.request.urlopen(f"http://127.0.0.1:{int(port)}{path}", timeout=3) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def _cdp_call(ws_url: str, calls: list) -> list:
+    """Send DevTools commands to the browser, one after another; their results in order."""
+    from websockets.sync.client import connect
+    results = []
+    with connect(ws_url, open_timeout=5, close_timeout=2, max_size=None) as ws:
+        for n, (method, params) in enumerate(calls, 1):
+            ws.send(json.dumps({"id": n, "method": method, "params": params}))
+            while True:
+                answer = json.loads(ws.recv(timeout=5))
+                if answer.get("id") == n:
+                    break
+            if "error" in answer:
+                raise FlowError("changed", f"Chrome no aceptó {method}")
+            results.append(answer.get("result") or {})
+    return results
+
+
+def move_window(shown: bool) -> bool:
+    """Put the working Flow window on the screen (shown) or back out of sight.
+
+    Works from any thread while a job runs: it talks to Chrome's own debugging port,
+    not to the job's Playwright session. False when no Flow Chrome is open."""
+    port = _load_state().get("port")
+    if not _alive(port):
+        return False
+    try:
+        pages = [t for t in _cdp_json(port, "/json/list") if t.get("type") == "page"]
+        if not pages:
+            return False
+        job = next((t for t in pages if "/project/" in (t.get("url") or "")), pages[-1])
+        ws = _cdp_json(port, "/json/version")["webSocketDebuggerUrl"]
+        window = _cdp_call(ws, [("Browser.getWindowForTarget", {"targetId": job["id"]})])[0]["windowId"]
+        bounds = SHOWN_BOUNDS if shown else HIDDEN_BOUNDS
+        calls = [("Browser.setWindowBounds", {"windowId": window, "bounds": {"windowState": "normal"}}),
+                 ("Browser.setWindowBounds", {"windowId": window, "bounds": dict(bounds)})]
+        if shown:
+            calls.append(("Target.activateTarget", {"targetId": job["id"]}))
+        _cdp_call(ws, calls)
+        return True
+    except Exception:
+        return False
 
 
 def open_login() -> str:

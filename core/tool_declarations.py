@@ -7677,11 +7677,11 @@ TOOL_DECLARATIONS.extend([
 TOOL_DECLARATIONS.extend([
     {
         "name": "flow_image",
-        "description": "Haceme / creame / dibujame una imagen: la hacés en Google Flow (Nano Banana) con la cuenta secundaria del dueño, la mirás vos para ver si es lo que pidió, la corregís si salió mal (hasta 3 intentos), la guardás en Imágenes\\ERIS y se la abrís. Tarda cerca de un minuto y te aviso sola al terminar. Si Flow no puede (sin sesión, tope diario), la hace Pollinations. Usala PRIMERO para cualquier imagen nueva. prompt: escena en INGLÉS contada con frases (sujeto, acción, lugar, encuadre, luz, estilo; texto dentro de la imagen entre comillas). action=login abre Chrome para que el dueño inicie sesión una vez; status dice si está haciendo una.",
+        "description": "Haceme / creame / dibujame una imagen: la hacés en Google Flow (Nano Banana) con la cuenta secundaria del dueño, la mirás vos para ver si es lo que pidió, la corregís si salió mal (hasta 3 intentos), la guardás en Imágenes\\ERIS y se la abrís. Tarda cerca de un minuto y te aviso sola al terminar. Si Flow no puede (sin sesión, tope diario), la hace Pollinations. Usala PRIMERO para cualquier imagen nueva. prompt: escena en INGLÉS contada con frases (sujeto, acción, lugar, encuadre, luz, estilo; texto dentro de la imagen entre comillas). action=login abre Chrome para que el dueño inicie sesión una vez; status dice si está haciendo una; show cuando quiere ver cómo la hacés ('mostrame cómo la hacés', 'quiero ver el navegador'): trae la ventana de Chrome a la pantalla y las próximas también se ven; hide la vuelve a esconder.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "make (por defecto), login o status"},
+                "action": {"type": "STRING", "description": "make (por defecto), login, status, show o hide"},
                 "request": {"type": "STRING", "description": "Lo que pidió el dueño, con sus palabras"},
                 "prompt": {"type": "STRING", "description": "El prompt en inglés para Flow"},
                 "aspect": {"type": "STRING", "description": "1:1 (por defecto), 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, 4:5, 5:4 o 21:9"},

@@ -7,6 +7,10 @@ def flow_image(parameters: dict = None) -> str:
     action = str(p.get("action") or "make").strip().lower()
     if action == "login":
         return _fi.login()
+    if action in ("show", "mostrar", "watch"):
+        return _fi.show(True)
+    if action in ("hide", "ocultar", "esconder"):
+        return _fi.show(False)
     if action == "status":
         st = _fi.status()
         if st["busy"]:

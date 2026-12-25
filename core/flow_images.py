@@ -73,6 +73,23 @@ def login() -> str:
     return flow_site.open_login()
 
 
+def show(on: bool) -> str:
+    """He wants to watch her work in Flow (or not): remembered, and the working window moves now."""
+    flow_site.set_show_browser(on)
+    busy = status()["busy"]
+    moved = busy and flow_site.move_window(on)
+    if not on:
+        return "Listo, vuelvo a hacer las imágenes con la ventana escondida."
+    if moved:
+        return ("Te traje a la pantalla la ventana de Chrome donde la estoy haciendo. Mirá tranquilo, "
+                "pero no hagas clic adentro hasta que termine, que me puedo perder. Las próximas también te las muestro.")
+    if busy:
+        return ("Ahora no tengo una ventana de Chrome para mostrarte; si la abro para esta imagen o la próxima, "
+                "la vas a ver en pantalla. No hagas clic adentro hasta que termine.")
+    return ("Listo: la próxima imagen la vas a ver hacerse en una ventana de Chrome. "
+            "Mirá sin hacer clic adentro hasta que termine, que me puedo perder.")
+
+
 # ── her eyes ──
 
 def _ext(data: bytes) -> str:

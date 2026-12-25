@@ -764,3 +764,125 @@ def test_every_image_notice_is_also_written_to_the_log(capsys, monkeypatch):
     fi._notify("Listo, tu imagen está en C:/x.jpg")
     assert heard == ["Listo, tu imagen está en C:/x.jpg"]
     assert "[IMAGEN] Listo, tu imagen está en C:/x.jpg" in capsys.readouterr().out
+
+
+# ── watching her work ──
+
+def _launch_argv(state, monkeypatch, shown):
+    argvs = []
+    monkeypatch.setattr(fs, "_chrome_path", lambda: "chrome.exe")
+    monkeypatch.setattr(fs.subprocess, "Popen", lambda argv, **kw: argvs.append(argv) or _Proc())
+    alive = {"n": 0}
+
+    def fake_alive(port):
+        alive["n"] += 1
+        return alive["n"] > 1
+    monkeypatch.setattr(fs, "_alive", fake_alive)
+    monkeypatch.setattr(fs, "show_browser", lambda: shown)
+    fs.launch(visible=False)
+    return " ".join(argvs[0])
+
+
+def test_a_job_window_works_out_of_sight_by_default(state, monkeypatch):
+    assert "--window-position=-2400,-2400" in _launch_argv(state, monkeypatch, shown=False)
+
+
+def test_a_job_window_is_on_screen_when_he_wants_to_watch(state, monkeypatch):
+    argv = _launch_argv(state, monkeypatch, shown=True)
+    assert "--window-position=-2400" not in argv and "--window-position=60,40" in argv
+    assert fs._load_state()["visible"] is False  # still a job window: closed after the job
+
+
+def _cdp(monkeypatch, pages):
+    sent = []
+    monkeypatch.setattr(fs, "_alive", lambda port: port == 5555)
+
+    def fake_json(port, path):
+        if path == "/json/list":
+            return pages
+        return {"webSocketDebuggerUrl": "ws://127.0.0.1:5555/devtools/browser/x"}
+    monkeypatch.setattr(fs, "_cdp_json", fake_json)
+
+    def fake_call(ws, calls):
+        sent.extend(calls)
+        return [{"windowId": 9} if m == "Browser.getWindowForTarget" else {} for m, _ in calls]
+    monkeypatch.setattr(fs, "_cdp_call", fake_call)
+    return sent
+
+
+def test_the_working_window_is_brought_onto_the_screen(state, monkeypatch):
+    fs._save_state(port=5555, pid=4444, visible=False)
+    sent = _cdp(monkeypatch, [{"type": "page", "id": "home", "url": "https://flow.google.com/"},
+                              {"type": "page", "id": "job", "url": "https://flow.google.com/project/abc"}])
+    assert fs.move_window(True) is True
+    assert ("Browser.getWindowForTarget", {"targetId": "job"}) in sent
+    bounds = [p["bounds"] for m, p in sent if m == "Browser.setWindowBounds"]
+    assert bounds[0] == {"windowState": "normal"} and bounds[-1]["left"] == 60
+    assert ("Target.activateTarget", {"targetId": "job"}) in sent
+
+
+def test_the_window_goes_back_out_of_sight(state, monkeypatch):
+    fs._save_state(port=5555, pid=4444, visible=False)
+    sent = _cdp(monkeypatch, [{"type": "page", "id": "job", "url": "https://flow.google.com/project/abc"}])
+    assert fs.move_window(False) is True
+    assert [p["bounds"] for m, p in sent if m == "Browser.setWindowBounds"][-1]["left"] == -2400
+    assert not any(m == "Target.activateTarget" for m, _ in sent)
+
+
+def test_no_window_to_move_when_chrome_is_closed(state, monkeypatch):
+    monkeypatch.setattr(fs, "_alive", lambda port: False)
+    assert fs.move_window(True) is False
+
+
+def test_a_broken_devtools_answer_never_raises(state, monkeypatch):
+    fs._save_state(port=5555, pid=4444, visible=False)
+    monkeypatch.setattr(fs, "_alive", lambda port: True)
+    monkeypatch.setattr(fs, "_cdp_json", lambda port, path: (_ for _ in ()).throw(OSError("refused")))
+    assert fs.move_window(True) is False
+
+
+def _watch(monkeypatch, busy):
+    saved, moved = [], []
+    monkeypatch.setattr(fs, "set_show_browser", saved.append)
+    monkeypatch.setattr(fs, "move_window", lambda shown: moved.append(shown) or True)
+    monkeypatch.setattr(fi, "status", lambda: {"busy": busy, "last": None})
+    return saved, moved
+
+
+def test_show_during_a_job_brings_the_window_and_keeps_showing(monkeypatch):
+    from actions.flow_image import flow_image
+    saved, moved = _watch(monkeypatch, busy=True)
+    answer = flow_image({"action": "show"})
+    assert saved == [True] and moved == [True]
+    assert "pantalla" in answer and "clic" in answer
+
+
+def test_show_between_jobs_only_remembers_it(monkeypatch):
+    from actions.flow_image import flow_image
+    saved, moved = _watch(monkeypatch, busy=False)
+    assert "próxima" in flow_image({"action": "show"})
+    assert saved == [True] and moved == []
+
+
+def test_hide_goes_back_to_working_out_of_sight(monkeypatch):
+    from actions.flow_image import flow_image
+    saved, moved = _watch(monkeypatch, busy=True)
+    assert "escondida" in flow_image({"action": "hide"})
+    assert saved == [False] and moved == [False]
+
+
+def test_the_show_setting_is_read_from_her_config(monkeypatch):
+    import memory.config_manager as cm
+    monkeypatch.setattr(cm, "load_api_keys", lambda: {"flow_show_browser": True})
+    assert fs.show_browser() is True
+    monkeypatch.setattr(cm, "load_api_keys", lambda: {})
+    assert fs.show_browser() is False
+
+
+def test_the_show_setting_is_saved_without_losing_other_keys(monkeypatch):
+    import memory.config_manager as cm
+    stored = {"gemini_api_key": "k"}
+    monkeypatch.setattr(cm, "load_api_keys", lambda: dict(stored))
+    monkeypatch.setattr(cm, "save_api_keys", lambda keys: stored.update(keys) or True)
+    fs.set_show_browser(True)
+    assert stored == {"gemini_api_key": "k", "flow_show_browser": True}
