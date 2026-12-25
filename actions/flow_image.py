@@ -7,6 +7,8 @@ def flow_image(parameters: dict = None) -> str:
     action = str(p.get("action") or "make").strip().lower()
     if action == "login":
         return _fi.login()
+    if action in ("save", "guardar", "descargar", "download", "keep"):
+        return _fi.save_last()
     if action in ("show", "mostrar", "watch"):
         return _fi.show(True)
     if action in ("hide", "ocultar", "esconder"):

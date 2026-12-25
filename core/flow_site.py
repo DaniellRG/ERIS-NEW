@@ -635,6 +635,8 @@ class FlowSite:
                     with page.expect_download(timeout=60000) as info:
                         item.click()
                     data = Path(info.value.path()).read_bytes() or None
+                    with contextlib.suppress(Exception):
+                        info.value.delete()  # Playwright's temp copy; only the preview stays
                 else:
                     page.keyboard.press("Escape")
         except Exception:

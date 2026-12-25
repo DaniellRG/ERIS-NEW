@@ -29,7 +29,8 @@ class FakeSite:
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     state = {"opened": [], "notes": [], "judged": [], "revised": [], "fallback": []}
-    monkeypatch.setattr(fi, "_out_dir", lambda: tmp_path)
+    monkeypatch.setattr(fi, "_out_dir", lambda: tmp_path / "pics")
+    monkeypatch.setattr(fi, "_preview_dir", lambda: tmp_path / "preview")
     monkeypatch.setattr(fi, "_open", state["opened"].append)
     monkeypatch.setattr(fi, "_notify", state["notes"].append)
     monkeypatch.setattr(fi, "WAIT_BETWEEN", 0)
@@ -58,19 +59,21 @@ def env(tmp_path, monkeypatch):
         monkeypatch.setattr(fi, "_fallback", fb)
         return site
     state["use"] = use
-    state["dir"] = tmp_path
+    state["dir"] = tmp_path / "pics"
+    state["preview"] = tmp_path / "preview"
     yield state
     fi._reset()
 
 
-def test_a_good_first_image_is_saved_and_opened(env):
+def test_a_good_first_image_is_shown_but_not_saved(env):
     site = env["use"](FakeSite([[PNG]]))
     r = fi.make("un gato naranja", "an orange cat on a sofa", "16:9")
     assert r["status"] == "done" and r["backend"] == "flow" and r["attempts"] == 1
     assert site.prompts == [("an orange cat on a sofa", "16:9")]
     assert r["path"].endswith(".png") and env["opened"] == [r["path"]]
     assert open(r["path"], "rb").read() == PNG
-    assert list(env["dir"].iterdir()) == [env["dir"] / r["path"].split("\\")[-1].split("/")[-1]]
+    assert not env["dir"].exists()  # nothing in Pictures until he asks
+    assert "guardala" in fi.describe(r)
 
 
 def test_a_wrong_image_is_fixed_and_tried_again(env):
@@ -153,7 +156,7 @@ def test_the_job_runs_in_the_background_and_she_tells_him(env):
     while fi.status()["busy"] and time.time() < deadline:
         time.sleep(0.02)
     assert fi.status()["busy"] is False
-    assert env["opened"] and env["opened"][0] in env["notes"][0]
+    assert env["opened"] and "te la mostré" in env["notes"][0] and "guardala" in env["notes"][0]
 
 
 def test_a_crash_in_the_job_is_reported_not_raised(env):
@@ -886,3 +889,85 @@ def test_the_show_setting_is_saved_without_losing_other_keys(monkeypatch):
     monkeypatch.setattr(cm, "save_api_keys", lambda keys: stored.update(keys) or True)
     fs.set_show_browser(True)
     assert stored == {"gemini_api_key": "k", "flow_show_browser": True}
+
+
+
+# ── saved only when he asks ──
+
+def test_a_new_image_replaces_the_last_preview(env):
+    env["use"](FakeSite([[PNG], [JPG]]))
+    fi.make("uno", "one", "1:1")
+    r = fi.make("dos", "two", "1:1")
+    assert [f.name for f in env["preview"].iterdir()] == [r["path"].replace("\\", "/").split("/")[-1]]
+    assert open(r["path"], "rb").read() == JPG
+
+
+def test_save_moves_the_last_image_into_pictures(env):
+    env["use"](FakeSite([[JPG]]))
+    fi.make("un gato", "a cat", "1:1")
+    answer = fi.save_last()
+    saved = list(env["dir"].iterdir())
+    assert len(saved) == 1 and saved[0].read_bytes() == JPG and saved[0].suffix == ".jpg"
+    assert str(saved[0]) in answer and env["opened"][-1] == str(saved[0])
+    assert list(env["preview"].iterdir()) == []
+    assert "Ya la guardé" in fi.save_last() and len(list(env["dir"].iterdir())) == 1
+
+
+def test_save_without_an_image_says_so(env):
+    assert "No tengo ninguna imagen" in fi.save_last()
+
+
+def test_save_while_she_is_still_making_it_waits(env, monkeypatch):
+    monkeypatch.setattr(fi, "status", lambda: {"busy": True, "last": None})
+    assert "Todavía la estoy haciendo" in fi.save_last()
+
+
+def test_the_tool_saves_on_request(monkeypatch):
+    from actions.flow_image import flow_image
+    monkeypatch.setattr(fi, "save_last", lambda: "guardada")
+    for action in ("save", "guardar", "descargar", "download"):
+        assert flow_image({"action": action}) == "guardada"
+
+
+def test_a_pollinations_copy_is_not_left_on_disk(tmp_path, monkeypatch):
+    import actions.image_generator as ig
+    monkeypatch.setattr(ig, "_OUTPUT_DIR", tmp_path)
+
+    def fake_generate(prompt, w, h, seed):
+        path = tmp_path / "poll.jpg"
+        path.write_bytes(JPG)
+        return str(path)
+    monkeypatch.setattr(ig, "_pollinations_generate", fake_generate)
+    assert fi._fallback("a cat", "1:1") == JPG
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_downloaded_original_is_not_left_in_a_temp_folder(tmp_path, monkeypatch):
+    got = tmp_path / "download.png"
+    got.write_bytes(PNG)
+
+    class Download:
+        def path(self):
+            return str(got)
+
+        def delete(self):
+            got.unlink()
+
+    class Page:
+        def locator(self, css):
+            class L:
+                first = type("F", (), {"click": lambda self, timeout=None: None})()
+            return L()
+
+        @contextlib.contextmanager
+        def expect_download(self, timeout=None):
+            yield type("Info", (), {"value": Download()})()
+
+        def evaluate(self, js):
+            return "https://flow.google.com/project/abc"
+
+    site = fs.FlowSite(Page())
+    button = type("B", (), {"click": lambda self: None})()
+    monkeypatch.setattr(site, "_find", lambda key, roles=None, timeout=None: button)
+    assert site._download_full("m1") == PNG
+    assert not got.exists()

@@ -17,6 +17,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -32,6 +33,7 @@ GUIDE = Path(__file__).resolve().parent.parent / "data" / "knowledge" / "google_
 _lock = threading.Lock()
 _job: threading.Thread | None = None
 _last: dict | None = None
+_saved: str = ""  # where the last preview went when he asked to keep it
 _notifier = None
 
 
@@ -51,6 +53,11 @@ def _notify(text: str) -> None:
 
 def _out_dir() -> Path:
     return Path.home() / "Pictures" / "ERIS"
+
+
+def _preview_dir() -> Path:
+    """Where the one image waiting for his «guardala» lives (each new image replaces it)."""
+    return Path(tempfile.gettempdir()) / "ERIS"
 
 
 def _open(path: str) -> None:
@@ -184,7 +191,11 @@ def _fallback(prompt: str, aspect: str) -> bytes | None:
     try:
         from actions.image_generator import _pollinations_generate
         path = _pollinations_generate(prompt, int(w * scale), int(h * scale), None)
-        return Path(path).read_bytes() if path else None
+        if not path:
+            return None
+        data = Path(path).read_bytes()
+        Path(path).unlink(missing_ok=True)  # only the preview stays on disk
+        return data
     except Exception:
         return None
 
@@ -200,6 +211,39 @@ def _save(data: bytes) -> str:
         n += 1
     path.write_bytes(data)
     return str(path)
+
+
+def _preview(data: bytes) -> str:
+    """Write the image as THE preview, replacing the previous one: one image on disk at most."""
+    global _saved
+    folder = _preview_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob("flow_preview.*"):
+        old.unlink(missing_ok=True)
+    path = folder / f"flow_preview.{_ext(data)}"
+    path.write_bytes(data)
+    _saved = ""
+    return str(path)
+
+
+def save_last() -> str:
+    """He liked it: move the preview into Pictures\\ERIS and open the kept copy."""
+    global _saved
+    if status()["busy"]:
+        return "Todavía la estoy haciendo; cuando te la muestre, decime «guardala»."
+    previews = sorted(_preview_dir().glob("flow_preview.*"))
+    if not previews:
+        if _saved:
+            return f"Ya la guardé en {_saved}."
+        return "No tengo ninguna imagen para guardar: pedime una y, si te gusta, decime «guardala»."
+    path = _save(previews[0].read_bytes())
+    try:
+        previews[0].unlink()
+    except OSError:  # a viewer may still hold it; the next image replaces it anyway
+        pass
+    _saved = path
+    _open(path)
+    return f"Listo, la guardé en {path}."
 
 
 def _attempts(produce, request: str, prompt: str, aspect: str) -> dict:
@@ -264,7 +308,7 @@ def make(request: str, prompt: str = "", aspect: str = "1:1") -> dict:
         if got["image"] is None:
             return {"status": "failed", "why": why or "ningún servicio hizo la imagen",
                     "attempts": got["attempts"]}
-    path = _save(got["image"])
+    path = _preview(got["image"])  # saved in Pictures only when he says «guardala»
     _open(path)
     return {"status": "done", "path": path, "backend": backend, "attempts": got["attempts"],
             "why": why, "doubt": got["doubt"], "unchecked": got["unchecked"]}
@@ -277,15 +321,14 @@ def describe(result: dict) -> str:
     if status == "failed":
         return f"No pude hacer la imagen: {result['why']}."
     if result.get("backend") == "pollinations":
-        text = (f"Flow no pudo: {result['why']}. Así que la hice con Pollinations "
-                f"y te la abrí: {result['path']}.")
+        text = f"Flow no pudo: {result['why']}. Así que la hice con Pollinations y te la mostré."
     else:
-        text = f"Listo, hice la imagen en Google Flow y te la abrí: {result['path']}."
+        text = "Listo, hice la imagen en Google Flow y te la mostré."
     if result.get("doubt"):
         text += f" No me terminó de convencer: {result['doubt']}."
     if result.get("unchecked"):
         text += " No pude revisarla con mis ojos."
-    return text
+    return text + " Si te gusta, decime «guardala» y la guardo en Imágenes; si no, la próxima la reemplaza."
 
 
 def _run(request, prompt, aspect):
@@ -321,4 +364,5 @@ def _reset() -> None:
     job = _job
     if job is not None:
         job.join(timeout=5)
-    _job, _last = None, None
+    global _saved
+    _job, _last, _saved = None, None, ""
