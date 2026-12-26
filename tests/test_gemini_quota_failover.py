@@ -55,8 +55,8 @@ def test_chat_moves_to_openrouter_when_gemini_is_out_of_quota(monkeypatch):
 
 def test_gemini_requests_have_a_timeout():
     src = (Path(__file__).resolve().parent.parent / "core" / "gemini_text_chat.py").read_text(encoding="utf-8")
-    client_line = next(line for line in src.splitlines() if "self._client = genai.Client(" in line)
-    assert '"timeout"' in client_line  # a hung request must not silence ERIS forever
+    client_line = next(line for line in src.splitlines() if "self._client = gemini_client(" in line)
+    assert "timeout_ms=_GEMINI_TIMEOUT_MS" in client_line  # a hung request must not silence ERIS forever
 
 
 # odd/tasks/eris-discord-live.md S1 -------------------------------------------

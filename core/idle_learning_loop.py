@@ -83,10 +83,10 @@ def should_learn(idle_seconds: float) -> bool:
 def _generate_topics(num_topics: int = 2) -> list:
     """Generate dynamic learning topics via Gemini. Returns list of topic strings."""
     try:
-        from google import genai
         from core.audio_config import get_api_key
         api_key = get_api_key()
-        client = genai.Client(api_key=api_key)
+        from core.model_config import gemini_client as _gemini_client
+        client = _gemini_client(api_key)
 
         # Load history to avoid repetition
         history = _load_topic_history()

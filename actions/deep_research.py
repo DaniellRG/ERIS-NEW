@@ -85,10 +85,10 @@ def _analyze_with_gemini(content: str, title: str, url: str, query: str) -> dict
     """Ask Gemini to evaluate page content quality and relevance.
     Falls back to heuristic scoring if Gemini is unavailable."""
     try:
-        from google import genai
         from core.audio_config import get_api_key
         api_key = get_api_key()
-        client = genai.Client(api_key=api_key)
+        from core.model_config import gemini_client as _gemini_client
+        client = _gemini_client(api_key)
 
         prompt = (
             "Eres un investigador experto evaluando la calidad de una pagina web. "

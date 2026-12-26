@@ -747,8 +747,8 @@ class GeminiTextChat:
         try:
             api_key = _get_api_key()
             if api_key:
-                from google import genai
-                self._client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta", "timeout": _GEMINI_TIMEOUT_MS})
+                from core.model_config import gemini_client
+                self._client = gemini_client(api_key, timeout_ms=_GEMINI_TIMEOUT_MS)
                 self._use_gemini = True
             else:
                 self._client = None

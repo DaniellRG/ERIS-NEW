@@ -29,12 +29,12 @@ def handle_action(action: str, file_path: str = "") -> str:
         if os.path.isfile(p) and p.lower().endswith((".txt", ".md")):
             try:
                 text = Path(p).read_text(encoding="utf-8")[:3000]
-                from google import genai
                 from memory.config_manager import get_gemini_key
                 key = get_gemini_key()
                 if not key:
                     return "[ERIS] No hay API key de Gemini configurada."
-                client = genai.Client(api_key=key)
+                from core.model_config import gemini_client as _gemini_client
+                client = _gemini_client(key)
                 from core.model_config import get_model
                 resp = client.models.generate_content(
                     model=get_model("fast"),

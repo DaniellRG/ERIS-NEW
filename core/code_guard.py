@@ -303,8 +303,8 @@ def _gemini_text(prompt: str, max_tokens: int = 1600) -> str:
     if not key:
         return ""
     try:
-        from google import genai
-        client = genai.Client(api_key=key)
+        from core.model_config import gemini_client as _gemini_client
+        client = _gemini_client(key)
         resp = client.models.generate_content(
             model="gemini-2.5-flash",
             contents=prompt,

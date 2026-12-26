@@ -136,7 +136,6 @@ def _build_summary_prompt(messages: list[dict], previous_summary: str | None = N
 def _summarize_with_gemini(messages: list[dict], previous_summary: str | None = None) -> str | None:
     """Summarize messages using Gemini API directly (cheap model)."""
     try:
-        import google.genai as genai
 
         # FIX 2026-10-15 (MEDIA M2): `core.config_loader` no existe; leemos la
         # config real (config/api_keys.json) directamente.
@@ -146,7 +145,8 @@ def _summarize_with_gemini(messages: list[dict], previous_summary: str | None = 
         if not api_key:
             return None
 
-        client = genai.Client(api_key=api_key)
+        from core.model_config import gemini_client as _gemini_client
+        client = _gemini_client(api_key)
         prompt = _build_summary_prompt(messages, previous_summary)
 
         response = client.models.generate_content(

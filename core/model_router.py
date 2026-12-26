@@ -62,6 +62,12 @@ _HARD_FAIL_ERRORS = (
 
 # ── Fallback state ────────────────────────────────────────────────────────────
 _gemini_failed = False   # set True on quota error; resets on restart
+# Gemini model -> time until which _quick_gemini skips it (same rests as the chat)
+_GEMINI_REST: dict[str, float] = {}
+_GEMINI_REST_SECONDS = {"429": 3600, "404": 86400, "5xx": 120, "timeout": 600}
+# one-shot requests: a model that hangs this long rests 10 min (busy days the
+# full Flash took 60 s for "ok" while the lite ones answered in ~1.5 s)
+_GEMINI_TIMEOUT_MS = 30_000
 _groq_failed   = False
 _cerebras_failed = False
 _openrouter_failed = False
@@ -150,7 +156,7 @@ def get_model_for(task: str) -> str:
     chain = chain[start_idx:]
 
     for provider in chain:
-        if provider == "gemini" and not _gemini_failed and _cfg().get("gemini_api_key", ""):
+        if provider == "gemini" and gemini_ok():
             return "gemini"
         if provider == "groq" and not _groq_failed and _groq_available(cfg):
             return "groq"
@@ -168,7 +174,18 @@ def get_model_for(task: str) -> str:
 def gemini_ok() -> bool:
     """True if Gemini API key is configured and no quota error has been seen."""
     global _gemini_failed
-    return bool(_cfg().get("gemini_api_key", "")) and not _gemini_failed
+    return (bool(_cfg().get("gemini_api_key", "")) and not _gemini_failed
+            and not _gemini_resting())
+
+
+def _gemini_resting() -> bool:
+    """Every model of the chain is resting after a 429/404/5xx: use another
+    provider until one of them is back (without giving up Gemini for good)."""
+    if not _GEMINI_REST:
+        return False
+    from core.model_config import chain as _model_chain
+    now = time.time()
+    return all(_GEMINI_REST.get(m, 0) > now for m in _model_chain("agent"))
 
 
 def ollama_ok() -> bool:
@@ -286,6 +303,26 @@ def quick_chat(
     raise RuntimeError(f"No provider available for task '{task}'.")
 
 
+def _gemini_error_code(err: str) -> str | None:
+    """429/404/5xx from the status the error starts with, or a timeout."""
+    import re
+    head = re.match(r"\W*(?:\w+Error:\s*)?(\d{3})\b", err)
+    status = head.group(1) if head else ""
+    if status in ("429", "404"):
+        return status
+    if status == "504":  # the model ran out of time: same as our own timeout
+        return "timeout"
+    if status.startswith("5") or any(w in err for w in ("UNAVAILABLE", "INTERNAL")):
+        return "5xx"
+    if "timed out" in err.lower() or "timeout" in err.lower() or "DEADLINE_EXCEEDED" in err:
+        return "timeout"
+    if "RESOURCE_EXHAUSTED" in err:
+        return "429"
+    if "NOT_FOUND" in err:
+        return "404"
+    return None
+
+
 def _quick_gemini(prompt: str, system: str = "", _depth: int = 0) -> str:
     """One-shot Gemini text completion.
 
@@ -305,9 +342,9 @@ def _quick_gemini(prompt: str, system: str = "", _depth: int = 0) -> str:
     if not gemini_ok():
         return quick_chat(prompt, system=system, task="agent", _depth=_depth + 1)
 
-    from google import genai as _genai
     from core.model_config import chain as _model_chain
-    client = _genai.Client(api_key=api_key)
+    from core.model_config import gemini_client as _gemini_client
+    client = _gemini_client(api_key, timeout_ms=_GEMINI_TIMEOUT_MS)
 
     parts = []
     if system:
@@ -316,32 +353,39 @@ def _quick_gemini(prompt: str, system: str = "", _depth: int = 0) -> str:
     contents = [{"role": "user", "parts": [{"text": "".join(parts)}]}]
 
     last_err: Exception | None = None
-    for model in _model_chain("agent"):
-        for _attempt in range(3):
+    now = time.time()
+    models = [m for m in _model_chain("agent") if _GEMINI_REST.get(m, 0) <= now]
+    busy: list[str] = []
+    # A busy model (503) takes ~25 s to say so: hand the turn to the next model
+    # at once (each has its own capacity) and ask the busy ones again once,
+    # after a pause, only when none answered.
+    for round_ in (0, 1):
+        if round_:
+            if not busy:
+                break
+            time.sleep(2)
+            models, busy = busy, []
+        for model in models:
             try:
                 resp = client.models.generate_content(model=model, contents=contents)
                 if resp.text:
                     return resp.text
                 last_err = RuntimeError(f"'{model}' devolvió respuesta vacía.")
-                break
+                continue
             except Exception as e:
                 last_err = e
-                transient = any(
-                    kw in str(e).lower()
-                    for kw in ("503", "unavailable", "high demand", "overloaded")
-                )
-                if transient and _attempt < 2:
-                    # 503 UNAVAILABLE = saturación temporal del modelo. Reintentar
-                    # con backoff antes de pasar al siguiente: sin esto, una
-                    # ráfaga de 503 en TODA la cadena mataba el turno entero.
-                    time.sleep(1.5 * (_attempt + 1))
-                    continue
+                code = _gemini_error_code(str(e))
+                if code:
+                    _GEMINI_REST[model] = time.time() + _GEMINI_REST_SECONDS[code]
+                    if code == "5xx" and not round_:
+                        busy.append(model)
                 print(f"[ModelRouter] Gemini '{model}' no sirve, pruebo el siguiente: "
                       f"{str(e)[:120]}")
-                break
 
     # Ningún modelo Gemini sirvió → caer al siguiente provider (o error claro).
-    if report_gemini_error(str(last_err)):
+    # With every model resting (quota, gone, busy) another provider answers
+    # until one is back; only an auth error gives up Gemini for good.
+    if _gemini_resting() or report_gemini_error(str(last_err)):
         return quick_chat(prompt, system=system, task="agent", _depth=_depth + 1)
     raise last_err if last_err else RuntimeError("Gemini: sin respuesta.")
 

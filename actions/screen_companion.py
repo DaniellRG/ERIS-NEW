@@ -35,9 +35,9 @@ def screenshot_analyze(prompt: str = "Describe what you see on screen") -> str:
             cfg = json.loads((BASE_DIR / "config" / "api_keys.json").read_text())
             api_key = cfg.get("gemini_api_key", "")
             if api_key:
-                from google import genai
                 from google.genai import types
-                client = genai.Client(api_key=api_key)
+                from core.model_config import gemini_client as _gemini_client
+                client = _gemini_client(api_key)
                 with open(img_path, "rb") as f:
                     image_data = f.read()
                 response = client.models.generate_content(
