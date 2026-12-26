@@ -183,6 +183,25 @@ def drag(x1: float, y1: float, x2: float, y2: float, vm: str | None = "windows")
         _put(console, ex, ey, 0)
 
 
+def stroke(points, vm: str | None = "windows") -> None:
+    """Draw through ``points`` in one movement, with the button held all the way."""
+    points = list(points)
+    if len(points) < 2:
+        raise VBoxConsoleError("Un trazo necesita al menos dos puntos.")
+    name = _vm_name(vm)
+    with session(vm) as console:
+        size = _size(console)
+        x, y = _glide(console, name, size, *points[0])
+        _put(console, x, y, 1)
+        try:
+            _sleep(0.1)
+            for px, py in points[1:]:
+                x, y = _glide(console, name, size, px, py, buttons=1)
+            _sleep(0.1)
+        finally:
+            _put(console, x, y, 0)
+
+
 def scroll(x: float, y: float, amount: int, vm: str | None = "windows") -> None:
     """Wheel notches at (x, y); positive scrolls down, negative up."""
     name = _vm_name(vm)

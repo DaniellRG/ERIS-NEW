@@ -233,6 +233,13 @@ class StartupMixin:
         except Exception as _gtc_e:
             print(f"[ERIS] GeminiTextChat init: {_gtc_e}")
 
+        # She waits while he uses the mouse and goes on after (core.pc_console)
+        try:
+            from core import pc_console
+            pc_console.set_notifier(self._mouse_note)
+        except Exception as _mn_e:
+            print(f"[ERIS] Mouse notes init: {_mn_e}")
+
         # "Avisame cuando…" (core.screen_alert) tells the owner through her voice and the log
         try:
             from core import screen_alert

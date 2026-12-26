@@ -1,11 +1,13 @@
 """The owner's real screen, mouse and keyboard for computer_use (Windows only).
 
 Same calls as core.vbox_console (screenshot, move, click, drag, scroll,
-press, type_text; a ``vm`` keyword is accepted and ignored), with three
+press, type_text, stroke; a ``vm`` keyword is accepted and ignored), with the
 safety stops the VM does not need:
 
 * the owner moves the mouse to a corner of any monitor -> stop;
-* the owner moves the mouse while ERIS drives it -> stop, the owner keeps it;
+* the owner moves the mouse while ERIS drives it -> ``OwnerMoved``: he keeps it, and the
+  caller goes on where it was after ``wait_until_free`` (his keyboard counts too);
+* the owner says "pará" (``core.work_stop``) -> stop;
 * the focused field is a password field (or cannot be checked) -> no typing.
 
 Points are pixels of the primary monitor, the one ``screenshot`` captures.
@@ -20,6 +22,8 @@ _CORNER_PX = 8          # this close to a screen corner means "stop"
 _TAKEOVER_PX = 30       # the cursor moved this far from where ERIS left it
 _GLIDE_STEPS = 24
 _GLIDE_PAUSE = 0.008
+_STROKE_PX = 24          # longest jump inside a stroke
+_STROKE_PAUSE = 0.006
 _TYPE_CHUNK = 20        # characters typed between two safety checks
 # Keys that never put text into a field. Anything else (characters, space, numpad,
 # AltGr = ctrl+alt combos, pastes, redo/undo) counts as writing in a password field.
@@ -38,10 +42,27 @@ _BUTTONS = {"left": (0x0002, 0x0004), "right": (0x0008, 0x0010), "middle": (0x00
 _WHEEL, _WHEEL_DELTA = 0x0800, 120
 
 _last_pos: tuple[int, int] | None = None  # where ERIS last left the cursor
+_my_input: float | None = None  # when ERIS last touched mouse or keyboard
+_QUIET = 4.0             # he stopped using the PC when nothing moved for this long
+_PATIENCE = 1800.0       # longest wait for him in one pause
+_paused, _pause_from = 0.0, None  # seconds spent waiting for him (total, and the pause going on)
+_notify = None           # tells him she is waiting / going on
+_last_told: float | None = None
 
 
 class PCConsoleError(Exception):
     """The PC could not be driven, or the owner stopped it."""
+
+
+class OwnerMoved(PCConsoleError):
+    """The owner is using the PC: ``wait_until_free`` and go on where it was.
+
+    ``typed`` is how many characters of an interrupted text were already written."""
+
+    typed = 0
+
+    def __init__(self):
+        super().__init__("Paré: moviste el mouse, así que te dejo el control.")
 
 
 def _sleep(seconds: float) -> None:
@@ -89,6 +110,12 @@ def _grab(mon: tuple[int, int, int, int]):
         return Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
 
 
+def _mine() -> None:
+    """The last input Windows saw is hers, not the owner's."""
+    global _my_input
+    _my_input = time.monotonic()
+
+
 def _get_cursor() -> tuple[int, int]:
     import ctypes
     from ctypes import wintypes
@@ -99,19 +126,40 @@ def _get_cursor() -> tuple[int, int]:
 
 
 def _set_cursor(x: int, y: int) -> None:
+    """A real mouse movement: programs such as Paint never see SetCursorPos."""
     import ctypes
-    ctypes.windll.user32.SetCursorPos(int(x), int(y))
+    user32 = ctypes.windll.user32
+    left, top, width, height = (user32.GetSystemMetrics(n) for n in (76, 77, 78, 79))  # all monitors
+    nx = int((int(x) - left + 0.5) * 65536 / max(1, width))
+    ny = int((int(y) - top + 0.5) * 65536 / max(1, height))
+    user32.mouse_event(0x0001 | 0x8000 | 0x4000, nx, ny, 0, 0)  # move, absolute, whole desktop
+    _mine()
+
+
+def _idle_seconds() -> float:
+    """Seconds since the owner last touched the mouse or keyboard."""
+    import ctypes
+    from ctypes import wintypes
+
+    class LASTINPUTINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+    info = LASTINPUTINFO(ctypes.sizeof(LASTINPUTINFO), 0)
+    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+        return 0.0
+    return ((ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000
 
 
 def _button(button: str, down: bool) -> None:
     import ctypes
     ctypes.windll.user32.mouse_event(_BUTTONS[button][0 if down else 1], 0, 0, 0, 0)
+    _mine()
 
 
 def _wheel(notches: int) -> None:
     """Positive notches scroll up (Windows convention)."""
     import ctypes
     ctypes.windll.user32.mouse_event(_WHEEL, 0, 0, ctypes.c_uint32(notches * _WHEEL_DELTA & 0xFFFFFFFF).value, 0)
+    _mine()
 
 
 def _key(name: str, down: bool) -> None:
@@ -120,6 +168,7 @@ def _key(name: str, down: bool) -> None:
         (pyautogui.keyDown if down else pyautogui.keyUp)(name, _pause=False)
     except Exception as e:  # pyautogui's own fail-safe included
         raise PCConsoleError(f"No pude apretar {name}: {e}") from e
+    _mine()
 
 
 def _send_unicode(text: str) -> None:
@@ -151,6 +200,7 @@ def _send_unicode(text: str) -> None:
         inp = INPUT(type=1, u=_U(ki=KEYBDINPUT(vk, scan, flags, 0, 0)))
         ctypes.windll.user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
         time.sleep(0.004)
+    _mine()
 
 
 def _focused_is_password() -> bool | None:
@@ -178,28 +228,55 @@ def _valid_keys() -> set[str]:
 
 # ── safety ───────────────────────────────────────────────────────────────────
 
+def _check_stop() -> None:
+    from core import work_stop
+    if work_stop.requested():
+        raise PCConsoleError("Paré: me pediste que parara.")
+
+
+def owner_busy() -> bool:
+    """The owner touched mouse or keyboard after ERIS did, moments ago."""
+    if _my_input is None:
+        return False
+    idle = _idle_seconds()
+    return idle < _QUIET and time.monotonic() - idle > _my_input + 0.25
+
+
 def _guard() -> tuple[int, int]:
-    """Stop if the owner put the mouse in a corner or took it over; return the cursor."""
+    """Stop if the owner put the mouse in a corner; pause if he is using the PC."""
+    _check_stop()
     x, y = _get_cursor()
     if _last_pos is not None and math.dist((x, y), _last_pos) <= _TAKEOVER_PX:
-        return x, y  # still where ERIS left it, even if that is a corner
+        # still where ERIS left it, even if that is a corner
+        if (x, y) == tuple(_last_pos) and owner_busy():
+            raise OwnerMoved()  # he is typing or clicking right there
+        return x, y
+    if _in_corner(x, y):
+        raise PCConsoleError("Paré: llevaste el mouse a una esquina de la pantalla.")
+    if _last_pos is not None or owner_busy():
+        raise OwnerMoved()
+    return x, y
+
+
+def _in_corner(x: float, y: float) -> bool:
     for left, top, width, height in _screens():
         inside = left <= x < left + width and top <= y < top + height
         near_x = x <= left + _CORNER_PX or x >= left + width - 1 - _CORNER_PX
         near_y = y <= top + _CORNER_PX or y >= top + height - 1 - _CORNER_PX
         if inside and near_x and near_y:
-            break
-    else:
-        left = None
-    if left is not None:
-        raise PCConsoleError("Paré: llevaste el mouse a una esquina de la pantalla.")
-    if _last_pos is not None and math.dist((x, y), _last_pos) > _TAKEOVER_PX:
-        raise PCConsoleError("Paré: moviste el mouse, así que te dejo el control.")
-    return x, y
+            return True
+    return False
 
 
-def _absolute(x: float, y: float) -> tuple[int, int]:
-    left, top, width, height = _monitor()
+def _owner_moved(*mine: tuple[int, int]) -> bool:
+    """The cursor is far from every place ERIS just put it. Windows may still report
+    the previous step, so the last two are given."""
+    now = _get_cursor()
+    return all(math.dist(now, spot) > _TAKEOVER_PX for spot in mine)
+
+
+def _absolute(x: float, y: float, monitor=None) -> tuple[int, int]:
+    left, top, width, height = monitor or _monitor()
     return left + max(0, min(int(round(x)), width - 1)), top + max(0, min(int(round(y)), height - 1))
 
 
@@ -209,13 +286,12 @@ def _glide(x: float, y: float) -> None:
     from actions.human_mouse import _human_bezier_path
     start = _guard()
     tx, ty = _absolute(x, y)
-    expected = start
+    expected = before = start
     for px, py in _human_bezier_path(float(start[0]), float(start[1]), float(tx), float(ty), steps=_GLIDE_STEPS):
-        now = _get_cursor()
-        if math.dist(now, expected) > _TAKEOVER_PX:
+        if _owner_moved(expected, before):
             _last_pos = None
-            raise PCConsoleError("Paré: moviste el mouse, así que te dejo el control.")
-        expected = (int(round(px)), int(round(py)))
+            raise OwnerMoved()
+        before, expected = expected, (int(round(px)), int(round(py)))
         _set_cursor(*expected)
         _sleep(_GLIDE_PAUSE)
     _set_cursor(tx, ty)
@@ -228,6 +304,58 @@ def begin() -> None:
     """Start a run: wherever the owner left the cursor is fine until ERIS moves it."""
     global _last_pos
     _last_pos = None
+    _mine()
+
+
+def set_notifier(fn) -> None:
+    """``fn(text)`` tells the owner that she waits for him and that she goes on."""
+    global _notify
+    _notify = fn
+
+
+def _tell(text: str) -> None:
+    print(f"[ERIS] [MOUSE] {text}")
+    if _notify is not None:
+        try:
+            _notify(text)
+        except Exception as e:
+            print(f"[ERIS] [MOUSE] No pude avisar: {type(e).__name__}")
+
+
+def paused_seconds() -> float:
+    """Time spent waiting for the owner so far: it never counts against a job."""
+    return _paused + (time.monotonic() - _pause_from if _pause_from is not None else 0.0)
+
+
+def wait_until_free(quiet: float = _QUIET, limit: float = _PATIENCE) -> None:
+    """Wait until the owner leaves mouse and keyboard alone for ``quiet`` seconds.
+
+    "Pará" ends the work at once, and so does the mouse left resting in a corner:
+    passing by one (closing a window) is just him using his PC."""
+    global _paused, _pause_from, _last_told
+    start = _pause_from = time.monotonic()
+    told = False
+    try:
+        while True:
+            _check_stop()
+            if _idle_seconds() >= quiet:
+                if _in_corner(*_get_cursor()):
+                    raise PCConsoleError("Paré: dejaste el mouse en una esquina de la pantalla.")
+                begin()
+                break
+            now = time.monotonic()
+            if now - start >= limit:
+                raise PCConsoleError(f"Paré: esperé {limit / 60:.0f} minutos y seguís usando la PC. "
+                                     "Quedó a medias, no está terminado.")
+            if not told and now - start >= 3 and (_last_told is None or now - _last_told > 300):
+                told, _last_told = True, now
+                _tell("Usá la PC tranquilo, te espero. Cuando la dejes sigo por donde iba.")
+            _sleep(0.5)
+    finally:
+        _paused += time.monotonic() - _pause_from
+        _pause_from = None
+    if told and time.monotonic() - start >= 15:
+        _tell("Sigo con lo que estaba haciendo.")
 
 
 def screenshot(vm=None) -> tuple[bytes, int, int]:
@@ -258,6 +386,35 @@ def drag(x1: float, y1: float, x2: float, y2: float, vm=None) -> None:
     _button("left", True)
     try:
         _glide(x2, y2)
+    finally:
+        _button("left", False)
+
+
+def stroke(points, vm=None) -> None:
+    """Draw through ``points`` in one movement, with the button held all the way."""
+    global _last_pos
+    monitor = _monitor()  # asked once: it is slow
+    path = [_absolute(x, y, monitor) for x, y in points]
+    if len(path) < 2:
+        raise PCConsoleError("Un trazo necesita al menos dos puntos.")
+    _glide(*points[0])
+    _button("left", True)
+    try:
+        _sleep(_STROKE_PAUSE * 4)  # the program must see the press before it moves
+        here = before = path[0]
+        for target in path[1:]:
+            steps = max(1, math.ceil(math.dist(here, target) / _STROKE_PX))
+            _check_stop()
+            for i in range(1, steps + 1):
+                if _owner_moved(_last_pos, before):
+                    _last_pos = None
+                    raise OwnerMoved()
+                before = _last_pos
+                _last_pos = (round(here[0] + (target[0] - here[0]) * i / steps),
+                             round(here[1] + (target[1] - here[1]) * i / steps))
+                _set_cursor(*_last_pos)
+                _sleep(_STROKE_PAUSE)
+            here = target
     finally:
         _button("left", False)
 
@@ -315,5 +472,9 @@ def type_text(text: str, vm=None) -> None:
         raise PCConsoleError(_NO_TYPING)
     for i in range(0, len(text), _TYPE_CHUNK):
         if i:
-            _guard()  # the owner may grab the mouse while a long text is typed
+            try:
+                _guard()  # the owner may grab the mouse while a long text is typed
+            except OwnerMoved as e:
+                e.typed = i
+                raise
         _send_unicode(text[i:i + _TYPE_CHUNK])

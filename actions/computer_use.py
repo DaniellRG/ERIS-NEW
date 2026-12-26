@@ -2,7 +2,7 @@
 
 Each step: screenshot, one vision request for the next action, perform it
 with a fluid mouse/keyboard (VirtualBox COM for a VM, core.pc_console for
-``target="pc"``, which stops when the owner moves the mouse), wait for the screen to
+``target="pc"``, which waits while the owner uses the PC and goes on after), wait for the screen to
 settle, check the expected effect and feed the result into the next step.
 Runs are recorded in memory/computer_use.json.
 """
@@ -14,6 +14,7 @@ import threading
 import time
 from pathlib import Path
 
+from core import background_input
 from core import screen_grounding as sg
 from core import pc_console as pc
 from core import vbox_console as vc
@@ -27,7 +28,8 @@ _BASE = Path(__file__).resolve().parent.parent
 _LOG_PATH = _BASE / "memory" / "computer_use.json"
 _LOG_LOCK = threading.Lock()
 _LOG_KEEP = 200
-_DEFAULT_STEPS, _MAX_STEPS = 15, 40
+_DEFAULT_STEPS, _MAX_STEPS = 25, 40
+_FALSE_DONE = 3  # times she may say "done" with the screen saying otherwise
 _SETTLE_SECONDS = 1.0
 _RECHECK_SECONDS = 2.5  # apps and pages can take a moment to show up
 _CLICKS = {"click": ("left", False), "double_click": ("left", True), "right_click": ("right", False)}
@@ -80,6 +82,8 @@ def _perform(act: dict, vm: str) -> None:
         con.move(*point, vm=vm)
     elif kind == "drag":
         con.drag(*point, *act["point2"], vm=vm)
+    elif kind == "stroke":
+        con.stroke(act["path"], vm=vm)
     elif kind == "scroll":
         con.scroll(*point, act["scroll"], vm=vm)
     elif kind == "type":
@@ -147,33 +151,77 @@ def _lessons(value) -> list:
 
 
 def _run(goal: str, vm: str, max_steps: int, refine: bool, lessons: list | None = None) -> tuple[list, str]:
-    steps, history, failures = [], [], []
-    for _ in range(max_steps):
+    steps, history, failures, false_done = [], [], [], 0
+    left, window = max_steps, 0
+    while left > 0:
+        left -= 1
         png, w, h = _console(vm).screenshot(vm)
         try:
             act = sg.next_action(goal, png, w, h, _with_alert(history, failures), lessons=lessons)
         except sg.GroundingError as e:
             return steps, f"No lo logré: no pude decidir el siguiente paso ({e})."
-        if act["action"] in ("done", "fail"):
-            reason = act["thought"] or ("objetivo cumplido" if act["action"] == "done" else "sin motivo")
-            n = len(steps)
-            if act["action"] == "done":
-                return steps, f"Listo en {n} {'paso' if n == 1 else 'pasos'}: {reason}"
-            return steps, f"No lo logré: {reason}"
+        if act["action"] == "fail":
+            return steps, f"No lo logré: {act['thought'] or 'sin motivo'}"
+        if act["action"] == "done":
+            done, why = _goal_reached(goal, png, history)
+            if done:
+                n = len(steps)
+                reason = act["thought"] or "objetivo cumplido"
+                return steps, f"Listo en {n} {'paso' if n == 1 else 'pasos'}: {reason}{why}"
+            false_done += 1
+            if done is None or false_done >= _FALSE_DONE:
+                return steps, f"No lo logré: {why}"
+            history.append(f"Dijiste que ya estaba, pero mirando la pantalla NO está cumplido: {why}. "
+                           "Seguí hasta que se vea.")
+            continue
         if refine and act["action"] in _REFINED:
             _refine(act, goal, png, w, h)
         try:
             _perform(act, vm)
             ok, why, _ = _check(act, png, vm)
+        except pc.OwnerMoved as e:  # he needs the mouse: wait for him, look again and go on
+            try:
+                pc.wait_until_free()
+            except pc.PCConsoleError as stop:
+                steps.append(_step_entry(act, False, str(stop)))
+                return steps, f"No lo logré: {stop}"
+            left += 1  # his interruption never spends one of her steps
+            if window and background_input.foreground_hwnd() != window:
+                background_input.bring_to_front(window)  # what she was working on, if it is still there
+            history.append(_paused_line(act, e.typed))
+            continue
         except _console_errors() as e:
             steps.append(_step_entry(act, False, str(e)))
             return steps, f"No lo logré: {e}"
+        if vm == "pc":
+            window = background_input.foreground_hwnd()
         steps.append(_step_entry(act, ok, why))
         history.append(_history_line(len(steps), act, ok, why))
         if not ok:
             what = act["text"] or act["keys"] or act["action"]
             failures.append(f"{act['action']} {what}: {why}"[:160])
     return steps, f"No lo logré: se acabó el presupuesto de {max_steps} pasos."
+
+
+def _paused_line(act: dict, typed: int) -> str:
+    what = act["text"] or act["keys"] or act["action"]
+    line = (f"El dueño usó la PC cuando ibas a hacer {act['action']} «{what}»: mirá de nuevo cómo quedó la "
+            "pantalla, volvé a tu ventana si la movió, la tapó o la minimizó, y seguí por donde ibas sin "
+            "repetir lo que ya está hecho.")
+    if act["action"] == "type" and typed:
+        line += f" De ese texto ya escribiste «{act['text'][:typed]}»; falta solo «{act['text'][typed:]}»."
+    return line
+
+
+def _goal_reached(goal: str, png: bytes, history: list) -> tuple[bool | None, str]:
+    """(True, note) finished, (False, what is missing), (None, why) nobody could look."""
+    try:
+        ok, why = sg.achieved(goal, png, history)
+    except sg.GroundingError as e:
+        return None, f"hice los pasos pero no pude comprobar el resultado en la pantalla ({e})"
+    if ok is None:
+        return True, f" (esto no se ve en la pantalla, comprobalo con otra herramienta: {why})"
+    return ok, "" if ok else (why or "no se ve cumplido")
 
 
 def _bounded_steps(value) -> int:
@@ -184,12 +232,13 @@ def _bounded_steps(value) -> int:
 
 
 def computer_use(parameters: dict = None, player=None) -> str:
-    """Pursue ``goal`` in a lab VM by looking at the screen and using the mouse and keyboard."""
+    """Pursue ``goal`` on the owner's PC (or a lab VM) by looking at the screen and using the mouse and keyboard."""
     params = parameters or {}
     goal = str(params.get("goal") or "").strip()
     if not goal:
         return "Error: falta 'goal' (qué tiene que lograr ERIS en la pantalla de la VM)."
-    if str(params.get("target") or "").strip().lower() in ("pc", "host", "mi pc", "real"):
+    from core.permission_gate import mouse_on_pc
+    if mouse_on_pc(params):
         if not _on_windows():
             return "Error: manejar tu PC con el mouse solo funciona en Windows por ahora."
         pc.begin()
@@ -201,7 +250,8 @@ def computer_use(parameters: dict = None, player=None) -> str:
         return _unknown_vm(params)
     vm = "kali" if target["os"] == "linux" else "windows"
     if not _vm_running(vm):
-        return f"La VM {target['name']} no está encendida; encendela antes de usarla."
+        return (f"Error: la VM {target['name']} no está encendida, no hice nada. Si era en la PC del dueño, "
+                "repetilo con target='pc'; si era en la VM, encendela antes.")
     if lab_network(vm) is None:
         return (f"La VM {target['name']} no está protegida (red aislada o NAT sin acceso al host); "
                 "no la manejo así.")

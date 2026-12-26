@@ -77,4 +77,65 @@ def test_paint_is_not_a_place_to_type(monkeypatch):
     monkeypatch.setattr(uia_control, "_walk", lambda w: pytest.fail("looked for a text box in Paint"))
     ok, why = background_input.write_to_window("Paint", "un gato")
     assert not ok
-    assert "no dibujé" in why and "computer_use" in why
+    assert "no dibujé" in why and "draw_picture" in why
+
+
+@pytest.fixture
+def calc(monkeypatch):
+    """A window with buttons and a result but no text box, like Calculator."""
+    from actions import uia_control
+    from core import pc_console
+    did = []
+    texts = [SimpleNamespace(element_info=SimpleNamespace(control_type="Text", name=n)) for n in
+             ("Standard", "Display is 9,315", "Display is 9,315")]
+    win = SimpleNamespace(window_text=lambda: "Calculator",
+                          element_info=SimpleNamespace(class_name="ApplicationFrameWindow"))
+    monkeypatch.setattr(background_input.os, "name", "nt")
+    monkeypatch.setattr(uia_control, "_get_desktop", lambda: None)
+    monkeypatch.setattr(uia_control, "_find_window", lambda d, t: win)
+    monkeypatch.setattr(uia_control, "_walk", lambda w: texts)
+    monkeypatch.setattr(background_input, "window_handle", lambda w: 7)
+    monkeypatch.setattr(background_input, "bring_to_front", lambda h: True)
+    monkeypatch.setattr(background_input, "is_foreground", lambda h: True)
+    monkeypatch.setattr(background_input.time, "sleep", lambda s: None)
+    monkeypatch.setattr(pc_console, "wait_until_free", lambda *a, **k: None)
+    monkeypatch.setattr(pc_console, "begin", lambda: None)
+    monkeypatch.setattr(pc_console, "type_text", lambda t: did.append(t))
+    return SimpleNamespace(did=did, win=win)
+
+
+def test_a_program_without_a_text_box_gets_the_keys(calc):
+    assert background_input.write_to_window("Calculator", "345*27=") == (True, "keys")
+    assert calc.did == ["345*27="]
+
+
+def test_she_reads_back_what_the_window_shows(calc):
+    assert background_input.window_says("Calculator") == "Standard · Display is 9,315"
+    assert "9,315" in cc._type_into_window("Calculator", "345*27=")
+
+
+def test_keys_go_nowhere_when_the_window_is_not_in_front(calc, monkeypatch):
+    monkeypatch.setattr(background_input, "bring_to_front", lambda h: False)
+    ok, _why = background_input.write_to_window("Calculator", "1")
+    assert not ok and calc.did == []
+
+
+@pytest.mark.parametrize("cls", ["CASCADIA_HOSTING_WINDOW_CLASS", "ConsoleWindowClass"])
+def test_a_terminal_never_gets_keys_the_gate_did_not_judge(calc, cls):
+    calc.win.element_info.class_name = cls
+    ok, why = background_input.write_to_window("Terminal", "del x\n")
+    assert not ok and calc.did == [] and "shell" in why
+
+
+def test_an_interrupted_text_goes_on_where_it_was(calc, monkeypatch):
+    from core import pc_console
+
+    def typing(text):
+        calc.did.append(text)
+        if len(calc.did) == 1:
+            e = pc_console.OwnerMoved()
+            e.typed = 4
+            raise e
+    monkeypatch.setattr(pc_console, "type_text", typing)
+    assert background_input.write_to_window("Calculator", "345*27=") == (True, "keys")
+    assert calc.did == ["345*27=", "27="]

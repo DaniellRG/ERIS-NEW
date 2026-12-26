@@ -1121,7 +1121,7 @@ TOOL_DECLARATIONS = [
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "click, double_click, right_click, type, smart_type, open_and_type (abre app + escribe), press, hotkey, scroll, scroll_up/down, smooth_scroll, drag, get_mouse_pos, move, copy, paste, screenshot, wait, clear_field, focus_window, open_tab, close_tab, switch_tab, next_tab, prev_tab, new_tab, select_all, undo, redo, save, enter, tab, escape, backspace, delete, home"},
+                "action": {"type": "STRING", "description": "click, double_click, right_click, type, smart_type, open_and_type (abre app + escribe o teclea en ella, ej. '345*27=' en calc, y dice lo que muestra), press, hotkey, scroll, scroll_up/down, smooth_scroll, drag, get_mouse_pos, move, copy, paste, screenshot, wait, clear_field, focus_window, open_tab, close_tab, switch_tab, next_tab, prev_tab, new_tab, select_all, undo, redo, save, enter, tab, escape, backspace, delete, home"},
                 "x": {"type": "INTEGER", "description": "X coordinate"},
                 "y": {"type": "INTEGER", "description": "Y coordinate"},
                 "end_x": {"type": "INTEGER", "description": "X final del arrastre (para drag)"},
@@ -8438,7 +8438,7 @@ TOOL_DECLARATIONS.extend([
                 "goal": {"type": "STRING", "description": "Qué tiene que lograr dentro de la VM"},
                 "check": {"type": "STRING", "description": "Comando dentro de la VM que sale con código 0 cuando el objetivo está logrado (ej: 'test -f /tmp/ok' en kali, 'if exist C:\\x\\y.txt (exit 0) else (exit 1)' en windows)"},
                 "expect": {"type": "STRING", "description": "Texto que además debe aparecer en la salida del chequeo (opcional)"},
-                "vm": {"type": "STRING", "description": "VM del laboratorio: windows (por defecto) o kali"},
+                "vm": {"type": "STRING", "description": "Solo para trabajar en una VM del laboratorio: windows o kali"},
                 "max_attempts": {"type": "INTEGER", "description": "Intentos máximos, cada uno desde la VM limpia (default 3, máximo 10)"},
                 "max_steps": {"type": "INTEGER", "description": "Pasos por intento (default 8, máximo 20)"},
                 "keep_running": {"type": "BOOLEAN", "description": "Dejar la VM encendida al terminar (default false)"},
@@ -8491,17 +8491,29 @@ TOOL_DECLARATIONS.extend([
     },
     {
         "name": "computer_use",
-        "description": "Usar una VM del laboratorio como una persona: ERIS mira la pantalla, mueve el mouse con fluidez, hace clic, doble clic, clic derecho, arrastra, hace scroll, escribe y usa atajos, y comprueba el resultado de cada paso antes del siguiente, hasta lograr el objetivo. Por defecto en una VM protegida y encendida; con target='pc' maneja la PC real del dueño (pide permiso, nunca escribe en campos de contraseña, se detiene si el dueño mueve el mouse o lo lleva a una esquina).",
+        "description": "Usar la computadora como una persona, en cualquier programa: ERIS mira la pantalla, mueve el mouse, hace clic, doble clic, clic derecho, arrastra, dibuja trazos, hace scroll, escribe y usa atajos, comprueba cada paso y al final comprueba en la pantalla que el objetivo se cumplió. Trabaja en la PC del dueño (no hace falta pedirle permiso; si él usa el mouse, espera y sigue); solo con vm trabaja en una VM del laboratorio. Usala cuando ninguna otra herramienta pueda hacer lo pedido.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "goal": {"type": "STRING", "description": "Qué tiene que lograr en la pantalla de la VM (ej: 'abrir el Bloc de notas y escribir hola')"},
+                "goal": {"type": "STRING", "description": "Qué tiene que quedar logrado, concreto y visible en la pantalla (ej: 'abrir el Bloc de notas y escribir hola')"},
                 "vm": {"type": "STRING", "description": "VM del laboratorio: windows (por defecto) o kali"},
-                "target": {"type": "STRING", "description": "Dónde actuar: vm (por defecto) o pc para la PC real del dueño"},
-                "max_steps": {"type": "INTEGER", "description": "Pasos máximos (default 15, máximo 40)"},
+                "target": {"type": "STRING", "description": "Dónde actuar: pc (por defecto) para la PC real del dueño, vm para el laboratorio"},
+                "max_steps": {"type": "INTEGER", "description": "Pasos máximos (default 25, máximo 40)"},
                 "refine": {"type": "BOOLEAN", "description": "Segunda mirada ampliada para afinar el punto exacto de cada clic (default true)"},
             },
             "required": ["goal"],
+        }
+    },
+    {
+        "name": "draw_picture",
+        "description": "Dibujar en Paint con el mouse cualquier cosa que pida el dueño (una casa, un gato, un auto, un paisaje): abre una ventana nueva de Paint, dibuja con lápiz, balde y colores, y comprueba en la pantalla que el dibujo quedó. Usala siempre que pida dibujar, pintar o hacer un dibujo en Paint. No es para imágenes realistas (flow_image).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "subject": {"type": "STRING", "description": "Qué dibujar, en las palabras del dueño (ej: 'una casa')"},
+                "details": {"type": "STRING", "description": "Detalles que pidió: colores, partes, fondo"},
+            },
+            "required": ["subject"],
         }
     },
     {

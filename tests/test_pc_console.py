@@ -36,6 +36,9 @@ def desk(monkeypatch):
     monkeypatch.setattr(pc, "_focused_is_password", lambda: d.password)
     monkeypatch.setattr(pc, "_sleep", lambda s: None)
     monkeypatch.setattr(pc, "_last_pos", None)
+    monkeypatch.setattr(pc, "_my_input", None)
+    monkeypatch.setattr(pc, "_idle_seconds", lambda: 999.0)
+    monkeypatch.setattr(pc, "_notify", None)
     return d
 
 
@@ -194,3 +197,127 @@ def test_long_text_stops_when_the_owner_takes_over_midway(desk, monkeypatch):
     with pytest.raises(pc.PCConsoleError, match="moviste el mouse"):
         pc.type_text("x" * (pc._TYPE_CHUNK * 3))
     assert len(sent) == 1
+
+
+# strokes (odd/tasks/eris-real-agent.md S4) -----------------------------------
+
+def test_a_stroke_goes_through_every_point_with_the_button_held(desk, monkeypatch):
+    seen = []
+    real = pc._set_cursor
+    monkeypatch.setattr(pc, "_set_cursor", lambda x, y: (real(x, y), seen.append((x, y, len(desk.events)))))
+    pc.stroke([(0, 0), (100, 0), (100, 80)])
+    assert desk.events == [("button", "left", True), ("button", "left", False)]
+    held = [(x, y) for x, y, n in seen if n == 1]
+    assert (200, 50) in held and held[-1] == (200, 130)
+    assert max(abs(a[0] - b[0]) + abs(a[1] - b[1]) for a, b in zip(held, held[1:])) <= pc._STROKE_PX
+
+
+def test_the_owner_moving_the_mouse_stops_a_stroke_and_releases_the_button(desk, monkeypatch):
+    real = pc._set_cursor
+
+    def grab(x, y):
+        real(x, y)
+        if desk.events and x > 300:
+            desk.cursor = (900, 900)
+    monkeypatch.setattr(pc, "_set_cursor", grab)
+    with pytest.raises(pc.PCConsoleError, match="moviste el mouse"):
+        pc.stroke([(0, 0), (800, 0)])
+    assert desk.events[-1] == ("button", "left", False)
+
+
+def test_a_stroke_needs_two_points(desk):
+    with pytest.raises(pc.PCConsoleError):
+        pc.stroke([(1, 1)])
+    assert not desk.events
+
+
+def test_it_waits_until_the_owner_leaves_the_pc_alone(desk, monkeypatch):
+    idle = iter([0.1, 1.0, 5.0])
+    monkeypatch.setattr(pc, "_idle_seconds", lambda: next(idle))
+    pc.wait_until_free(quiet=4)
+    assert next(idle, "used") == "used"
+
+
+def test_passing_by_a_corner_while_he_works_does_not_cancel(desk, monkeypatch):
+    desk.cursor = (2019, 50)  # closing a maximized window
+    idle = iter([0.1, 0.1, 9.0])
+
+    def seconds():
+        now = next(idle)
+        if now > 1:
+            desk.cursor = (900, 600)
+        return now
+    monkeypatch.setattr(pc, "_idle_seconds", seconds)
+    pc.wait_until_free(quiet=4)
+
+
+def test_his_keyboard_counts_as_using_the_pc(desk, monkeypatch):
+    pc.click(10, 20)
+    monkeypatch.setattr(pc, "_my_input", pc.time.monotonic() - 10)
+    monkeypatch.setattr(pc, "_idle_seconds", lambda: 1.0)  # a key 1 s ago, not hers
+    desk.events.clear()
+    with pytest.raises(pc.OwnerMoved):
+        pc.press("enter")
+    assert desk.events == []
+
+
+def test_her_own_keys_are_not_his(desk, monkeypatch):
+    monkeypatch.setattr(pc, "_my_input", pc.time.monotonic())
+    monkeypatch.setattr(pc, "_idle_seconds", lambda: 0.0)
+    pc.press("enter")
+    assert desk.events
+
+
+def test_an_interrupted_text_says_how_much_was_typed(desk, monkeypatch):
+    text = "a" * pc._TYPE_CHUNK + "b" * 5
+    pc.click(10, 20)
+    monkeypatch.setattr(pc, "_send_unicode", lambda t: setattr(desk, "cursor", (900, 900)))
+    with pytest.raises(pc.OwnerMoved) as e:
+        pc.type_text(text)
+    assert text[e.value.typed:] == "bbbbb"
+
+
+def test_the_time_he_uses_the_pc_is_counted_apart_and_told(desk, monkeypatch):
+    clock, said = [0.0], []
+    monkeypatch.setattr(pc.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(pc, "_sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    monkeypatch.setattr(pc, "_idle_seconds", lambda: 0.0 if clock[0] < 60 else 9.0)
+    monkeypatch.setattr(pc, "_last_told", None)
+    pc.set_notifier(said.append)
+    before = pc.paused_seconds()
+    pc.wait_until_free()
+    assert 59 <= pc.paused_seconds() - before <= 62
+    assert len(said) == 2 and "sigo" in said[0].lower() and "sigo" in said[1].lower()
+
+
+def test_a_corner_ends_the_wait_for_good(desk, monkeypatch):
+    monkeypatch.setattr(pc, "_idle_seconds", lambda: 9.0)  # he left it there
+    desk.cursor = (100, 50)
+    with pytest.raises(pc.PCConsoleError, match="esquina") as e:
+        pc.wait_until_free()
+    assert not isinstance(e.value, pc.OwnerMoved)
+
+
+def test_saying_stop_ends_the_mouse_work(desk):
+    from core import work_stop
+    work_stop.request()
+    try:
+        with pytest.raises(pc.PCConsoleError, match="parara"):
+            pc.stroke([(0, 0), (50, 50)])
+        assert not [e for e in desk.events if e[2:] == (True,)]
+    finally:
+        work_stop.clear()
+
+
+def test_a_cursor_reported_one_step_late_is_not_the_owner(desk, monkeypatch):
+    """Windows may still answer the previous position; long glides stopped by themselves."""
+    late = [desk.cursor, desk.cursor]
+
+    def set_cursor(x, y):
+        late[:] = [late[1], (x, y)]
+    monkeypatch.setattr(pc, "_set_cursor", set_cursor)
+    monkeypatch.setattr(pc, "_get_cursor", lambda: late[0])
+    pc.move(1900, 1000)
+    late[0] = late[1]
+    pc.stroke([(1900, 1000), (100, 100), (900, 100)])
+    assert desk.events[-1] == ("button", "left", False)

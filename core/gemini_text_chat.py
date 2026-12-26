@@ -4,6 +4,7 @@ Supports two backends:
   1. Ollama (local, no rate limits) — default
   2. Gemini API (cloud, rate limited) — fallback
 """
+import collections
 import contextvars
 import json, time, traceback, sys
 from pathlib import Path
@@ -173,6 +174,9 @@ _CORE_TOOLS = [
     "screen_mark",
     "screen_clip",
     "flow_image",
+    # Any program, by looking at the screen and using the mouse; and drawing in Paint.
+    "computer_use",
+    "draw_picture",
 ]
 
 # Palabras clave por dominio para detectar el intent
@@ -661,6 +665,12 @@ def _get_xkairo_config() -> dict:
     }
 
 
+# Tool rounds of one request. Real tasks take more than the 6-8 there used to be.
+_TOOL_ROUNDS = 20
+# What a turn that used them all answers: it used to be "Listo." with the work half done.
+OUT_OF_ROUNDS = "No llegué a terminarlo: usé todos los pasos de este intento."
+
+
 _TURN_NOTE: "contextvars.ContextVar" = contextvars.ContextVar("eris_turn_note", default=(0, ""))
 # which backend answered this turn, for the learning log (a dict per turn)
 _TURN_PROVIDER: "contextvars.ContextVar" = contextvars.ContextVar("eris_turn_provider", default=None)
@@ -728,6 +738,10 @@ class GeminiTextChat:
         # the learning log's channel name (core.learning_log.OWNER_CHANNELS)
         self._learning_channel = learning_channel
         self._replies = ReplyMemory()
+        # what he asked and what she answered lately, for the check of a turn
+        self._recent_turns = collections.deque(maxlen=3)
+        # called once per turn, before the first tool that takes minutes
+        self.before_long_work = None
         # False for a chat that never runs tools (Discord): no declarations are
         # sent, which makes every request much smaller and faster.
         self._offer_tools = offer_tools
@@ -879,8 +893,12 @@ class GeminiTextChat:
 
     async def stream_chat(self, user_text: str, on_token=None) -> str:
         """Igual que chat() pero transmite tokens al callback `on_token` si se provee."""
-        return await self._with_turn_notes(
+        self._corrected = None
+        reply = await self._with_turn_notes(
             user_text, self._stream_failover(user_text, on_token=on_token))
+        if on_token and self._corrected:  # what was streamed turned out not to be true
+            on_token("\n" + reply)
+        return reply
 
     async def _with_turn_notes(self, user_text: str, reply_coro) -> str:
         """Run one turn with `core.turn_notes` added to the system prompt.
@@ -897,7 +915,14 @@ class GeminiTextChat:
         note = await _asyncio.to_thread(
             turn_notes.build, user_text, self._replies,
             recall=getattr(self, "_recall_memories", False))
+        from core import turn_guard
+        guarded = getattr(self, "_recall_memories", False) and getattr(self, "_offer_tools", True)
+        if guarded:
+            learned = await _asyncio.to_thread(turn_guard.hint, user_text)
+            note = "\n\n".join(p for p in (note, learned) if p)
         token = _TURN_NOTE.set((id(self), note))
+        work, work_token = turn_guard.begin() if guarded else (None, None)
+        recent = list(getattr(self, "_recent_turns", None) or ())
         answered = {}
         provider_token = _TURN_PROVIDER.set(answered)
         learning = self._learning_turn()
@@ -905,7 +930,13 @@ class GeminiTextChat:
         try:
             with learning["scope"]:
                 reply = await reply_coro
+                if guarded:  # nothing is told as done unless a tool did it
+                    first = reply
+                    reply = await turn_guard.finish(user_text, reply, work, self._chat_failover, recent)
+                    self._corrected = reply if reply != first else None
         finally:
+            if guarded:
+                turn_guard.end(work_token)
             _TURN_NOTE.reset(token)
             _TURN_PROVIDER.reset(provider_token)
         latency_ms = int((time.monotonic() - started) * 1000)
@@ -916,6 +947,8 @@ class GeminiTextChat:
             await _asyncio.to_thread(memory_tags.save, facts, follow)
         reply = turn_notes.trim_repeated_opening(reply, self._replies)
         self._replies.add(reply)
+        if getattr(self, "_recent_turns", None) is not None:
+            self._recent_turns.append((user_text, reply))
         if learning["channel"] and user_text:
             await self._log_decision(learning, user_text, reply, answered.get("provider"),
                                      latency_ms)
@@ -1216,7 +1249,7 @@ class GeminiTextChat:
             return msg.get("content", ""), msg.get("tool_calls", [])
 
         content = ""
-        for _round in range(6):
+        for _round in range(_TOOL_ROUNDS):
             try:
                 content, tool_calls = _round_response(messages)
             except Exception as e:
@@ -1253,8 +1286,8 @@ class GeminiTextChat:
             messages.append({"role": "assistant", "content": content, "tool_calls": tool_calls})
             messages.extend(tool_results)
 
-        _remember("model", content or "Listo.", "; ".join(_trace))
-        return content or "Listo."
+        _remember("model", OUT_OF_ROUNDS, "; ".join(_trace))
+        return OUT_OF_ROUNDS
 
     # ── OpenRouter backend (fallback cuando Gemini esta saturado/sin cuota) ──
 
@@ -1329,7 +1362,8 @@ class GeminiTextChat:
 
         # Reintentos con rotación de key ante 401 (key vencida → key_manager rota)
         ran_tools = False
-        for attempt in range(3):
+        attempt = 0  # key rotations, apart from the tool rounds
+        for _round in range(_TOOL_ROUNDS):
             try:
                 rr = _round_response()
             except requests.exceptions.HTTPError as e:
@@ -1340,6 +1374,7 @@ class GeminiTextChat:
                         new_key = rotate_on_401(provider="openrouter", old_key=self._openrouter_api_key)
                         if new_key and new_key.get("key"):
                             self._openrouter_api_key = new_key["key"]
+                            attempt += 1
                             continue
                     except Exception:
                         pass
@@ -1357,6 +1392,7 @@ class GeminiTextChat:
                         new_key = rotate_on_401(provider="openrouter", old_key=self._openrouter_api_key)
                         if new_key and new_key.get("key"):
                             self._openrouter_api_key = new_key["key"]
+                            attempt += 1
                             continue
                     except Exception:
                         pass
@@ -1398,8 +1434,8 @@ class GeminiTextChat:
             msgs.append({"role": "assistant", "content": content, "tool_calls": tool_calls})
             msgs.extend(tool_results)
 
-        self._append_model_content(content)
-        return content or "Listo."
+        self._append_model_content(OUT_OF_ROUNDS)
+        return OUT_OF_ROUNDS
 
     async def _chat_xkairo(self, user_text: str, on_token=None) -> str:
         """Chat por API de xKiro (OpenAI-compatible). Proveedor alternativo con
@@ -1467,7 +1503,7 @@ class GeminiTextChat:
                 c = data["choices"][0]["message"]
                 return c.get("content", ""), c.get("tool_calls", [])
 
-            for _round in range(6):
+            for _round in range(_TOOL_ROUNDS):
                 try:
                     rr = _round_response()
                 except Exception as e:
@@ -1523,140 +1559,10 @@ class GeminiTextChat:
                 msgs.append({"role": "assistant", "content": content, "tool_calls": tool_calls})
                 msgs.extend(tool_results)
 
-            self._append_model_content(content)
-            return content or "Listo."
+            self._append_model_content(OUT_OF_ROUNDS)
+            return OUT_OF_ROUNDS
 
         return "Error de xKiro: agotados los reintentos de key."
-
-        """Chat por API de Groq (GPT-OSS 120B, ~500 tps). El tier gratuito limita
-        cada request a ~8000 tokens: usa system compacto + tools miniaturizadas
-        con presupuesto de tokens, y trunca el historial viejo si hace falta.
-        Formato OpenAI-compatible: role 'tool' es válido aquí."""
-        import json as _json
-        import requests
-
-        # Presupuesto: ~8000 tokens/request (tier gratuito). Fijamos un margen.
-        _BUDGET = 7800
-        gq_tools = _groq_tools(limit_tokens=5000) if self._offer_tools else []
-        system_text = self._system_compact if (self._groq_use_compact and self._system_compact) else self._system
-
-        def _estimate(msgs_list: list) -> int:
-            return sum((len(m.get("content", "")) + 8) // 4 + 1 for m in msgs_list)
-
-        def _build_msgs() -> list:
-            out = [{"role": "system", "content": system_text}]
-            for msg in self._history[:-1]:
-                role = "assistant" if getattr(msg, "role", "model") == "model" else "user"
-                if hasattr(msg, "parts"):
-                    text = " ".join(getattr(p, "text", "") or "" for p in msg.parts if getattr(p, "text", None))
-                else:
-                    text = str(msg)
-                if text.strip():
-                    out.append({"role": role, "content": text.strip()})
-            out.append({"role": "user", "content": user_text})
-            # Truncar historial viejo si excede el presupuesto (deja system + user)
-            while len(out) > 2 and _estimate(out) > _BUDGET - 4000:
-                out.pop(1)
-            return out
-
-        msgs = _build_msgs()
-
-        def _round_response(tools):
-            payload = {
-                "model": self._groq_model,
-                "messages": msgs,
-                "tools": tools if tools else None,
-                "max_tokens": min(self._groq_max_tokens or 4096, 2048),
-                "temperature": 0.7,
-                "stream": False,
-            }
-            r = requests.post(
-                self._groq_url,
-                json=payload,
-                headers={
-                    "Authorization": f"Bearer {self._groq_api_key}",
-                    "Content-Type": "application/json",
-                },
-                timeout=180,
-            )
-            if r.status_code == 401:
-                raise RuntimeError("API key de Groq inválida (401)")
-            r.raise_for_status()
-            data = r.json()
-            c = data["choices"][0]["message"]
-            return c.get("content", ""), c.get("tool_calls", [])
-
-        current_tools = gq_tools
-        content = ""
-        retried = False
-        last_tool_name = None
-        for _round in range(6):
-            try:
-                content, tool_calls = _round_response(current_tools)
-            except Exception as e:
-                err_str = str(e)
-                # El modelo nombró una tool que no estaba declarada (el prompt
-                # compacto conoce más tools de las que entran por presupuesto) → se
-                # agrega esa tool como extra y se reintenta.
-                if "was not in request.tools" in err_str:
-                    import re as _re
-                    m = _re.search(r"call tool '([^']+)'", err_str)
-                    if m and not retried:
-                        retried = True
-                        extra = m.group(1)
-                        print(f"[Groq] ➕ Tool '{extra}' no declarada → agregada como extra")
-                        current_tools = _groq_tools(limit_tokens=5000, extras=[extra])
-                        try:
-                            content, tool_calls = _round_response(current_tools)
-                        except Exception as e2:
-                            return f"Error de Groq: {e2}"
-                    else:
-                        return f"Error de Groq: {e}"
-                elif not retried and ("413" in err_str or "429" in err_str or "Request too large" in err_str):
-                    # Reducir presupuesto de tools (conservando la última tool usada
-                    # para no repetir el 400 "not in request.tools") + truncar msgs.
-                    retried = True
-                    extras = [last_tool_name] if last_tool_name else None
-                    current_tools = _groq_tools(limit_tokens=2000, extras=extras)
-                    msgs = _build_msgs()
-                    while len(msgs) > 2 and _estimate(msgs) > _BUDGET - 2000:
-                        msgs.pop(1)
-                    try:
-                        content, tool_calls = _round_response(current_tools)
-                    except Exception as e2:
-                        return f"Error de Groq: {e2}"
-                else:
-                    return f"Error de Groq: {e}"
-
-            if not tool_calls and not (content or "").strip() and _round == 0:
-                return _empty("Groq")
-            if not tool_calls:
-                self._append_model_content(content)
-                if on_token:
-                    for part in content.split():
-                        on_token(part + " ")
-                return content or "Listo."
-
-            tool_results = []
-            for tc in tool_calls:
-                fn = tc.get("function", {})
-                name = fn.get("name", "")
-                args = fn.get("arguments", {})
-                if isinstance(args, str):
-                    try:
-                        args = _json.loads(args)
-                    except Exception:
-                        args = {}
-                print(f"[Groq] 🔧 Tool: {name}({list(args.keys())})")
-                result = await self._execute_tool(name, args)
-                last_tool_name = name
-                tool_results.append({"role": "tool", "tool_call_id": tc.get("id", ""), "content": str(result)})
-
-            msgs.append({"role": "assistant", "content": content, "tool_calls": tool_calls})
-            msgs.extend(tool_results)
-
-        self._append_model_content(content)
-        return content or "Listo."
 
     def _append_model_content(self, text: str):
         """Persiste una respuesta de assistant en el historial en el formato
@@ -1799,8 +1705,8 @@ class GeminiTextChat:
             msgs.append({"role": "assistant", "content": content, "tool_calls": tool_calls})
             msgs.extend(tool_results)
 
-        self._append_model_content(content)
-        return content or "Listo."
+        self._append_model_content(OUT_OF_ROUNDS)
+        return OUT_OF_ROUNDS
 
     # ── Gemini backend ──
 
@@ -1813,7 +1719,7 @@ class GeminiTextChat:
             parts=[types.Part.from_text(text=user_text)]
         ))
 
-        for _round in range(8):
+        for _round in range(_TOOL_ROUNDS):
             response = None
             last_error = None
             models = _chat_models()
@@ -1939,18 +1845,38 @@ class GeminiTextChat:
             # (role='tool' fue removido de la API v1beta en google-genai >= 2.0).
             self._history.append(types.Content(role="user", parts=tool_responses))
 
-        return " ".join(text_parts).strip() if text_parts else "Listo."
+        self._append_model_content(OUT_OF_ROUNDS)
+        return OUT_OF_ROUNDS
 
     # ── Tool execution (shared) ──
 
     async def _execute_tool(self, name: str, args: dict) -> str:
+        """Run a tool; the turn keeps what it really answered (core.turn_guard)."""
+        from core import turn_guard
+        work = turn_guard.current()
+        hook = getattr(self, "before_long_work", None)
+        if work is not None and hook and not work.announced:
+            from core.tool_dispatcher import LONG_TOOLS
+            if name in LONG_TOOLS:
+                work.announced = True
+                try:
+                    hook(name)
+                except Exception as e:
+                    print(f"[GeminiText] before_long_work: {type(e).__name__}: {e}")
+        result = await self._run_tool(name, args)
+        if work is not None:
+            work.note(name, args, result)
+        return str(result)
+
+    async def _run_tool(self, name: str, args: dict):
         """Execute a tool call using the ToolDispatcher or direct import."""
         if self._dispatcher:
             try:
                 from google.genai import types as gtypes
                 fc = gtypes.FunctionCall(name=name, args=args)
                 response = await self._dispatcher.execute(fc)
-                return str(getattr(response, "response", {}))
+                # some tools answer plain text instead of a FunctionResponse
+                return response.response if hasattr(response, "response") else str(response)
             except Exception as e:
                 # Never fall back to ungated execution: the dispatcher is
                 # where the gate, undo snapshots and hooks live.

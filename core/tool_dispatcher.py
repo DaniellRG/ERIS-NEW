@@ -74,6 +74,54 @@ _WRAPPED_NO_TIMEOUT = frozenset({
     "browser_navigate", "browser_search", "stt_transcribe",
     "desktop_companion", "live_reactions", "screen_companion"})
 
+# A tool gets this long to answer; long work (driving the screen, agent runs,
+# tests, VMs) gets LONG_TOOL_TIMEOUT: at 60 s it could never finish from a chat.
+_TOOL_TIMEOUT = 60.0
+LONG_TOOL_TIMEOUT = 1800.0
+LONG_TOOLS = frozenset({
+    "computer_use", "draw_picture", "agent_loop", "gui_train", "vm_practice", "run_checks",
+    "vm_snapshot_restore", "vm_exec", "video_analyzer", "code_graph", "dependency_manager",
+    "browser_unified", "browser_control", "web_automation", "terminal_agent", "shell_session",
+    "self_modify", "self_extend", "test_runner"})
+
+
+def _tool_limit(name: str) -> float:
+    return LONG_TOOL_TIMEOUT if name in LONG_TOOLS else _TOOL_TIMEOUT
+
+
+async def _wait_tool(fut, limit: float):
+    """The tool's answer within ``limit`` seconds, not counting the time she waited for
+    the owner to finish using the PC."""
+    from core.pc_console import paused_seconds
+    seen, left = paused_seconds(), limit
+    try:
+        while True:
+            done, _ = await asyncio.wait({fut}, timeout=left)
+            if done:
+                return fut.result()
+            now = paused_seconds()
+            if now - seen < 0.05:
+                raise asyncio.TimeoutError
+            seen, left = now, now - seen
+    finally:
+        if not fut.done():
+            fut.cancel()
+
+
+def _timed_out(name: str, limit: float) -> str:
+    # The worker thread cannot be stopped, so never say it was aborted.
+    return (f"Herramienta {name}: timeout de {limit:g} s y no hay resultado confirmado "
+            "(puede seguir corriendo). No la des por hecha: comprobá el estado o usá otra vía.")
+
+
+def _denied_text(name: str, reason: str) -> str:
+    """Who said no matters: she used to blame the owner for her own safety rules."""
+    if reason == "denied_by_user":
+        return f"Permiso denegado por el usuario para '{name}'."
+    return (f"Permiso denegado para '{name}' por mis reglas de seguridad, no por el usuario ({reason}). "
+            "No se ejecutó nada. No le pidas permiso: buscá otra vía segura o decí qué no se puede hacer.")
+
+
 # ── Politica de permisos: si el permission_gate EXCEPCIONA, estas tools NO se
 # ejecutan (fail-closed) y el resto si, para no tumbar el flujo normal.
 # Antes el bloque iba en `except Exception: pass` = fail-open: cualquier error
@@ -188,7 +236,8 @@ def _result_status(result) -> str:
             return "vacío"
         signal = lower[:120]
         if any(w in signal for w in ("error", "timeout", "abortada",
-                                     "no configurado", "not found", "fail")):
+                                     "no configurado", "not found", "fail",
+                                     "denegado por", "no implementa")):
             return "error"
     except Exception:
         pass
@@ -306,7 +355,7 @@ class ToolDispatcher:
                 resilient.task_completed(task_id, f"Permiso denegado: {perm.reason}")
                 return types.FunctionResponse(
                     id=fc.id, name=name,
-                    response={"result": f"Permiso denegado por el usuario para '{name}': {perm.reason}"}
+                    response={"result": _denied_text(name, perm.reason)}
                 )
         except Exception as _ge:
             if name in _RISKY_TOOLS:
@@ -999,19 +1048,19 @@ class ToolDispatcher:
 
     # ── Generic dispatch: tool_registry.get_tool() ──
     async def _generic_dispatch(self, name, args, loop):
-        _TOOL_TIMEOUT = 60.0
+        limit = _tool_limit(name)
         func = get_tool(name)
         if func is not None:
             try:
                 kwargs = self._build_kwargs(func, args)
                 try:
                     fut = loop.run_in_executor(TOOL_EXECUTOR, lambda: func(**kwargs))
-                    r = await asyncio.wait_for(fut, _TOOL_TIMEOUT)
+                    r = await _wait_tool(fut, limit)
                     if r is None or (isinstance(r, (str, list, dict)) and len(str(r)) == 0):
                         return f"Herramienta {name} no devolvió ningún resultado (se ejecutó, pero sin datos que CONFIRMEN que hizo algo — decilo con honestidad, no inventes el éxito)."
                     return r
                 except asyncio.TimeoutError:
-                    return f"Herramienta {name} excedió el timeout de {_TOOL_TIMEOUT}s (operación pesada abortada)."
+                    return _timed_out(name, limit)
             except Exception as e:
                 return f"Error en {name}: {e}"
 
@@ -1029,12 +1078,12 @@ class ToolDispatcher:
                 kwargs = self._build_kwargs(func, args)
                 try:
                     fut = loop.run_in_executor(TOOL_EXECUTOR, lambda: func(**kwargs))
-                    r = await asyncio.wait_for(fut, _TOOL_TIMEOUT)
+                    r = await _wait_tool(fut, limit)
                     if r is None or (isinstance(r, (str, list, dict)) and len(str(r)) == 0):
                         return f"Herramienta {name} no devolvió ningún resultado (se ejecutó, pero sin datos que CONFIRMEN que hizo algo — decilo con honestidad, no inventes el éxito)."
                     return r
                 except asyncio.TimeoutError:
-                    return f"Herramienta {name} excedió el timeout de {_TOOL_TIMEOUT}s (operación pesada abortada)."
+                    return _timed_out(name, limit)
         except Exception as dyn_e:
             pass
 

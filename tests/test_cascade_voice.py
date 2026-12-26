@@ -827,3 +827,57 @@ def test_her_reply_still_plays_after_a_speaker_hiccup(monkeypatch):
     monkeypatch.setattr(cv, "SPEAKER_RETRY_WAIT", 0)
     eris._cascade_speak("Hola, acá estoy.")
     assert opened == [7, 7] and played
+
+
+# stop her while she works (odd/tasks/eris-real-agent.md S2) ------------------
+
+def _working_voice(second):
+    heard = iter(["Dibujá una casa", second])
+    responded, stopped, working, free = [], threading.Event(), threading.Event(), threading.Event()
+
+    def respond(text):
+        responded.append(text)
+        if len(responded) == 1:
+            working.set()
+            free.wait(3)
+        return "Listo, paré."
+
+    voice = CascadeVoice(transcribe=lambda audio: next(heard, second), respond=respond, speak=lambda t: None,
+                         interrupt=lambda: None, detector=UtteranceDetector(end_silence_ms=300), echo_tail=0.1,
+                         stop_work=stopped.set)
+    return voice, responded, stopped, working, free
+
+
+def test_a_stop_phrase_while_she_works_stops_the_work_and_is_not_a_question():
+    voice, responded, stopped, working, free = _working_voice("Para.")
+    voice.start()
+    try:
+        _say(voice)
+        assert working.wait(3)
+        _say(voice)
+        assert stopped.wait(3)
+        free.set()
+        time.sleep(0.4)
+        assert responded == ["Dibujá una casa"]
+    finally:
+        free.set()
+        voice.stop()
+
+
+def test_anything_else_said_while_she_works_does_not_stop_it():
+    voice, responded, stopped, working, free = _working_voice("Con un árbol al lado")
+    voice.start()
+    try:
+        _say(voice)
+        assert working.wait(3)
+        _say(voice)
+        time.sleep(0.3)
+        assert not stopped.is_set()
+        free.set()
+        deadline = time.time() + 3
+        while len(responded) < 2 and time.time() < deadline:
+            time.sleep(0.05)
+        assert responded == ["Dibujá una casa", "Con un árbol al lado"]
+    finally:
+        free.set()
+        voice.stop()

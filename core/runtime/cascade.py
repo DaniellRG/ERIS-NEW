@@ -19,6 +19,10 @@ from core.runtime.helpers import _has_wake_word
 from core.runtime.sound import sd
 
 
+_ON_IT = ("Dale, me pongo con eso.", "Va, lo hago yo.", "Ya mismo, dejámelo a mí.",
+          "Me encargo, dame un ratito.", "Voy con eso.")
+
+
 class CascadeMixin:
     def _cascade_voice_enabled(self) -> bool:
         """``voice_pipeline: "cascade"`` replaces Gemini Live for voice."""
@@ -133,8 +137,28 @@ class CascadeMixin:
         except Exception:
             pass
         from core import learning_log
-        with learning_log.channel("cascade"):  # the reply is logged as a spoken one
-            return self._gemini_get_response(text)
+        chat = self._gemini_text_chat
+        chat.before_long_work = self._cascade_on_it
+        try:
+            with learning_log.channel("cascade"):  # the reply is logged as a spoken one
+                return self._gemini_get_response(text)
+        finally:
+            chat.before_long_work = None
+
+    def _cascade_on_it(self, tool: str) -> None:
+        """Say one short line before work that takes a while, instead of a long silence."""
+        from core.variety import pick
+        voice = getattr(self, "_cascade_voice_obj", None)
+        if voice is not None and not getattr(self.ui, "muted", False):
+            voice.say_now(pick("on_it", _ON_IT))
+            self.ui.set_state("THINKING")
+
+    def _mouse_note(self, text: str) -> None:
+        """She waits while he uses the PC, or goes on: in the log and out loud."""
+        self.ui.write_log("[MOUSE] " + text)
+        voice = getattr(self, "_cascade_voice_obj", None)
+        if voice is not None and not getattr(self.ui, "muted", False):
+            voice.say_now(text)
 
     def _cascade_owner_check(self):
         """Owner-only listening (``voice_owner_only``): another voice is ignored."""
@@ -167,6 +191,7 @@ class CascadeMixin:
         return UtteranceDetector(end_of_turn=model.is_complete)
 
     async def _run_cascade_voice(self):
+        from core import work_stop
         from core.cascade_voice import CascadeVoice
         self.ui.write_log("SYS: 🎙️ Voz en cascada: te escucho y respondo con mi voz.")
         transcribe = await asyncio.to_thread(self._cascade_transcriber)
@@ -177,7 +202,7 @@ class CascadeMixin:
                              is_muted=lambda: bool(getattr(self.ui, "muted", False)),
                              interrupt=(self._cascade_interrupt
                                         if self._cascade_barge_in_enabled() else None),
-                             is_owner=is_owner, detector=detector)
+                             is_owner=is_owner, detector=detector, stop_work=work_stop.request)
         voice.start()
         self._cascade_voice_obj = voice  # _announce speaks through it
         try:

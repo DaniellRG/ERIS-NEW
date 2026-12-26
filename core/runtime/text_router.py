@@ -520,6 +520,11 @@ class TextRouterMixin:
         """Get response from Gemini text API with tools. Returns text only."""
         # _turn_busy keeps the orb's busy animation on while tools run
         # (the dispatcher used to switch it back to LISTENING after each tool).
+        from core.cascade_voice import is_stop_phrase
+        if getattr(self, "_turn_busy", False) and is_stop_phrase(text):
+            from core import work_stop
+            work_stop.request()  # the running turn stops at its next step and says so
+            return ""
         self._turn_busy = True
         try:
             return self._gemini_turn(text)

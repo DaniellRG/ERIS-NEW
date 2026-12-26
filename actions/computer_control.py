@@ -492,11 +492,20 @@ def _open_app_and_type(app_name: str, text: str) -> str:
             except Exception as e:
                 ok, how = False, str(e)[:120]
             if ok:
-                return "Abierto '{}' y escrito el texto en la ventana.".format(app_name)
+                return "Abierto '{}' y escrito el texto en la ventana.".format(app_name) + _shown(how, target.title)
             return "Abrí '{}' pero no escribí: {}.".format(app_name, how)
 
     # The window never showed up: typing now would land in another window.
     return "Abrí '{}' pero no encontré su ventana, así que no escribí nada.".format(app_name)
+
+
+def _shown(how: str, window: str) -> str:
+    """After keys in a program without a text box: what it shows now."""
+    if how != "keys":
+        return ""
+    from core import background_input
+    says = background_input.window_says(window)
+    return " Ahora la ventana muestra: {}".format(says) if says else ""
 
 
 def _type_into_window(window: str, text: str, clear_first: bool = False) -> str:
@@ -507,7 +516,8 @@ def _type_into_window(window: str, text: str, clear_first: bool = False) -> str:
     ok, how = background_input.write_to_window(window, text, append=not clear_first)
     if not ok:
         return "No escribí en '{}': {}.".format(window, how)
-    return "Texto escrito en '{}': '{}'.".format(window, text[:50] + ("..." if len(text) > 50 else ""))
+    return ("Texto escrito en '{}': '{}'.".format(window, text[:50] + ("..." if len(text) > 50 else ""))
+            + _shown(how, window))
 
 
 def _type_text(text: str, clear_first: bool = False) -> str:

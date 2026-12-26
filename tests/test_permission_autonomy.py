@@ -270,8 +270,33 @@ def test_vm_read_only_tools_stay_safe(tool):
     assert PermissionGate().assess_risk(tool, {})[1] == "safe"
 
 
-def test_computer_use_on_the_real_pc_is_high_risk():
+def test_computer_use_on_the_real_pc_is_medium_risk():
     gate = pg.PermissionGate()
-    needs, risk, reason = gate.assess_risk("computer_use", {"goal": "g", "target": "pc"})
-    assert needs and risk == "high" and "tu PC" in reason
+    needs, risk, reason = gate.assess_risk("computer_use", {"goal": "dibujar una casa", "target": "pc"})
+    assert needs and risk == "medium" and "tu PC" in reason
     assert gate.assess_risk("computer_use", {"goal": "g", "vm": "windows"})[1] == "medium"
+
+
+def test_autonomy_lets_her_use_the_pc_mouse_without_asking(cfg):
+    cfg["ask_user_enabled"] = False
+    r = _gate(_never_ask).check("computer_use", {"goal": "dibujar una casa en Paint", "target": "pc"})
+    assert r.allowed
+
+
+@pytest.mark.parametrize("goal", ["comprar el teclado del carrito", "pagá la factura", "borrar las fotos del disco",
+                                  "cambiar la contraseña de Google", "formatear el pendrive",
+                                  "transferir plata a Juan", "desinstalar Steam"])
+def test_mouse_goals_that_spend_or_destroy_stay_high_risk(cfg, goal):
+    cfg["ask_user_enabled"] = False
+    assert pg.PermissionGate().assess_risk("computer_use", {"goal": goal, "target": "pc"})[1] == "high"
+    assert not _gate(_never_ask).check("computer_use", {"goal": goal, "target": "pc"}).allowed
+
+
+def test_unattended_work_never_takes_the_owners_mouse(cfg):
+    with pg.unattended_mode():
+        assert pg.PermissionGate().assess_risk("computer_use", {"goal": "g", "target": "pc"})[1] == "high"
+        assert pg.PermissionGate().assess_risk("draw_picture", {"subject": "una casa"})[1] == "high"
+
+
+def test_drawing_with_the_mouse_is_medium_risk():
+    assert pg.PermissionGate().assess_risk("draw_picture", {"subject": "una casa"})[:2] == (True, "medium")

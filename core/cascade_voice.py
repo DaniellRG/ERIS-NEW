@@ -393,7 +393,10 @@ class CascadeVoice:
                  detector: Optional[UtteranceDetector] = None,
                  echo_tail: float = 0.6,
                  interrupt: Optional[Callable[[], None]] = None,
-                 is_owner: Callable[[bytes], Optional[bool]] = lambda audio: None) -> None:
+                 is_owner: Callable[[bytes], Optional[bool]] = lambda audio: None,
+                 stop_work: Optional[Callable[[], None]] = None) -> None:
+        # called when he says "pará" while she works on a request
+        self._stop_work = stop_work
         self._transcribe = transcribe
         self._is_owner = is_owner
         self._respond = respond
@@ -409,7 +412,7 @@ class CascadeVoice:
         self._thread: Optional[threading.Thread] = None
         self._interrupt = interrupt
         self._speaking: Optional[str] = None  # reply being spoken now
-        self._barge_queue: "queue.Queue[Optional[tuple[bytes, str]]]" = queue.Queue()
+        self._barge_queue: "queue.Queue[Optional[tuple[bytes, Optional[str]]]]" = queue.Queue()
         self._barge_thread: Optional[threading.Thread] = None
         self._held: Optional[bytes] = None  # heard while she was thinking, answered next
         self._turn_at = 0.0   # when his last turn ended
@@ -436,6 +439,8 @@ class CascadeVoice:
                     if began - self._turn_at < QUICK_FOLLOW_S:
                         self._detector.lengthen()  # his turn ended too early
                     self._held = utterance
+                    if self._stop_work is not None and self._barge_thread is not None:
+                        self._barge_queue.put((utterance, None))
                     break
                 return
             if self._busy or time.monotonic() < self._deaf_until or self._is_muted():
@@ -517,8 +522,14 @@ class CascadeVoice:
                 # the tail of her own voice is never kept as his words
                 self._deaf_until = time.monotonic() + self._echo_tail
 
-    def _barge(self, audio: bytes, reply: str) -> None:
-        """Judge one utterance heard while ERIS was speaking ``reply``."""
+    def _barge(self, audio: bytes, reply: Optional[str]) -> None:
+        """Judge one utterance heard while ERIS was speaking ``reply``.
+
+        ``reply`` is None when she was working in silence: only a stop phrase counts
+        (anything else stays held and is answered next)."""
+        if reply is None:
+            self._stop_if_asked(audio)
+            return
         try:
             if self._other_voice(audio):
                 return
@@ -551,6 +562,24 @@ class CascadeVoice:
                 self._interrupt()
         except Exception as exc:
             print(f"[ERIS] Cascade barge-in error: {type(exc).__name__}: {exc}")
+
+    def _stop_if_asked(self, audio: bytes) -> None:
+        try:
+            if self._other_voice(audio) or not is_stop_phrase((self._transcribe(audio) or "").strip()):
+                return
+            with self._lock:
+                if self._held is audio:
+                    self._held = None  # it is an order, not the next question
+                working = self._busy and self._speaking is None
+            if working:
+                _log("[ERIS] ✋ Me pediste que pare lo que estoy haciendo")
+                self._stop_work()
+        except Exception as exc:
+            print(f"[ERIS] Cascade stop error: {type(exc).__name__}: {exc}")
+
+    def say_now(self, line: str) -> None:
+        """A short line in the middle of his turn ("me pongo con eso"), from the turn's own thread."""
+        self._say(line)
 
     def _cut_if_speaking(self, reply: str) -> bool:
         """Note what she got to say, in one step with the check that she still speaks."""

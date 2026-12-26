@@ -320,6 +320,35 @@ def _learn_permission(tool_name: str, allowed: bool, reason: str) -> None:
         pass
 
 
+_MOUSE_SPEND = re.compile(
+    r"\b(compr(a|ar|ame|alo|arlo)|pag(a|ar|ame|alo|arlo)|transfer(i|ir|ile|irle)|checkout|suscrib\w*|"
+    r"contrasen\w*|password|formate(a|ar|alo|arlo)|desinstal\w*|uninstall|buy|pay)\b")
+_MOUSE_DESTROY = re.compile(
+    r"\b(borr\w*|elimin\w*|vaci\w*|delete)\b.*\b(archivos?|fotos?|imagenes|videos?|carpetas?|cuentas?|correos?|"
+    r"mails?|mensajes?|chats?|discos?|papelera|documentos?|descargas|files?|folders?)\b")
+
+
+def _risky_mouse_goal(goal: str) -> bool:
+    """A mouse goal that spends money, destroys the owner's data or touches credentials."""
+    import unicodedata
+    text = "".join(c for c in unicodedata.normalize("NFKD", goal.lower()) if not unicodedata.combining(c))
+    return bool(_MOUSE_SPEND.search(text) or _MOUSE_DESTROY.search(text))
+
+
+def mouse_on_pc(params: dict) -> bool:
+    """True when a ``computer_use`` call is for the owner's own PC.
+
+    That is what he means unless a lab machine is named: without this, "open the
+    calculator" went to a virtual machine that was off."""
+    target = str(params.get("target") or "").strip().lower()
+    if target:
+        return target in ("pc", "host", "mi pc", "real")
+    if str(params.get("vm") or "").strip():
+        return False
+    return not re.search(r"\b(vm|kali|laboratorio|m[aá]quina virtual|virtualbox)\b",
+                         str(params.get("goal") or ""), re.IGNORECASE)
+
+
 class PermissionGate:
     """
     Checks if a tool call is risky and requests confirmation if needed.
@@ -569,10 +598,15 @@ class PermissionGate:
                 return True, "medium", "Construir el grafo de código (escribe graphify-out/ en el workspace)"
             return False, "safe", ""
 
-        # ── computer_use: a lab VM is medium; the owner's real PC is high ──
-        if tool_name == "computer_use" and str(params.get("target") or "").strip().lower() in (
-                "pc", "host", "mi pc", "real"):
-            return True, "high", "Manejar el mouse y el teclado de tu PC real mirando tu pantalla"
+        # ── The owner's real mouse: medium, so his autonomy mode lets her work (she
+        # stops when he moves the mouse and never types passwords). Unattended runs
+        # and goals that spend, destroy or touch credentials stay high.
+        on_pc = tool_name == "computer_use" and mouse_on_pc(params)
+        if on_pc or tool_name == "draw_picture":
+            desc = "Manejar el mouse y el teclado de tu PC real mirando tu pantalla"
+            if is_unattended() or (on_pc and _risky_mouse_goal(str(params.get("goal") or ""))):
+                return True, "high", desc
+            return True, "medium", desc
 
         # ── gui_prepare_app: start installs an app in a lab VM; status only reads ──
         if tool_name == "gui_prepare_app":
