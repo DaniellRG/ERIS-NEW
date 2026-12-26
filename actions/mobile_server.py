@@ -25,6 +25,7 @@ import json
 import os
 import secrets
 import socket
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -54,8 +55,8 @@ def _get_local_ip() -> str:
 def _load_mobile_token() -> str:
     """Devuelve el token Bearer para /chat.
 
-    Orden: ERIS_MOBILE_TOKEN (entorno) → generar uno nuevo y mostrarlo por
-    consola una sola vez.
+    Orden: ERIS_MOBILE_TOKEN (entorno) → generar uno nuevo y mostrarlo una
+    sola vez en la consola real, nunca en eris.log (que guarda historial).
     """
     global _MOBILE_TOKEN
     if _MOBILE_TOKEN is not None:
@@ -65,7 +66,10 @@ def _load_mobile_token() -> str:
         _MOBILE_TOKEN = env_token
         return _MOBILE_TOKEN
     _MOBILE_TOKEN = secrets.token_urlsafe(32)
-    print(f"[SECURITY] Token mobile generado (ERIS_MOBILE_TOKEN): {_MOBILE_TOKEN}")
+    print("[SECURITY] Token mobile generado para esta sesión; definí ERIS_MOBILE_TOKEN para usar uno fijo.")
+    console = sys.__stdout__  # the real console: print() is also copied to eris.log
+    if console is not None and console.isatty():
+        console.write(f"ERIS_MOBILE_TOKEN={_MOBILE_TOKEN}\n")
     return _MOBILE_TOKEN
 
 

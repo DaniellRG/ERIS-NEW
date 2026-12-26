@@ -232,12 +232,18 @@ def auto_backup(parameters: dict = None, player=None) -> str:
 
 
 def _scheduler_loop():
-    """Loop daemon: corre un backup cada interval_hours si enabled."""
+    """Loop daemon: corre un backup cada interval_hours si enabled.
+
+    The first check comes 5 min after start: with an hour, a day of short
+    sessions had no backup at all.
+    """
     global _running
     _running = True
+    wait = 300
     while _running:
         try:
-            time.sleep(3600)
+            time.sleep(wait)
+            wait = 3600
             config = _load_config()
             if not config.get("enabled", True):
                 continue
