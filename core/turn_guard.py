@@ -64,6 +64,7 @@ class TurnWork:
         self.started = time.monotonic()
         self._paused = _paused()
         self.announced = False
+        self.unfinished = False  # he stopped it, or it could not be done
 
     def seconds(self) -> float:
         """Time worked: waiting for the owner to finish using the PC does not count."""
@@ -124,7 +125,8 @@ _ACTION = re.compile(
     r"intenta\w*|prepara\w*|traduc\w*|converti\w*|subi(r|lo|la)?|ejecuta\w*|corre(r|lo)|programa(r|me)?|agenda\w*|"
     r"recorda\w*|avisa\w*|marca\w*|mostra\w*|"
     # her body on the desktop (core/eris_body.py)
-    r"saluda(me|lo|la|los|r)?|camina(r)?|senta(te|rte)|parate|gestos?|bosteza(r)?|estirate|arrodillate|agachate)\b")
+    r"saluda(me|lo|la|los|r)?|camina(r)?|senta(te|rte)|parate|gestos?|bosteza(r)?|estirate|arrodillate|agachate|ponete|acostate|"
+    r"festeja(r)?|salta(r)?)\b")
 _COMPLAINT = re.compile(r"\bno (hiciste|hizo|has hecho|se ve|veo|funcion\w*|anda|sirve|aparec\w*|esta hecho|dibuj\w*|hay nada)\b")
 _CLAIM = re.compile(
     r"\b(listo|hecho|ya (esta|quedo|lo|la|te|hice|abri|cree|termine|empece)|ahi (esta|lo tenes|la tenes|va|quedo)|"
@@ -278,6 +280,7 @@ async def finish(request: str, reply: str, work: TurnWork, retry, recent=()) -> 
     pushes, gap = 0, None
     while True:
         if work_stop.requested():
+            work.unfinished = True
             return "Listo, paré. Lo dejé como estaba."
         gap = await asyncio.to_thread(missing, request, reply, work, recent)
         if gap is None or pushes >= MAX_PUSHES or work.seconds() > MAX_SECONDS:
@@ -290,6 +293,7 @@ async def finish(request: str, reply: str, work: TurnWork, retry, recent=()) -> 
         reply = answer
     if gap is not None:
         print(f"[ERIS] [CONTROL] No se terminó: {gap['falta'][:160]}")
+        work.unfinished = True
         return _honest(gap)
     if pushes:
         print(f"[ERIS] [CONTROL] Terminado después de {pushes} intento(s) más")

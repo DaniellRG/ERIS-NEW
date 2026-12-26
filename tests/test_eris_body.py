@@ -17,7 +17,8 @@ class FakeBody:
         self.got, self.listeners, self.refuse = [], [], {}
         self.state = {"animation": "idle_000", "facing": 0, "walking": False, "stopping": False,
                       "turning": False, "fidgeting": False, "speaking": False, "mood": "neutral",
-                      "trust": 10.0, "fidgets": ["peace", "shy", "sit", "guard", "yawn"]}
+                      "trust": 10.0, "scene": "",
+                      "fidgets": ["peace", "shy", "sit", "guard", "yawn", "wave", "read"]}
         self.server = serve(self._client, "127.0.0.1", 0)
         self.port = self.server.socket.getsockname()[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -38,10 +39,22 @@ class FakeBody:
                 self.state["facing"] = msg["degrees"]
             elif cmd in ("walk", "stop"):
                 self.state["walking"] = cmd == "walk"
+                self.scene("")
+            elif cmd == "task" and msg["phase"] != "done":
+                self.scene({"thinking": "think", "working": "work"}.get(msg["phase"], ""))
+            elif cmd == "fidget" and msg["name"] == "read":
+                self.scene("read")
             reply = {"cmd": cmd, "id": msg.get("id"), "ok": ok, "state": self.state}
             if not ok:
                 reply["error"] = "refused in the current state"
             ws.send(json.dumps(reply))
+
+    def scene(self, name):
+        """A long pose: on screen until it is told to end."""
+        self.state["scene"], self.state["fidgeting"] = name, bool(name)
+
+    def phases(self):
+        return [m["phase"] for m in self.orders("task")]
 
     def touch(self, zone, reaction):
         for ws in self.listeners:
@@ -321,8 +334,8 @@ def test_her_note_counts_the_touches_and_says_how_much_she_trusts(body, fake):
 # ── S8: she answers what he does and says ──
 
 @pytest.mark.parametrize("text, gesture", [
-    ("Hola Eris", "peace"), ("buen día!", "peace"), ("sos hermosa", "shy"), ("te quiero mucho", "shy"),
-    ("buenas noches, me voy a dormir", "yawn"), ("chau, nos vemos", "peace")])
+    ("Hola Eris", "wave"), ("buen día!", "wave"), ("sos hermosa", "shy"), ("te quiero mucho", "shy"),
+    ("buenas noches, me voy a dormir", "yawn"), ("chau, nos vemos", "wave")])
 def test_his_words_get_a_gesture_at_once(body, fake, text, gesture):
     body.heard(text)
     assert until(lambda: [m["name"] for m in fake.orders("fidget")] == [gesture])
@@ -412,6 +425,153 @@ def test_a_click_nobody_answers_on_her_belly_tickles_her(body, monkeypatch):
     assert until(lambda: said and said[0] in eb._LINES["tickle"])
 
 
+# ── S10: one Eris at a time ──
+
+@pytest.mark.parametrize("open_, minimized, mode, live, floating, on_desktop, small_orb", [
+    (True, False, "body", True, True, False, False),    # she is in the main window
+    (True, True, "body", True, True, True, False),      # minimized: back to the desktop
+    (False, False, "body", False, True, True, False),   # closed to the tray
+    (True, False, "body", False, True, True, False),    # nothing to see in the window yet
+    (True, False, "orb", False, True, True, False),     # the window shows something else
+    (False, False, "body", False, False, False, True),  # he chose the orb as the floating one
+])
+def test_she_is_in_the_window_or_on_the_desktop_never_both(
+        monkeypatch, open_, minimized, mode, live, floating, on_desktop, small_orb):
+    from types import SimpleNamespace
+    from gui.widgets.main_window import MainWindow
+    seen = {}
+    monkeypatch.setattr(eb, "online", lambda: True)
+    monkeypatch.setattr(eb, "floating", lambda: floating)
+    monkeypatch.setattr(eb, "float_window", lambda show: seen.update(desk=show))
+    MainWindow._sync_small_orb(SimpleNamespace(
+        _float_orb=SimpleNamespace(show_float=lambda: seen.update(orb=True), hide_float=lambda: seen.update(orb=False)),
+        _vrm_avatar=None, _visual_mode=mode, _body_view=SimpleNamespace(live=live),
+        isVisible=lambda: open_, isMinimized=lambda: minimized))
+    assert seen == {"desk": on_desktop, "orb": small_orb}
+
+
+def test_hiding_her_keeps_her_window_alive_for_the_copy(monkeypatch):
+    style, calls = [0x40018], []
+
+    class User32:
+        def IsHungAppWindow(self, hwnd):
+            return 1    # what Windows says of the real, healthy body
+
+        def SendMessageTimeoutW(self, *args):
+            return 1
+
+        def GetWindowLongW(self, hwnd, index):
+            return style[0]
+
+        def SetWindowLongW(self, hwnd, index, value):
+            style[0] = value
+
+        def SetLayeredWindowAttributes(self, hwnd, key, alpha, flags):
+            calls.append(alpha)
+
+    monkeypatch.setattr(eb, "window", lambda: 77)
+    monkeypatch.setattr(eb, "_user32", User32)
+    monkeypatch.setattr(eb, "_float", True)
+    eb.float_window(False)
+    assert calls == [0] and style[0] == 0x40018 | 0x80000 | 0x20
+    eb.keep_float()                     # already hidden: nothing to repeat
+    assert calls == [0]
+    eb.float_window(True)
+    assert calls == [0, 255] and style[0] == 0x40018
+
+
+# ── S11: the long poses and the phases of a task ──
+
+@pytest.fixture
+def quick(monkeypatch):
+    for name, value in {"_THINK_AFTER_S": 0.3, "_WORK_AFTER_S": 0.2, "_CHEER_AFTER_S": 0.4, "_CHEER_WAIT_S": 0.2}.items():
+        monkeypatch.setattr(eb, name, value)
+
+
+def test_a_long_job_is_thought_worked_and_celebrated_after_telling_it(body, fake, quick):
+    body.turn_started()
+    assert until(lambda: fake.phases() == ["thinking"])
+    body.tool_started("web_search")
+    assert until(lambda: fake.phases() == ["thinking", "working"])
+    time.sleep(0.4)
+    body.finished(True)
+    body.turn_ended()
+    assert until(lambda: fake.phases()[-1] == "none")   # up before she talks
+    body.on_state("SPEAKING")
+    time.sleep(0.5)
+    assert "done" not in fake.phases()                  # the jump would cover her lips
+    body.on_state("LISTENING")
+    assert until(lambda: fake.phases()[-1] == "done")
+
+
+@pytest.mark.parametrize("proved, worked", [(False, 0.5), (True, 0.0)])
+def test_nothing_to_celebrate_when_it_failed_or_was_a_moment(body, fake, quick, proved, worked):
+    body.turn_started()
+    body.tool_started("web_search")
+    time.sleep(worked)
+    body.finished(proved)
+    body.turn_ended()
+    time.sleep(0.6)
+    assert "done" not in fake.phases()
+
+
+def test_a_quick_answer_keeps_her_standing(body, fake, quick):
+    body.turn_started()
+    time.sleep(0.1)
+    body.turn_ended()
+    time.sleep(0.4)
+    assert fake.phases() == []
+
+
+def test_a_pose_he_asked_for_is_not_replaced_by_the_work_one(body, fake, quick):
+    body.turn_started()
+    body.tool_started("eris_body")
+    assert body.order("fidget", name="read", seconds=60) == ""
+    time.sleep(0.6)
+    body.turn_ended()
+    time.sleep(0.3)
+    assert fake.phases() == [] and fake.state["scene"] == "read"
+
+
+def test_she_never_leaves_her_window_edge_to_look_busy(body, fake, quick):
+    fake.state["animation"] = "fidget_perch"
+    body.turn_started()
+    time.sleep(0.8)
+    assert fake.phases() == []
+
+
+def test_she_puts_the_book_away_when_he_talks_to_her(body, fake):
+    fake.scene("read")
+    body.order("state")
+    body.heard("qué hora es")
+    assert until(lambda: fake.orders("stop") and fake.state["scene"] == "")
+    assert "leyendo" in body.note()
+    fake.got.clear()
+    body.heard("y mañana")   # standing: no order that would bring her down or stop her stroll
+    time.sleep(0.3)
+    assert not fake.orders("stop") and "leyendo" not in body.note()
+
+
+def test_tool_holds_a_long_pose_and_ends_it(body, fake, monkeypatch):
+    from actions.eris_body import eris_body
+    monkeypatch.setattr(eb, "_body", body)
+    assert "leer" in eris_body({"action": "gesture", "name": "leer", "seconds": 40})
+    assert fake.orders("fidget")[-1] == {**fake.orders("fidget")[-1], "name": "read", "seconds": 40}
+    assert "leyendo" in eris_body({"action": "status"})
+    assert "Hecho" in eris_body({"action": "stop"})
+    assert fake.state["scene"] == ""
+
+
+def test_the_turn_tells_her_body_when_it_works():
+    import inspect
+    from core import gemini_text_chat
+    from core.runtime import text_router
+    turn = inspect.getsource(text_router.TextRouterMixin._gemini_get_response)
+    assert "eris_body.turn_started()" in turn and "eris_body.turn_ended()" in turn
+    assert "eris_body.tool_started(name)" in inspect.getsource(gemini_text_chat.GeminiTextChat._execute_tool)
+    assert "eris_body.finished(" in inspect.getsource(gemini_text_chat.GeminiTextChat._with_turn_notes)
+
+
 # ── S5: orders ──
 
 def test_a_gesture_waits_until_she_can(body, fake):
@@ -440,7 +600,8 @@ def test_tool_reports_what_really_happened(body, fake, monkeypatch):
 def test_tool_offers_every_pose_he_listed_except_the_ones_only_he_can_cause():
     names = {name for name, _ in eb.GESTURES.values()}
     assert names == {"stretch", "cross", "skirt", "hair", "chin", "sit", "kneel", "squat", "peace", "shy", "point",
-                     "yawn", "pat", "shoo", "guard", "hold", "dodge", "sign"}
+                     "yawn", "pat", "shoo", "guard", "hold", "dodge", "sign", "wave", "think", "work", "chair", "read",
+                     "elegant", "waitsit", "wait", "music", "joy", "lounge", "crouch"}
 
 
 def test_a_pose_he_draws_later_works_without_changing_code(body, fake, monkeypatch):
@@ -499,6 +660,7 @@ def test_the_orb_gives_its_place_to_the_body(monkeypatch):
     win = SimpleNamespace(_float_orb=SimpleNamespace(show_float=lambda: shown.append("orb"),
                                                      hide_float=lambda: shown.append("no orb")),
                           _vrm_avatar=None, isVisible=lambda: False, isMinimized=lambda: False)
+    monkeypatch.setattr(eb, "floating", lambda: True)
     monkeypatch.setattr(eb, "online", lambda: True)
     MainWindow._sync_small_orb(win)
     monkeypatch.setattr(eb, "online", lambda: False)

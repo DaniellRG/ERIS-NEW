@@ -936,6 +936,8 @@ class GeminiTextChat:
                     first = reply
                     reply = await turn_guard.finish(user_text, reply, work, self._chat_failover, recent)
                     self._corrected = reply if reply != first else None
+                    from core import eris_body
+                    eris_body.finished(bool(work.worked()) and not work.unfinished)
         finally:
             if guarded:
                 turn_guard.end(work_token)
@@ -1865,6 +1867,9 @@ class GeminiTextChat:
                     hook(name)
                 except Exception as e:
                     print(f"[GeminiText] before_long_work: {type(e).__name__}: {e}")
+        if work is not None:
+            from core import eris_body
+            eris_body.tool_started(name)
         result = await self._run_tool(name, args)
         if work is not None:
             work.note(name, args, result)

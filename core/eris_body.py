@@ -9,6 +9,7 @@ call here does nothing and the link comes back alone.
 One thread owns the orders and another one listens for touches. The body's limits
 (chest and skirt are always refused) live in the body and no order skips them.
 """
+import atexit
 import itertools
 import json
 import os
@@ -42,6 +43,10 @@ _SAME_LINE_S = 25.0      # ... and between two to the same kind of touch
 _ANSWER_S = 0.6          # the body tells about a click sooner than this
 _GESTURE_WAIT_S = 4.0    # a gesture of her own that could not start by then is dropped
 _TRUST_EVERY_S = 60.0    # his words move her trust at most this often
+_THINK_AFTER_S = 4.0     # a turn this long gets the thinking pose; before, only her face thinks
+_WORK_AFTER_S = 2.5      # tools running this long get the chair and the laptop
+_CHEER_AFTER_S = 10.0    # a job shorter than this is not celebrated
+_CHEER_WAIT_S = 3.0      # her voice starts before this; she jumps when she is done talking
 _BELLY = (0.38, 0.62, 0.36, 0.46)  # left, right, top, bottom of it in her window
 _SILENCE = 0.012         # RMS under this is a closed mouth
 _QUIET_PEAK = 0.05       # a very soft voice is not blown up to a wide mouth
@@ -83,7 +88,7 @@ _TOUCH_FACE = {
 # Spanish name -> (the body's gesture, how she tells it). Being lifted, carried or seated on a
 # window is not here: only he can cause it. A drawing added later works by its own name.
 GESTURES = {
-    "paz": ("peace", "hice la seña de la paz"), "saludar": ("peace", "te saludé con la seña de la paz"),
+    "paz": ("peace", "hice la seña de la paz"), "saludar": ("wave", "te saludé con la mano"),
     "sentarse": ("sit", "me senté"), "arrodillarse": ("kneel", "me arrodillé"),
     "agacharse": ("squat", "me agaché"), "estirarse": ("stretch", "me estiré"),
     "bostezar": ("yawn", "bostecé"), "senalar": ("point", "señalé"),
@@ -92,7 +97,20 @@ GESTURES = {
     "timida": ("shy", "me puse tímida"), "mimo": ("pat", "puse cara de que me hacen un mimo"),
     "cartel_no": ("sign", "saqué el cartel de NO"), "espantar": ("shoo", "espanté con la mano, enojada"),
     "frenar": ("guard", "te frené con la mano"), "esquivar": ("dodge", "me corrí para esquivarte"),
-    "sujetar_pollera": ("hold", "me sujeté la pollera"),
+    "sujetar_pollera": ("hold", "me sujeté la pollera"), "festejar": ("joy", "salté de alegría"),
+    # Long poses: they stay until she is told to stop, he talks to her or their time is up.
+    "leer": ("read", "me puse las gafas y me senté a leer"), "musica": ("music", "me puse los auriculares"),
+    "pensar": ("think", "me puse a pensar con la mano en el mentón"),
+    "trabajar": ("work", "saqué la silla y la laptop"), "silla": ("chair", "me senté en la silla, pensativa"),
+    "elegante": ("elegant", "me senté con las piernas cruzadas"),
+    "esperar_sentada": ("waitsit", "me senté a esperar"), "esperar": ("wait", "me quedé esperando de pie"),
+    "acostarse": ("lounge", "me acosté boca abajo"), "cuclillas": ("crouch", "me puse en cuclillas"),
+}
+DOING = {
+    "read": "leyendo un libro", "music": "escuchando música", "think": "pensando", "work": "trabajando en la laptop",
+    "chair": "sentada en la silla, pensativa", "elegant": "sentada con las piernas cruzadas",
+    "waitsit": "esperando sentada", "wait": "esperando de pie", "lounge": "acostada boca abajo",
+    "crouch": "en cuclillas, dibujando en el piso",
 }
 
 # What his words do to her at once, before the answer: (pattern, gesture, face, trust).
@@ -106,11 +124,12 @@ _WORDS = [(re.compile(pattern), gesture, face, trust) for pattern, gesture, face
     (rf"\b(?:sos|eres|estas) (?:una? |muy |re |tan |bien |mi )*{_SOFT}", "shy", "", 1),
     (rf"\bque {_SOFT}\w* (?:sos|eres|estas)\b", "shy", "", 1),
     (r"\bbuenas noches\b|\bme voy a dormir\b|\ba dormir\b", "yawn", "", 0),
-    (r"^(?:chau|adios|nos vemos|hasta (?:luego|manana|pronto))\b", "peace", "", 0),
+    (r"^(?:chau|adios|nos vemos|hasta (?:luego|manana|pronto))\b", "wave", "", 0),
     (r"\b(?:gracias|genia|bien hecho|te felicito)\b", "", "smile", 1),
-    (r"^(?:hola|holi\w*|buenas|buen dia|buenos dias|hey|ey)\b", "peace", "", 0),
+    (r"^(?:hola|holi\w*|buenas|buen dia|buenos dias|hey|ey)\b", "wave", "", 0),
 )]
 _MAX_WORDS = 10
+_HELD = ("fidget_perch", "fidget_lifted", "fidget_carried")  # only he puts her there
 
 
 def _cfg() -> dict:
@@ -202,6 +221,14 @@ class Body:
         self._line_at = -_SAME_LINE_S
         self._said_at: dict = {}
         self._trust_at = -_TRUST_EVERY_S
+        self._turn_at = 0.0             # when the turn she is answering began, or 0
+        self._tool_at = 0.0             # when its first tool began
+        self._proved = False            # a tool proved the job was done
+        self._posed = False             # this turn is about her body: no pose of its own
+        self._phase, self._next_phase = "", 0.0
+        self._cheer_at = 0.0
+        self._attend = False            # he spoke: put away what she was doing
+        self._was = ""                  # ... and what it was
         self._notify: Optional[Callable[[str], None]] = None
         self._on_link: Optional[Callable[[bool], None]] = None
 
@@ -268,7 +295,14 @@ class Body:
     def heard(self, text: str) -> None:
         """He said something to her: a greeting, a compliment or an insult shows at once."""
         gesture, face, trust = _answer_to(text)
-        if not self.online or not (gesture or face):
+        if not self.online:
+            return
+        with self._lock:
+            self._cheer_at = 0.0
+            if not self._turn_at:
+                self._was, self._attend = self.state.get("scene") or "", True
+        self._wake.set()
+        if not (gesture or face):
             return
         if face:
             self.hold_mood(face, _TOUCH_FACE_S)
@@ -280,6 +314,41 @@ class Body:
                 self._trust_at = now
                 self._jobs.append(_Job("trust", {"add": trust}, now + _GESTURE_WAIT_S))
         self._wake.set()
+
+    # A turn on the PC: she thinks, works while tools run, and celebrates a long job.
+
+    def turn_started(self) -> None:
+        with self._lock:
+            self._turn_at, self._tool_at = time.monotonic(), 0.0
+            self._proved = self._posed = False
+            self._cheer_at = 0.0
+
+    def tool_started(self, name: str) -> None:
+        with self._lock:
+            if name == "eris_body":
+                self._posed, self._phase = True, ""  # what he asked her body to do stays
+            elif self._turn_at and not self._tool_at:
+                self._tool_at = time.monotonic()
+
+    def finished(self, proved: bool) -> None:
+        """The reply is ready; ``proved`` when a tool really did the job."""
+        with self._lock:
+            self._proved = bool(proved)
+
+    def turn_ended(self) -> None:
+        now = time.monotonic()
+        with self._lock:
+            if self._proved and not self._posed and self._tool_at and now - self._tool_at >= _CHEER_AFTER_S:
+                self._cheer_at = now + _CHEER_WAIT_S
+            self._turn_at = self._tool_at = 0.0
+        self._wake.set()
+
+    def rest(self) -> str:
+        """Stand and look at him, from a walk or from a long pose."""
+        self.order("state")
+        if self.state.get("scene"):
+            return self.order("stop")
+        return self.end_walk()
 
     def new_gestures(self) -> list:
         """Poses the body has that this program has no Spanish name for."""
@@ -326,6 +395,8 @@ class Body:
         new = self.new_gestures()
         if new:
             line += f" Gestos nuevos que también podés hacer, por su nombre: {', '.join(new)}."
+        if self._was in DOING:
+            line += f" Cuando te habló estabas {DOING[self._was]}."
         now = time.monotonic()
         with self._lock:
             touches = list(self._touches)
@@ -350,6 +421,8 @@ class Body:
                 with connect(self._url, open_timeout=3, close_timeout=1) as ws:
                     self.state = self._send(ws, "state").get("state", {})
                     self._mouth = 1.0  # a mouth left open by an earlier ERIS is closed
+                    if self.state.get("scene") in ("think", "work"):  # ... and her work is put away
+                        self._send(ws, "stop")
                     self._link(True)
                     self._serve(ws)
             except Exception:
@@ -364,6 +437,7 @@ class Body:
         if not online:
             self.hush()
             with self._lock:
+                self._phase = ""
                 jobs, self._walk_until = list(self._jobs), 0.0
                 self._jobs.clear()
             for job in jobs:
@@ -390,6 +464,8 @@ class Body:
         while not self._stop.is_set():
             now = time.monotonic()
             sent = self._move_mouth(ws, now)
+            sent = self._listen_to_him(ws) or sent
+            sent = self._show_phase(ws, now) or sent
             sent = self._run_job(ws, now) or sent
             sent = self._end_walk_on_time(ws, now) or sent
             sent = self._show_mood(ws, now) or sent
@@ -415,6 +491,42 @@ class Body:
             return False
         self._send(ws, "mouth", level=round(level, 3))
         self._mouth = level
+        return True
+
+    def _listen_to_him(self, ws) -> bool:
+        """He spoke: a long pose of hers ends, because it hides her lips."""
+        with self._lock:
+            attend, self._attend = self._attend, False
+        if not attend:
+            return False
+        if self._send(ws, "state").get("state", {}).get("scene"):
+            self._send(ws, "stop")
+        return True
+
+    def _wanted_phase(self, now: float) -> str:
+        with self._lock:
+            if not self._turn_at or self._posed:
+                return ""
+            if self._ui_state == "SPEAKING" or self._levels:
+                return self._phase  # never cover her lips
+            if self._tool_at:
+                return "working" if now - self._tool_at >= _WORK_AFTER_S else self._phase
+            return "thinking" if now - self._turn_at >= _THINK_AFTER_S else ""
+
+    def _show_phase(self, ws, now: float) -> bool:
+        with self._lock:
+            if self._cheer_at and now >= self._cheer_at and self._ui_state != "SPEAKING" and not self._levels:
+                self._cheer_at = 0.0
+                self._jobs.append(_Job("task", {"phase": "done"}, now, own=True))
+        wanted = self._wanted_phase(now)
+        if wanted == self._phase or now < self._next_phase:
+            return False
+        self._next_phase = now + _AGAIN_S
+        if wanted and str(self._send(ws, "state").get("state", {}).get("animation", "")) in _HELD:
+            return True  # in his hand, or sitting where he put her: she stays there
+        if self._send(ws, "task", phase=wanted or "none").get("ok") or not wanted:
+            with self._lock:
+                self._phase = "" if self._posed else wanted
         return True
 
     def _run_job(self, ws, now: float) -> bool:
@@ -485,7 +597,7 @@ class Body:
         """True when she stands facing him; else moves one step towards that."""
         s = self._send(ws, "state").get("state", {})
         if s.get("fidgeting") or s.get("turning") or s.get("stopping") or \
-                str(s.get("animation", "")) in ("fidget_perch", "fidget_lifted", "fidget_carried"):
+                str(s.get("animation", "")) in _HELD:
             return False
         if s.get("walking"):
             self._send(ws, "stop")
@@ -545,6 +657,8 @@ class Body:
 
 _body: Optional[Body] = None
 _hwnd = 0
+_float = True            # she is seen on the desktop, not only in the main window
+_UNSEEN = 0x80000 | 0x20  # WS_EX_LAYERED | WS_EX_TRANSPARENT: no pixels there and clicks go through
 
 
 def _launcher() -> Optional[Path]:
@@ -562,6 +676,11 @@ def chosen() -> bool:
     """The owner picked the body, floating or inside the main window, and it is on this PC."""
     cfg = _cfg()
     return "body" in (cfg.get("floating_visual"), cfg.get("central_visual")) and installed()
+
+
+def floating() -> bool:
+    """The owner chose her body as the floating visual."""
+    return _cfg().get("floating_visual") == "body"
 
 
 def window() -> int:
@@ -598,6 +717,40 @@ def window() -> int:
 
     user32.EnumWindows(look, 0)
     return _hwnd
+
+
+def _user32():
+    import ctypes
+    return ctypes.windll.user32
+
+
+def float_window(show: bool) -> None:
+    """Show or hide her on the desktop. Hidden she goes on living: Windows still draws the copy in the main window."""
+    global _float
+    _float = bool(show)
+    keep_float()
+
+
+def keep_float() -> None:
+    """Apply the last choice; a body that was opened again starts visible."""
+    hwnd = window()
+    if not hwnd:
+        return
+    try:
+        user32 = _user32()
+        # A window that answers nothing would make this one wait. IsHungAppWindow is no use
+        # here: it says yes to a Godot window that is working.
+        if not user32.SendMessageTimeoutW(hwnd, 0, 0, 0, 0, 300, None):
+            return
+        style = user32.GetWindowLongW(hwnd, -20)
+        if _float and style & _UNSEEN:
+            user32.SetLayeredWindowAttributes(hwnd, 0, 255, 2)
+            user32.SetWindowLongW(hwnd, -20, style & ~_UNSEEN)
+        elif not _float and style & _UNSEEN != _UNSEEN:
+            user32.SetWindowLongW(hwnd, -20, style | _UNSEEN)
+            user32.SetLayeredWindowAttributes(hwnd, 0, 0, 2)
+    except Exception as exc:
+        print(f"[ERIS] Body window: {type(exc).__name__}: {exc}")
 
 
 def _post_click(x: float, y: float) -> bool:
@@ -686,6 +839,7 @@ def start(notify: Callable[[str], None], on_link: Callable[[bool], None]) -> Opt
         _body.set_notifier(notify)
         _body.on_link(on_link)
         _body.start()
+        atexit.register(float_window, True)  # without ERIS nobody else could show her again
     launch()
     return _body
 
@@ -723,6 +877,31 @@ def heard(text: str) -> None:
             _body.heard(text)
         except Exception as exc:
             print(f"[ERIS] Gesture failed: {type(exc).__name__}: {exc}")
+
+
+def _tell(what: str, *args) -> None:
+    """Something about the turn, for her body. Never raises into it."""
+    if _body is not None:
+        try:
+            getattr(_body, what)(*args)
+        except Exception as exc:
+            print(f"[ERIS] Body {what} failed: {type(exc).__name__}: {exc}")
+
+
+def turn_started() -> None:
+    _tell("turn_started")
+
+
+def tool_started(name: str) -> None:
+    _tell("tool_started", name)
+
+
+def finished(proved: bool) -> None:
+    _tell("finished", proved)
+
+
+def turn_ended() -> None:
+    _tell("turn_ended")
 
 
 def saying(text: str) -> None:

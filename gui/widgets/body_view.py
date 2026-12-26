@@ -7,7 +7,7 @@ work for this process, and it goes on while the original is covered.
 import ctypes
 import os
 
-from PyQt6.QtCore import QPoint, Qt, QTimer
+from PyQt6.QtCore import QPoint, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtWidgets import QWidget
 
@@ -70,6 +70,8 @@ class _Thumbnail:
 
 
 class BodyView(QWidget):
+    live_changed = pyqtSignal()  # she appeared in this window, or left it
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._copy = None
@@ -83,6 +85,7 @@ class BodyView(QWidget):
 
     def refresh(self) -> None:
         """Keep the live copy in place; drop it when there is no body to copy."""
+        was_live = self.live
         source = eris_body.window() if self.isVisible() and os.name == "nt" else 0
         target = int(self.window().winId()) if source else 0
         if self._copy is not None and self._copy.pair != (target, source):
@@ -94,6 +97,10 @@ class BodyView(QWidget):
                 print(f"[ERIS] Body view: {exc}")
         if self._copy is not None and not self._copy.place(self._box()):
             self._drop()
+        if self.live != was_live:
+            self.live_changed.emit()
+        else:
+            eris_body.keep_float()
         self.update()
 
     def _box(self) -> tuple:
@@ -114,8 +121,11 @@ class BodyView(QWidget):
 
     def hideEvent(self, event):
         self._timer.stop()
+        was_live = self.live
         self._drop()
         super().hideEvent(event)
+        if was_live:
+            self.live_changed.emit()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

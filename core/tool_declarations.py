@@ -7712,14 +7712,14 @@ TOOL_DECLARATIONS.extend([
     },
     {
         "name": "eris_body",
-        "description": "Tu cuerpo de pixel art en el escritorio del dueño: hacé un gesto, poné una cara, caminá o mirá a un lado cuando te lo pide o cuando te sale (saludar, bailar no). Los labios y la cara al hablar se mueven solos: no uses esta herramienta para eso. gesture: name = paz, saludar, sentarse, arrodillarse, agacharse, estirarse, bostezar, señalar, cruzar brazos, pelo, pollera, pensativa, timida, mimo, cartel_no (cuando le decís que no a algo), espantar, frenar, esquivar, sujetar_pollera; y los gestos nuevos que diga tu nota [TU CUERPO], por su nombre. mood: name = normal, sonrisa, enojada, triste, pensando. walk: side izquierda/derecha y seconds. stop: quedarse quieta mirándolo. look: name = izquierda, derecha, arriba, abajo, libre. show/hide: abrir o cerrar tu cuerpo. status: cómo está.",
+        "description": "Tu cuerpo de pixel art en el escritorio del dueño: hacé un gesto, poné una cara, caminá o mirá a un lado cuando te lo pide o cuando te sale (saludar, bailar no). Los labios y la cara al hablar se mueven solos: no uses esta herramienta para eso. gesture: name = paz, saludar, sentarse, arrodillarse, agacharse, estirarse, bostezar, señalar, cruzar brazos, pelo, pollera, pensativa, timida, mimo, cartel_no (cuando le decís que no a algo), espantar, frenar, esquivar, sujetar_pollera, festejar (salta de alegría); y las poses largas, que duran seconds o hasta stop: leer, musica (auriculares; cuando ponés música), acostarse, silla, elegante, esperar, esperar_sentada, cuclillas, pensar, trabajar. Pensar, trabajar y festejar en una tarea salen solos. También los gestos nuevos que diga tu nota [TU CUERPO], por su nombre. mood: name = normal, sonrisa, enojada, triste, pensando. walk: side izquierda/derecha y seconds. stop: quedarse quieta mirándolo. look: name = izquierda, derecha, arriba, abajo, libre. show/hide: abrir o cerrar tu cuerpo. status: cómo está.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "action": {"type": "STRING", "description": "gesture, mood, walk, stop, look, show, hide, status"},
                 "name": {"type": "STRING", "description": "Qué gesto, cara o dirección"},
                 "side": {"type": "STRING", "description": "Para walk: izquierda o derecha"},
-                "seconds": {"type": "NUMBER", "description": "Para walk: cuánto caminar (1-30, por defecto 4)"},
+                "seconds": {"type": "NUMBER", "description": "Para walk: cuánto caminar (1-30, por defecto 4). Para una pose larga: cuánto dura (5-3600, por defecto 180)"},
             },
             "required": ["action"],
         }

@@ -494,6 +494,7 @@ class MainWindow(QMainWindow):
         # Her pixel-art body, live (another program's window: core/eris_body.py)
         from gui.widgets.body_view import BodyView
         self._body_view = BodyView()
+        self._body_view.live_changed.connect(self._sync_small_orb)
         layout.addWidget(self._body_view, 1)
         self._body_view.hide()
         self._apply_central_visual()  # the saved choice, also after a theme change
@@ -663,6 +664,7 @@ class MainWindow(QMainWindow):
         self._apply_central_visual(cfg.get("central_visual", "orb"))
         if self.on_config_saved:
             self.on_config_saved(cfg)
+        self._sync_small_orb()
 
     def _toggle_mute(self):
         self.toggle_mute_quiet()
@@ -711,8 +713,9 @@ class MainWindow(QMainWindow):
                 self._splitter.setSizes([1, 1 if term_vis else 0, 1])
 
     def _sync_small_orb(self):
-        """One orb at a time: the small orb shows only while this window is
-        hidden or minimized (two particle spheres would double the work)."""
+        """One ERIS at a time: the small orb shows only while this window is
+        hidden or minimized (two particle spheres would double the work), and
+        her body is in this window or on the desktop, never in both."""
         orb = getattr(self, "_float_orb", None)
         if orb is None:
             return
@@ -721,7 +724,10 @@ class MainWindow(QMainWindow):
         if big_orb is not None and hasattr(big_orb, "set_paused"):
             big_orb.set_paused(not big_shown)  # never draw an orb nobody sees
         from core import eris_body
-        if big_shown or eris_body.online():  # her body takes the small orb's place
+        on_desktop = eris_body.floating()
+        in_window = big_shown and getattr(self, "_visual_mode", "") == "body" and self._body_view.live
+        eris_body.float_window(on_desktop and not in_window)
+        if big_shown or (on_desktop and eris_body.online()):  # her body takes the small orb's place
             orb.hide_float()
         elif not (self._vrm_avatar and self._vrm_avatar.isVisible()):
             orb.show_float()

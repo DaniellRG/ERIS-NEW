@@ -15,6 +15,8 @@ Contract: `Eris-Reposo/ERIS_BODY_GUIDE.md` on the owner's PC (sections 3-7); the
 - S7 "Eris muestra" offers the three: "para tener las 3 cosas el orbe, la cara y el cuerpo". The body is shown live in the main window; the saved choice is there when ERIS opens.
 - S8 "ojo que Eris si yo interactue con ella reaccione": every touch has her voice, face and feeling, and what he says shows on her body at once. All 18 poses her program can ask for are in the tool; "estoy pensando en crear mas": new ones work by their own name.
 - S9 A click on her copy in the main window reaches the body like a click on the desktop.
+- S10 "si tengo a Eris en la interfaz se quita el frotante y si vuelvo al flotante se oculta el grande": she is in the main window or on the desktop, never in both.
+- S11 "revisalo y se lo colocas a Eris": the 12 new animations are hers. She thinks, works and celebrates with her real tasks, waves hello and goodbye, does the long poses when asked, and puts them away to talk.
 
 ## Tasks
 
@@ -23,6 +25,8 @@ Contract: `Eris-Reposo/ERIS_BODY_GUIDE.md` on the owner's PC (sections 3-7); the
 - [x] T3 (S1-S6) suite, live run with the real body, docs.
 - [x] T4 (S7) `gui/widgets/body_view.py`, settings menu, saved choice at start. Inline.
 - [x] T5 (S8, S9) touches, words, new poses, clicks on the copy. Inline.
+- [x] T6 (S10) `float_window`, `BodyView.live_changed`, `_sync_small_orb`. Inline.
+- [x] T7 (S11) task phases, long poses, words, tool; typed requests go whole to the brain. Inline.
 
 ## Log
 
@@ -34,3 +38,7 @@ Contract: `Eris-Reposo/ERIS_BODY_GUIDE.md` on the owner's PC (sections 3-7); the
 - L6 Suite after the fixes: 3155 passed, 1 skipped. Not done: independent review; touches answered by the real ERIS out loud (unit tests only); lips with Gemini Live audio.
 - L7 2026-12-26, owner, verbatim: "en la parte de apariencia otra sesion que diga cuerpoEris o algo asi no se para tener las 3 cosas el orbe, la cara y el cuerpo". Found on the way: the saved "Eris muestra" was only applied when saving, never at start. Suite: 3167 passed. Seen live in the real main window.
 - L8 2026-12-26, owner, verbatim: "ojo que Eris si yo interactue con ella reaccione mira todo lo que ella tiene y estoy pensando en crear mas", with the list of the 39 animations and 4 emotions (it says his AI may ask for pat, shoo, guard, hold, dodge and sign, so the tool now offers them; lifted, carried and perch stay out). Found: a click on the copy in the main window did nothing; guard, hold and dodge had no voice; one line every 45 s; the pose list was fixed in code; spoken turns never changed her feelings. Suite in 8 parts: 3197 passed, 1 skipped. Live: a click on a real `BodyView` reached the body and her voice started 0.7 s later.
+- L9 2026-12-26, owner, verbatim: "mira hay un problema hay se estan ejecutando al mismo tiempo deberia ser que si tengo a Eris en la interfaz se quita el frotante y si vuelvo al flotante se oculta el grande asi sucesivamente para que no consuma tanto recurso teniendo las 2 cosas bueno sabiendo esto ya agregue mas animaciones [...] revisalo y se lo colocas a Eris", with the other AI's list: wave, think, work, chair, read, elegant, waitsit, wait, music, joy, lounge, crouch, and the `task` order.
+- L10 There was always one body program (0.8% of the CPU, seen or hidden); the big one is a copy Windows draws. `IsHungAppWindow` answers yes for the healthy Godot window, so the first version never hid her: found live, not by the tests. Measured: a long pose is put away in 1.4-1.8 s, joy lasts 3.5 s, wave 2.6 s.
+- L11 Found while testing: a typed "buscá en internet X" searched the word "en" (a regex shortcut ran before the brain). Removed with its two modules and the two gate tests of that path.
+- L12 Live in the real ERIS: window open = desktop one hidden, minimized = back, restored = hidden. A typed task (search, save a file, tell it): thinking at 4.2 s, laptop at 14.2 s, standing and smiling to tell it at 39 s, jump for joy at 53.6 s, after her voice. Suite in 8 parts: all pass (the two removed tests aside). Not done: independent review; Gemini Live audio.
