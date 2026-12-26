@@ -83,6 +83,7 @@ class CascadeMixin:
             pcm = asyncio.run(synthesize(block, backend="edge"))
             return pcm if pcm and len(pcm) > 100 else b""
 
+        eris_body.saying(text)
         self.set_speaking(True)
         try:
             play_blocks(split_for_voice(text, VOICE_BLOCK_CHARS), feed=voice_clone_client.feed_queue,

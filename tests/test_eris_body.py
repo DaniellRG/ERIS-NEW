@@ -163,6 +163,32 @@ def test_after_a_walk_she_turns_back_to_him(body, fake):
     assert until(lambda: fake.orders("face") and fake.state["facing"] == 0 and not fake.state["walking"])
 
 
+def test_her_face_goes_with_what_she_says(body, fake, monkeypatch):
+    monkeypatch.setattr(eb, "_feeling", lambda: "sad")
+    body.saying("¡Me encanta, estoy feliz con mi cuerpo!")
+    body.on_state("SPEAKING")
+    assert until(lambda: fake.state["mood"] == "smile")
+    body.on_state("LISTENING")
+    assert until(lambda: fake.state["mood"] == "neutral")
+    body.saying("El tren sale a las nueve.")
+    body.on_state("SPEAKING")
+    assert until(lambda: fake.state["mood"] == "sad")  # plain words: how she feels
+
+
+def test_reaching_the_edge_ends_the_walk(body, fake):
+    fake.state["facing"] = 270
+    assert body.walk("izquierda", 20) == ""
+    fake.state["walking"] = False  # the body stops by itself at the edge
+    assert until(lambda: fake.state["facing"] == 0 and not body.walking)
+
+
+def test_asking_for_a_gesture_is_an_action_to_verify():
+    from core import turn_guard
+    for asked in ("saludame con tu cuerpo", "sentate un rato", "hacé un gesto", "caminá a la derecha"):
+        assert turn_guard._wants_action(asked), asked
+    assert not turn_guard._wants_action("¿cómo te sentís con tu cuerpo?")
+
+
 # ── S3: the body may be closed ──
 
 def test_everything_is_harmless_without_a_body(monkeypatch):

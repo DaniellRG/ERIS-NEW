@@ -122,7 +122,9 @@ _ACTION = re.compile(
     r"ordena\w*|organiza\w*|arma(r|me|lo|la)|genera\w*|edita\w*|cambia\w*|configura\w*|prend\w*|encend\w*|"
     r"apaga\w*|completa\w*|llena\w*|proba\w*|arregla\w*|soluciona\w*|termina(r|lo|la)?|segui|continua\w*|"
     r"intenta\w*|prepara\w*|traduc\w*|converti\w*|subi(r|lo|la)?|ejecuta\w*|corre(r|lo)|programa(r|me)?|agenda\w*|"
-    r"recorda\w*|avisa\w*|marca\w*|mostra\w*)\b")
+    r"recorda\w*|avisa\w*|marca\w*|mostra\w*|"
+    # her body on the desktop (core/eris_body.py)
+    r"saluda(me|lo|la|los|r)?|camina(r)?|senta(te|rte)|parate|gestos?|bosteza(r)?|estirate|arrodillate|agachate)\b")
 _COMPLAINT = re.compile(r"\bno (hiciste|hizo|has hecho|se ve|veo|funcion\w*|anda|sirve|aparec\w*|esta hecho|dibuj\w*|hay nada)\b")
 _CLAIM = re.compile(
     r"\b(listo|hecho|ya (esta|quedo|lo|la|te|hice|abri|cree|termine|empece)|ahi (esta|lo tenes|la tenes|va|quedo)|"

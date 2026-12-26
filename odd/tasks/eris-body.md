@@ -17,7 +17,7 @@ Contract: `Eris-Reposo/ERIS_BODY_GUIDE.md` on the owner's PC (sections 3-7); the
 
 - [x] T1 (S1-S3) `core/eris_body.py` link, lips, moods, launch. Inline.
 - [x] T2 (S4-S6) touches, tool, settings, orb. Inline.
-- [ ] T3 (S1-S6) suite, live run with the real body, docs.
+- [x] T3 (S1-S6) suite, live run with the real body, docs.
 
 ## Log
 
@@ -25,3 +25,5 @@ Contract: `Eris-Reposo/ERIS_BODY_GUIDE.md` on the owner's PC (sections 3-7); the
 - L2 The guide was checked against `link.gd`, `desk.gd` and `walker.gd`; the running body answered `state`.
 - L3 Live with the real body (own script, no ERIS running it): thinking face, lips during a 6.4 s phrase (81 levels, none refused), peace sign, walk to the right, smile. Found and fixed: after a walk she stayed sideways.
 - L4 Suite in 8 parts: 3151 passed, 1 skipped. `validate_tools.py`: 563 == 563. CI run 51990426347 failed only on Linux, in a test that faked Windows (`test_chrome_is_preferred_over_edge...`); it now runs on Windows only.
+- L5 Live through ERIS herself (typed requests): "saludame con tu cuerpo nuevo" went to the keyword "study" agent because of "contame" (old bug, fixed in the router); then peace sign, smile and voice. "Caminá un poquito para la derecha": she reached the edge and said so. Lips on the cascade path (real speaker latency, muted): 78 levels, none refused, first 0.7 s and last 0.3 s inside the speech; seen in captures of the body's window.
+- L6 Suite after the fixes: 3155 passed, 1 skipped. Not done: independent review; touches answered by the real ERIS out loud (unit tests only); lips with Gemini Live audio.

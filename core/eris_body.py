@@ -29,6 +29,7 @@ _IDLE_TICK = 0.1
 _HEARTBEAT_S = 5.0       # notices a closed body while nothing is sent
 _AGAIN_S = 0.35          # before repeating a refused order
 _REST_AFTER_S = 0.6      # a state shorter than this never changes her face
+_WALK_LOOK_S = 0.5       # she stops by herself at an edge
 _WALK_END_S = 6.0        # to stop and turn back to him after a walk
 _HOLD_MOOD_S = 60.0      # a face he asked for
 _TOUCH_NOTE_S = 600.0    # how long a touch stays in her turn note
@@ -40,6 +41,8 @@ _FEELINGS = {
     "happy": "smile", "grinning": "smile", "in_love": "smile", "blush_smile": "smile",
     "smiling": "smile", "astonished": "smile", "smile_tear": "sad", "pouting": "sad",
     "pleading": "sad", "sad": "sad", "angry": "angry", "furious": "angry",
+    "loved": "smile", "party": "smile", "wink": "smile", "cool": "smile", "yum": "smile",
+    "holding_tears": "sad", "fearful": "sad", "thinking": "thinking",
 }
 _LINES = {
     "pat": ("Mmm, qué lindo.", "Ay, seguí un ratito más.", "Así me quedo dormida, eh.",
@@ -74,6 +77,16 @@ def _feeling() -> str:
     return "angry" if voice == "frustracion" else _FEELINGS.get(face, "neutral")
 
 
+def _spoken_face(text: str) -> str:
+    """The face of the words themselves (the rules of her drawn face), or "" when they say nothing."""
+    try:
+        from face_design import _emotion_for
+        found = _emotion_for(text or "")
+    except Exception:
+        return ""
+    return _FEELINGS.get(found[0], "") if found else ""
+
+
 class _Job:
     """An order from the tool, repeated until the body accepts it or time is up."""
 
@@ -101,9 +114,11 @@ class Body:
         self._mouth = 0.0
         self._ui_state, self._ui_since = "IDLE", 0.0
         self._mood = "neutral"
+        self._words_face = ""
         self._held, self._held_until = "", 0.0
         self._next_mood = 0.0
         self._walk_until = 0.0
+        self._walk_look = 0.0
         self._jobs: deque = deque()
         self._touch, self._touch_at = "", 0.0
         self._line_at = -_LINE_EVERY_S
@@ -135,8 +150,12 @@ class Body:
                 return
             self._ui_state, self._ui_since = state, time.monotonic()
         if state == "SPEAKING":
-            self._mood = _feeling()
+            self._mood, self._words_face = self._words_face or _feeling(), ""
         self._wake.set()
+
+    def saying(self, text: str) -> None:
+        """The words she is about to speak: they choose her face before her general mood does."""
+        self._words_face = _spoken_face(text)
 
     def voice(self, pcm: bytes, rate: int = 24000, delay: float = 0.0) -> None:
         """16-bit mono audio about to be played; ``delay`` is the speaker's own latency."""
@@ -183,7 +202,12 @@ class Body:
         if not problem:
             with self._lock:
                 self._walk_until = time.monotonic() + seconds
+                self._walk_look = time.monotonic() + _WALK_LOOK_S
         return problem
+
+    @property
+    def walking(self) -> bool:
+        return self._walk_until > 0
 
     def end_walk(self) -> str:
         with self._lock:
@@ -195,7 +219,9 @@ class Body:
         if not self.online:
             return ""
         line = ("[TU CUERPO] Tenés un cuerpo de pixel art en su escritorio que mueve los labios cuando hablás; "
-                "con la herramienta eris_body hacés gestos, caras y caminás.")
+                "con la herramienta eris_body hacés gestos, caras y caminás. Si te pide un saludo, un gesto o "
+                "que camines, hacelo con esa herramienta: contarlo no mueve tu cuerpo. "
+                "Nunca escribas tus gestos entre corchetes o asteriscos.")
         ago = time.monotonic() - self._touch_at
         if self._touch and ago < _TOUCH_NOTE_S:
             line += f" Hace {max(1, round(ago / 60))} min él {self._touch}."
@@ -296,8 +322,17 @@ class Body:
         return True
 
     def _end_walk_on_time(self, ws, now: float) -> bool:
-        if not self._walk_until or now < self._walk_until:
+        if not self._walk_until:
             return False
+        if now < self._walk_until:
+            if now < self._walk_look:
+                return False
+            self._walk_look = now + _WALK_LOOK_S
+            s = self._send(ws, "state").get("state", {})
+            if not (s.get("walking") or s.get("turning") or s.get("stopping")):
+                with self._lock:
+                    self._walk_until = now
+            return True
         if self._turn_front(ws) or now > self._walk_until + _WALK_END_S:
             with self._lock:
                 self._walk_until = 0.0
@@ -461,6 +496,11 @@ def online() -> bool:
 def on_state(state: str) -> None:
     if _body is not None:
         _body.on_state(state)
+
+
+def saying(text: str) -> None:
+    if _body is not None:
+        _body.saying(text)
 
 
 def voice(pcm: bytes, rate: int = 24000, delay: float = 0.0) -> None:

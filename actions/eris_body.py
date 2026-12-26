@@ -73,7 +73,13 @@ def eris_body(parameters: dict = None) -> str:
             seconds = min(30.0, max(1.0, float(p.get("seconds") or 4)))
         except (TypeError, ValueError):
             seconds = 4.0
-        return body.walk(side, seconds) or f"Hecho: camino hacia la {side} de la pantalla."
+        problem = body.walk(side, seconds)
+        if problem:
+            return problem
+        time.sleep(min(1.5, seconds))
+        if seconds > 1.5 and not body.walking:
+            return f"No avancé más: estoy contra el borde de la {side}."
+        return f"Hecho: camino hacia la {side} de la pantalla."
     if action == "stop":
         return body.end_walk() or "Hecho: me quedé quieta, mirándote."
     if action == "look":
