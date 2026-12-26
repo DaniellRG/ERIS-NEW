@@ -245,6 +245,26 @@ class StartupMixin:
         except Exception as _sa_e:
             print(f"[ERIS] Screen alert init: {_sa_e}")
 
+        # Reminders and alarms (core.reminder_engine): said out loud, in the log and in the tray
+        try:
+            from core import reminder_engine
+
+            def _remind_owner(text, _self=self):
+                _self.ui.write_log("[RECORDATORIO] " + text)
+                if not getattr(_self.ui, "muted", False):
+                    _self._announce(text)
+                try:  # seen even when muted
+                    from core.gui_thread import run_on_gui
+                    tray = getattr(getattr(_self.ui, "_win", None), "tray_icon", None)
+                    if tray is not None:
+                        run_on_gui(lambda: tray.showMessage("ERIS", text))
+                except Exception:
+                    pass
+            reminder_engine.set_notifier(_remind_owner)
+            reminder_engine.start()
+        except Exception as _re_e:
+            print(f"[ERIS] Reminders init: {_re_e}")
+
         # Screen clips (core.screen_clip): only on request or Ctrl+Alt+R, never in the background
         try:
             from core import screen_clip

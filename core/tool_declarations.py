@@ -335,12 +335,12 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "reminder",
-        "description": "Set timed reminders",
+        "description": "Recordatorio: se lo decís en voz alta a la hora pedida, aunque te reinicien. Si no dijo cuándo, preguntale.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "message": {"type": "STRING", "description": "Reminder text"},
-                "time": {"type": "STRING", "description": "Time (e.g. '14:30', 'in 30 minutes')"},
+                "message": {"type": "STRING", "description": "Qué recordarle"},
+                "time": {"type": "STRING", "description": "Cuándo, en palabras: 'en 30 minutos', '14:30', 'mañana a las 10', 'el lunes a las 9', 'todos los días a las 8', 'cada 2 horas'"},
             },
             "required": ["message", "time"],
         }
@@ -358,12 +358,12 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "scheduler",
-        "description": "Schedule and manage timed tasks and events",
+        "description": "Avisos programados: se los decís en voz alta a su hora (igual que reminders). No ejecuta comandos.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "action": {"type": "STRING", "description": "add, list, remove, clear"},
-                "time": {"type": "STRING", "description": "Time in HH:MM format"},
+                "time": {"type": "STRING", "description": "Cuándo, en palabras: 'en 30 minutos', '14:30', 'mañana a las 10', 'el lunes a las 9', 'todos los días a las 8', 'cada 2 horas'"},
                 "task": {"type": "STRING", "description": "Task description"},
                 "task_id": {"type": "STRING", "description": "Task ID for remove"},
                 "id": {"type": "STRING", "description": "Alias de task_id"},
@@ -2728,18 +2728,18 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "alarm_manager",
-        "description": "Gestiona alarmas y temporizadores con sonido. Acciones: set_alarm (fijar alarma), set_timer (temporizador), list (ver alarmas activas), cancel (cancelar alarma), snooze (posponer).",
+        "description": "Alarmas y temporizadores: suenan y lo decís en voz alta. Acciones: set_alarm (fijar alarma), set_timer (temporizador), list (ver alarmas activas), cancel (cancelar alarma), snooze (posponer).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "action": {"type": "STRING", "description": "set_alarm, set_timer, list, cancel, snooze"},
-                "time": {"type": "STRING", "description": "Hora para alarma. Ej: '14:30' o 'en 5 minutos'"},
+                "time": {"type": "STRING", "description": "Cuándo, en palabras: 'en 30 minutos', '14:30', 'mañana a las 10', 'el lunes a las 9', 'todos los días a las 8', 'cada 2 horas'"},
                 "name": {"type": "STRING", "description": "Nombre o ID de la alarma"},
                 "label": {"type": "STRING", "description": "Alias de name"},
                 "alarm_id": {"type": "STRING", "description": "Alias de name (ID de la alarma para cancel/snooze)"},
                 "message": {"type": "STRING", "description": "Mensaje al sonar la alarma (default Tiempo cumplido!)"},
                 "seconds": {"type": "INTEGER", "description": "Segundos del temporizador (default 0)"},
-                "minutes": {"type": "INTEGER", "description": "Minutos del temporizador (default 0)"},
+                "minutes": {"type": "INTEGER", "description": "Minutos del temporizador, o de la pausa en snooze (default 5)"},
             },
             "required": ["action"],
         }
@@ -3612,16 +3612,16 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "reminders",
-        "description": "Recordatorios con temporizador: crea, lista, pausa y elimina recordatorios. Acciones: add (agregar con text y time), list, remove, pause, resume.",
+        "description": "Recordatorios que le decís en voz alta a su hora: crea, lista, pausa y elimina. Acciones: add (agregar con text y time), list, remove, pause, resume.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "action": {"type": "STRING", "description": "add, list, remove, pause, resume"},
                 "text": {"type": "STRING", "description": "Texto del recordatorio"},
                 "message": {"type": "STRING", "description": "Alias de text"},
-                "time": {"type": "STRING", "description": "Tiempo/hora del recordatorio (ej '14:30', 'in 30 minutes')"},
+                "time": {"type": "STRING", "description": "Cuándo, en palabras: 'en 30 minutos', '14:30', 'mañana a las 10', 'el lunes a las 9', 'todos los días a las 8', 'cada 2 horas'"},
                 "duration": {"type": "STRING", "description": "Alias de time"},
-                "id": {"type": "STRING", "description": "ID del recordatorio (para remove/pause/resume)"},
+                "id": {"type": "STRING", "description": "Número o texto del recordatorio (para remove/pause/resume)"},
             },
             "required": ["action"],
         }
@@ -3820,16 +3820,14 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "task_scheduler",
-        "description": "Planificador de tareas de ERIS: programa tareas con horarios en lenguaje natural, lista tareas, las pausa, reanuda y elimina. Acciones: list (listar tareas), add (agregar con name, schedule y command), pause, resume, remove, history, create, reminder, recurring, due, active, cancel, delete, mark_done.",
+        "description": "Avisos programados con horarios en lenguaje natural: se los decís en voz alta a su hora. No ejecuta comandos. Acciones: add (con name o description, y schedule), list, pause, resume, remove.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "list, add, pause, resume, remove, history, create, reminder, recurring, due, active, cancel, delete, mark_done"},
-                "name": {"type": "STRING", "description": "Nombre de la tarea (default unnamed_task)"},
-                "schedule": {"type": "STRING", "description": "Horario en lenguaje natural (default 'every 1 hour')"},
-                "command": {"type": "STRING", "description": "Comando o funcion a ejecutar"},
-                "task_id": {"type": "STRING", "description": "ID de la tarea (para pause/resume/remove/cancel/delete/mark_done)"},
-                "limit": {"type": "INTEGER", "description": "Maximo de tareas a listar (default 20)"},
+                "action": {"type": "STRING", "description": "add, list, pause, resume, remove"},
+                "name": {"type": "STRING", "description": "Nombre de la tarea (qué avisar)"},
+                "schedule": {"type": "STRING", "description": "Cuándo, en palabras: 'en 30 minutos', '14:30', 'mañana a las 10', 'el lunes a las 9', 'todos los días a las 8', 'cada 2 horas'"},
+                "task_id": {"type": "STRING", "description": "Número o nombre de la tarea (para pause/resume/remove)"},
                 "description": {"type": "STRING", "description": "Descripción de la tarea (para create/reminder/recurring)"},
                 "task_type": {"type": "STRING", "description": "once/interval/daily/weekly (para create)"},
                 "minutes": {"type": "INTEGER", "description": "Minutos desde ahora (para reminder)"},
@@ -5388,12 +5386,11 @@ TOOL_DECLARATIONS = [
     # ── Cron Scheduler ──
     {
         "name": "cron_scheduler",
-        "description": "Tareas programadas: crear, listar, ejecutar, verificar pendientes. Acciones: status, add, list, remove, execute, check_due.",
+        "description": "Avisos que se repiten cada hora, día o semana: se los decís en voz alta. No ejecuta comandos. Acciones: status, add, list, remove.",
         "parameters": {"type": "OBJECT", "properties": {
-            "action": {"type": "STRING", "description": "status, add, list, remove, execute, check_due"},
-            "name": {"type": "STRING", "description": "Job name"},
+            "action": {"type": "STRING", "description": "status, add, list, remove"},
+            "name": {"type": "STRING", "description": "Qué avisar"},
             "schedule": {"type": "STRING", "description": "hourly, daily, weekly"},
-            "command": {"type": "STRING", "description": "Command to execute"},
             "time": {"type": "STRING", "description": "Time to run (HH:MM)"},
         }, "required": ["action"]}
     },
@@ -6889,14 +6886,14 @@ TOOL_DECLARATIONS.extend([
     },
     {
         "name": "file_organizer",
-        "description": "Organizador inteligente de archivos. Scan, organizar por reglas, duplicados, undo, historial.",
+        "description": "Organizador inteligente de archivos. Scan, organizar por reglas, duplicados, undo, historial. organize solo MUESTRA el plan; mueve de verdad únicamente con dry_run=false, cuando la persona ya dijo que sí.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "action": {"type": "STRING", "description": "scan, organize, rules, add_rule, duplicates, history, undo, stats"},
                 "directory": {"type": "STRING", "description": "Directorio a organizar (default ~/Downloads)"},
                 "recursive": {"type": "BOOLEAN", "description": "Escanear subdirectorios"},
-                "dry_run": {"type": "BOOLEAN", "description": "Solo mostrar plan sin ejecutar"},
+                "dry_run": {"type": "BOOLEAN", "description": "Solo mostrar el plan sin mover nada (default true)"},
                 "pattern": {"type": "STRING", "description": "Patrón de archivos"},
                 "destination": {"type": "STRING", "description": "Carpeta destino"},
                 "move_action": {"type": "STRING", "description": "move o copy"},

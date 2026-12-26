@@ -277,7 +277,7 @@ _TOOLS = {
     "anomaly_detector":      ("core.superinteligencia", "anomaly_detector"),
     "confidence_scorer":     ("core.superinteligencia", "confidence_scorer"),
     "mistake_learner":       ("core.superinteligencia", "mistake_learner"),
-    "task_scheduler":        ("core.superinteligencia", "task_scheduler"),
+    "task_scheduler":        ("actions.task_scheduler", "task_scheduler"),
     "context_bridge":        ("core.superinteligencia", "context_bridge"),
     "file_profiler":         ("core.superinteligencia", "file_profiler"),
 
@@ -621,7 +621,7 @@ _TOOLS = {
     "knowledge_graph":       ("core.knowledge_graph", "knowledge_graph"),
     "test_generator":        ("core.test_generator", "test_generator"),
     # ── Mappings for renamed declarations ──
-    "file_organizer":        ("actions.smart_file_organizer", "smart_file_organizer"),
+    "file_organizer":        ("actions.file_organizer", "tool_file_organizer"),
 
     # ── CEREBRO de ERIS (homúnculo + expresión humana) ──
     "cerebro":               ("core.cerebro", "cerebro_tool"),
