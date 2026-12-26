@@ -4,17 +4,7 @@ import unicodedata
 
 from core import eris_body as _eb
 
-# Spanish name -> (the body's gesture, how she tells it). Her refusals are not offered:
-# they belong to the body's own limits.
-GESTURES = {
-    "paz": ("peace", "hice la seña de la paz"), "saludar": ("peace", "te saludé con la seña de la paz"),
-    "sentarse": ("sit", "me senté"), "arrodillarse": ("kneel", "me arrodillé"),
-    "agacharse": ("squat", "me agaché"), "estirarse": ("stretch", "me estiré"),
-    "bostezar": ("yawn", "bostecé"), "senalar": ("point", "señalé"),
-    "cruzar_brazos": ("cross", "me crucé de brazos"), "pelo": ("hair", "me acomodé el pelo"),
-    "pollera": ("skirt", "me acomodé la pollera"), "pensativa": ("chin", "me apoyé el mentón en las manos"),
-    "timida": ("shy", "me puse tímida"),
-}
+GESTURES = _eb.GESTURES
 MOODS = {"normal": "neutral", "sonrisa": "smile", "feliz": "smile", "enojada": "angry",
          "triste": "sad", "pensando": "thinking"}
 _CLOSED = "No pude: mi cuerpo está cerrado. Con action=show lo abro."
@@ -57,9 +47,12 @@ def eris_body(parameters: dict = None) -> str:
     if body is None or not body.online:
         return "Mi cuerpo está cerrado." if action == "status" else _CLOSED
     if action == "gesture":
+        new = body.new_gestures()  # poses drawn after this list was written
         found = _pick(name, GESTURES, {g: (g, said) for g, said in GESTURES.values()})
+        if not found and name in new:
+            found = (name, f"hice el gesto {name}")
         if not found:
-            return f"No conozco ese gesto ({name or 'vacío'}). Tengo: {', '.join(GESTURES)}."
+            return f"No conozco ese gesto ({name or 'vacío'}). Tengo: {', '.join([*GESTURES, *new])}."
         return body.order("fidget", name=found[0]) or f"Hecho: {found[1]}."
     if action == "mood":
         mood = _pick(name, MOODS, {m: m for m in MOODS.values()})

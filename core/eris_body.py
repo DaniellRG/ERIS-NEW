@@ -12,9 +12,11 @@ One thread owns the orders and another one listens for touches. The body's limit
 import itertools
 import json
 import os
+import re
 import subprocess
 import threading
 import time
+import unicodedata
 from collections import deque
 from pathlib import Path
 from typing import Callable, Optional
@@ -33,7 +35,14 @@ _WALK_LOOK_S = 0.5       # she stops by herself at an edge
 _WALK_END_S = 6.0        # to stop and turn back to him after a walk
 _HOLD_MOOD_S = 60.0      # a face he asked for
 _TOUCH_NOTE_S = 600.0    # how long a touch stays in her turn note
-_LINE_EVERY_S = 45.0
+_TOUCH_FACE_S = 8.0      # her face stays with a touch this long
+_COUNT_S = 1800.0        # touches she counts in her turn note
+_LINE_EVERY_S = 6.0      # between two spoken answers to touches
+_SAME_LINE_S = 25.0      # ... and between two to the same kind of touch
+_ANSWER_S = 0.6          # the body tells about a click sooner than this
+_GESTURE_WAIT_S = 4.0    # a gesture of her own that could not start by then is dropped
+_TRUST_EVERY_S = 60.0    # his words move her trust at most this often
+_BELLY = (0.38, 0.62, 0.36, 0.46)  # left, right, top, bottom of it in her window
 _SILENCE = 0.012         # RMS under this is a closed mouth
 _QUIET_PEAK = 0.05       # a very soft voice is not blown up to a wide mouth
 
@@ -52,6 +61,11 @@ _LINES = {
     "sign": ("No. Ahí no se toca.", "Te dije que no.", "Leé el cartel."),
     "lifted": ("¡Ey, bajame!", "¡Cuidado que me caigo!", "¡Avisá antes de levantarme!"),
     "carried": ("¿A dónde me llevás?", "Dale, llevame a pasear.", "Desde acá arriba se ve todo."),
+    "guard": ("Ey, las manos quietas.", "Epa, ahí no.", "Tranquilo, eh. Eso no."),
+    "hold": ("¡Ey, la pollera no!", "Con la pollera no se juega.", "¡Soltá, atrevido!"),
+    "dodge": ("Ni lo sueñes.", "Fallaste.", "Muy lento, eh. Y no se toca."),
+    "poke": ("¿Sí? Decime.", "¿Qué pasa?", "Acá estoy, ¿qué necesitás?"),
+    "tickle": ("¡Ja, me hacés cosquillas!", "¡Ey, la panza no, que me río!", "Pará, que tengo cosquillas."),
 }
 _TOUCHED = {
     "pat": "te acarició la cabeza y te gustó", "shy": "te acarició la cabeza y te dio vergüenza",
@@ -59,7 +73,44 @@ _TOUCHED = {
     "hold": "te tocó la pollera y te la agarraste", "dodge": "insistió donde no y lo esquivaste",
     "sign": "insistió donde no y le mostraste el cartel de NO",
     "lifted": "te levantó y te asustaste", "carried": "te llevó en brazos, tranquila",
+    "poke": "te tocó un brazo o una pierna para llamarte", "tickle": "te hizo cosquillas en la panza",
 }
+_TOUCH_FACE = {
+    "pat": "smile", "shy": "smile", "carried": "smile", "poke": "smile", "tickle": "smile",
+    "shoo": "angry", "guard": "angry", "hold": "angry", "dodge": "angry", "sign": "angry",
+}
+
+# Spanish name -> (the body's gesture, how she tells it). Being lifted, carried or seated on a
+# window is not here: only he can cause it. A drawing added later works by its own name.
+GESTURES = {
+    "paz": ("peace", "hice la seña de la paz"), "saludar": ("peace", "te saludé con la seña de la paz"),
+    "sentarse": ("sit", "me senté"), "arrodillarse": ("kneel", "me arrodillé"),
+    "agacharse": ("squat", "me agaché"), "estirarse": ("stretch", "me estiré"),
+    "bostezar": ("yawn", "bostecé"), "senalar": ("point", "señalé"),
+    "cruzar_brazos": ("cross", "me crucé de brazos"), "pelo": ("hair", "me acomodé el pelo"),
+    "pollera": ("skirt", "me acomodé la pollera"), "pensativa": ("chin", "me apoyé el mentón en las manos"),
+    "timida": ("shy", "me puse tímida"), "mimo": ("pat", "puse cara de que me hacen un mimo"),
+    "cartel_no": ("sign", "saqué el cartel de NO"), "espantar": ("shoo", "espanté con la mano, enojada"),
+    "frenar": ("guard", "te frené con la mano"), "esquivar": ("dodge", "me corrí para esquivarte"),
+    "sujetar_pollera": ("hold", "me sujeté la pollera"),
+}
+
+# What his words do to her at once, before the answer: (pattern, gesture, face, trust).
+# Only short messages said to her; the text comes in lower case and without accents.
+_SOFT = r"(?:hermos|lind|precios|divin|bell|tiern|dulce|geni|buen|la mejor|increible|bonit)"
+_WORDS = [(re.compile(pattern), gesture, face, trust) for pattern, gesture, face, trust in (
+    (r"\bte (?:odio|detesto)\b", "", "sad", -1),
+    (r"\b(?:sos|eres) (?:una? |muy |re |tan |bien |medio )*(?:tont|estupid|idiota|inutil|fea\b|bob|mal[ao]\b|pesad)",
+     "", "angry", -1),
+    (r"\bte (?:amo|adoro|extran\w+)\b|\bte quiero(?! \w+[aei]r(?:te|me|lo|la|le|nos)?\b)", "shy", "", 1),
+    (rf"\b(?:sos|eres|estas) (?:una? |muy |re |tan |bien |mi )*{_SOFT}", "shy", "", 1),
+    (rf"\bque {_SOFT}\w* (?:sos|eres|estas)\b", "shy", "", 1),
+    (r"\bbuenas noches\b|\bme voy a dormir\b|\ba dormir\b", "yawn", "", 0),
+    (r"^(?:chau|adios|nos vemos|hasta (?:luego|manana|pronto))\b", "peace", "", 0),
+    (r"\b(?:gracias|genia|bien hecho|te felicito)\b", "", "smile", 1),
+    (r"^(?:hola|holi\w*|buenas|buen dia|buenos dias|hey|ey)\b", "peace", "", 0),
+)]
+_MAX_WORDS = 10
 
 
 def _cfg() -> dict:
@@ -77,6 +128,32 @@ def _feeling() -> str:
     return "angry" if voice == "frustracion" else _FEELINGS.get(face, "neutral")
 
 
+def _feel_touch(reaction: str) -> None:
+    try:
+        from core.emotional_core import appraise_touch
+        appraise_touch(reaction)
+    except Exception as exc:
+        print(f"[ERIS] Touch feeling failed: {type(exc).__name__}: {exc}")
+
+
+def _plain(text: str) -> str:
+    text = unicodedata.normalize("NFKD", str(text or "").lower())
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    return " ".join(re.sub(r"[^\w\s]", " ", text).split())
+
+
+def _answer_to(text: str) -> tuple:
+    """(gesture, face, trust) for what he just said to her, or ``("", "", 0)``."""
+    said = re.sub(r"^(?:(?:hola|ey|hey) )?eris ", lambda m: m.group().replace("eris ", ""), _plain(text))
+    if not said or len(said.split()) > _MAX_WORDS:
+        return "", "", 0
+    for pattern, gesture, face, trust in _WORDS:
+        found = pattern.search(said)
+        if found and not re.search(r"\bno (?:\w+ )?$", said[:found.start()]):
+            return gesture, face, trust
+    return "", "", 0
+
+
 def _spoken_face(text: str) -> str:
     """The face of the words themselves (the rules of her drawn face), or "" when they say nothing."""
     try:
@@ -90,8 +167,9 @@ def _spoken_face(text: str) -> str:
 class _Job:
     """An order from the tool, repeated until the body accepts it or time is up."""
 
-    def __init__(self, cmd: str, fields: dict, until: float):
+    def __init__(self, cmd: str, fields: dict, until: float, own: bool = False):
         self.cmd, self.fields, self.until = cmd, fields, until
+        self.own = own  # hers, not asked for: dropped rather than covering her lips
         self.next_try = 0.0
         self.done = threading.Event()
         self.problem = ""
@@ -120,8 +198,10 @@ class Body:
         self._walk_until = 0.0
         self._walk_look = 0.0
         self._jobs: deque = deque()
-        self._touch, self._touch_at = "", 0.0
-        self._line_at = -_LINE_EVERY_S
+        self._touches: deque = deque(maxlen=60)  # (time, reaction)
+        self._line_at = -_SAME_LINE_S
+        self._said_at: dict = {}
+        self._trust_at = -_TRUST_EVERY_S
         self._notify: Optional[Callable[[str], None]] = None
         self._on_link: Optional[Callable[[bool], None]] = None
 
@@ -179,11 +259,32 @@ class Body:
             self._voice_end = 0.0
         self._wake.set()
 
-    def hold_mood(self, mood: str) -> None:
-        """A face he asked for: kept for a minute, whatever she is doing."""
+    def hold_mood(self, mood: str, seconds: float = _HOLD_MOOD_S) -> None:
+        """A face he asked for or caused: kept that long, whatever she is doing."""
         with self._lock:
-            self._held, self._held_until = mood, time.monotonic() + _HOLD_MOOD_S
+            self._held, self._held_until = mood, time.monotonic() + seconds
         self._wake.set()
+
+    def heard(self, text: str) -> None:
+        """He said something to her: a greeting, a compliment or an insult shows at once."""
+        gesture, face, trust = _answer_to(text)
+        if not self.online or not (gesture or face):
+            return
+        if face:
+            self.hold_mood(face, _TOUCH_FACE_S)
+        now = time.monotonic()
+        with self._lock:
+            if gesture in self.state.get("fidgets", ()):
+                self._jobs.append(_Job("fidget", {"name": gesture}, now + _GESTURE_WAIT_S, own=True))
+            if trust and now - self._trust_at >= _TRUST_EVERY_S:
+                self._trust_at = now
+                self._jobs.append(_Job("trust", {"add": trust}, now + _GESTURE_WAIT_S))
+        self._wake.set()
+
+    def new_gestures(self) -> list:
+        """Poses the body has that this program has no Spanish name for."""
+        known = {name for name, _ in GESTURES.values()}
+        return [name for name in self.state.get("fidgets", ()) if name not in known]
 
     def order(self, cmd: str, wait: float = 8.0, **fields) -> str:
         """Run one order, waiting until she can. ``""`` when done, else why not (Spanish)."""
@@ -222,9 +323,22 @@ class Body:
                 "con la herramienta eris_body hacés gestos, caras y caminás. Si te pide un saludo, un gesto o "
                 "que camines, hacelo con esa herramienta: contarlo no mueve tu cuerpo. "
                 "Nunca escribas tus gestos entre corchetes o asteriscos.")
-        ago = time.monotonic() - self._touch_at
-        if self._touch and ago < _TOUCH_NOTE_S:
-            line += f" Hace {max(1, round(ago / 60))} min él {self._touch}."
+        new = self.new_gestures()
+        if new:
+            line += f" Gestos nuevos que también podés hacer, por su nombre: {', '.join(new)}."
+        now = time.monotonic()
+        with self._lock:
+            touches = list(self._touches)
+        if touches and now - touches[-1][0] < _TOUCH_NOTE_S:
+            at, last = touches[-1]
+            times = sum(1 for t, reaction in touches if reaction == last and now - t < _COUNT_S)
+            line += f" Hace {max(1, round((now - at) / 60))} min él {_TOUCHED[last]}"
+            line += f" ({times} veces en la última media hora)." if times > 1 else "."
+        trust = self.state.get("trust")
+        if isinstance(trust, (int, float)):
+            how = ("todavía te da vergüenza que te toque" if trust < 30 else
+                   "sus mimos te gustan" if trust < 70 else "te sentís muy cerca de él")
+            line += f" Tu confianza con él: {round(trust)} de 100, {how}."
         return line
 
     # ── the orders thread ──
@@ -308,6 +422,11 @@ class Body:
             job = self._jobs[0] if self._jobs else None
         if job is None or now < job.next_try:
             return False
+        if job.own and self._levels:  # a pose hides the mouth, and she is already talking
+            with self._lock:
+                self._jobs.popleft()
+            job.done.set()
+            return False
         reply = self._send(ws, job.cmd, **job.fields)
         if not reply.get("ok") and now < job.until:
             job.next_try = now + _AGAIN_S
@@ -390,19 +509,31 @@ class Body:
                         except TimeoutError:
                             continue
                         if message.get("event") == "touch":
-                            self._touched(str(message.get("reaction") or ""))
+                            self._touched(str(message.get("zone") or ""), str(message.get("reaction") or ""))
             except Exception:
                 pass
             self._stop.wait(RETRY_S)
 
-    def _touched(self, reaction: str) -> None:
+    def last_touch(self) -> float:
+        with self._lock:
+            return self._touches[-1][0] if self._touches else 0.0
+
+    def _touched(self, zone: str, reaction: str) -> None:
+        """The body already moved by itself; here she feels it, shows it and says something."""
+        reaction = reaction or "poke"  # arms and legs have no drawing of their own
+        print(f"[ERIS] Touch: {zone} -> {reaction}")
         if reaction not in _TOUCHED:
             return
         now = time.monotonic()
-        self._touch, self._touch_at = _TOUCHED[reaction], now
-        if reaction not in _LINES or now - self._line_at < _LINE_EVERY_S or self._notify is None:
+        with self._lock:
+            self._touches.append((now, reaction))
+        if reaction in _TOUCH_FACE:
+            self.hold_mood(_TOUCH_FACE[reaction], _TOUCH_FACE_S)
+        _feel_touch(reaction)
+        if self._notify is None or now - self._line_at < _LINE_EVERY_S or \
+                now - self._said_at.get(reaction, -_SAME_LINE_S) < _SAME_LINE_S:
             return
-        self._line_at = now
+        self._line_at = self._said_at[reaction] = now
         from core.variety import pick
         try:
             self._notify(pick(f"body_{reaction}", _LINES[reaction]))
@@ -467,6 +598,42 @@ def window() -> int:
 
     user32.EnumWindows(look, 0)
     return _hwnd
+
+
+def _post_click(x: float, y: float) -> bool:
+    """Click the body's window at a fraction of its size, without moving the mouse."""
+    hwnd = window()
+    if not hwnd:
+        return False
+    import ctypes
+    from ctypes import wintypes
+    user32, box = ctypes.windll.user32, wintypes.RECT()
+    if not user32.GetClientRect(ctypes.c_void_p(hwnd), ctypes.byref(box)):
+        return False
+    at = (int(y * box.bottom) << 16) | int(x * box.right)
+    # Down and up together: a press that lasts would pick her up and carry her to the real mouse.
+    return bool(user32.PostMessageW(ctypes.c_void_p(hwnd), 0x0201, 1, at)
+                and user32.PostMessageW(ctypes.c_void_p(hwnd), 0x0202, 0, at))
+
+
+def click(x: float, y: float) -> None:
+    """He clicked her copy in the main window: the body answers as if he had clicked her.
+
+    The body decides (its limits included). It says nothing about a short click on the
+    belly, so an unanswered one there is a tickle.
+    """
+    body = _body
+    since = time.monotonic()
+    if body is None or not _post_click(x, y):
+        return
+    left, right, top, bottom = _BELLY
+    if left <= x <= right and top <= y <= bottom:
+        def later():
+            if body.last_touch() < since:
+                body._touched("belly", "tickle")
+        timer = threading.Timer(_ANSWER_S, later)
+        timer.daemon = True
+        timer.start()
 
 
 def _open() -> bool:
@@ -547,6 +714,15 @@ def show_emotion(name: str) -> bool:
         return False
     _body.hold_mood(_FEELINGS.get(name, "neutral"))
     return True
+
+
+def heard(text: str) -> None:
+    """His words, as soon as they arrive. Never raises into a turn."""
+    if _body is not None:
+        try:
+            _body.heard(text)
+        except Exception as exc:
+            print(f"[ERIS] Gesture failed: {type(exc).__name__}: {exc}")
 
 
 def saying(text: str) -> None:

@@ -17,7 +17,7 @@ class FakeBody:
         self.got, self.listeners, self.refuse = [], [], {}
         self.state = {"animation": "idle_000", "facing": 0, "walking": False, "stopping": False,
                       "turning": False, "fidgeting": False, "speaking": False, "mood": "neutral",
-                      "trust": 10.0, "fidgets": ["peace", "sit", "guard"]}
+                      "trust": 10.0, "fidgets": ["peace", "shy", "sit", "guard", "yawn"]}
         self.server = serve(self._client, "127.0.0.1", 0)
         self.port = self.server.socket.getsockname()[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -74,6 +74,7 @@ def fake():
 def body(fake, monkeypatch):
     monkeypatch.setattr(eb, "RETRY_S", 0.1)
     monkeypatch.setattr(eb, "_feeling", lambda: "smile")
+    monkeypatch.setattr(eb, "_feel_touch", lambda reaction: None)
     link = eb.Body(port=fake.port)
     link.start()
     assert until(lambda: link.online)
@@ -255,13 +256,160 @@ def test_she_remembers_the_touch_in_her_next_turn(body, fake):
     assert until(lambda: "no" in body.note().lower() and "cartel" in body.note())
 
 
-def test_a_touch_with_no_reaction_says_nothing(body, fake):
+def test_every_touch_the_body_answers_has_her_voice(body, fake, monkeypatch):
+    monkeypatch.setattr(eb, "_LINE_EVERY_S", 0.0)
+    said = []
+    body.set_notifier(said.append)
+    assert until(lambda: fake.listeners)
+    zones = {"head": ("shy", "pat", "shoo"), "bust": ("guard",), "skirt": ("hold", "dodge", "sign"),
+             "belly": ("lifted", "carried")}
+    for zone, reactions in zones.items():
+        for reaction in reactions:
+            before = len(said)
+            fake.touch(zone, reaction)
+            assert until(lambda: len(said) == before + 1), reaction
+
+
+def test_a_different_touch_is_answered_sooner_than_the_same_one(body, fake, monkeypatch):
+    monkeypatch.setattr(eb, "_LINE_EVERY_S", 0.0)
+    said = []
+    body.set_notifier(said.append)
+    assert until(lambda: fake.listeners)
+    for reaction in ("pat", "pat", "sign"):
+        fake.touch("head", reaction)
+    assert until(lambda: len(said) == 2)
+    time.sleep(0.2)
+    assert len(said) == 2
+    assert said[1] in eb._LINES["sign"]
+
+
+def test_an_arm_or_a_leg_gets_her_attention(body, fake):
     said = []
     body.set_notifier(said.append)
     assert until(lambda: fake.listeners)
     fake.touch("arms", "")
+    assert until(lambda: said and said[0] in eb._LINES["poke"])
+
+
+@pytest.mark.parametrize("zone, reaction, face", [("head", "pat", "smile"), ("skirt", "sign", "angry")])
+def test_her_face_stays_with_the_touch_for_a_while(body, fake, monkeypatch, zone, reaction, face):
+    monkeypatch.setattr(eb, "_TOUCH_FACE_S", 0.6)
+    assert until(lambda: fake.listeners)
+    fake.touch(zone, reaction)
+    assert until(lambda: fake.state["mood"] == face)
+    assert until(lambda: fake.state["mood"] == "neutral")
+
+
+def test_touches_change_what_she_feels(monkeypatch):
+    from core import emotional_core
+    felt = []
+    monkeypatch.setattr(emotional_core, "appraise_touch", felt.append)
+    link = eb.Body(port=1)
+    for reaction in ("pat", "sign", "poke"):
+        link._touched("head", reaction)
+    assert felt == ["pat", "sign", "poke"]
+
+
+def test_her_note_counts_the_touches_and_says_how_much_she_trusts(body, fake):
+    assert until(lambda: fake.listeners)
+    for _ in range(3):
+        fake.touch("head", "pat")
+    assert until(lambda: "3 veces" in body.note())
+    assert "confianza" in body.note()
+
+
+# ── S8: she answers what he does and says ──
+
+@pytest.mark.parametrize("text, gesture", [
+    ("Hola Eris", "peace"), ("buen día!", "peace"), ("sos hermosa", "shy"), ("te quiero mucho", "shy"),
+    ("buenas noches, me voy a dormir", "yawn"), ("chau, nos vemos", "peace")])
+def test_his_words_get_a_gesture_at_once(body, fake, text, gesture):
+    body.heard(text)
+    assert until(lambda: [m["name"] for m in fake.orders("fidget")] == [gesture])
+
+
+@pytest.mark.parametrize("text, face", [("gracias, genia", "smile"), ("sos una tonta", "angry"), ("te odio", "sad")])
+def test_his_words_change_her_face_at_once(body, fake, text, face):
+    body.heard(text)
+    assert until(lambda: fake.state["mood"] == face)
+
+
+@pytest.mark.parametrize("text", [
+    "te quiero pedir un favor", "no te quiero", "el código está hermoso", "abrí la calculadora",
+    "decile a mi hermana que es una tonta", "buscame la letra de hola de adele por favor y ponela en un documento nuevo"])
+def test_a_normal_request_gets_no_gesture(body, fake, text):
+    body.heard(text)
+    time.sleep(0.3)
+    assert not fake.orders("fidget") and not fake.orders("mood") and not fake.orders("trust")
+
+
+def test_nice_words_build_trust_but_not_without_end(body, fake):
+    body.heard("te quiero mucho")
+    body.heard("sos hermosa")
+    assert until(lambda: fake.orders("trust"))
+    time.sleep(0.3)
+    assert [m["add"] for m in fake.orders("trust")] == [1]
+
+
+def test_a_gesture_of_her_own_never_covers_her_lips(body, fake):
+    body.voice(tone(0.6))
+    body.heard("hola")
+    assert until(lambda: fake.orders("mouth") and fake.orders("mouth")[-1]["level"] == 0)
+    time.sleep(0.2)
+    assert not fake.orders("fidget")
+
+
+def test_his_words_reach_the_body_typed_and_spoken():
+    import inspect
+    from core.runtime import cascade, text_router
+    assert "eris_body.heard(text)" in inspect.getsource(cascade)
+    assert "eris_body.heard(text)" in inspect.getsource(text_router)
+
+
+# ── S9: clicks on the copy in the main window ──
+
+def test_a_click_on_the_copy_reaches_the_same_point_of_the_body(monkeypatch):
+    from PyQt6.QtCore import QPointF
+    from gui.widgets import body_view
+
+    class Copy:
+        def size(self):
+            return 400, 580
+
+    class View:
+        live, _copy = True, Copy()
+
+        def _box(self):
+            return 100, 50, 800, 1160
+
+        def devicePixelRatioF(self):
+            return 2.0
+
+    class Click:
+        def __init__(self, x, y):
+            self.at = QPointF(x, y)
+
+        def position(self):
+            return self.at
+
+    got = []
+    monkeypatch.setattr(eb, "click", lambda x, y: got.append((round(x, 3), round(y, 3))))
+    body_view.BodyView.mousePressEvent(View(), Click(200, 58))   # head, scaled twice by Windows
+    body_view.BodyView.mousePressEvent(View(), Click(-10, 58))
+    assert got == [(0.5, 0.1)]
+
+
+def test_a_click_nobody_answers_on_her_belly_tickles_her(body, monkeypatch):
+    said = []
+    body.set_notifier(said.append)
+    monkeypatch.setattr(eb, "_body", body)
+    monkeypatch.setattr(eb, "_post_click", lambda x, y: True)
+    monkeypatch.setattr(eb, "_ANSWER_S", 0.05)
+    eb.click(0.05, 0.05)   # beside her
     time.sleep(0.2)
     assert said == []
+    eb.click(0.5, 0.45)
+    assert until(lambda: said and said[0] in eb._LINES["tickle"])
 
 
 # ── S5: orders ──
@@ -289,9 +437,21 @@ def test_tool_reports_what_really_happened(body, fake, monkeypatch):
     assert "confianza 10" in eris_body({"action": "status"})
 
 
-def test_tool_offers_no_reaction_of_her_limits():
-    from actions.eris_body import GESTURES
-    assert not {"guard", "hold", "dodge", "shoo", "sign"} & {name for name, _ in GESTURES.values()}
+def test_tool_offers_every_pose_he_listed_except_the_ones_only_he_can_cause():
+    names = {name for name, _ in eb.GESTURES.values()}
+    assert names == {"stretch", "cross", "skirt", "hair", "chin", "sit", "kneel", "squat", "peace", "shy", "point",
+                     "yawn", "pat", "shoo", "guard", "hold", "dodge", "sign"}
+
+
+def test_a_pose_he_draws_later_works_without_changing_code(body, fake, monkeypatch):
+    from actions.eris_body import eris_body
+    monkeypatch.setattr(eb, "_body", body)
+    fake.state["fidgets"] = ["peace", "sit", "dance"]
+    body.order("state")
+    assert "dance" in body.note() and "sit" not in body.note()
+    assert "dance" in eris_body({"action": "gesture", "name": "volar"})
+    assert eris_body({"action": "gesture", "name": "dance"}).startswith("Hecho")
+    assert fake.orders("fidget")[-1]["name"] == "dance"
 
 
 def test_tool_says_the_body_is_closed(monkeypatch):

@@ -7712,7 +7712,7 @@ TOOL_DECLARATIONS.extend([
     },
     {
         "name": "eris_body",
-        "description": "Tu cuerpo de pixel art en el escritorio del dueño: hacé un gesto, poné una cara, caminá o mirá a un lado cuando te lo pide o cuando te sale (saludar, bailar no). Los labios y la cara al hablar se mueven solos: no uses esta herramienta para eso. gesture: name = paz, saludar, sentarse, arrodillarse, agacharse, estirarse, bostezar, señalar, cruzar brazos, pelo, pollera, pensativa, timida. mood: name = normal, sonrisa, enojada, triste, pensando. walk: side izquierda/derecha y seconds. stop: quedarse quieta mirándolo. look: name = izquierda, derecha, arriba, abajo, libre. show/hide: abrir o cerrar tu cuerpo. status: cómo está.",
+        "description": "Tu cuerpo de pixel art en el escritorio del dueño: hacé un gesto, poné una cara, caminá o mirá a un lado cuando te lo pide o cuando te sale (saludar, bailar no). Los labios y la cara al hablar se mueven solos: no uses esta herramienta para eso. gesture: name = paz, saludar, sentarse, arrodillarse, agacharse, estirarse, bostezar, señalar, cruzar brazos, pelo, pollera, pensativa, timida, mimo, cartel_no (cuando le decís que no a algo), espantar, frenar, esquivar, sujetar_pollera; y los gestos nuevos que diga tu nota [TU CUERPO], por su nombre. mood: name = normal, sonrisa, enojada, triste, pensando. walk: side izquierda/derecha y seconds. stop: quedarse quieta mirándolo. look: name = izquierda, derecha, arriba, abajo, libre. show/hide: abrir o cerrar tu cuerpo. status: cómo está.",
         "parameters": {
             "type": "OBJECT",
             "properties": {

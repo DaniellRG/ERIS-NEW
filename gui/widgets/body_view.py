@@ -123,8 +123,18 @@ class BodyView(QWidget):
             self._copy.place(self._box())
 
     def mousePressEvent(self, event):
+        """A click on the copy is a click on her, at the same point."""
         if not self.live:
             eris_body.launch()
+            return
+        box, ratio = self._box(), self.devicePixelRatioF()
+        left, top, right, bottom = fit(self._copy.size(), box)
+        if right <= left or bottom <= top:
+            return
+        x = (box[0] + event.position().x() * ratio - left) / (right - left)
+        y = (box[1] + event.position().y() * ratio - top) / (bottom - top)
+        if 0 <= x < 1 and 0 <= y < 1:
+            eris_body.click(x, y)
 
     def paintEvent(self, event):
         painter = QPainter(self)

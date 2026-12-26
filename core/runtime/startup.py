@@ -31,7 +31,9 @@ class StartupMixin:
             def touched(line, _self=self):
                 _self.ui.write_log("[CUERPO] " + line)
                 busy = getattr(_self, "_turn_busy", False) or getattr(_self, "_is_speaking", False)
-                if not busy and not getattr(_self.ui, "muted", False):
+                muted = getattr(_self.ui, "muted", False)
+                print(f"[ERIS] Touch answer: {'muted' if muted else 'busy' if busy else line}")
+                if not busy and not muted:
                     _self._announce(line)
 
             def linked(online, _self=self):

@@ -184,7 +184,9 @@ class TextRouterMixin:
 
         # ── Núcleo emocional sentiente: appraisal del mensaje + orbe teñido ──
         try:
+            from core import eris_body
             from core.emotional_core import appraise_user_text, get_orb_color
+            eris_body.heard(text)
             appraise_user_text(text)
             try:
                 from core.observer import user_active

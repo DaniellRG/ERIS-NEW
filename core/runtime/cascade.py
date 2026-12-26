@@ -132,6 +132,13 @@ class CascadeMixin:
     def _cascade_respond(self, text: str):
         """Answer a spoken turn; the owner spoke, so he is present again."""
         self._last_user_interaction = time.time()
+        from core import eris_body
+        eris_body.heard(text)
+        try:
+            from core.emotional_core import appraise_user_text
+            appraise_user_text(text)  # typed turns already do it (text_router)
+        except Exception as exc:
+            print(f"[ERIS] Feeling failed: {exc}")
         try:
             from core.observer import user_active
             user_active()
