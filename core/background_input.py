@@ -15,6 +15,7 @@ Order of attempts:
 from __future__ import annotations
 
 import os
+import re
 import time
 from typing import Optional
 
@@ -180,6 +181,13 @@ def click(window, el) -> tuple:
     return True, "front"
 
 
+def _is_paint(window) -> bool:
+    try:
+        return re.search(r"(^|[-–] )Paint$", window.window_text() or "") is not None
+    except Exception:
+        return False
+
+
 def write_to_window(title: str, text: str, append: bool = True) -> tuple:
     """Find a window by (part of) its title and write into its text area."""
     if os.name != "nt":
@@ -188,6 +196,10 @@ def write_to_window(title: str, text: str, append: bool = True) -> tuple:
     window = _find_window(_get_desktop(), title)
     if window is None:
         return False, "no encontré la ventana '{}'".format(title)
+    if _is_paint(window):
+        # Its only text boxes are toolbar fields: text there draws nothing.
+        return False, ("en Paint se dibuja, no se escribe; no dibujé ni escribí nada (no digas que "
+                       "dibujaste). Para dibujar ahí de verdad usá computer_use con target='pc'")
     el = editable_element(_walk(window))
     if el is None:
         return False, "la ventana '{}' no tiene un área de texto que pueda usar".format(title)

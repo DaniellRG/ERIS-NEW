@@ -5,6 +5,7 @@ import os
 import time
 import math
 import random
+import re
 import subprocess
 import json
 try:
@@ -418,6 +419,31 @@ def computer_control(parameters: dict, player=None) -> str:
         return "Error en computer_control: {}".format(str(e)[:100])
 
 
+# What each program's window is called, in Spanish and English.
+_WINDOW_NAMES = {
+    "notepad.exe": ("bloc de notas", "notepad"),
+    "calc.exe": ("calculadora", "calculator"),
+    "cmd.exe": ("símbolo del sistema", "command prompt", "cmd.exe"),
+    "powershell.exe": ("powershell",),
+    "winword.exe": ("word",),
+    "write.exe": ("wordpad",),
+    "excel.exe": ("excel",),
+    "mspaint.exe": ("paint",),
+    "explorer.exe": ("explorador de archivos", "file explorer"),
+}
+
+
+def _window_id(window):
+    return getattr(window, "_hWnd", None) or id(window)
+
+
+def _window_names(exe: str, app_name: str):
+    """Pattern matching the titles of this app's windows, by whole words."""
+    stem = os.path.basename(exe).lower().removesuffix(".exe")
+    names = _WINDOW_NAMES.get(exe.lower()) or (stem, app_name.lower().strip())
+    return re.compile("|".join(r"(?<!\w){}(?!\w)".format(re.escape(n)) for n in names if n), re.I)
+
+
 def _open_app_and_type(app_name: str, text: str) -> str:
     if not app_name:
         return "Error: Necesito el nombre de la app (ej: 'notepad', 'bloc de notas')."
@@ -438,6 +464,7 @@ def _open_app_and_type(app_name: str, text: str) -> str:
     }
 
     exe = app_map.get(app_name.lower().strip(), app_name)
+    before = {_window_id(w) for w in gw.getAllWindows()}
     try:
         subprocess.Popen(exe, shell=False)
     except Exception:
@@ -446,25 +473,17 @@ def _open_app_and_type(app_name: str, text: str) -> str:
         except Exception as e:
             return f"No pude abrir '{app_name}': {str(e)[:80]}"
 
-    # Wait for window to appear and focus it
-    keywords = [exe.replace(".exe", "").lower(), app_name.lower(),
-                "bloc de notas", "notepad", "sin título", "calculadora", "paint",
-                "word", "excel", "powershell", "símbolo"]
-
+    # Only a window of this app: another open document is never written. The
+    # window that just opened wins; one that was already there (an app that
+    # reuses its window) counts after ~2 s without a new one.
+    names = _window_names(exe, app_name)
     time.sleep(0.5)
     for attempt in range(15):
         time.sleep(0.3)
-        all_wins = gw.getAllWindows()
-        target = None
-        for w in all_wins:
-            if not w.visible or not w.title:
-                continue
-            for kw in keywords:
-                if kw in w.title.lower():
-                    target = w
-                    break
-            if target:
-                break
+        found = [w for w in gw.getAllWindows() if w.visible and w.title and names.search(w.title)]
+        target = next((w for w in found if _window_id(w) not in before), None)
+        if target is None and found and attempt >= 6:
+            target = found[0]
         if target:
             # Into that window even if the owner clicked elsewhere (UIA), or refused.
             from core import background_input
