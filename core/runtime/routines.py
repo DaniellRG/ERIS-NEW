@@ -223,6 +223,7 @@ class RoutinesMixin:
         """Called from UI thread when user saves settings. Triggers session reconnect."""
         _audio_cfg._cached_api_key = None  # Invalidate cached key so new one is loaded on reconnect
         self._mic_threshold = None  # Force re-read mic sensitivity on next callback
+        self._connect_body()  # the floating visual may have changed
         # Apply voice mode change
         try:
             new_vm = cfg.get("voice_mode", "cloud").lower()

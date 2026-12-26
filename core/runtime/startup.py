@@ -23,6 +23,27 @@ from ui import ErisUI
 
 
 class StartupMixin:
+    def _connect_body(self) -> None:
+        """Open and link her body, or close it when he went back to the orb."""
+        try:
+            from core import eris_body
+
+            def touched(line, _self=self):
+                _self.ui.write_log("[CUERPO] " + line)
+                busy = getattr(_self, "_turn_busy", False) or getattr(_self, "_is_speaking", False)
+                if not busy and not getattr(_self.ui, "muted", False):
+                    _self._announce(line)
+
+            def linked(online, _self=self):
+                _self.ui._marshal(_self.ui._win._sync_small_orb)
+
+            if not eris_body.chosen():
+                eris_body.stop()
+            elif eris_body.get() is None:
+                eris_body.start(touched, linked)
+        except Exception as exc:
+            print(f"[ERIS] Body init: {exc}")
+
     def __init__(self, ui: ErisUI):
         self.ui             = ui
         self.session        = None
@@ -298,6 +319,9 @@ class StartupMixin:
             flow_site.cleanup_stale()  # a hidden Flow window left by an exit mid-job
         except Exception as _fi_e:
             print(f"[ERIS] Flow images init: {_fi_e}")
+
+        # Her pixel-art body (core.eris_body), when it is the floating visual he chose
+        self._connect_body()
 
         # Alt+Q quick menu (gui.widgets.quick_menu) over whatever is in front
         try:

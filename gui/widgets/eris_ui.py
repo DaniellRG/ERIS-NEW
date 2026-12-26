@@ -183,6 +183,8 @@ class ErisUI:
 
     def set_state(self, state: str):
         self._marshal(self._win.set_state, state)
+        from core import eris_body
+        eris_body.on_state(state)
 
     def show_update(self, info: dict):
         """Thread-safe: show the floating "update available" card (core/code_sync)."""

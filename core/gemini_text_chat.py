@@ -174,6 +174,8 @@ _CORE_TOOLS = [
     "screen_mark",
     "screen_clip",
     "flow_image",
+    # Her pixel-art body on the desktop: gestures, faces, steps.
+    "eris_body",
     # Any program, by looking at the screen and using the mouse; and drawing in Paint.
     "computer_use",
     "draw_picture",

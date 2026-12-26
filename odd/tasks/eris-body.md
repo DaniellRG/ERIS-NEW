@@ -1,0 +1,27 @@
+# ERIS body: connect her to the pixel-art body
+
+Objective: ERIS drives the body the owner made (a separate Godot program) with her voice, mood and tools.
+Branch: feature/eris-architecture-consolidation. Delivery: ask-on-risk. Tests: `.venv/Scripts/python.exe -m pytest tests/test_eris_body.py`.
+Contract: `Eris-Reposo/ERIS_BODY_GUIDE.md` on the owner's PC (sections 3-7); the body project is never edited from here.
+
+## Specs
+
+- S1 Voice first ("empezando por la voz (sección 5)"): the lips follow the audio she plays, 30 levels per second; they close when she ends or is cut.
+- S2 Mood: `thinking` while she thinks, her feeling while she speaks, `neutral` after. A refused order is tried again; a walk or a gesture in progress is not broken by a mood.
+- S3 The body may be closed at any moment: ERIS keeps working and connects again by herself. She starts it when it is the chosen visual, and never runs two.
+- S4 Touches reach her: she answers a pat or a NO sign with a short line (not too often, not when muted) and knows about it in her next turn.
+- S5 Tool `eris_body`: gesture, mood, walk, stop, look, show, hide, status. No order skips the body's limits (guide section 7).
+- S6 The body takes the place of the small orb (Settings, "Flotante"); without it the orb comes back.
+
+## Tasks
+
+- [x] T1 (S1-S3) `core/eris_body.py` link, lips, moods, launch. Inline.
+- [x] T2 (S4-S6) touches, tool, settings, orb. Inline.
+- [ ] T3 (S1-S6) suite, live run with the real body, docs.
+
+## Log
+
+- L1 2026-12-26, owner, verbatim: "ok, dale me abisas cuando ya todo este echo por que, creo que ya llego la hora de colocar el otro cuerpo que estoy creando a Eris". Then: "mira te paso todo lo que dice la otra IA revisa para que sepas", with the other AI's message: "Leé ERIS_BODY_GUIDE.md y conectá mi IA a este cuerpo, empezando por la voz (sección 5)".
+- L2 The guide was checked against `link.gd`, `desk.gd` and `walker.gd`; the running body answered `state`.
+- L3 Live with the real body (own script, no ERIS running it): thinking face, lips during a 6.4 s phrase (81 levels, none refused), peace sign, walk to the right, smile. Found and fixed: after a walk she stayed sideways.
+- L4 Suite in 8 parts: 3151 passed, 1 skipped. `validate_tools.py`: 563 == 563. CI run 51990426347 failed only on Linux, in a test that faked Windows (`test_chrome_is_preferred_over_edge...`); it now runs on Windows only.

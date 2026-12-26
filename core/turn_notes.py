@@ -123,6 +123,11 @@ def _recall(text: str) -> str:
     return rag_engine.recall_for_chat(text)
 
 
+def _body() -> str:
+    from core import eris_body
+    return eris_body.note()
+
+
 def build(user_text: str, memory: ReplyMemory, recall: bool = False) -> str:
     """All the notes for this turn; a part that fails is left out.
 
@@ -131,7 +136,8 @@ def build(user_text: str, memory: ReplyMemory, recall: bool = False) -> str:
     server anyone could ask about them.
     """
     parts = []
-    makers = (mood_line, (lambda: _recall(user_text)) if recall else (lambda: ""), memory.note)
+    makers = (mood_line, (lambda: _recall(user_text)) if recall else (lambda: ""),
+              _body if recall else (lambda: ""), memory.note)
     for make in makers:
         try:
             part = make()

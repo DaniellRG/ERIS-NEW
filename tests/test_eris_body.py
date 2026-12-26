@@ -1,0 +1,339 @@
+"""ERIS drives her pixel-art body (core.eris_body) through a fake body on a real WebSocket."""
+import json
+import threading
+import time
+
+import numpy as np
+import pytest
+
+from core import eris_body as eb
+
+
+class FakeBody:
+    """The body's side of the link: answers orders like link.gd and keeps them."""
+
+    def __init__(self):
+        from websockets.sync.server import serve
+        self.got, self.listeners, self.refuse = [], [], {}
+        self.state = {"animation": "idle_000", "facing": 0, "walking": False, "stopping": False,
+                      "turning": False, "fidgeting": False, "speaking": False, "mood": "neutral",
+                      "trust": 10.0, "fidgets": ["peace", "sit", "guard"]}
+        self.server = serve(self._client, "127.0.0.1", 0)
+        self.port = self.server.socket.getsockname()[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def _client(self, ws):
+        for raw in ws:
+            msg = json.loads(raw)
+            cmd = msg["cmd"]
+            self.got.append(msg)
+            ok = self.refuse.get(cmd, 0) <= 0
+            if not ok:
+                self.refuse[cmd] -= 1
+            elif cmd == "listen":
+                self.listeners.append(ws)
+            elif cmd == "mood":
+                self.state["mood"] = msg["value"]
+            elif cmd == "face":
+                self.state["facing"] = msg["degrees"]
+            elif cmd in ("walk", "stop"):
+                self.state["walking"] = cmd == "walk"
+            reply = {"cmd": cmd, "id": msg.get("id"), "ok": ok, "state": self.state}
+            if not ok:
+                reply["error"] = "refused in the current state"
+            ws.send(json.dumps(reply))
+
+    def touch(self, zone, reaction):
+        for ws in self.listeners:
+            ws.send(json.dumps({"event": "touch", "zone": zone, "reaction": reaction, "trust": 31.0}))
+
+    def orders(self, cmd):
+        return [m for m in self.got if m["cmd"] == cmd]
+
+    def close(self):
+        self.server.shutdown()
+
+
+def until(check, seconds=4.0):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if check():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+@pytest.fixture
+def fake():
+    body = FakeBody()
+    yield body
+    body.close()
+
+
+@pytest.fixture
+def body(fake, monkeypatch):
+    monkeypatch.setattr(eb, "RETRY_S", 0.1)
+    monkeypatch.setattr(eb, "_feeling", lambda: "smile")
+    link = eb.Body(port=fake.port)
+    link.start()
+    assert until(lambda: link.online)
+    yield link
+    link.stop()
+
+
+def tone(seconds, volume=0.5, rate=24000):
+    t = np.arange(int(rate * seconds)) / rate
+    return (np.sin(t * 2 * np.pi * 220) * volume * 32767).astype(np.int16).tobytes()
+
+
+# ── S1: the lips follow the voice ──
+
+def test_lips_open_with_the_voice_and_close_at_the_end(body, fake):
+    body.voice(tone(0.5))
+    assert until(lambda: any(m["level"] > 0.5 for m in fake.orders("mouth")))
+    assert until(lambda: fake.orders("mouth")[-1]["level"] == 0)
+
+
+def test_lips_stay_closed_in_a_silence(body, fake):
+    body.voice(tone(0.2) + bytes(24000) + tone(0.2))
+    assert until(lambda: len([m for m in fake.orders("mouth") if m["level"] > 0]) > 4)
+    assert until(lambda: 0 in [m["level"] for m in fake.orders("mouth")][3:])
+
+
+def test_one_long_chunk_is_spread_over_its_real_time(body, fake):
+    start = time.monotonic()
+    body.voice(tone(1.0))
+    assert until(lambda: len(fake.orders("mouth")) > 5 and fake.orders("mouth")[-1]["level"] == 0)
+    assert 0.8 < time.monotonic() - start < 1.8
+
+
+def test_cutting_her_closes_the_mouth_at_once(body, fake):
+    body.voice(tone(5.0))
+    assert until(lambda: any(m["level"] > 0 for m in fake.orders("mouth")))
+    body.hush()
+    assert until(lambda: fake.orders("mouth")[-1]["level"] == 0, 0.6)
+
+
+# ── S2: moods ──
+
+def test_she_thinks_then_speaks_with_her_feeling_then_rests(body, fake):
+    body.on_state("THINKING")
+    assert until(lambda: fake.state["mood"] == "thinking")
+    body.on_state("SPEAKING")
+    assert until(lambda: fake.state["mood"] == "smile")
+    body.on_state("LISTENING")
+    assert until(lambda: fake.state["mood"] == "neutral")
+
+
+def test_resting_sends_no_order_that_would_stop_her_stroll(body, fake):
+    fake.got.clear()
+    body.on_state("LISTENING")
+    body.on_state("IDLE")
+    time.sleep(0.8)
+    assert not [m for m in fake.got if m["cmd"] not in ("state", "listen")]
+
+
+def test_a_refused_mood_is_tried_again(body, fake):
+    fake.refuse["mood"] = 2
+    body.on_state("THINKING")
+    assert until(lambda: fake.state["mood"] == "thinking")
+
+
+def test_she_faces_him_before_showing_a_mood(body, fake):
+    fake.state["facing"] = 90
+    body.on_state("THINKING")
+    assert until(lambda: fake.state["mood"] == "thinking")
+    cmds = [m["cmd"] for m in fake.got]
+    assert cmds.index("face") < len(cmds) - 1 - cmds[::-1].index("mood")
+
+
+def test_a_mood_never_breaks_the_walk_she_was_asked_for(body, fake):
+    assert body.walk("izquierda", 1.0) == ""
+    assert until(lambda: fake.orders("walk"))
+    body.on_state("THINKING")
+    time.sleep(0.5)
+    assert fake.state["walking"] and not fake.orders("mood")
+    assert fake.orders("walk")[0]["degrees"] == 270
+    assert until(lambda: fake.orders("stop") and fake.state["facing"] == 0 and fake.state["mood"] == "thinking")
+
+
+def test_after_a_walk_she_turns_back_to_him(body, fake):
+    fake.state["facing"] = 90
+    assert body.walk("derecha", 0.3) == ""
+    assert until(lambda: fake.orders("face") and fake.state["facing"] == 0 and not fake.state["walking"])
+
+
+# ── S3: the body may be closed ──
+
+def test_everything_is_harmless_without_a_body(monkeypatch):
+    monkeypatch.setattr(eb, "RETRY_S", 0.05)
+    link = eb.Body(port=1)
+    link.start()
+    link.on_state("THINKING")
+    link.voice(tone(0.2))
+    link.hush()
+    assert "cerrado" in link.order("fidget", name="peace")
+    link.stop()
+
+
+def test_she_connects_again_when_the_body_comes_back(body, fake):
+    port = fake.port
+    fake.close()
+    assert until(lambda: not body.online, 8)
+    from websockets.sync.server import serve
+    again = FakeBody.__new__(FakeBody)
+    again.got, again.listeners, again.refuse, again.state = [], [], {}, dict(fake.state)
+    again.server = serve(again._client, "127.0.0.1", port)
+    threading.Thread(target=again.server.serve_forever, daemon=True).start()
+    assert until(lambda: body.online and again.listeners)
+    again.close()
+
+
+def test_launch_never_opens_a_second_copy(fake, monkeypatch, tmp_path):
+    (tmp_path / "Eris-Desktop.cmd").write_text("", encoding="utf-8")
+    runs = []
+    monkeypatch.setattr(eb, "_cfg", lambda: {"body_path": str(tmp_path)})
+    monkeypatch.setattr(eb.subprocess, "Popen", lambda *a, **k: runs.append(a[0]))
+    monkeypatch.setattr(eb, "PORT", fake.port)
+    monkeypatch.setattr(eb, "_WINDOWS", True)
+    assert eb.launch() and runs == []
+    monkeypatch.setattr(eb, "PORT", 1)
+    assert eb.launch()
+    assert runs == [["cmd.exe", "/c", str(tmp_path / "Eris-Desktop.cmd")]]
+
+
+def test_no_body_installed_means_the_orb(monkeypatch, tmp_path):
+    monkeypatch.setattr(eb, "_cfg", lambda: {"floating_visual": "body", "body_path": str(tmp_path / "no")})
+    assert not eb.chosen() and not eb.launch()
+
+
+# ── S4: touches ──
+
+def test_a_pat_gets_a_line_but_not_every_time(body, fake):
+    said = []
+    body.set_notifier(said.append)
+    assert until(lambda: fake.listeners)
+    fake.touch("head", "pat")
+    assert until(lambda: said)
+    fake.touch("head", "pat")
+    time.sleep(0.2)
+    assert len(said) == 1
+
+
+def test_she_remembers_the_touch_in_her_next_turn(body, fake):
+    assert until(lambda: fake.listeners)
+    fake.touch("bust", "sign")
+    assert until(lambda: "no" in body.note().lower() and "cartel" in body.note())
+
+
+def test_a_touch_with_no_reaction_says_nothing(body, fake):
+    said = []
+    body.set_notifier(said.append)
+    assert until(lambda: fake.listeners)
+    fake.touch("arms", "")
+    time.sleep(0.2)
+    assert said == []
+
+
+# ── S5: orders ──
+
+def test_a_gesture_waits_until_she_can(body, fake):
+    fake.refuse["fidget"] = 2
+    assert body.order("fidget", name="peace") == ""
+    assert len(fake.orders("fidget")) == 3
+
+
+def test_an_order_she_cannot_do_says_so(body, fake):
+    fake.refuse["fidget"] = 99
+    assert "no pude" in body.order("fidget", wait=0.6, name="peace").lower()
+
+
+def test_tool_reports_what_really_happened(body, fake, monkeypatch):
+    from actions.eris_body import eris_body
+    monkeypatch.setattr(eb, "_body", body)
+    monkeypatch.setattr(eb, "chosen", lambda: True)
+    assert "paz" in eris_body({"action": "gesture", "name": "paz"})
+    assert fake.orders("fidget")[-1]["name"] == "peace"
+    assert "No conozco" in eris_body({"action": "gesture", "name": "volar"})
+    assert "enojada" in eris_body({"action": "mood", "name": "enojada"})
+    assert until(lambda: fake.state["mood"] == "angry")
+    assert "confianza 10" in eris_body({"action": "status"})
+
+
+def test_tool_offers_no_reaction_of_her_limits():
+    from actions.eris_body import GESTURES
+    assert not {"guard", "hold", "dodge", "shoo", "sign"} & {name for name, _ in GESTURES.values()}
+
+
+def test_tool_says_the_body_is_closed(monkeypatch):
+    from actions.eris_body import eris_body
+    monkeypatch.setattr(eb, "_body", None)
+    assert "No pude" in eris_body({"action": "gesture", "name": "paz"})
+
+
+# ── wiring in ERIS ──
+
+def test_the_cascade_voice_moves_her_lips(monkeypatch):
+    from types import SimpleNamespace
+    from core import cascade_voice, voice_clone_client
+    from core.runtime import cascade
+    heard, ended = [], []
+
+    class Speaker:
+        latency = 0.1
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def write(self, chunk):
+            pass
+
+    monkeypatch.setattr(eb, "voice", lambda pcm, rate, delay: heard.append((pcm, rate, delay)))
+    monkeypatch.setattr(eb, "hush", lambda: ended.append(1))
+    monkeypatch.setattr(cascade_voice, "open_speaker", lambda opener, device: Speaker())
+    monkeypatch.setattr(voice_clone_client, "feed_queue", lambda block, put: put(b"\x01\x02" * 50) or True)
+    monkeypatch.setattr("core.audio_config.resolve_speaker", lambda: None)
+    host = type("Host", (cascade.CascadeMixin,), {})()
+    host.ui = SimpleNamespace(set_audio_level=lambda level: None)
+    host.set_speaking = lambda value: None
+    host._cascade_speak("Hola, soy Eris.")
+    assert heard == [(b"\x01\x02" * 50, 24000, 0.1)] and ended == [1]
+
+
+def test_the_orb_gives_its_place_to_the_body(monkeypatch):
+    from types import SimpleNamespace
+    from gui.widgets.main_window import MainWindow
+    shown = []
+    win = SimpleNamespace(_float_orb=SimpleNamespace(show_float=lambda: shown.append("orb"),
+                                                     hide_float=lambda: shown.append("no orb")),
+                          _vrm_avatar=None, isVisible=lambda: False, isMinimized=lambda: False)
+    monkeypatch.setattr(eb, "online", lambda: True)
+    MainWindow._sync_small_orb(win)
+    monkeypatch.setattr(eb, "online", lambda: False)
+    MainWindow._sync_small_orb(win)
+    assert shown == ["no orb", "orb"]
+
+
+def test_only_the_owners_chats_hear_about_the_body(monkeypatch):
+    from core import turn_notes
+    monkeypatch.setattr(eb, "note", lambda: "[TU CUERPO] prueba")
+    monkeypatch.setattr(turn_notes, "_recall", lambda text: "")
+    memory = turn_notes.ReplyMemory()
+    assert "[TU CUERPO]" in turn_notes.build("hola", memory, recall=True)
+    assert "[TU CUERPO]" not in turn_notes.build("hola", memory, recall=False)
+
+
+def test_choosing_the_orb_again_closes_the_body(monkeypatch):
+    from core.runtime.startup import StartupMixin
+    calls = []
+    monkeypatch.setattr(eb, "chosen", lambda: False)
+    monkeypatch.setattr(eb, "stop", lambda: calls.append("stop"))
+    monkeypatch.setattr(eb, "start", lambda *a: calls.append("start"))
+    StartupMixin._connect_body(object())
+    monkeypatch.setattr(eb, "chosen", lambda: True)
+    monkeypatch.setattr(eb, "_body", None)
+    StartupMixin._connect_body(object())
+    assert calls == ["stop", "start"]

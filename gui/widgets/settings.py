@@ -868,10 +868,11 @@ class SettingsDialog(QDialog):
         lbl_float.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
         hl_float.addWidget(lbl_float)
         self._floating_visual = QComboBox()
-        self._floating_visual.addItems(["Orbe (partículas)", "Modelo 3D (VRM)"])
-        self._floating_visual.setCurrentText(
-            "Modelo 3D (VRM)" if self._cfg.get("floating_visual", "orb") == "vrm" else "Orbe (partículas)"
-        )
+        for label, value in (("Orbe (partículas)", "orb"), ("Cuerpo de Eris (pixel art)", "body"),
+                             ("Modelo 3D (VRM)", "vrm")):
+            self._floating_visual.addItem(label, value)
+        self._floating_visual.setCurrentIndex(
+            max(0, self._floating_visual.findData(self._cfg.get("floating_visual", "orb"))))
         hl_float.addWidget(self._floating_visual)
         hl_float.addStretch()
         gb2_layout.addLayout(hl_float)
@@ -1354,7 +1355,7 @@ class SettingsDialog(QDialog):
             "glow_intensity": _safe_float(self._glow_intensity.entry.text(), 0.5),
             "webgl_orb": self._orb_renderer.currentText() == "WebGL (3D)",
             "central_visual": "face" if self._central_visual.currentText().startswith("Cara") else "orb",
-            "floating_visual": "vrm" if self._floating_visual.currentText().startswith("Modelo") else "orb",
+            "floating_visual": self._floating_visual.currentData() or "orb",
             "os_system": self._cfg.get("os_system", "windows"),
         })
         # Si se eligió un micro concreto, guardar su tasa nativa (Linux/ALSA:

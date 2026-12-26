@@ -155,6 +155,7 @@ _TOOLS = {
     "screen_mark":           ("core.screen_mark", "screen_mark"),
     "screen_clip":           ("actions.screen_clip", "screen_clip"),
     "flow_image":            ("actions.flow_image", "flow_image"),
+    "eris_body":             ("actions.eris_body", "eris_body"),
     "unattended_tasks":      ("actions.unattended_tasks", "unattended_tasks"),
     "parallel_agents":       ("actions.parallel_agents", "parallel_agents"),
     "workflow_runner":       ("actions.workflow_runner", "workflow_runner"),

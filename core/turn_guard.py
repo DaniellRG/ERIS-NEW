@@ -39,7 +39,7 @@ _LOOKING = frozenset({
     "save_memory", "world_model", "emo_core", "skill_manage"})
 # Tools whose own answer proves a one-step request.
 _PROVES_ITSELF = frozenset({
-    "draw_picture", "flow_image", "open_app", "computer_settings", "system_volume", "spotify_control",
+    "draw_picture", "flow_image", "eris_body", "open_app", "computer_settings", "system_volume", "spotify_control",
     "reminder", "reminders", "screen_mark", "screen_clip", "screen_alert", "weather_report", "web_search",
     "youtube_video", "smart_home", "music_control", "live_reactions"})
 

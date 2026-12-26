@@ -58,6 +58,7 @@ class CascadeMixin:
         from core import voice_clone_client
         from core.cascade_voice import VOICE_BLOCK_CHARS, open_speaker, play_blocks, split_for_voice
         from core.audio_config import resolve_speaker
+        from core import eris_body
 
         hush = self._cascade_hush
         hush.clear()
@@ -67,7 +68,10 @@ class CascadeMixin:
 
         def player(chunks):
             with open_speaker(speaker, resolve_speaker()) as out:
+                delay = getattr(out, "latency", 0.0)
+                delay = float(delay) if isinstance(delay, (int, float)) else 0.0
                 for chunk in chunks:
+                    eris_body.voice(chunk, 24000, delay)  # her lips
                     arr = np.frombuffer(chunk, dtype=np.int16)
                     if arr.size:
                         rms = float(np.sqrt(np.mean((arr.astype(np.float32) / 32768.0) ** 2)))
@@ -84,6 +88,7 @@ class CascadeMixin:
             play_blocks(split_for_voice(text, VOICE_BLOCK_CHARS), feed=voice_clone_client.feed_queue,
                         fallback=edge, play=player, hush=hush)
         finally:
+            eris_body.hush()
             self.ui.set_audio_level(0)
             self.set_speaking(False)
 

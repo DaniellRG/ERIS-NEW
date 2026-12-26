@@ -533,9 +533,8 @@ class MainWindow(QMainWindow):
         use_vrm = floating and self._vrm_avatar is not None
         if use_vrm:
             self._vrm_avatar.show_float()
-        elif self._float_orb:
-            self._float_orb.show_float()
         self.hide()
+        self._sync_small_orb()
 
     def _open_anim_studio(self):
         """Abre el estudio de animación 3D (Ctrl+Alt+A)."""
@@ -711,7 +710,8 @@ class MainWindow(QMainWindow):
         big_orb = getattr(self, "_orb", None)
         if big_orb is not None and hasattr(big_orb, "set_paused"):
             big_orb.set_paused(not big_shown)  # never draw an orb nobody sees
-        if big_shown:
+        from core import eris_body
+        if big_shown or eris_body.online():  # her body takes the small orb's place
             orb.hide_float()
         elif not (self._vrm_avatar and self._vrm_avatar.isVisible()):
             orb.show_float()

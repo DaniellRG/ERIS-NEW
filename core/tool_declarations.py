@@ -7711,6 +7711,20 @@ TOOL_DECLARATIONS.extend([
         }
     },
     {
+        "name": "eris_body",
+        "description": "Tu cuerpo de pixel art en el escritorio del dueño: hacé un gesto, poné una cara, caminá o mirá a un lado cuando te lo pide o cuando te sale (saludar, bailar no). Los labios y la cara al hablar se mueven solos: no uses esta herramienta para eso. gesture: name = paz, saludar, sentarse, arrodillarse, agacharse, estirarse, bostezar, señalar, cruzar brazos, pelo, pollera, pensativa, timida. mood: name = normal, sonrisa, enojada, triste, pensando. walk: side izquierda/derecha y seconds. stop: quedarse quieta mirándolo. look: name = izquierda, derecha, arriba, abajo, libre. show/hide: abrir o cerrar tu cuerpo. status: cómo está.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "gesture, mood, walk, stop, look, show, hide, status"},
+                "name": {"type": "STRING", "description": "Qué gesto, cara o dirección"},
+                "side": {"type": "STRING", "description": "Para walk: izquierda o derecha"},
+                "seconds": {"type": "NUMBER", "description": "Para walk: cuánto caminar (1-30, por defecto 4)"},
+            },
+            "required": ["action"],
+        }
+    },
+    {
         "name": "screen_alert",
         "description": "Avisame cuando… / avisá cuando / decime cuando: mirás la pantalla de la PC en segundo plano hasta que pase algo que se VE (termine una descarga, aparezca un mensaje, se cargue una página, baje la vida en el juego) y le avisás al dueño por voz (y por Telegram si no está en la PC). start: empezar (condition = lo que hay que ver, en sus palabras). list: qué estás mirando. cancel: dejar de mirar (id o all). Usa el modelo de visión local; nunca hace clic ni escribe.",
         "parameters": {
