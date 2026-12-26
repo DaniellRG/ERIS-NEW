@@ -21,13 +21,10 @@ def hologram_toggle(enable: bool = True) -> str:
 
     When enabled, mouse clicks pass through Eris to the windows behind her.
     """
-    try:
+    def apply():
         from PyQt6.QtWidgets import QApplication
         from PyQt6.QtCore import Qt
-        app = QApplication.instance()
-        if app is None:
-            return "Error: No Qt application running"
-        for w in app.topLevelWidgets():
+        for w in QApplication.instance().topLevelWidgets():
             if "Eris" in w.windowTitle() or "eris" in w.objectName().lower():
                 if enable:
                     w.setWindowFlags(w.windowFlags() | Qt.WindowType.WindowTransparentForMouseEvents)
@@ -38,6 +35,10 @@ def hologram_toggle(enable: bool = True) -> str:
                 w.show()
                 return f"Hologram mode {'enabled' if enable else 'disabled'}"
         return "Eris window not found"
+
+    try:
+        from core.gui_thread import run_on_gui
+        return run_on_gui(apply)
     except Exception as e:
         safe_print(f"[HOLOGRAM] Error: {e}")
         return f"Error: {e}"
@@ -109,31 +110,37 @@ X-GNOME-Autostart-enabled=true
         return f"Error: {e}"
 
 
-def draw_on_screen(text: str, x: int = 100, y: int = 100, color: str = "red") -> str:
-    """Draw text on screen using an overlay window."""
-    try:
-        from PyQt6.QtWidgets import QApplication, QLabel, QWidget
-        from PyQt6.QtCore import Qt, QTimer
-        from PyQt6.QtGui import QFont, QColor, QPainter
-        app = QApplication.instance()
-        if app is None:
-            return "Error: No Qt application running"
+# Overlays on screen: kept here so Python does not collect them while shown.
+_overlays: list = []
 
-        # Create overlay window
+
+def _close(overlay) -> None:
+    overlay.close()
+    if overlay in _overlays:
+        _overlays.remove(overlay)
+
+
+def draw_on_screen(text: str, x: int = 100, y: int = 100, color: str = "red") -> str:
+    """Draw text on screen using an overlay window (built on the GUI thread)."""
+    def build():
+        from PyQt6.QtWidgets import QLabel, QWidget
+        from PyQt6.QtCore import Qt, QTimer
         overlay = QWidget()
         overlay.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
         overlay.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         overlay.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        overlay.setGeometry(x, y, 400, 100)
-
+        overlay.setGeometry(int(x), int(y), 400, 100)
         label = QLabel(text, overlay)
         label.setStyleSheet(f"color: {color}; font-size: 24px; font-weight: bold; background: transparent;")
         label.adjustSize()
         overlay.show()
-
-        # Auto-close after 5 seconds
-        QTimer.singleShot(5000, overlay.close)
+        _overlays.append(overlay)
+        QTimer.singleShot(5000, lambda: _close(overlay))  # auto-close after 5 s
         return f"Drew '{text}' at ({x}, {y})"
+
+    try:
+        from core.gui_thread import run_on_gui
+        return run_on_gui(build)
     except Exception as e:
         safe_print(f"[DRAW] Error: {e}")
         return f"Error: {e}"
@@ -141,18 +148,18 @@ def draw_on_screen(text: str, x: int = 100, y: int = 100, color: str = "red") ->
 
 def head_pat() -> str:
     """Trigger head pat reaction (interactive)."""
-    try:
+    def pat():
         from PyQt6.QtWidgets import QApplication
-        app = QApplication.instance()
-        if app is None:
-            return "Error: No Qt application running"
-        for w in app.topLevelWidgets():
+        for w in QApplication.instance().topLevelWidgets():
             if "Eris" in w.windowTitle() or "eris" in w.objectName().lower():
-                # Trigger a reaction animation
                 if hasattr(w, 'set_state'):
                     w.set_state("HAPPY")
                 return "Head pat! Eris is happy 💛"
         return "Eris window not found"
+
+    try:
+        from core.gui_thread import run_on_gui
+        return run_on_gui(pat)
     except Exception as e:
         safe_print(f"[HEAD_PAT] Error: {e}")
         return f"Error: {e}"
