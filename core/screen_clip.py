@@ -18,6 +18,8 @@ import wave
 from pathlib import Path
 from typing import Optional
 
+from core.user_folders import folder as user_folder
+
 DEFAULT_MINUTES = 10
 MAX_MINUTES = 60
 STARTUP_CHECK = 1.0        # an encoder that dies this soon is broken: try the next
@@ -64,7 +66,7 @@ def _ffmpeg() -> str:
 
 
 def _clips_dir() -> Path:
-    return Path.home() / "Videos" / "ERIS Clips"
+    return user_folder("videos") / "ERIS Clips"
 
 
 def _spawn(argv: list):

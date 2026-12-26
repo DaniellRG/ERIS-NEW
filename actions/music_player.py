@@ -5,6 +5,8 @@ import sys
 import urllib.parse
 from pathlib import Path
 
+from core.user_folders import folder as user_folder
+
 MEDIA_EXTS = {
     ".mp3", ".wav", ".flac", ".m4a", ".ogg", ".aac", ".wma",
     ".mp4", ".avi", ".mkv", ".mov", ".wmv", ".flv", ".webm", ".m4v",
@@ -18,9 +20,9 @@ def _music_dirs() -> list[Path]:
     """Carpetas de música PORTABLES (sin rutas Windows hardcodeadas).
     Extra: ERIS_MUSIC_DIRS (separadas por os.pathsep)."""
     dirs = [
-        Path.home() / "Music",
+        user_folder("music"),
         Path.home() / "Música",
-        Path.home() / "Downloads",
+        user_folder("downloads"),
     ]
     env = os.environ.get("ERIS_MUSIC_DIRS", "")
     for extra in env.split(os.pathsep):

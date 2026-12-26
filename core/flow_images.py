@@ -22,6 +22,8 @@ import threading
 import time
 from pathlib import Path
 
+from core.user_folders import folder as user_folder
+
 from core import flow_site
 from core.flow_site import FlowError
 
@@ -52,7 +54,7 @@ def _notify(text: str) -> None:
 
 
 def _out_dir() -> Path:
-    return Path.home() / "Pictures" / "ERIS"
+    return user_folder("pictures") / "ERIS"
 
 
 def _preview_dir() -> Path:

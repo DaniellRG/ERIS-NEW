@@ -5,6 +5,8 @@ import sys
 import shutil
 from pathlib import Path
 import platform as _plat
+
+from core.user_folders import folder as user_folder
 _IS_WIN = _plat.system() == "Windows"
 if not _IS_WIN:
     class _Noop:
@@ -254,7 +256,7 @@ def _bluetooth_status():
 def _screenshot():
     from datetime import datetime
     if _IS_LINUX:
-        shots = Path.home() / "Pictures" / "Eris"
+        shots = user_folder("pictures") / "Eris"
         shots.mkdir(parents=True, exist_ok=True)
         filepath = shots / f"screenshot_{datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
         if _IS_WAYLAND:
@@ -273,7 +275,7 @@ def _screenshot():
             return f"Error en captura: {e}"
     try:
         from mss import mss
-        desktop = Path.home() / "Desktop"
+        desktop = user_folder("desktop")
         filename = f"screenshot_{datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
         filepath = desktop / filename
         with mss() as sct:

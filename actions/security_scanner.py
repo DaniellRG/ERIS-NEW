@@ -20,6 +20,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from core.user_folders import folder as user_folder
+
 # ── Suspicious patterns ───────────────────────────────────────────────────────
 
 _SUSPICIOUS_EXTENSIONS = {
@@ -470,8 +472,8 @@ def _quick_scan() -> dict:
     }
     
     locations = [
-        str(Path.home() / "Downloads"),
-        str(Path.home() / "Desktop"),
+        str(user_folder("downloads")),
+        str(user_folder("desktop")),
         str(Path.home() / "AppData" / "Local" / "Temp"),
         str(Path.home() / "AppData" / "Roaming"),
     ]

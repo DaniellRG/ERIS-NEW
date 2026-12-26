@@ -3,6 +3,8 @@ import json
 import traceback
 from pathlib import Path
 
+from core.user_folders import folder as user_folder
+
 def document_manager(parameters: dict, player=None) -> str:
     """
     Manages documents (PDF, Word, Excel, Text).
@@ -22,9 +24,9 @@ def document_manager(parameters: dict, player=None) -> str:
         documents_dir = get_documents_path()
         downloads_dir = get_downloads_path()
     except Exception:
-        desktop_dir = Path.home() / "Desktop"
-        documents_dir = Path.home() / "Documents"
-        downloads_dir = Path.home() / "Downloads"
+        desktop_dir = user_folder("desktop")
+        documents_dir = user_folder("documents")
+        downloads_dir = user_folder("downloads")
 
     path_lower = file_path_str.lower()
     if path_lower.startswith("desktop"):

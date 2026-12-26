@@ -20,6 +20,8 @@ import sys
 import time
 from pathlib import Path
 
+from core.user_folders import folder as user_folder
+
 import pyperclip
 
 try:
@@ -437,8 +439,8 @@ def detect_active_ide():
 
         search_dirs = [
             Path(os.environ.get("USERPROFILE", "")) / "source" / "repos",
-            Path(os.environ.get("USERPROFILE", "")) / "Documents",
-            Path(os.environ.get("USERPROFILE", "")) / "Desktop",
+            user_folder("documents"),
+            user_folder("desktop"),
             Path("C:/Users") / os.environ.get("USERNAME", "") / "source" / "repos",
         ]
         for search_dir in search_dirs:

@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 from datetime import datetime
 
+from core.user_folders import folder as user_folder
+
 try:
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill, Alignment, Border, Side, numbers
@@ -230,14 +232,14 @@ def _resolve_output_dir(path_raw: str) -> Path:
                 from actions.path_helper import get_desktop_path
                 desk = Path(get_desktop_path())
             except Exception:
-                desk = Path.home() / "Desktop"
+                desk = user_folder("desktop")
             p = desk / path_raw
         return p
     try:
         from actions.path_helper import get_desktop_path
         desk = Path(get_desktop_path())
     except Exception:
-        desk = Path.home() / "Desktop"
+        desk = user_folder("desktop")
     return desk / "ERIS_Excel"
 
 

@@ -10,6 +10,8 @@ import time
 from pathlib import Path
 from datetime import datetime
 
+from core.user_folders import folder as user_folder
+
 _DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 _DOCS_DIR = _DATA_DIR / "documents"
 _CREATED_FILE = _DATA_DIR / "documents_created.json"
@@ -880,7 +882,7 @@ def _resolve_path(path_str: str, default_ext: str) -> Path:
             from actions.path_helper import get_desktop_path
             desk = Path(get_desktop_path())
         except Exception:
-            desk = Path.home() / "Desktop"
+            desk = user_folder("desktop")
         p = desk / "ERIS_Documentos" / "doc_{}{}".format(datetime.now().strftime("%Y%m%d_%H%M%S"), default_ext)
     p.parent.mkdir(parents=True, exist_ok=True)
     return p

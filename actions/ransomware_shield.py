@@ -5,6 +5,8 @@ import threading
 import time
 from datetime import datetime
 
+from core.user_folders import folder as user_folder
+
 BASE_DIR = os.path.dirname(os.path.dirname(__file__))
 DATA_DIR = os.path.join(BASE_DIR, "data")
 LOG_FILE = os.path.join(DATA_DIR, "ransomware_log.json")
@@ -12,10 +14,10 @@ LOG_FILE = os.path.join(DATA_DIR, "ransomware_log.json")
 _monitoring = False
 _monitor_thread = None
 _watch_dirs = [
-    os.path.expanduser("~\\Documents"),
-    os.path.expanduser("~\\Desktop"),
-    os.path.expanduser("~\\Pictures"),
-    os.path.expanduser("~\\Downloads"),
+    str(user_folder("documents")),
+    str(user_folder("desktop")),
+    str(user_folder("pictures")),
+    str(user_folder("downloads")),
 ]
 
 

@@ -12,6 +12,8 @@ from pathlib import Path
 from datetime import datetime
 from collections import deque
 
+from core.user_folders import folder as user_folder
+
 TASKS_FILE = Path(__file__).resolve().parent.parent / "config" / "eris_tasks.json"
 MAX_QUEUE = 50
 
@@ -175,7 +177,7 @@ def _execute_file_op(task):
     path_str = details.get("path", "") if isinstance(details, dict) else str(details)
     
     try:
-        target = Path(path_str) if path_str else Path.home() / "Documents" / "Eris"
+        target = Path(path_str) if path_str else user_folder("documents") / "Eris"
         target.parent.mkdir(parents=True, exist_ok=True)
         
         if op == "create_folder":

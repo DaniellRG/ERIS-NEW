@@ -4,6 +4,8 @@ import threading
 import time
 from pathlib import Path
 
+from core.user_folders import folder as user_folder
+
 
 _recording = False
 _thread = None
@@ -101,7 +103,7 @@ def start_recording(parameters: dict = None, player=None) -> str:
     region = params.get("region", "")
     name = params.get("name", f"grabacion_{int(time.time())}")
 
-    out_dir = Path.home() / "Videos" / "ERIS"
+    out_dir = user_folder("videos") / "ERIS"
     out_dir.mkdir(parents=True, exist_ok=True)
     output = str(out_dir / f"{name}.mp4")
 

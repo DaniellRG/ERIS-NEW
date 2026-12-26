@@ -256,6 +256,9 @@ class ToolDispatcher:
         # Old name of a merged tool -> the tool that really runs (gate included).
         from core.tool_aliases import resolve as resolve_alias
         name, args = resolve_alias(name, args)
+        # "~/Desktop" -> the Desktop the owner really sees (OneDrive), before the gate.
+        from core.user_folders import redirect_args
+        args = redirect_args(args, name)
         task_id = generate_task_id(name, args)
         resilient = get_manager()
         # Loop de evento para run_in_executor (usado por gate, dispatch, hooks)

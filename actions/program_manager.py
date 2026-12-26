@@ -16,6 +16,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from core.user_folders import folder as user_folder
+
 from core.platform_compat import run_flags
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -570,7 +572,7 @@ def _download_winget(name: str, dest_dir: str = "") -> str:
     pid = resolved["id"] if resolved else name
     label = f"{resolved['name']} ({pid})" if resolved else name
 
-    dest = dest_dir.strip() or str(Path.home() / "Downloads" / "ERIS_downloads")
+    dest = dest_dir.strip() or str(user_folder("downloads") / "ERIS_downloads")
     try:
         Path(dest).mkdir(parents=True, exist_ok=True)
     except Exception as e:

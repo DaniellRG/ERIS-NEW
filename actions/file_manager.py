@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from datetime import datetime
 
+from core.user_folders import folder as user_folder
+
 DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "file_log.json"
 
 
@@ -44,7 +46,7 @@ def file_manager(parameters: dict, player=None) -> str:
     elif action in ("delete", "eliminar", "borrar"):
         return _delete(source)
     elif action in ("organize", "organizar"):
-        return _organize(source or str(Path.home() / "Downloads"))
+        return _organize(source or str(user_folder("downloads")))
     elif action in ("list", "listar", "contenido"):
         return _list_dir(_resolve_path(source) if source else ".")
     elif action in ("search", "buscar"):

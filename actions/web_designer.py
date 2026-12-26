@@ -32,12 +32,14 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
+from core.user_folders import folder as user_folder
+
 import requests
 from bs4 import BeautifulSoup
 
 _BASE_DIR = Path(__file__).resolve().parent.parent
 _MEMORY_FILE = _BASE_DIR / "data" / "web_designer_memory.json"
-_DEFAULT_OUT = Path.home() / "Desktop" / "ERIS_web"
+_DEFAULT_OUT = user_folder("desktop") / "ERIS_web"
 
 _HEADERS = {
     "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "

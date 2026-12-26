@@ -3,6 +3,8 @@ import os
 import tempfile
 from pathlib import Path
 
+from core.user_folders import folder as user_folder
+
 try:
     from PyPDF2 import PdfReader, PdfWriter
 except ImportError:
@@ -49,7 +51,7 @@ def pdf_editor(parameters: dict = None, player=None) -> str:
 def _get_pdf_path(path: str) -> str:
     if os.path.isfile(path):
         return path
-    home = Path.home() / "Documents"
+    home = user_folder("documents")
     for f in home.rglob(path):
         return str(f)
     return path
@@ -108,7 +110,7 @@ def merge_pdfs(parameters: dict = None, player=None) -> str:
             for page in reader.pages:
                 writer.add_page(page)
 
-        out_path = os.path.join(os.path.dirname(resolved[0]) if len(resolved) == 1 else str(Path.home() / "Documents"), output)
+        out_path = os.path.join(os.path.dirname(resolved[0]) if len(resolved) == 1 else str(user_folder("documents")), output)
         with open(out_path, "wb") as f:
             writer.write(f)
         return f"PDFs fusionados: {out_path} ({len(writer.pages)} paginas)"
