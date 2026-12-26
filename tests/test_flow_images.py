@@ -450,8 +450,8 @@ def test_more_refusal_wordings(text):
     assert fs.classify_error(text) == "refused"
 
 
+@pytest.mark.skipif(fs.os.name != "nt", reason="Windows install folders")
 def test_chrome_is_preferred_over_edge_wherever_it_is_installed(tmp_path, monkeypatch):
-    monkeypatch.setattr(fs.os, "name", "nt")
     pf, local = tmp_path / "pf", tmp_path / "local"
     (pf / "Microsoft/Edge/Application").mkdir(parents=True)
     (pf / "Microsoft/Edge/Application/msedge.exe").write_text("x")
