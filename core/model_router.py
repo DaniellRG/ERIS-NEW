@@ -64,6 +64,7 @@ _HARD_FAIL_ERRORS = (
 _gemini_failed = False   # set True on quota error; resets on restart
 # Gemini model -> time until which _quick_gemini skips it (same rests as the chat)
 _GEMINI_REST: dict[str, float] = {}
+_GEMINI_STRIKES: dict[str, int] = {}  # failures in a row of a busy or slow model
 _GEMINI_REST_SECONDS = {"429": 3600, "404": 86400, "5xx": 120, "timeout": 600}
 # one-shot requests: a model that hangs this long rests 10 min (busy days the
 # full Flash took 60 s for "ok" while the lite ones answered in ~1.5 s)
@@ -246,10 +247,12 @@ def quick_chat(
     *,
     system: str = "",
     task: str = "agent",
+    fast: bool = False,
     _depth: int = 0,
 ) -> str:
     """
     Fire a one-shot text completion using the best available provider.
+    ``fast`` asks the light Gemini models first (about 1 s: checks inside a turn).
     Follows the fallback chain on failure.
     Raises on total failure (no provider available).
     """
@@ -261,7 +264,7 @@ def quick_chat(
     provider = get_model_for(task)
 
     if provider == "gemini":
-        return _quick_gemini(prompt, system=system, _depth=_depth)
+        return _quick_gemini(prompt, system=system, _depth=_depth, **({"fast": True} if fast else {}))
 
     if provider == "groq":
         try:
@@ -303,6 +306,56 @@ def quick_chat(
     raise RuntimeError(f"No provider available for task '{task}'.")
 
 
+def rest_model(model: str, code: str) -> None:
+    """``model`` answered 429/404/5xx or hung: text and vision requests skip it a while."""
+    rest = _GEMINI_REST_SECONDS[code]
+    if code in ("5xx", "timeout"):
+        # an overloaded model costs ~30 s per try: longer rests while it goes on
+        strikes = _GEMINI_STRIKES[model] = _GEMINI_STRIKES.get(model, 0) + 1
+        rest = min(rest * 3 ** (strikes - 1), 1800)
+    _GEMINI_REST[model] = time.time() + rest
+
+
+def model_worked(model: str) -> None:
+    _GEMINI_STRIKES.pop(model, None)
+
+
+def awake(models) -> list[str]:
+    """The models that are not resting, in order."""
+    now = time.time()
+    return [m for m in models if _GEMINI_REST.get(m, 0) <= now]
+
+
+def post_vision(models, payload: dict, api_key: str, timeout: float):
+    """One Gemini vision request. (response, model, None) or (None, model, why).
+
+    A model that is busy, out of quota, missing or too slow hands the turn to the
+    next one and rests: a screen job asks 2-3 times per step, and each used to wait
+    for the same overloaded model again."""
+    import requests
+    tried, model = [], ""
+    for model in awake(models):
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        try:
+            # The key goes in a header so it never lands in a URL or a log line.
+            resp = requests.post(url, json=payload, timeout=timeout, headers={"x-goog-api-key": api_key})
+        except requests.exceptions.Timeout:
+            rest_model(model, "timeout")
+            tried.append(f"{model} sin respuesta en {timeout:.0f} s")
+            continue
+        except Exception as e:
+            return None, model, f"error llamando a Gemini ({model}): {type(e).__name__}"
+        if resp.status_code in (404, 429) or resp.status_code >= 500:
+            rest_model(model, "5xx" if resp.status_code >= 500 else str(resp.status_code))
+            tried.append(f"{model} HTTP {resp.status_code}")
+            continue
+        if resp.status_code != 200:
+            return None, model, f"Gemini ({model}) respondió HTTP {resp.status_code}"
+        model_worked(model)
+        return resp, model, None
+    return None, model, "ningún modelo de visión respondió: " + (", ".join(tried) or "todos descansan tras fallar")
+
+
 def _gemini_error_code(err: str) -> str | None:
     """429/404/5xx from the status the error starts with, or a timeout."""
     import re
@@ -323,7 +376,7 @@ def _gemini_error_code(err: str) -> str | None:
     return None
 
 
-def _quick_gemini(prompt: str, system: str = "", _depth: int = 0) -> str:
+def _quick_gemini(prompt: str, system: str = "", _depth: int = 0, fast: bool = False) -> str:
     """One-shot Gemini text completion.
 
     Itera la cadena de modelos Gemini (preferido → fallbacks) ANTES de rendirse:
@@ -353,8 +406,9 @@ def _quick_gemini(prompt: str, system: str = "", _depth: int = 0) -> str:
     contents = [{"role": "user", "parts": [{"text": "".join(parts)}]}]
 
     last_err: Exception | None = None
-    now = time.time()
-    models = [m for m in _model_chain("agent") if _GEMINI_REST.get(m, 0) <= now]
+    models = awake(_model_chain("agent"))
+    if fast:
+        models.sort(key=lambda m: "lite" not in m)
     busy: list[str] = []
     # A busy model (503) takes ~25 s to say so: hand the turn to the next model
     # at once (each has its own capacity) and ask the busy ones again once,
@@ -369,6 +423,7 @@ def _quick_gemini(prompt: str, system: str = "", _depth: int = 0) -> str:
             try:
                 resp = client.models.generate_content(model=model, contents=contents)
                 if resp.text:
+                    model_worked(model)
                     return resp.text
                 last_err = RuntimeError(f"'{model}' devolvió respuesta vacía.")
                 continue
@@ -376,7 +431,7 @@ def _quick_gemini(prompt: str, system: str = "", _depth: int = 0) -> str:
                 last_err = e
                 code = _gemini_error_code(str(e))
                 if code:
-                    _GEMINI_REST[model] = time.time() + _GEMINI_REST_SECONDS[code]
+                    rest_model(model, code)
                     if code == "5xx" and not round_:
                         busy.append(model)
                 print(f"[ModelRouter] Gemini '{model}' no sirve, pruebo el siguiente: "

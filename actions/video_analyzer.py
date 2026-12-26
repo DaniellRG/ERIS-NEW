@@ -424,7 +424,6 @@ def _gemini_vision_remote(parts: list) -> tuple[str | None, str | None]:
     """Ask the Gemini vision model about text + images. (answer, None) or (None, why)."""
     try:
         from memory.config_manager import get_gemini_key
-        import requests
     except ImportError as e:
         return None, f"{_VISION_NO_MODULES} ({e})"
     api_key = get_gemini_key()
@@ -437,36 +436,21 @@ def _gemini_vision_remote(parts: list) -> tuple[str | None, str | None]:
         models = ["gemini-flash-latest"]
     payload = {"contents": [{"parts": parts}],
                "generationConfig": {"temperature": 0.3, "maxOutputTokens": 4096}}
-    tried = []
-    for model in models:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        try:
-            # The key goes in a header so it never lands in a URL or a log line.
-            resp = requests.post(url, json=payload, timeout=180,
-                                 headers={"x-goog-api-key": api_key})
-        except Exception as e:
-            return None, f"error llamando a Gemini ({model}): {type(e).__name__}"
-        if resp.status_code in _VISION_NEXT_MODEL:
-            tried.append(f"{model} HTTP {resp.status_code}")
-            continue  # busy, out of quota or missing: the next model may answer
-        if resp.status_code != 200:
-            return None, f"Gemini ({model}) respondió HTTP {resp.status_code}"
-        try:
-            data = resp.json()
-        except Exception:
-            return None, f"Gemini ({model}) devolvió una respuesta ilegible"
-        candidates = data.get("candidates") or []
-        if not candidates:
-            return None, _VISION_NO_CANDIDATES + json.dumps(data, indent=2)[:500]
-        texts = [p.get("text", "") for p in (candidates[0].get("content") or {}).get("parts", [])
-                 if "text" in p and not p.get("thought")]
-        answer = " ".join(t for t in texts if t).strip()
-        return (answer, None) if answer else (None, f"Gemini ({model}) {_VISION_EMPTY}")
-    return None, "ningún modelo de visión respondió: " + ", ".join(tried)
-
-
-# HTTP statuses after which another vision model is worth trying.
-_VISION_NEXT_MODEL = (404, 429, 500, 503)
+    from core.model_router import post_vision
+    resp, model, why = post_vision(models, payload, api_key, 120)
+    if resp is None:
+        return None, why
+    try:
+        data = resp.json()
+    except Exception:
+        return None, f"Gemini ({model}) devolvió una respuesta ilegible"
+    candidates = data.get("candidates") or []
+    if not candidates:
+        return None, _VISION_NO_CANDIDATES + json.dumps(data, indent=2)[:500]
+    texts = [p.get("text", "") for p in (candidates[0].get("content") or {}).get("parts", [])
+             if "text" in p and not p.get("thought")]
+    answer = " ".join(t for t in texts if t).strip()
+    return (answer, None) if answer else (None, f"Gemini ({model}) {_VISION_EMPTY}")
 
 
 # ── watch: hear (transcript with times) and see (frames + vision) ─────────────

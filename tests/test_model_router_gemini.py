@@ -45,6 +45,7 @@ def router(monkeypatch):
     monkeypatch.setattr(model_router, "_cfg", lambda: {"gemini_api_key": "k"})
     monkeypatch.setattr(model_router, "_gemini_failed", False)
     monkeypatch.setattr(model_router, "_GEMINI_REST", {})
+    monkeypatch.setattr(model_router, "_GEMINI_STRIKES", {}, raising=False)
     sleeps: list[float] = []
     monkeypatch.setattr(model_router.time, "sleep", lambda s: sleeps.append(s))
 
@@ -79,6 +80,34 @@ def test_when_every_model_is_busy_it_tries_once_more_after_a_pause(router):
     assert run({"a": [BUSY, "por fin"], "b": [BUSY], "c": [BUSY]}) == "por fin"
     assert calls == ["a", "b", "c", "a"]
     assert len(sleeps) == 1
+
+
+def test_a_quick_check_asks_the_light_models_first(router, monkeypatch):
+    _run, calls, _made, _sleeps = router
+    from core import model_config
+    monkeypatch.setattr(model_config, "chain", lambda role: ["full", "x-lite", "y-lite"])
+    monkeypatch.setattr(model_router, "get_model_for", lambda task: "gemini")
+    try:
+        model_router.quick_chat("hola", fast=True)
+    except Exception:
+        pass
+    assert calls[:3] == ["x-lite", "y-lite", "full"]
+
+
+def test_a_model_that_keeps_failing_rests_longer_each_time(router, monkeypatch):
+    run, _calls, _made, _sleeps = router
+    now = [1000.0]
+    monkeypatch.setattr(model_router.time, "time", lambda: now[0])
+    rests = []
+    for _ in range(3):
+        run({"a": [BUSY], "b": ["ok"]})
+        rests.append(model_router._GEMINI_REST["a"] - now[0])
+        now[0] = model_router._GEMINI_REST["a"] + 1
+    assert rests[0] < rests[1] < rests[2] <= 1800
+    run({"a": ["ok"]})
+    now[0] += 1
+    run({"a": [BUSY], "b": ["ok"]})
+    assert model_router._GEMINI_REST["a"] - now[0] == rests[0]
 
 
 def test_requests_have_a_timeout(router):
