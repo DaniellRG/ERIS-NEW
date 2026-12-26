@@ -724,7 +724,7 @@ class ProactiveMixin:
             import json as _cjson
             result = crash_recovery_tool({"action": "check"})
             data = _cjson.loads(result)
-            if not data.get("running"):
+            if data.get("running") is False:  # None: could not look
                 _safe_log("[CRASH-RECOVERY] Eris no detectada, reiniciando...")
                 crash_recovery_tool({"action": "restart"})
         except Exception as _cr:
