@@ -96,8 +96,11 @@ def test_lips_open_with_the_voice_and_close_at_the_end(body, fake):
 
 def test_lips_stay_closed_in_a_silence(body, fake):
     body.voice(tone(0.2) + bytes(24000) + tone(0.2))
-    assert until(lambda: len([m for m in fake.orders("mouth") if m["level"] > 0]) > 4)
-    assert until(lambda: 0 in [m["level"] for m in fake.orders("mouth")][3:])
+
+    def openings():
+        levels = [0] + [m["level"] for m in fake.orders("mouth")]
+        return sum(1 for a, b in zip(levels, levels[1:]) if a == 0 < b)
+    assert until(lambda: openings() == 2 and fake.orders("mouth")[-1]["level"] == 0)
 
 
 def test_one_long_chunk_is_spread_over_its_real_time(body, fake):
@@ -363,3 +366,26 @@ def test_choosing_the_orb_again_closes_the_body(monkeypatch):
     monkeypatch.setattr(eb, "_body", None)
     StartupMixin._connect_body(object())
     assert calls == ["stop", "start"]
+
+
+@pytest.mark.parametrize("cfg,expected", [({"floating_visual": "body"}, True), ({"central_visual": "body"}, True),
+                                          ({"floating_visual": "orb", "central_visual": "face"}, False)])
+def test_the_body_opens_when_either_menu_chose_it(monkeypatch, cfg, expected):
+    monkeypatch.setattr(eb, "_cfg", lambda: cfg)
+    monkeypatch.setattr(eb, "installed", lambda: True)
+    assert eb.chosen() is expected
+
+
+def test_there_is_no_window_to_copy_while_the_body_is_closed(monkeypatch):
+    monkeypatch.setattr(eb, "_body", None)
+    assert eb.window() == 0
+
+
+def test_showing_an_emotion_puts_it_on_her_body(body, fake, monkeypatch):
+    from types import SimpleNamespace
+    from core.tool_dispatcher import ToolDispatcher
+    monkeypatch.setattr(eb, "_body", body)
+    host = SimpleNamespace(ui=SimpleNamespace(visual_mode=lambda: "body", show_expression=lambda *a: None))
+    said = ToolDispatcher._handle_show_expression(host, {"expression": "happy"})
+    assert "cuerpo" in said and "orbe" not in said
+    assert until(lambda: fake.state["mood"] == "smile")

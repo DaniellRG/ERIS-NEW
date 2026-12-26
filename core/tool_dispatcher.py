@@ -1111,6 +1111,9 @@ class ToolDispatcher:
                 self.ui.show_expression(expr, text)
         except Exception as e:
             return f"No pude mostrar la expresión: {e}"
+        from core import eris_body
+        if eris_body.show_emotion(expr):
+            return f"Listo: puse cara de '{expr}' en mi cuerpo. {text}".strip()
         if mode == "face":
             return f"Listo: mostré '{expr}' en mi cara. {text}".strip()
         return f"Ahora estoy en forma de orbe de partículas; mi expresión se refleja en la energía del orbe. {text}".strip()

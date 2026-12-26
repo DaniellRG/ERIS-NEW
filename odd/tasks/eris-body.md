@@ -12,12 +12,14 @@ Contract: `Eris-Reposo/ERIS_BODY_GUIDE.md` on the owner's PC (sections 3-7); the
 - S4 Touches reach her: she answers a pat or a NO sign with a short line (not too often, not when muted) and knows about it in her next turn.
 - S5 Tool `eris_body`: gesture, mood, walk, stop, look, show, hide, status. No order skips the body's limits (guide section 7).
 - S6 The body takes the place of the small orb (Settings, "Flotante"); without it the orb comes back.
+- S7 "Eris muestra" offers the three: "para tener las 3 cosas el orbe, la cara y el cuerpo". The body is shown live in the main window; the saved choice is there when ERIS opens.
 
 ## Tasks
 
 - [x] T1 (S1-S3) `core/eris_body.py` link, lips, moods, launch. Inline.
 - [x] T2 (S4-S6) touches, tool, settings, orb. Inline.
 - [x] T3 (S1-S6) suite, live run with the real body, docs.
+- [x] T4 (S7) `gui/widgets/body_view.py`, settings menu, saved choice at start. Inline.
 
 ## Log
 
@@ -27,3 +29,4 @@ Contract: `Eris-Reposo/ERIS_BODY_GUIDE.md` on the owner's PC (sections 3-7); the
 - L4 Suite in 8 parts: 3151 passed, 1 skipped. `validate_tools.py`: 563 == 563. CI run 51990426347 failed only on Linux, in a test that faked Windows (`test_chrome_is_preferred_over_edge...`); it now runs on Windows only.
 - L5 Live through ERIS herself (typed requests): "saludame con tu cuerpo nuevo" went to the keyword "study" agent because of "contame" (old bug, fixed in the router); then peace sign, smile and voice. "Caminá un poquito para la derecha": she reached the edge and said so. Lips on the cascade path (real speaker latency, muted): 78 levels, none refused, first 0.7 s and last 0.3 s inside the speech; seen in captures of the body's window.
 - L6 Suite after the fixes: 3155 passed, 1 skipped. Not done: independent review; touches answered by the real ERIS out loud (unit tests only); lips with Gemini Live audio.
+- L7 2026-12-26, owner, verbatim: "en la parte de apariencia otra sesion que diga cuerpoEris o algo asi no se para tener las 3 cosas el orbe, la cara y el cuerpo". Found on the way: the saved "Eris muestra" was only applied when saving, never at start. Suite: 3167 passed. Seen live in the real main window.

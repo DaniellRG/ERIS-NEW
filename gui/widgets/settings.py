@@ -125,6 +125,18 @@ def _strip_leading_symbols(title: str) -> str:
     return title[i:]
 
 
+def central_visual_combo(saved: str) -> QComboBox:
+    """What the main window shows: her orb, her face or (on a PC that has it) her body."""
+    from core import eris_body
+    combo = QComboBox()
+    combo.addItem("Orbe (partículas)", "orb")
+    combo.addItem("Cara de ERIS", "face")
+    if eris_body.installed():
+        combo.addItem("Cuerpo de ERIS", "body")
+    combo.setCurrentIndex(max(0, combo.findData(saved)))
+    return combo
+
+
 class SettingsDialog(QDialog):
     """Public API: diálogo de configuración. Emite `saved(dict)` al aceptar."""
     saved = pyqtSignal(dict)
@@ -856,9 +868,7 @@ class SettingsDialog(QDialog):
         lbl_visual = QLabel("Eris muestra:")
         lbl_visual.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
         hl_visual.addWidget(lbl_visual)
-        self._central_visual = QComboBox()
-        self._central_visual.addItems(["Cara de ERIS", "Orbe (partículas)"])
-        self._central_visual.setCurrentText("Cara de ERIS" if self._cfg.get("central_visual", "face") == "face" else "Orbe (partículas)")
+        self._central_visual = central_visual_combo(self._cfg.get("central_visual", "orb"))
         hl_visual.addWidget(self._central_visual)
         hl_visual.addStretch()
         gb2_layout.addLayout(hl_visual)
@@ -868,7 +878,7 @@ class SettingsDialog(QDialog):
         lbl_float.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
         hl_float.addWidget(lbl_float)
         self._floating_visual = QComboBox()
-        for label, value in (("Orbe (partículas)", "orb"), ("Cuerpo de Eris (pixel art)", "body"),
+        for label, value in (("Orbe (partículas)", "orb"), ("Cuerpo de ERIS", "body"),
                              ("Modelo 3D (VRM)", "vrm")):
             self._floating_visual.addItem(label, value)
         self._floating_visual.setCurrentIndex(
@@ -1354,7 +1364,7 @@ class SettingsDialog(QDialog):
             "glass_opacity": _safe_int(self._glass_opacity.entry.text(), 180),
             "glow_intensity": _safe_float(self._glow_intensity.entry.text(), 0.5),
             "webgl_orb": self._orb_renderer.currentText() == "WebGL (3D)",
-            "central_visual": "face" if self._central_visual.currentText().startswith("Cara") else "orb",
+            "central_visual": self._central_visual.currentData() or "orb",
             "floating_visual": self._floating_visual.currentData() or "orb",
             "os_system": self._cfg.get("os_system", "windows"),
         })

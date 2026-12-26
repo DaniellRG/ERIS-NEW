@@ -413,6 +413,7 @@ class Body:
 # ── the one body of this ERIS ──
 
 _body: Optional[Body] = None
+_hwnd = 0
 
 
 def _launcher() -> Optional[Path]:
@@ -421,9 +422,51 @@ def _launcher() -> Optional[Path]:
     return cmd if cmd and _WINDOWS and cmd.is_file() else None
 
 
+def installed() -> bool:
+    """There is a body on this PC."""
+    return _launcher() is not None
+
+
 def chosen() -> bool:
-    """The owner picked the body as her floating visual and it is on this PC."""
-    return _cfg().get("floating_visual") == "body" and _launcher() is not None
+    """The owner picked the body, floating or inside the main window, and it is on this PC."""
+    cfg = _cfg()
+    return "body" in (cfg.get("floating_visual"), cfg.get("central_visual")) and installed()
+
+
+def window() -> int:
+    """The handle of the body's window, or 0. It is the only Godot window that owns the link's port."""
+    if _body is None or not _body.online or not _WINDOWS:
+        return 0
+    global _hwnd
+    import ctypes
+    user32 = ctypes.windll.user32
+    if _hwnd and user32.IsWindow(ctypes.c_void_p(_hwnd)):
+        return _hwnd
+    _hwnd = 0
+    import psutil
+    try:
+        pid = next((c.pid for c in psutil.net_connections("tcp4")
+                    if c.laddr and c.laddr.port == PORT and c.status == psutil.CONN_LISTEN), 0)
+    except psutil.Error:
+        pid = 0
+    if not pid:
+        return 0
+    from ctypes import wintypes
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def look(hwnd, _):
+        global _hwnd
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(owner))
+        name = ctypes.create_unicode_buffer(32)
+        user32.GetClassNameW(ctypes.c_void_p(hwnd), name, 32)
+        if owner.value == pid and name.value == "Engine" and user32.IsWindowVisible(ctypes.c_void_p(hwnd)):
+            _hwnd = int(hwnd)
+            return False
+        return True
+
+    user32.EnumWindows(look, 0)
+    return _hwnd
 
 
 def _open() -> bool:
@@ -496,6 +539,14 @@ def online() -> bool:
 def on_state(state: str) -> None:
     if _body is not None:
         _body.on_state(state)
+
+
+def show_emotion(name: str) -> bool:
+    """Put an emotion of her drawn face on the body. False when there is no body to show it."""
+    if not online():
+        return False
+    _body.hold_mood(_FEELINGS.get(name, "neutral"))
+    return True
 
 
 def saying(text: str) -> None:

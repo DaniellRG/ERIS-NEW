@@ -491,6 +491,13 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._face, 1)
         self._face.hide()
 
+        # Her pixel-art body, live (another program's window: core/eris_body.py)
+        from gui.widgets.body_view import BodyView
+        self._body_view = BodyView()
+        layout.addWidget(self._body_view, 1)
+        self._body_view.hide()
+        self._apply_central_visual()  # the saved choice, also after a theme change
+
         # Subtitles with ERIS's latest words (fade when idle)
         self._caption = _SubtitleLabel()
         layout.addWidget(self._caption)
@@ -629,7 +636,7 @@ class MainWindow(QMainWindow):
             self._term_panel.refresh_theme()
         self.show()
 
-    def _central_visual_cfg(self, key: str = "central_visual", default: str = "face") -> str:
+    def _central_visual_cfg(self, key: str = "central_visual", default: str = "orb") -> str:
         try:
             from core.logging_setup import API_CONFIG_PATH
             if API_CONFIG_PATH.exists():
@@ -642,15 +649,18 @@ class MainWindow(QMainWindow):
         mode = mode or self._central_visual_cfg()
         if not hasattr(self, "_face"):
             return
-        face_mode = mode == "face"
-        self._face.setVisible(face_mode)
-        self._orb.setVisible(not face_mode)
-        self._visual_mode = "face" if face_mode else "orb"
-        if face_mode:
+        from core import eris_body
+        if mode not in ("face", "body") or (mode == "body" and not eris_body.installed()):
+            mode = "orb"
+        self._orb.setVisible(mode == "orb")
+        self._face.setVisible(mode == "face")
+        self._body_view.setVisible(mode == "body")
+        self._visual_mode = mode
+        if mode == "face":
             self._apply_state(getattr(self._orb, "_state", "IDLE"))
 
     def _on_config_saved(self, cfg: dict):
-        self._apply_central_visual(cfg.get("central_visual", "face"))
+        self._apply_central_visual(cfg.get("central_visual", "orb"))
         if self.on_config_saved:
             self.on_config_saved(cfg)
 

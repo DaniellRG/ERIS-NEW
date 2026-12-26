@@ -103,3 +103,56 @@ def test_the_face_is_centered(app):
            if img.pixelColor(x, y).value() > 120]
     xs = [x for x, _ in lit]
     assert abs((min(xs) + max(xs)) / 2 - 100) <= 4
+
+
+# ── orb, face or body: "Eris muestra" ──
+
+def _shown(window):
+    return [name for name in ("_orb", "_face", "_body_view") if getattr(window, name).isVisible()]
+
+
+def test_only_the_chosen_one_of_the_three_is_shown(window, monkeypatch):
+    from core import eris_body
+    monkeypatch.setattr(eris_body, "installed", lambda: True)
+    window.show()
+    for mode, name in (("body", "_body_view"), ("face", "_face"), ("orb", "_orb"), ("body", "_body_view")):
+        window._apply_central_visual(mode)
+        assert _shown(window) == [name] and window.visual_mode() == mode
+
+
+def test_the_body_choice_shows_the_orb_on_a_pc_without_the_body(window, monkeypatch):
+    from core import eris_body
+    monkeypatch.setattr(eris_body, "installed", lambda: False)
+    window.show()
+    window._apply_central_visual("body")
+    assert _shown(window) == ["_orb"]
+
+
+def test_the_saved_choice_is_there_when_eris_opens(app, monkeypatch):
+    from gui.widgets import main_window
+    monkeypatch.setattr(main_window, "WebGLOrb", _FakeOrb)
+    monkeypatch.setattr(main_window.MainWindow, "_central_visual_cfg",
+                        lambda self, key="central_visual", default="orb": "face" if key == "central_visual" else default)
+    w = main_window.MainWindow()
+    try:
+        assert _shown(w) == ["_face"]
+    finally:
+        w.hide()
+        w.deleteLater()
+
+
+@pytest.mark.parametrize("saved", ["orb", "face", "body"])
+def test_settings_offers_the_three_and_keeps_the_saved_one(app, monkeypatch, saved):
+    from core import eris_body
+    from gui.widgets.settings import central_visual_combo
+    monkeypatch.setattr(eris_body, "installed", lambda: True)
+    combo = central_visual_combo(saved)
+    assert [combo.itemData(i) for i in range(combo.count())] == ["orb", "face", "body"]
+    assert "Cuerpo" in combo.itemText(2) and combo.currentData() == saved
+
+
+def test_the_live_copy_keeps_her_proportions_on_the_floor():
+    from gui.widgets.body_view import fit
+    assert fit((400, 580), (0, 30, 1000, 580)) == (300, 30, 700, 610)
+    left, top, right, bottom = fit((400, 580), (10, 0, 200, 900))
+    assert (right - left, bottom - top) == (200, 290) and bottom == 900
