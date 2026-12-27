@@ -174,6 +174,10 @@ _CORE_TOOLS = [
     "screen_mark",
     "screen_clip",
     "flow_image",
+    # "Concentración 25 minutos": quiet, with rests.
+    "focus_mode",
+    # A PDF explained by parts, questions and a mark.
+    "study_mode",
     # Her pixel-art body on the desktop: gestures, faces, steps.
     "eris_body",
     # Any program, by looking at the screen and using the mouse; and drawing in Paint.

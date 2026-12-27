@@ -60,6 +60,10 @@ class ProactiveMixin:
             events = observer.poll()
         except Exception:
             return
+        # "Concentración": he is working, so nothing she starts on her own
+        from core import focus_mode
+        if focus_mode.quiet():
+            return
 
         try:
             from core.emotional_core import get_sentience
@@ -236,6 +240,9 @@ class ProactiveMixin:
             pass
         busy = busy or getattr(self, "_is_speaking", False)
         self.ui.write_log("[GUARDIÁN] " + text)
+        from core import focus_mode
+        if focus_mode.quiet():
+            return
         if not busy and not getattr(self.ui, "muted", False):
             self._announce(text)
         else:

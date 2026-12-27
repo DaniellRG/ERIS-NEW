@@ -7,6 +7,7 @@ Responde "¿qué se rompió y por qué?" de forma accionable:
   * logs    → últimos errores/tracebacks de los logs de ERIS con contexto
   * config  → valida config/api_keys.json (JSON parseable + no BOM)
   * health  → chequeo rápido de core modules y tools clave
+  * probar  → prueba de verdad micrófono, voz, oído, cerebro, internet (core.self_check)
   * reporte → informe completo formateado para hablar/guardar
 
 Se ejecuta solo con psutil/estándar (sin deps nuevas); si falta psutil,
@@ -263,6 +264,10 @@ def diagnostico(parameters: dict | None = None, player=None) -> str:
 
     if action in ("state", "estado", "resumen"):
         return _render_state()
+
+    if action in ("probar", "prueba", "test", "self_check", "autorrevision", "autorrevisión"):
+        from core import self_check
+        return self_check.report(self_check.run())
 
     if action in ("logs", "errores", "error"):
         return _render_logs(p)

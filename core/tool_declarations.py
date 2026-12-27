@@ -4599,11 +4599,11 @@ TOOL_DECLARATIONS = [
 
     {
         "name": "diagnostico",
-        "description": "Panel de diagnóstico en vivo de ERIS: responde '¿qué se rompió y por qué?' de forma accionable. state (default): resumen — valida config/api_keys.json (JSON sin BOM), escanea errores recientes de los logs con contexto, disco, RAM/CPU del proceso y tools core; logs: últimos errores de logs (params logs=N, filtro='texto'); config: valida el config; health: chequea tools core; reporte: informe completo. No modifica nada (solo diagnostica).",
+        "description": "Probá tu configuración / revisate / ¿andás bien? / ¿qué te falla? / autorrevisión: action=probar prueba DE VERDAD tu micrófono, tu voz, tu oído, tu cerebro, internet, Discord, Telegram, tu cuerpo y el disco, y dice qué falla y cómo arreglarlo (contáselo corto, primero lo que falla). También es el panel de diagnóstico en vivo de ERIS: responde '¿qué se rompió y por qué?' de forma accionable. state (default): resumen — valida config/api_keys.json (JSON sin BOM), escanea errores recientes de los logs con contexto, disco, RAM/CPU del proceso y tools core; logs: últimos errores de logs (params logs=N, filtro='texto'); config: valida el config; health: chequea tools core; reporte: informe completo. No modifica nada (solo diagnostica).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "state (default), logs, config, health, reporte"},
+                "action": {"type": "STRING", "description": "probar (prueba real de todas tus partes), state (default), logs, config, health, reporte"},
                 "logs": {"type": "INTEGER", "description": "Cantidad de logs a escanear (con action=logs)"},
                 "filtro": {"type": "STRING", "description": "Filtro de texto para buscar en errores (con action=logs)"},
             },
@@ -4887,11 +4887,11 @@ TOOL_DECLARATIONS = [
 
     {
         "name": "informe_semanal",
-        "description": "AUTO-INFORME SEMANAL de ERIS a Obsidian: balance automático de la semana (digests diarios, novedades de evolución, sesiones con el usuario, estado del mundo) escrito por la propia ERIS en Vida/Retrospectivas/semana-YYYY-WW.md. El daemon lo genera solo el día configurado (informe_semanal_day, default Sunday). Acciones: generar (forzar escritura), status.",
+        "description": "¿Cómo fue mi semana? / resumen de la semana: action=contar dice cuánto se concentró y estudió, sus notas, cuánto hablaron y qué hicieron juntos en los últimos 7 días. AUTO-INFORME SEMANAL de ERIS a Obsidian: balance automático de la semana (digests diarios, novedades de evolución, sesiones con el usuario, estado del mundo) escrito por la propia ERIS en Vida/Retrospectivas/semana-YYYY-WW.md. El daemon lo genera solo el día configurado (informe_semanal_day, default Sunday). Acciones: generar (forzar escritura), status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "generar, status"},
+                "action": {"type": "STRING", "description": "contar (decirle cómo fue su semana), generar, status"},
                 "force": {"type": "STRING", "description": "'true' para forzar la generación aunque no toque (para action=generar)"},
             },
             "required": ["action"],
@@ -7720,6 +7720,37 @@ TOOL_DECLARATIONS.extend([
                 "name": {"type": "STRING", "description": "Qué gesto, cara o dirección"},
                 "side": {"type": "STRING", "description": "Para walk: izquierda o derecha"},
                 "seconds": {"type": "NUMBER", "description": "Para walk: cuánto caminar (1-30, por defecto 4). Para una pose larga: cuánto dura (5-3600, por defecto 180)"},
+            },
+            "required": ["action"],
+        }
+    },
+    {
+        "name": "study_mode",
+        "description": "Estudiar juntos / modo estudio / explicame este PDF / tomame la lección / haceme una prueba / qué nota saqué: abrís un PDF (también Word o texto, y hojas escaneadas), se lo explicás por partes, le hacés preguntas de a una y le ponés nota sobre 10. open: abrir (file = ruta o palabras del nombre; vacío = el PDF más nuevo de Descargas). explain: la parte que sigue, o part/topic. quiz: empezar la prueba (questions). answer: corregir lo que respondió (text = sus palabras tal cual). status: avance, minutos y notas. stop: cerrar.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "open, explain, quiz, answer, status o stop"},
+                "file": {"type": "STRING", "description": "Ruta o palabras del nombre del documento (para open)"},
+                "part": {"type": "INTEGER", "description": "Número de parte a explicar (opcional)"},
+                "topic": {"type": "STRING", "description": "Tema que quiere que le expliques o le preguntes (opcional)"},
+                "questions": {"type": "INTEGER", "description": "Cuántas preguntas (1-15, por defecto 5)"},
+                "text": {"type": "STRING", "description": "Su respuesta, con sus palabras (para answer)"},
+            },
+            "required": ["action"],
+        }
+    },
+    {
+        "name": "focus_mode",
+        "description": "Concentración / modo concentración / pomodoro / quiero concentrarme / voy a trabajar o estudiar tranquilo: tu dueño trabaja y vos te callás (nada de charla ni comentarios tuyos; sus recordatorios sí suenan), le avisás cada descanso y cuando toca seguir. start: empezar (minutes, topic). stop: cortarla ('terminá la concentración', 'ya está'). status: cuánto falta y cuánto lleva hoy y en la semana.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "start, stop o status"},
+                "minutes": {"type": "INTEGER", "description": "Minutos de trabajo por ronda (1-180, por defecto 25)"},
+                "topic": {"type": "STRING", "description": "En qué se concentra, si lo dijo"},
+                "break_minutes": {"type": "INTEGER", "description": "Minutos de descanso (por defecto 5, o 10 si trabaja 50 o más)"},
+                "rounds": {"type": "INTEGER", "description": "Cuántas rondas (1-12, por defecto 4); 1 si pidió una sola vez"},
             },
             "required": ["action"],
         }

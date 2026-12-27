@@ -40,7 +40,8 @@ _LOOKING = frozenset({
 # Tools whose own answer proves a one-step request.
 _PROVES_ITSELF = frozenset({
     "draw_picture", "flow_image", "eris_body", "open_app", "computer_settings", "system_volume", "spotify_control",
-    "reminder", "reminders", "screen_mark", "screen_clip", "screen_alert", "weather_report", "web_search",
+    "reminder", "reminders", "screen_mark", "screen_clip", "screen_alert", "focus_mode", "study_mode",
+    "weather_report", "web_search",
     "youtube_video", "smart_home", "music_control", "live_reactions"})
 
 

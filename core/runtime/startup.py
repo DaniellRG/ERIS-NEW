@@ -308,6 +308,19 @@ class StartupMixin:
         except Exception as _sc_e:
             print(f"[ERIS] Screen clip init: {_sc_e}")
 
+        # "Concentración" (core.focus_mode): she says when each rest begins and ends
+        try:
+            from core import focus_mode
+
+            def _focus_owner(text, _self=self):
+                _self.ui.write_log("[CONCENTRACIÓN] " + text)
+                if not getattr(_self.ui, "muted", False):
+                    _self._announce(text)
+            focus_mode.set_notifier(_focus_owner)
+            focus_mode.resume()
+        except Exception as _fm_e:
+            print(f"[ERIS] Focus init: {_fm_e}")
+
         # Images made in Google Flow (core.flow_images) are announced when they are ready
         try:
             from core import flow_images
@@ -447,7 +460,9 @@ class StartupMixin:
                     else:
                         print(f"[ERIS] 🩺 {_txt[:120]}")
                         try:
-                            self._announce(f"Alerta: {_txt[:180]}")
+                            from core import focus_mode
+                            if not focus_mode.quiet():
+                                self._announce(f"Alerta: {_txt[:180]}")
                         except Exception:
                             pass
                 except Exception:
@@ -576,14 +591,29 @@ class StartupMixin:
         # ── Auto-informe semanal: genera balance en Obsidian el día configurado. ──
         try:
             def _informe_semanal_loop():
-                from core.informe_semanal import _background_check
+                from core import focus_mode, game_mode, observer, presence
+                from core.informe_semanal import _background_check, tell_if_due
+
+                def _tell(text):
+                    self.ui.write_log("[TU SEMANA] " + text)
+                    self._announce(text)
                 time.sleep(60)
+                checked = 0.0
                 while True:
                     try:
-                        _background_check()
-                    except Exception:
-                        pass
-                    time.sleep(3600)
+                        if time.monotonic() - checked >= 3600 or not checked:
+                            checked = time.monotonic()
+                            _background_check()
+                        # told once, when he is at the PC and free to listen
+                        busy = (getattr(self.ui, "muted", False) or self._is_speaking
+                                or getattr(self, "_turn_busy", False) or focus_mode.current()
+                                or game_mode.active() or observer.is_away()
+                                or presence.system_idle_seconds() > 60)
+                        if not busy and 9 <= time.localtime().tm_hour < 23:
+                            tell_if_due(_tell)
+                    except Exception as _is_e:
+                        print(f"[ERIS] Informe semanal: {type(_is_e).__name__}")
+                    time.sleep(120)
             threading.Thread(target=_informe_semanal_loop, daemon=True, name="eris-informe-semanal").start()
             print("[ERIS] 📅 Informe semanal daemon activo")
         except Exception as _isr:

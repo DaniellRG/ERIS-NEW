@@ -152,6 +152,8 @@ _TOOLS = {
     "code_graph":            ("actions.code_graph", "code_graph"),
     "skill_proposals":       ("actions.skill_proposals", "skill_proposals"),
     "screen_alert":          ("actions.screen_alert", "screen_alert"),
+    "focus_mode":            ("actions.focus_mode", "focus_mode"),
+    "study_mode":            ("actions.study_mode", "study_mode"),
     "screen_mark":           ("core.screen_mark", "screen_mark"),
     "screen_clip":           ("actions.screen_clip", "screen_clip"),
     "flow_image":            ("actions.flow_image", "flow_image"),

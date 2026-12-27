@@ -239,6 +239,9 @@ class Mind:
             return
         if now < self._next or not _enabled():
             return
+        from core import focus_mode
+        if focus_mode.quiet():
+            return  # he is working: she reads next to him (core.focus_mode)
         away = _idle_seconds() > _AWAY_S
         self._think_if_due(now, away)
         if not self.body.at_ease():

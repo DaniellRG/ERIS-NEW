@@ -148,6 +148,16 @@ def _his_words() -> str:
     return call_mind.Words().note(only=owner, lessons=False) if owner else ""
 
 
+def _focus() -> str:
+    from core import focus_mode
+    return focus_mode.note()
+
+
+def _study() -> str:
+    from core import study
+    return study.note()
+
+
 def build(user_text: str, memory: ReplyMemory, recall: bool = False) -> str:
     """All the notes for this turn; a part that fails is left out.
 
@@ -157,7 +167,8 @@ def build(user_text: str, memory: ReplyMemory, recall: bool = False) -> str:
     """
     parts = []
     makers = (mood_line, (lambda: _recall(user_text)) if recall else (lambda: ""),
-              _body if recall else (lambda: ""), _his_words if recall else (lambda: ""),
+              _body if recall else (lambda: ""), _focus if recall else (lambda: ""),
+              _study if recall else (lambda: ""), _his_words if recall else (lambda: ""),
               memory.note, _by_voice)
     for make in makers:
         try:
