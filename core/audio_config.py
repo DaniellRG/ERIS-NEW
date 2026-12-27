@@ -1,4 +1,5 @@
 import json
+import os
 import time
 
 from core.logging_setup import API_CONFIG_PATH
@@ -400,6 +401,60 @@ def resolve_mic() -> int | None:
     return None
 
 
+_WINDOWS = os.name == "nt"
+
+
+def _mme_api() -> int | None:
+    """The number of the sound system (MME) whose device names Windows can list again at any moment."""
+    import sounddevice as sd
+    return next((i for i, api in enumerate(sd.query_hostapis()) if api["name"] == "MME"), None)
+
+
+def _live_outputs() -> list[str]:
+    """The outputs Windows has right now. PortAudio only knows the ones of her start."""
+    from core.win_audio_output import winmm_output_devices
+    return [d["name"] for d in winmm_output_devices()]
+
+
+def _fxsound_open() -> bool:
+    import psutil
+    return any("fxsound" in (p.info["name"] or "").lower() for p in psutil.process_iter(["name"]))
+
+
+def _windows_speaker(cfg: dict) -> int | None:
+    """Where the owner hears her: the speaker he chose, by its name, or else the one Windows uses now.
+
+    The number saved with the name moves whenever something is plugged in. FxSound's output is
+    silent while its program is closed. The first MME output is the sound mapper: it follows
+    the output Windows uses at the moment of opening. Nothing is saved: his choice stays."""
+    api = _mme_api()
+    devices = _cached_devices()
+    outputs = [i for i, d in enumerate(devices) if d["max_output_channels"] > 0]
+    mme = [i for i in outputs if devices[i]["hostapi"] == api]
+    if not mme:
+        return None
+    mapper = mme[0]
+    known = [devices[i]["name"] for i in mme[1:]]
+    if [n[:31].strip() for n in known] != [n[:31].strip() for n in _live_outputs()]:
+        return mapper
+    name = str(cfg.get("speaker_device_name") or "")
+    try:
+        number = int(cfg.get("speaker_device"))
+    except (TypeError, ValueError):
+        number = -1
+    if name:
+        same = [i for i in outputs if devices[i]["name"] == name]
+        chosen = number if number in same else (same[0] if same else None)
+    else:
+        chosen = number if number in outputs else None
+    if chosen is None or not _can_open_out(chosen):
+        return mapper
+    title = devices[chosen]["name"]
+    if _virtual_name(title) or ("fxsound" in title.lower() and not _fxsound_open()):
+        return mapper
+    return chosen
+
+
 def resolve_speaker() -> int | None:
     """Detecta automáticamente cualquier salida conectada, sin marcas fijas.
 
@@ -415,6 +470,13 @@ def resolve_speaker() -> int | None:
         cfg = load_api_keys() or {}
     except Exception:
         pass
+    if _WINDOWS:
+        try:
+            idx = _windows_speaker(cfg)
+            if idx is not None:
+                return idx
+        except Exception as exc:
+            print(f"[ERIS] Speaker choice failed: {type(exc).__name__}: {exc}")
     # Si el config tiene speaker_device, intentar ese primero
     cfg_idx = cfg.get("speaker_device")
     if cfg_idx is not None:

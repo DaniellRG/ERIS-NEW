@@ -16,6 +16,7 @@ def mind(body, fake, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(bm, "SELF_PATH", tmp_path / "body_self.json")
     monkeypatch.setattr(bm, "_idle_seconds", lambda: 0.0)
     monkeypatch.setattr(bm, "_playing", lambda: False)
+    monkeypatch.setattr(bm, "_room", lambda: True)
     monkeypatch.setattr(bm, "_picture", lambda: "cGljdHVyZQ==")
     monkeypatch.setattr(bm, "_ask", lambda *a, **k: (None, "no model in tests"))
     monkeypatch.setattr(bm, "_enabled", lambda: True)
@@ -122,6 +123,25 @@ def test_the_model_rests_between_plans_and_while_he_plays_or_is_away(mind, body,
     monkeypatch.setattr(bm, "_playing", lambda: True)
     mind._think_if_due(6000.0, away=False)
     assert len(asked) == 1
+
+
+def test_no_plan_when_the_pc_has_no_memory_left(mind, body, fake, monkeypatch):  # noqa: F811
+    asked = []
+    monkeypatch.setattr(bm, "_ask", lambda *a, **k: asked.append(1) or (None, "x"))
+    monkeypatch.setattr(bm, "_room", lambda: False)
+    mind._think_if_due(1000.0, away=False)
+    assert asked == []
+    monkeypatch.setattr(bm, "_room", lambda: True)
+    mind._think_if_due(1010.0, away=False)
+    assert asked == [1]
+
+
+def test_the_memory_left_is_read_from_windows(monkeypatch):
+    monkeypatch.setattr(bm, "_ROOM_GB", 0.0)
+    assert bm._room()
+    if bm.os.name == "nt":
+        monkeypatch.setattr(bm, "_ROOM_GB", 10.0 ** 6)
+        assert not bm._room()
 
 
 def test_she_attends_him_before_her_own_things(mind, body, fake):  # noqa: F811

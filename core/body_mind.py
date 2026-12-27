@@ -28,6 +28,7 @@ SELF_PATH = Path(__file__).resolve().parent.parent / "memory" / "body_self.json"
 _AFTER_HIM_S = 12.0        # after a turn or a touch, before going back to her own things
 _PLAN_EVERY_S = 600.0      # the model is asked at most this often
 _PAUSE_S = (8.0, 25.0)     # standing still between two moves
+_ROOM_GB = 12.0             # memory Windows must have left: the model takes about 8
 _AWAY_S = 300.0            # no mouse or keyboard: he is not there
 _STEPS = 8
 _OFFERED = 24              # moves offered for one plan: another handful each time
@@ -91,6 +92,15 @@ def _idle_seconds() -> float:
 def _playing() -> bool:
     from core import game_mode
     return game_mode.active()
+
+
+def _room() -> bool:
+    """Whether the local model fits. With no memory left Windows refuses other things (a Discord call, her voice)."""
+    if os.name != "nt":
+        return True
+    status = (ctypes.c_uint64 * 8)()
+    ctypes.cast(status, ctypes.POINTER(ctypes.c_uint32))[0] = 64
+    return not ctypes.windll.kernel32.GlobalMemoryStatusEx(status) or status[4] >= _ROOM_GB * 2 ** 30
 
 
 def _his_activity() -> str:
@@ -258,7 +268,7 @@ class Mind:
         return move, (most if away else random.uniform(usual, most) if usual else 0), why
 
     def _think_if_due(self, now: float, away: bool) -> None:
-        if self._plan or away or now - self._thought_at < _PLAN_EVERY_S or _playing():
+        if self._plan or away or now - self._thought_at < _PLAN_EVERY_S or _playing() or not _room():
             return
         self._think(now)
 

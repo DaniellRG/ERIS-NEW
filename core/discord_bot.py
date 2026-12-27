@@ -643,6 +643,9 @@ class DesktopMute:
             self._saved = None
 
 
+JOIN_RETRY_WAIT = 4.0  # seconds before the second try to enter a call
+
+
 class VoiceManager:
     """Carries out the voice decisions of core.discord_voice on a live client."""
 
@@ -796,7 +799,12 @@ class VoiceManager:
                 from core import discord_ear
                 from discord.ext import voice_recv
                 discord_ear.install_dave()
-                vc = await channel.connect(cls=voice_recv.VoiceRecvClient)
+                try:
+                    vc = await channel.connect(cls=voice_recv.VoiceRecvClient)
+                except OSError as e:  # Windows out of resources for a moment
+                    self.log(f"[Discord] call failed ({type(e).__name__} {getattr(e, 'winerror', '')}); trying again")
+                    await asyncio.sleep(JOIN_RETRY_WAIT)
+                    vc = await channel.connect(cls=voice_recv.VoiceRecvClient)
             except ImportError:
                 vc = await channel.connect()  # speaks, but cannot listen
         self._listen(channel.guild)
