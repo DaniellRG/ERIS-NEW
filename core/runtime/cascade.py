@@ -4,6 +4,7 @@
 """
 import asyncio
 import json
+import os
 import numpy as np
 import threading
 import time
@@ -206,9 +207,25 @@ class CascadeMixin:
                              is_muted=lambda: bool(getattr(self.ui, "muted", False)),
                              interrupt=(self._cascade_interrupt
                                         if self._cascade_barge_in_enabled() else None),
-                             is_owner=is_owner, detector=detector, stop_work=work_stop.request)
+                             is_owner=is_owner,
+                             near_owner=getattr(getattr(is_owner, "__self__", None), "near", lambda audio: False),
+                             detector=detector, stop_work=work_stop.request)
         voice.start()
         self._cascade_voice_obj = voice  # _announce speaks through it
+        if os.name == "nt":
+            # the real microphone in its own process: follows every change of device or equalizer
+            from core.audio_config import get_config
+            from core.mic_source import MicSource
+            mic = MicSource(voice.feed_mic, saved=lambda: str(get_config().get("mic_device_name") or ""))
+            mic.start()
+            print("[ERIS] 🎙️ Voz en cascada activa")
+            if not (self._wake_mode and not self._wake_gate_open):
+                self.ui.set_state("LISTENING")
+            try:
+                while True:
+                    await asyncio.sleep(3600)
+            finally:
+                mic.stop()
         try:
             mic_device = resolve_mic()
         except Exception:

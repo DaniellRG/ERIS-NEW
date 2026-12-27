@@ -370,6 +370,9 @@ def play_blocks(blocks: list[str], *, feed: Callable[[str, Callable[[bytes], Non
         done.set()
 
 
+_NAMES_HER_RE = re.compile(r"\beris\b", re.IGNORECASE)
+
+
 def _log(line: str) -> None:
     """Print a diagnostic line; a console that cannot encode it never costs a turn."""
     try:
@@ -394,11 +397,13 @@ class CascadeVoice:
                  echo_tail: float = 0.6,
                  interrupt: Optional[Callable[[], None]] = None,
                  is_owner: Callable[[bytes], Optional[bool]] = lambda audio: None,
+                 near_owner: Callable[[bytes], bool] = lambda audio: False,
                  stop_work: Optional[Callable[[], None]] = None) -> None:
         # called when he says "pará" while she works on a request
         self._stop_work = stop_work
         self._transcribe = transcribe
         self._is_owner = is_owner
+        self._near_owner = near_owner
         self._respond = respond
         self._speak = speak
         self._accept = accept
@@ -457,10 +462,15 @@ class CascadeVoice:
     def handle(self, audio: bytes) -> Optional[str]:
         """Answer one utterance; return the reply spoken, or None."""
         try:
-            if self._other_voice(audio):
+            other = self._other_voice(audio)
+            if other and not self._near_owner(audio):
                 _log("[ERIS] Heard (ignored, otra voz)")
                 return None
             text = (self._transcribe(audio) or "").strip()
+            if other and not _NAMES_HER_RE.search(text):
+                # close to the limit: the owner calling her by name always gets through
+                _log("[ERIS] Heard (ignored, otra voz)")
+                return None
             if is_phantom(text):
                 return None
             heard = text

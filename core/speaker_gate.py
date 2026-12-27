@@ -26,6 +26,7 @@ MODEL_PATH = BASE / "data" / "models" / "speaker" / "3dspeaker_speech_campplus_s
 PROFILE_PATH = BASE / "data" / "voice_profiles" / "owner.json"
 SAMPLE_RATE = 16000
 DEFAULT_THRESHOLD = 0.45
+NEAR = 0.15  # other voices score around 0.0, the owner's own phrases from 0.25
 MIN_SECONDS = 0.8
 ENROLL_SAMPLES = 3
 
@@ -162,6 +163,11 @@ class OwnerVoice:
         else:
             _log(f"[ERIS] Voice check: {score:.2f} (owner, {seconds:.1f} s)")
         return score >= self.threshold
+
+    def near(self, pcm: bytes) -> bool:
+        """Below the limit, but it may still be the owner (another microphone, a cold)."""
+        score = self.score(pcm)
+        return score is not None and score >= NEAR
 
     # ── enrolling ──
 

@@ -10,6 +10,7 @@ spoken in the call (``Listener``).
 """
 from __future__ import annotations
 
+import difflib
 import queue
 import random
 import re
@@ -218,11 +219,20 @@ def _latin(text: str) -> bool:
     return all(unicodedata.name(ch, "").startswith("LATIN") for ch in text if ch.isalpha())
 
 
+# what the ear writes for a breath or a bump: "It's the", "Yeah.", "Okay, so"
+_ENGLISH_NOISE = set("it s the and i a to you so of is that this okay ok yeah oh uh um but in we he she was".split())
+
+
+def _is_noise(text: str) -> bool:
+    words = _WORDS_RE.findall(_plain(text))
+    return len(words) <= 3 and all(w in _ENGLISH_NOISE for w in words)
+
+
 def should_answer(text: str, humans: int, in_window: bool = False) -> bool:
     """Named, alone with her, or still talking with her (`in_window`); never
     Whisper's noise inventions. Without her name a phrase needs real words:
     two when she is alone with that person, three in a group."""
-    if not str(text or "").strip() or is_phantom(text):
+    if not str(text or "").strip() or is_phantom(text) or _is_noise(text):
         return False
     if _NAME_RE.search(_plain(text)):
         return True
@@ -236,6 +246,12 @@ CUT_GRACE = 3.0  # seconds after a cut in which a stop phrase only stops her
 # a bare "Eris": a short answer (one said lately is not said again), never a complaint
 ACKS = ("¿Sí?", "Decime.", "Acá estoy.", "¿Qué onda?", "Te escucho, decime.", "¿Qué pasó?",
         "Dale, contame.", "¿Sí, qué hay?", "Presente.", "Mande, mande.")
+# "Eris, ¿me escuchas?": answered at once, without her brain
+HEAR_ACKS = ("Sí, te escucho clarito.", "Te oigo bien, decime.", "Fuerte y claro.", "Sí, acá estoy, te oigo.",
+             "Te escucho perfecto, contame.", "Sí, sí, te oigo bien.")
+_HEAR_ME_RE = re.compile(r"^[\W_]*(?:(?:eris|eres|eri|aeris|heris|feris|hola|alo|hey|oye|ey|si|no|ya|ahora)[\W_]+)*"
+                         r"(?:(?:ya\s+)?(?:me|nos)\s+(?:escuchas|escuchais|oyes|ois|oiste|copias|estas\s+(?:escuchando|oyendo))"
+                         r"|estas\s+(?:ahi|aqui|aca))(?:\s+bien)?(?:[\W_]+(?:eris|ahora|o\s+no))*[\W_]*$")
 _BARE_RE = re.compile(r"^(?:[\W_]*(?:eris|eres|eri|aeris|heris)[\W_]*)+$")
 
 
@@ -340,6 +356,7 @@ _MUSIC_TALK_RE = re.compile(r"\b(music|cancion|tema\b|temazo|playlist|lista|disc
                             r"escuchar|canta|dj\b|otra\b|cambia)")
 
 
+MUSIC_TALK_S = 90.0  # a song may be named this long after someone spoke of music
 HOLD_S = 12.0  # "Eris, coloca." ... "<song>": how long the rest is waited for
 REFINE_S = 10.0  # "<song>" ... "de <artist>"
 EXPECT_S = 12.0  # an answer to her question, said without her name over the music
@@ -360,6 +377,33 @@ _NOTHING_DONE = ("[AVISO DEL SISTEMA, no lo leas en voz alta] En esa respuesta d
                  "música, respondé otra vez en una frase corta CON la etiqueta que lo hace; si no, respondé sin "
                  "decir que hiciste algo.")
 _NOT_DONE = "No te entendí bien y no hice nada. Decímelo de nuevo, cortico."
+_WHICH_ONE = "Esa no la agarré. Decime el nombre y el artista."
+_HER_CHOICE_RE = re.compile(r"\b(otra|otro|cualquier\w*|algun\w*|algo|una de|lo que|la que|quieras|sorprend\w+|parecid\w+)\b")
+_NOT_A_TITLE = set("eris se llama llaman que la el los las lo de del es una un banda cancion musica tema con esa ese "
+                   "eso si no pon ponme coloca colocame reproduce quiero dije digo te estoy diciendo por favor grupo "
+                   "artista cantante me y a en".split())
+
+
+def _alike(a: str, b: str) -> bool:
+    """Two words that sound alike ("bat"/"bad", "omen"/"omens")."""
+    least = 0.6 if max(len(a), len(b)) <= 3 else 0.7
+    return min(len(a), len(b)) >= 3 and difflib.SequenceMatcher(None, a, b).ratio() >= least
+
+
+def as_said(song: str, text: str) -> str:
+    """The song her brain wrote, or the artist plus the title he really said when she
+    put a title she knows in the place of one she does not."""
+    artist, dash, title = song.partition(" - ")
+    plain = _plain(text)
+    if not dash or _HER_CHOICE_RE.search(plain):
+        return song
+    names, titles = (_WORDS_RE.findall(_plain(part)) for part in (artist, title))
+    said = [w for w in _WORDS_RE.findall(plain) if w not in _NOT_A_TITLE]
+    rest = [w for w in said if not any(_alike(w, n) for n in names)]
+    if len(rest) == len(said) or len([w for w in rest if len(w) >= 3]) < 2 or \
+            any(_alike(w, t) for w in rest for t in titles):
+        return song  # the artist was not named, only the artist was, or the title is the one he said
+    return f"{artist} {' '.join(rest)}"
 
 
 class Listener:
@@ -389,6 +433,7 @@ class Listener:
         self._expected: dict = {}  # user_id -> until when an answer to her is awaited
         self._held: dict = {}  # user_id -> until when the song of "coloca..." is awaited
         self._last_play: dict = {}  # user_id -> (song asked for, when)
+        self._music_at = None  # when someone last spoke of music
         self.transcribe = transcribe
         self.brain = brain
         self.say = say
@@ -454,6 +499,7 @@ class Listener:
         if self.music is not None and self.music(text):
             self.log(f"[Discord] música por voz: {text[:80]} -> {orders or ''}")
             self._said.append(text)
+            self._music_at = self.clock()
             for order in orders:
                 if order[0].startswith("play"):
                     self._last_play[user_id] = (order[1], self.clock())
@@ -466,9 +512,10 @@ class Listener:
             self._open_window(user_id)
             self.say("¿Cuál?")
             return
-        if _BARE_RE.match(_plain(text)):
+        can_hear = bool(_HEAR_ME_RE.match(_plain(text)))
+        if can_hear or _BARE_RE.match(_plain(text)):
             from core import variety
-            ack = variety.pick("discord_ack", ACKS)
+            ack = variety.pick(*(("discord_hear", HEAR_ACKS) if can_hear else ("discord_ack", ACKS)))
             self._open_window(user_id)
             self._expected[user_id] = self.clock() + EXPECT_S
             self.say(ack)
@@ -503,6 +550,8 @@ class Listener:
                     pass
         self._said.append(text)
         reply = str(reply or "").strip()
+        if commands or _MUSIC_TALK_RE.search(_plain(text)):
+            self._music_at = self.clock()
         self._open_window(user_id)
         if called and reply.endswith("?"):  # once: her questions never chain over a song
             self._expected[user_id] = self.clock() + EXPECT_S
@@ -526,10 +575,12 @@ class Listener:
             commands, reply = split_music_tags(self.brain(_NOTHING_DONE))
             if not commands and _CLAIMS_RE.search(_plain(reply)):
                 reply = _NOT_DONE
-        if any(c[0] in PLAYS for c in commands) and not self._music_talk(text):
+        plays = [c for c in commands if c[0] in PLAYS]
+        if plays and not self._music_talk(text) and not self._names_it(plays, text):
             self.log(f"[Discord] nadie pidió música: no pongo {commands}")
             commands = [c for c in commands if c[0] not in PLAYS]
-            reply = str(reply or "").strip() or "¿Cómo? No te escuché bien."
+            reply = str(reply or "").strip() or _WHICH_ONE
+        commands = [(c[0], as_said(c[1], text)) if c[0] in PLAYS and isinstance(c[1], str) else c for c in commands]
         return commands, reply
 
     @staticmethod
@@ -620,6 +671,14 @@ class Listener:
         """Someone spoke of music in this phrase or in the last ones answered: her
         brain once put on a song when asked about something else."""
         return bool(_MUSIC_TALK_RE.search(_plain(" ".join([*self._said, text]))))
+
+    def _names_it(self, plays: list, text: str) -> bool:
+        """He named it a while after the request: "se llama Bad Omens, la banda"."""
+        if self._music_at is None or self.clock() - self._music_at > MUSIC_TALK_S:
+            return False
+        said = [w for w in _WORDS_RE.findall(_plain(text)) if len(w) >= 4]
+        return any(_alike(w, t) for c in plays for t in _WORDS_RE.findall(_plain(str(c[1])))
+                   if len(t) >= 4 for w in said)
 
     def in_window(self, user_id: int) -> bool:
         with self._window_lock:

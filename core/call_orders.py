@@ -102,10 +102,11 @@ _CONTROLS = (
 )
 _MUSIC_NOUN_RE = re.compile(r"\b(cancion|canciones|musica|cola|temas?|volumen|reproduc\w+|playlist)\b")
 _VOLUME_RE = re.compile(r"^(?:.{0,20}\b)?volumen\b\D{0,14}(\d{1,3})(?:\s*(?:%|por ciento))?$")
+_PUT_IT = r"(?:pon\w*\s+(?:(?:la|el)\s+(?:musica|cancion|volumen)\s+)?)?(?:un\s+poco\s+)?"  # "pon la música más duro"
 _LOUDER_RE = _rx(r"(?:sube|subi|subile|subele|subir)(?:le)?(?:\s+(?:un\s+poco|mas|mucho))?(?:\s+(?:el|al|la|a la)\s+"
-                 r"(?:volumen|musica))?|mas\s+(?:fuerte|alto|duro|volumen)")
+                 r"(?:volumen|musica))?|" + _PUT_IT + r"mas\s+(?:fuerte|alto|alta|duro|dura|volumen)")
 _QUIETER_RE = _rx(r"(?:baja|bajale|bajar)(?:le)?(?:\s+(?:un\s+poco|mas|mucho))?(?:\s+(?:el|al|la|a la)\s+"
-                  r"(?:volumen|musica))?|mas\s+(?:bajo|despacio|suave|bajito)|menos\s+volumen")
+                  r"(?:volumen|musica))?|" + _PUT_IT + r"(?:mas\s+(?:bajo|baja|despacio|suave|bajito|bajita)|menos\s+volumen)")
 _REMOVE_AT_RE = _rx(_OUT + r"\s+(?:la\s+|el\s+)?(?:cancion\s+)?(?:numero\s+)?(\d{1,2}|primera|segunda|tercera|"
                     r"cuarta|quinta|ultima|ultimo)(?:\s+(?:cancion|tema))?(?:\s+(?:de|en)\s+la\s+(?:cola|lista))?")
 _REMOVE_RE = _rx(_OUT + r"\s+(.+?)\s+(?:de|en)\s+la\s+(?:cola|lista)")
@@ -186,13 +187,15 @@ _NOW_WORDS = re.compile(r"^(?:ya(?:\s+mismo)?|ahora\s+mismo|ahorita(?:\s+mismo)?
 _NOW_TAIL = re.compile(r"\s+(?:ya(?:\s+mismo)?|ahora\s+mismo|ahorita|de\s+una\s+vez)$")
 _IN_QUEUE_RE = re.compile(r"^(?:a|en)\s+la\s+(?:cola|lista)\s*(?:de\s+)?|\s+(?:a|en)\s+la\s+(?:cola|lista)$|"
                           r"^la\s+cola\s+(?:de\s+)?")
-_ANNOUNCED_RE = re.compile(r"^(?:la\s+|una\s+)?(?:siguiente\s+)?(?:cancion|musica|tema)\s+(?:que\s+se\s+llama|llamada)\s+|"
+_ANNOUNCED_RE = re.compile(r"^la\s+(?:musica|cancion)\s+(?=(?!(?:de|del|que|mas|menos|otra|bien|muy|duro|alto|alta|suave|por|en|al?|un|y|para|ahi)\b)\S+\s+\S)|"
+                           r"^(?:la\s+|una\s+)?(?:siguiente\s+)?(?:cancion|musica|tema)\s+(?:que\s+se\s+llama|llamada)\s+|"
                            r"^(?:la\s+)?siguiente\s+(?:cancion|musica|tema)\s+(?=\S+\s+\S)")
 _WHICH_RE = re.compile(  # "la que te está pidiendo", "la misma", "otra": only her brain knows which
     r"^(?:(?:la|el|lo|las|los|una|un)\s+)?(?:cancion\s+|musica\s+|tema\s+)?(?:que|misma|mismo|otra|otro|esa|ese|"
     r"eso|esta|este|anterior|de\s+(?:antes|hace|ahorita|ahora))\b|\bte\s+(?:esta|estaba|estan|estoy|dije|pedi|pidio)\b")
 _REQUEST_RE = re.compile(r"^(" + PLAY + r"|" + ADD + r")\b\s*(.*)$")
-_GLUED = ((re.compile(r"\bcon loca\b"), "coloca"), (re.compile(r"\bcoloca te\b"), "colocate"))
+_GLUED = ((re.compile(r"^((?:\W*(?:" + NAMES + r")\W+)+)con (?=la (?:musica|cancion)\b)"), r"\1pon "),  # "Eris, pon..."
+          (re.compile(r"\bcon loca\b"), "coloca"), (re.compile(r"\bcoloca te\b"), "colocate"))
 MAX_SONG_WORDS = 16
 
 

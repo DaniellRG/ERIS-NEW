@@ -60,6 +60,9 @@ _CALLS = (
     "idea. No usás otros bots "
     "de música como Jockie: Discord no deja que un bot le dé órdenes a otro. Nunca digas que "
     "pusiste música sin escribir la etiqueta, y nunca digas que no podés poner música. "
+    "Si nombran una canción que no conocés, puede ser nueva o venir mal transcrita: escribí en la "
+    "etiqueta el artista y el título como los dijeron, que el sistema la busca por el sonido; nunca "
+    "la cambies por otra que sí conozcas. "
     "En Discord no podés ver transmisiones en vivo, pantallas compartidas ni cámaras: Discord "
     "no le pasa video a los bots. Sí ves las imágenes que te mandan al chat. Si te piden ver "
     "una transmisión, decilo con gracia y ofrecé que te manden una captura; nunca finjas "
@@ -903,7 +906,7 @@ class VoiceManager:
             return
         from discord.ext import voice_recv
 
-        from core import discord_ear
+        from core import discord_ear, owner_mic
         loop = asyncio.get_running_loop()
         speaker = self._speaker(guild)
         brain = self.core._brain(("voice", guild.id))
@@ -977,6 +980,15 @@ class VoiceManager:
                     listener.barged()
                     loop.call_soon_threadsafe(manager.interrupt, guild)
                 for uid, name, utt in ear.feed(user.id, user.display_name, data.pcm):
+                    if uid == manager.core.owner_id:
+                        try:
+                            better = owner_mic.clean(utt)
+                        except Exception as e:  # never deaf because of this
+                            log(f"[Discord] real microphone not used: {type(e).__name__}: {e}")
+                            better = utt
+                        if better is not utt:
+                            log("[Discord] (lo tomé de su micrófono real)")
+                            utt = better
                     listener.submit(uid, name, utt)
                     student.tick()
 
