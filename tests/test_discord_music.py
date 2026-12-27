@@ -100,7 +100,7 @@ def test_a_search_uses_youtube(monkeypatch):
         asked.append((query, flat))
         return {"entries": [{"title": "Despacito", "url": "https://www.youtube.com/watch?v=k"}]}
     tracks = dm.resolve("despacito", fetch=None, ytdl=ytdl)
-    assert asked == [("ytsearch1:despacito", True)]
+    assert asked == [("ytsearch5:despacito", True)]
     assert [(t.title, t.query) for t in tracks] == [("Despacito", "https://www.youtube.com/watch?v=k")]
 
 

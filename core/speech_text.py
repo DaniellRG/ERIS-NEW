@@ -172,8 +172,10 @@ def _pieces(audio: np.ndarray):
         yield audio
 
 
-def transcribe(pcm16: bytes) -> str:
-    """Spanish speech (16 kHz mono int16) to text."""
+def transcribe(pcm16: bytes, rescue: bool = True) -> str:
+    """Spanish speech (16 kHz mono int16) to text. ``rescue``: a phrase written in
+    another language goes through Whisper too (2 to 13 s here); a call with music
+    says no, there it is almost always someone singing."""
     model = _recognizer()
     if model is None:
         return fix_name(_whisper(pcm16))
@@ -190,6 +192,6 @@ def transcribe(pcm16: bytes) -> str:
         print(f"[ERIS] Oído nuevo: falló ({type(e).__name__}); uso Whisper")
         return fix_name(_whisper(pcm16))
     text = " ".join(part for part in said if part)
-    if looks_foreign(text):
+    if rescue and looks_foreign(text):
         text = _whisper(pcm16)
     return fix_name(text)

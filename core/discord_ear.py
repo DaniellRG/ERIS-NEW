@@ -20,6 +20,7 @@ from collections import deque
 
 import numpy as np
 
+from core import call_orders
 from core.cascade_voice import UtteranceDetector, is_phantom, is_stop_phrase
 
 OPUS_SILENCE = b"\xf8\xff\xfe"
@@ -31,7 +32,7 @@ def _count(key: str) -> None:
     STATS[key] = STATS.get(key, 0) + 1
 # Whisper writes her name "Eres", "Eri", "Aeris" in a noisy call; "eres" only counts
 # when it is called out (followed by a comma or !), not inside a sentence.
-_NAME_RE = re.compile(r"\b(eris|aeris|heris|erys|eri)\b|\beres(?=\s*[,!?])")
+_NAME_RE = re.compile(r"\b(eris|aeris|heris|erys|eri)\b|\beres(?=\s*[,!?])|^\W*(ery|erick?|eriz|ris)\b")
 
 
 # ── DAVE ─────────────────────────────────────────────────────────────────────
@@ -276,6 +277,7 @@ class BargeIn:
 
 _SPOKEN_PART = 120  # characters per spoken piece; short pieces start sooner
 SPOKEN_MAX = 350  # a spoken reply ends at the sentence end before this
+SPOKEN_OVER_MUSIC = 160  # shorter while a song plays: they are listening to it
 FIRST_PIECE = 70  # the first piece is short so her voice starts sooner
 _SENTENCE_RE = re.compile(r"(?<=[.!?…])\s+")
 
@@ -291,7 +293,7 @@ def _first_cut(text: str) -> int:
     return cut if cut >= 12 else len(text)
 
 
-def voice_parts(reply: str) -> list[str]:
+def voice_parts(reply: str, most: int = SPOKEN_MAX) -> list[str]:
     """The reply as spoken pieces: at most about SPOKEN_MAX characters, cut at a
     sentence end, and a short first piece."""
     from core.cascade_voice import split_for_voice
@@ -300,7 +302,7 @@ def voice_parts(reply: str) -> list[str]:
         return []
     kept = ""
     for sentence in _SENTENCE_RE.split(text):
-        if kept and len(kept) + 1 + len(sentence) > SPOKEN_MAX:
+        if kept and len(kept) + 1 + len(sentence) > most:
             break
         kept = f"{kept} {sentence}" if kept else sentence
     if len(kept) > SPOKEN_MAX * 1.5:  # one endless sentence
@@ -338,12 +340,35 @@ _MUSIC_TALK_RE = re.compile(r"\b(music|cancion|tema\b|temazo|playlist|lista|disc
                             r"escuchar|canta|dj\b|otra\b|cambia)")
 
 
+HOLD_S = 12.0  # "Eris, coloca." ... "<song>": how long the rest is waited for
+REFINE_S = 10.0  # "<song>" ... "de <artist>"
+EXPECT_S = 12.0  # an answer to her question, said without her name over the music
+_ONE_WORD_NOISE = {"yeah", "okay", "gracias", "eso", "bueno", "claro", "nada"}
+# unnamed, "mete" or "toca" can be about anything
+_CLEAR_PLAY_RE = re.compile(r"\b(pon\w*|coloc\w+|reproduc\w+|play|agreg\w+)\b")
+_ASKS_ACTION_RE = re.compile(r"\b(pon\w*|coloc\w+|reproduc\w+|agreg\w+|quit\w+|sac[aáo]\w*|borr\w+|cancel\w+|"
+                             r"para\w*|deten\w*|cort[ae]\w*|elimin\w+|repit\w+|cambi\w+|siguiente|deja\w*|"
+                             r"volumen|sub[ei]\w*|baj[ae]\w*|cola|musica|cancion|limpi\w+|vaci\w+)\b")
+_CLAIMS_RE = re.compile(
+    r"\b(?:ya|ahi|ahora)\s+(?:mismo\s+)?(?:(?:te|se|les)\s+)?(?:la|lo|las|los)?\s*(?:pongo|puse|coloco|coloque|"
+    r"agregue|agrego|anote|anoto|quite|quito|pare|paro|corte|corto|borre|borro|cancele|saque|saco|cambie|"
+    r"acomode|busco|limpie|va|deje|sumo|sume)\b|\b(?:te|se)\s+(?:la|lo)\s+(?:pongo|agrego|anoto|coloco|busco|sumo)\b|"
+    r"\banotad[oa]\b|\b(?:quedo|queda)\s+(?:todo\s+)?(?:en silencio|vacia|limpia|borrada)\b|"
+    r"\bla (?:quito|saco|paro|corto|borro)\b|\bcola (?:vacia|borrada|limpia)\b")
+_NOTHING_DONE = ("[AVISO DEL SISTEMA, no lo leas en voz alta] En esa respuesta dijiste que hacías algo con la "
+                 "música, pero no escribiste ninguna etiqueta, así que NO pasó nada. Si te pidieron algo con la "
+                 "música, respondé otra vez en una frase corta CON la etiqueta que lo hace; si no, respondé sin "
+                 "decir que hiciste algo.")
+_NOT_DONE = "No te entendí bien y no hice nada. Decímelo de nuevo, cortico."
+
+
 class Listener:
-    """Transcribe -> decide -> brain -> speak, one utterance at a time."""
+    """Transcribe -> decide -> do it or ask the brain -> speak, one utterance at a time."""
 
     def __init__(self, transcribe, brain, say, humans, log=print, command=None,
                  note=None, remember=None, music=None, music_do=None, music_state=None,
-                 speaking=None, interrupt=None, clock=time.monotonic):
+                 speaking=None, interrupt=None, clock=time.monotonic, journal=None,
+                 roster=None, others=None):
         self.speaking = speaking  # () -> True while her voice is playing
         self.interrupt = interrupt  # stops her voice (thread-safe)
         self.clock = clock
@@ -357,6 +382,13 @@ class Listener:
         self.music_state = music_state  # () -> what is playing, told to her brain
         self.note = note  # user_id -> what she remembers of them (first time only)
         self.remember = remember  # (user_id, name, said, reply) after she answers
+        self.journal = journal  # everything said in the call (call_mind.Journal)
+        self.roster = roster  # user_id -> who is in the call and who is speaking
+        self.others = others  # user_id -> the names of the other people in the call
+        self.quiet = False  # "cállate": only her name or an order gets a word out of her
+        self._expected: dict = {}  # user_id -> until when an answer to her is awaited
+        self._held: dict = {}  # user_id -> until when the song of "coloca..." is awaited
+        self._last_play: dict = {}  # user_id -> (song asked for, when)
         self.transcribe = transcribe
         self.brain = brain
         self.say = say
@@ -378,19 +410,29 @@ class Listener:
                      f"({len(pcm16) / 32000:.1f} s de audio, escuchado en "
                      f"{time.monotonic() - started:.1f} s"
                      + (f", {waiting} en espera" if waiting else "") + ")")
+        state = self._state()
+        playing = bool(state) and "(en pausa)" not in state
+        if text and self.journal is not None:
+            self.journal.add(user_id, name, text, music=playing)
         humans = self.humans()
         partner = self.in_window(user_id)
         speaking = bool(self.speaking()) if self.speaking is not None else False
         # a stop phrase longer than the barge-in arrives after her voice was cut
         speaking = speaking or self._recently_cut()
-        plain = _plain(text)
-        named = bool(_NAME_RE.search(plain))
+        named = self._named(user_id, _plain(text))
         if speaking and (named or partner or humans <= 1) and \
                 is_stop_phrase(re.sub(r"[^\w\s]", " ", text)):
             self.log(f"[Discord] {name} me pidió que pare")
+            if ("hush", None) in call_orders.controls(text):
+                self.quiet = True
             self._cut()
             return
-        if not should_answer(text, humans, partner):
+        if self._finish_title(user_id, text):
+            return
+        if held := self._take_held(user_id, text):
+            text, partner = held, True
+        orders = call_orders.understand(text)
+        if not self._for_her(user_id, text, humans, named, partner, orders, playing):
             return
         if speaking:  # a new phrase for her cuts what she was saying
             self.log(f"[Discord] {name} me interrumpió")
@@ -401,43 +443,56 @@ class Listener:
             self.log(f"[Discord] orden por voz: {verb}")
             self.command(verb)
             return
+        if ("hush", None) in orders:
+            self.quiet = True
+            self.log(f"[Discord] {name} me pidió silencio")
+            self._cut()
+            if all(o[0] == "hush" for o in orders):
+                return
+        elif ("unhush", None) in orders:
+            self.quiet = False
         if self.music is not None and self.music(text):
-            self.log(f"[Discord] música por voz: {text[:80]}")
+            self.log(f"[Discord] música por voz: {text[:80]} -> {orders or ''}")
+            self._said.append(text)
+            for order in orders:
+                if order[0].startswith("play"):
+                    self._last_play[user_id] = (order[1], self.clock())
+                elif order[0] in ("wrong", "next"):  # she asks which one it was
+                    self._held[user_id] = self.clock() + HOLD_S
             self._open_window(user_id)
             return
-        if _BARE_RE.match(plain):
+        if self.music is not None and call_orders.unfinished(text):
+            self._held[user_id] = self.clock() + HOLD_S
+            self._open_window(user_id)
+            self.say("¿Cuál?")
+            return
+        if _BARE_RE.match(_plain(text)):
             from core import variety
             ack = variety.pick("discord_ack", ACKS)
             self._open_window(user_id)
+            self._expected[user_id] = self.clock() + EXPECT_S
             self.say(ack)
             return
+        self._think(user_id, name, text, state, playing, named or humans <= 1)
+
+    def _think(self, user_id: int, name: str, text: str, state: str, playing: bool,
+               called: bool = True) -> None:
+        """Her brain reads the phrase, with who is there and what was just said."""
         thinking = time.monotonic()
         turn = f"(por voz) {name}: {text}"
-        if self.music_state is not None:
-            try:
-                state = self.music_state() or ""
-            except Exception:
-                state = ""
-            if state:
-                turn = f"{state}\n{turn}"
-        note = ""
-        if self.note is not None:
-            try:
-                note = self.note(user_id) or ""
-            except Exception:
-                note = ""
+        if self.journal is not None:
+            self.journal.told()
+        for extra in (state, self.journal.recent() if self.journal is not None else "",
+                      self._ask(self.roster, user_id), self._ask(self.note, user_id)):
+            if extra:
+                turn = f"{extra}\n{turn}"
+        commands: list = []
         try:
-            reply = self.brain(f"{note}\n\n{turn}" if note else turn)
+            commands, reply = self._answer(turn, text)
         except Exception as e:
             self.log(f"[Discord] voice brain failed: {e}")
             reply = "Perdón, se me trabó el cerebro. ¿Me lo repetís?"
         else:
-            from core.discord_music import split_music_tags
-            commands, reply = split_music_tags(reply)
-            if any(c[0] == "play" for c in commands) and not self._music_talk(text):
-                self.log(f"[Discord] nadie pidió música: no pongo {commands}")
-                commands = [c for c in commands if c[0] != "play"]
-                reply = str(reply or "").strip() or "¿Cómo? No te escuché bien."
             for command in commands if self.music_do is not None else []:
                 self.log(f"[Discord] música pedida por el cerebro: {command}")
                 self.music_do(command)
@@ -449,11 +504,117 @@ class Listener:
         self._said.append(text)
         reply = str(reply or "").strip()
         self._open_window(user_id)
+        if called and reply.endswith("?"):  # once: her questions never chain over a song
+            self._expected[user_id] = self.clock() + EXPECT_S
         self.log(f"[Discord] respondo (pensado en {time.monotonic() - thinking:.1f} s): "
                  f"{reply[:120] or '(nada)'}")
+        if commands and self.quiet:
+            return  # the player says what it did; nothing else over the song
         # piece by piece: the first one plays while the next is being made
-        for part in voice_parts(reply):
+        for part in voice_parts(reply, SPOKEN_OVER_MUSIC if playing or commands else SPOKEN_MAX):
             self.say(part)
+
+    def _answer(self, turn: str, text: str) -> tuple[list, str]:
+        """Her reply and the music orders in it. A reply that says something was
+        done without its order is asked again: "¡Listo, ya quedó en silencio!"
+        was once said while the song went on."""
+        from core.discord_music import PLAYS, split_music_tags
+        commands, reply = split_music_tags(self.brain(turn))
+        if not commands and self.music_do is not None and _ASKS_ACTION_RE.search(_plain(text)) \
+                and _CLAIMS_RE.search(_plain(reply)):
+            self.log(f"[Discord] dije que lo hice y no era cierto: {reply[:80]}")
+            commands, reply = split_music_tags(self.brain(_NOTHING_DONE))
+            if not commands and _CLAIMS_RE.search(_plain(reply)):
+                reply = _NOT_DONE
+        if any(c[0] in PLAYS for c in commands) and not self._music_talk(text):
+            self.log(f"[Discord] nadie pidió música: no pongo {commands}")
+            commands = [c for c in commands if c[0] not in PLAYS]
+            reply = str(reply or "").strip() or "¿Cómo? No te escuché bien."
+        return commands, reply
+
+    @staticmethod
+    def _ask(source, user_id) -> str:
+        if source is None:
+            return ""
+        try:
+            return source(user_id) or ""
+        except Exception:
+            return ""
+
+    def _state(self) -> str:
+        try:
+            return str(self.music_state() or "") if self.music_state is not None else ""
+        except Exception:
+            return ""
+
+    def _other_names(self, user_id) -> set:
+        """The first letters of the other people's names, to know whom he talks to."""
+        try:
+            names = self.others(user_id) if self.others is not None else []
+        except Exception:
+            names = []
+        words = [w for n in names for w in _WORDS_RE.findall(_plain(n))]
+        return {w[:5] for w in words if len(w) >= 4}
+
+    def _named(self, user_id, plain: str) -> bool:
+        m = _NAME_RE.search(plain)
+        # a friend called Eric is not her
+        return bool(m) and not (m.group(2) and m.group(2)[:5] in self._other_names(user_id))
+
+    def _finish_title(self, user_id, text: str) -> bool:
+        """"de Anuel AA" right after "pon Neblina": the same request, complete."""
+        song, at = self._last_play.get(user_id, ("", 0.0))
+        if not song or "|" in song or self.music_do is None or self.clock() - at > REFINE_S:
+            return False
+        rest = call_orders.rest_of_title(text)
+        if not rest or call_orders.understand(text):
+            return False
+        self._last_play[user_id] = (f"{song} {rest}", self.clock())
+        self.log(f"[Discord] completo el pedido: {song} {rest}")
+        self.music_do(("refine", (song, f"{song} {rest}")))
+        self._open_window(user_id)
+        return True
+
+    def _take_held(self, user_id, text: str) -> str:
+        """The song of a "coloca..." said before, as one request; "" when it is not."""
+        until = self._held.get(user_id, 0.0)
+        if until <= self.clock() or not text or is_phantom(text) or not _latin(text):
+            return ""
+        words = _WORDS_RE.findall(_plain(text))
+        if not words or call_orders.understand(text) or call_orders.unfinished(text) or \
+                _BARE_RE.match(_plain(text)):
+            return ""  # an order of its own, or still only "Eris"
+        if len(words) == 1 and (len(words[0]) < 4 or words[0] in _ONE_WORD_NOISE):
+            return ""
+        self._held.pop(user_id, None)
+        whole = f"pon {text}"
+        return whole if call_orders.request(whole) else ""
+
+    def _for_her(self, user_id, text: str, humans: int, named: bool, partner: bool,
+                 orders: list, playing: bool) -> bool:
+        plain = _plain(text)
+        if orders and not named and humans > 1:
+            asks_song = any(o[0].startswith("play") for o in orders)
+            if asks_song and not _CLEAR_PLAY_RE.search(plain):
+                return False
+            # "quita la canción" while one plays can only be for her
+            return partner or (playing and not asks_song and call_orders.speaks_of_music(text))
+        if orders:
+            return True
+        if call_orders.unfinished(text):  # "Eris." ... "Coloca."
+            return named or partner or humans <= 1
+        if not should_answer(text, humans, partner):
+            return False
+        if named or humans <= 1:
+            return True
+        # still talking with her, without her name
+        if any(w[:5] in self._other_names(user_id) for w in _WORDS_RE.findall(plain)):
+            return False
+        if not (playing or self.quiet):
+            return True
+        # over a song it is nearly always singing: only an answer to her or a request
+        expected = self._expected.pop(user_id, 0.0) > self.clock()
+        return expected or (len(plain.split()) <= 12 and bool(_CLEAR_PLAY_RE.search(plain)))
 
     def _music_talk(self, text: str) -> bool:
         """Someone spoke of music in this phrase or in the last ones answered: her
@@ -523,12 +684,12 @@ class Listener:
 _WHISPER = {"model": None, "lock": threading.Lock()}
 
 
-def whisper_transcribe(pcm16: bytes, language: str | None = "es") -> str:
+def whisper_transcribe(pcm16: bytes, language: str | None = "es", rescue: bool = True) -> str:
     """Spanish goes through ``core/speech_text.py``, like the desktop voice.
     `language=None` lets Whisper detect it (songs and videos in other languages)."""
     if language == "es":
         from core import speech_text
-        return speech_text.transcribe(pcm16)
+        return speech_text.transcribe(pcm16) if rescue else speech_text.transcribe(pcm16, rescue=False)
     return whisper_model_transcribe(pcm16, language)
 
 

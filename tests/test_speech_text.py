@@ -165,18 +165,18 @@ def test_a_failing_model_or_a_link_keeps_what_was_heard():
 
 def test_a_song_asked_in_the_call_is_corrected_and_a_chat_one_is_not(monkeypatch):
     import asyncio
-    monkeypatch.setattr(dm, "song_as_meant", lambda q: "Tití Me Preguntó - Bad Bunny")
+    monkeypatch.setattr(dm, "song_as_meant", lambda q, songs=None: "Tití Me Preguntó - Bad Bunny")
     handled = []
 
     class Player:
         busy = False
 
-        async def handle(self, command):
+        async def handle(self, command, asked=""):
             handled.append(command)
 
     async def go():
         vm = db.VoiceManager.__new__(db.VoiceManager)
-        vm._players, vm.log = {}, lambda *a: None
+        vm._players, vm.log, vm.songs = {}, lambda *a: None, None
         vm._player = lambda g: Player()
         guild, loop = types.SimpleNamespace(id=1), asyncio.get_running_loop()
         assert vm._voice_music(guild, "Eris, coloca titima pregunto de baponi", loop) is True

@@ -80,6 +80,9 @@ def _isolate_runtime_files(tmp_path_factory, monkeypatch):
     from core import learning_log
     monkeypatch.setattr(learning_log, "LOG_DIR", tmp / "learning")
     learning_log.reset()
+    from core import call_mind  # what the calls taught her
+    monkeypatch.setattr(call_mind, "WORDS_PATH", tmp / "discord_words.json")
+    monkeypatch.setattr(call_mind, "SONGS_PATH", tmp / "discord_songs.json")
     yield
 
 

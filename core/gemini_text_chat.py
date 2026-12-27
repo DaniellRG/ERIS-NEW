@@ -464,13 +464,28 @@ def _transient_code(err: str) -> str | None:
     return None
 
 
-def _chat_models() -> list[str]:
-    """The configured model first, then the chain, without the resting ones."""
+_SLOW_IN_A_ROW: dict[str, int] = {}  # a model that keeps hanging rests longer each time
+
+
+def _rest_seconds(model: str, code: str) -> int:
+    """How long a model that failed is skipped. One that hung seven times in a call
+    was asked again every 2 minutes, 6 s lost each time."""
+    if code != "slow":
+        return _MODEL_SKIP_SECONDS[code]
+    _SLOW_IN_A_ROW[model] = times = _SLOW_IN_A_ROW.get(model, 0) + 1
+    return min(_MODEL_SKIP_SECONDS[code] * 3 ** (times - 1), 1800)
+
+
+def _chat_models(light_first: bool = False) -> list[str]:
+    """The configured model first, then the chain, without the resting ones.
+    ``light_first``: the lite models before the others (calls: they answer sooner)."""
     now = time.time()
     models = []
     for m in [_get_chat_model(), *_chat_chain()]:
         if m and m not in models and _MODEL_COOLDOWN.get(m, 0) <= now:
             models.append(m)
+    if light_first:
+        models.sort(key=lambda m: "lite" not in m)
     return models
 
 
@@ -1775,7 +1790,7 @@ class GeminiTextChat:
         for _round in range(_TOOL_ROUNDS):
             response = None
             last_error = None
-            models = _chat_models()
+            models = _chat_models(True) if getattr(self, "light_first", False) else _chat_models()
             model = models[0] if models else None
             attempts = 0
             while model is not None:
@@ -1835,6 +1850,7 @@ class GeminiTextChat:
                         print(f"[GeminiText] {model}: {EMPTY_REPLY} -> pruebo {models[0]}")
                         model, attempts = models[0], 0
                         continue
+                    _SLOW_IN_A_ROW.pop(model, None)
                     break
                 except Exception as e:
                     last_error = e
@@ -1845,7 +1861,7 @@ class GeminiTextChat:
                         break
                     left = [m for m in models if m != model]
                     if left:  # another model has its own quota: no waiting
-                        _MODEL_COOLDOWN[model] = time.time() + _MODEL_SKIP_SECONDS[code]
+                        _MODEL_COOLDOWN[model] = time.time() + _rest_seconds(model, code)
                         print(f"[GeminiText] {model}: {code} -> pruebo {left[0]}")
                         models, model, attempts = left, left[0], 0
                         continue
@@ -1855,7 +1871,7 @@ class GeminiTextChat:
                         print(f"[GeminiText] Rate limit. Reintentando en {delay}s... ({attempts}/{_MAX_RETRIES})")
                         time.sleep(delay)
                         continue
-                    _MODEL_COOLDOWN[model] = time.time() + _MODEL_SKIP_SECONDS[code]
+                    _MODEL_COOLDOWN[model] = time.time() + _rest_seconds(model, code)
                     break
 
             if response is None:
