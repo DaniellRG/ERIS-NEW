@@ -17,6 +17,8 @@ Contract: `Eris-Reposo/ERIS_BODY_GUIDE.md` on the owner's PC (sections 3-7); the
 - S9 A click on her copy in the main window reaches the body like a click on the desktop.
 - S10 "si tengo a Eris en la interfaz se quita el frotante y si vuelvo al flotante se oculta el grande": she is in the main window or on the desktop, never in both.
 - S11 "revisalo y se lo colocas a Eris": the 12 new animations are hers. She thinks, works and celebrates with her real tasks, waves hello and goodbye, does the long poses when asked, and puts them away to talk.
+- S12 "quiero que Eris sea conciente de si misma de su nuevo cuerpo que ella se mire": she sees a picture of her body, keeps how she looks, and knows her last moves and why she did them.
+- S13 "que Eris controle completamente todo", "no que sea del programa que haga las animaciones involuntariamente": no gesture, stroll or look begins without ERIS; she decides them, also the 12 full-body emotions. Assumption: breathing, blinking, cloth physics and the answer to a touch stay in the body.
 
 ## Tasks
 
@@ -27,6 +29,7 @@ Contract: `Eris-Reposo/ERIS_BODY_GUIDE.md` on the owner's PC (sections 3-7); the
 - [x] T5 (S8, S9) touches, words, new poses, clicks on the copy. Inline.
 - [x] T6 (S10) `float_window`, `BodyView.live_changed`, `_sync_small_orb`. Inline.
 - [x] T7 (S11) task phases, long poses, words, tool; typed requests go whole to the brain. Inline.
+- [x] T8 (S12, S13) `core/body_mind.py`, `_keep_control`, `do`/`find`, gaze, emotions, `[CUERPO: ...]`, mirror. Inline.
 
 ## Log
 
@@ -42,3 +45,8 @@ Contract: `Eris-Reposo/ERIS_BODY_GUIDE.md` on the owner's PC (sections 3-7); the
 - L10 There was always one body program (0.8% of the CPU, seen or hidden); the big one is a copy Windows draws. `IsHungAppWindow` answers yes for the healthy Godot window, so the first version never hid her: found live, not by the tests. Measured: a long pose is put away in 1.4-1.8 s, joy lasts 3.5 s, wave 2.6 s.
 - L11 Found while testing: a typed "buscá en internet X" searched the word "en" (a regex shortcut ran before the brain). Removed with its two modules and the two gate tests of that path.
 - L12 Live in the real ERIS: window open = desktop one hidden, minimized = back, restored = hidden. A typed task (search, save a file, tell it): thinking at 4.2 s, laptop at 14.2 s, standing and smiling to tell it at 39 s, jump for joy at 53.6 s, after her voice. Suite in 8 parts: all pass (the two removed tests aside). Not done: independent review; Gemini Live audio.
+- L13 2026-12-27, owner, verbatim: "quiero que Eris sea conciente de si misma de su nuevo cuerpo que ella se mire que ella haga cada movimiento cada cosa que no sea del programa que haga las animaciones involuntarias mente quiero que Eris controle completamente todo ella haga las cosas los gestos los movimientos etc todo todo es su cuerpo que lo controle todo ese cuerpo lo realice para ella" (with the list of 12 gestures, 12 activities, 12 emotions, head turning and 24-drawing walks).
+- L14 The protocol has no autopilot switch. Measured with the real body: 75 s with the repeated `mood` + small `look` = no gesture, stroll or head turn (the program alone starts one after 6-12 s).
+- L15 Local model (`qwen3-vl:4b-instruct`): picture + plan in 28 s cold, 8-14 s warm. Its first reasons were invented drama ("como si estuviera vivo de nuevo"); the request now asks for simple reasons of the moment and strong emotions are offered only when she feels them.
+- L16 Live in the real ERIS (typed question): sat waiting by her own choice, stood when he wrote, thought, answered what she had been doing and laughed after her voice ended. Suite in 8 parts: 3246 passed, 1 skipped; `validate_tools.py` 563 == 563. Not done: independent review; a plan made by the running ERIS with him at the PC (the owner was away: checked through `Mind._think` against the real body).
+- L17 The body project (another AI's) does not open its link since its 10:26 edit: `desk.gd:98` `skins.dressed.connect(_outlines.clear)` fails, a Dictionary method cannot be passed like that; `func(): _outlines.clear()` works (checked on a temporary copy, the project was not touched).

@@ -1,9 +1,11 @@
 """Her pixel-art body: a separate Godot program that ERIS drives over a local WebSocket.
 
-The body (`body_path` in the config) lives on the desktop by itself: it breathes,
-strolls and reacts to the mouse. This module sends what ERIS decides: the lips
-follow the voice being played, the face follows her state, and the tool
-``eris_body`` asks for gestures. The body may be closed at any moment; then every
+The body (`body_path` in the config) only breathes, blinks and answers a touch by
+itself: its program would also play gestures, stroll and look around after some quiet
+seconds, so ERIS never leaves it that long (`_keep_control`). Every other move is
+hers: the lips follow the voice being played, the face follows her state, her mind
+(`core.body_mind`) decides what she does while nobody needs her, and the tool
+``eris_body`` does what he asks. The body may be closed at any moment; then every
 call here does nothing and the link comes back alone.
 
 One thread owns the orders and another one listens for touches. The body's limits
@@ -47,7 +49,13 @@ _THINK_AFTER_S = 4.0     # a turn this long gets the thinking pose; before, only
 _WORK_AFTER_S = 2.5      # tools running this long get the chair and the laptop
 _CHEER_AFTER_S = 10.0    # a job shorter than this is not celebrated
 _CHEER_WAIT_S = 3.0      # her voice starts before this; she jumps when she is done talking
+_QUIET_S = 3.0           # the program moves her by itself after 6 quiet seconds: never that long
+_FRONT = 0.01            # a look this small is the front, and 0,0 would let her head wander
+_AIM_S = 0.15            # between two looks while she follows the mouse
+_AIM_STEP = 0.1          # ... and the least change worth an order
+_LOOK_S = 60.0
 _BELLY = (0.38, 0.62, 0.36, 0.46)  # left, right, top, bottom of it in her window
+_EYES = 0.22             # their height in her window
 _SILENCE = 0.012         # RMS under this is a closed mouth
 _QUIET_PEAK = 0.05       # a very soft voice is not blown up to a wide mouth
 
@@ -106,6 +114,21 @@ GESTURES = {
     "esperar_sentada": ("waitsit", "me senté a esperar"), "esperar": ("wait", "me quedé esperando de pie"),
     "acostarse": ("lounge", "me acosté boca abajo"), "cuclillas": ("crouch", "me puse en cuclillas"),
 }
+# Her whole body acts these for some seconds (they hide her mouth).
+EMOTIONS = {
+    "risa": ("laugh", "me reí"), "llanto": ("cry", "lloré"), "sorpresa": ("surprised", "me sorprendí"),
+    "confusion": ("confused", "quedé confundida"), "furia": ("furious", "me enfurecí"),
+    "puchero": ("pout", "hice puchero"), "verguenza": ("embarrassed", "me dio vergüenza"),
+    "susto": ("scared", "me asusté"), "sueno": ("sleepy", "me dio sueño"),
+    "entusiasmo": ("excited", "me entusiasmé"), "beso": ("kiss", "tiré un beso"),
+    "orgullo": ("proud", "me puse orgullosa"),
+}
+FULL = {name for name, _ in EMOTIONS.values()}
+FACES = {"normal": "neutral", "sonrisa": "smile", "feliz": "smile", "enojada": "angry",
+         "triste": "sad", "pensando": "thinking"}
+LOOKS = {"mirarlo": "him", "mirar_mouse": "mouse", "mirar_izquierda": (-1, 0), "mirar_derecha": (1, 0),
+         "mirar_arriba": (0, -1), "mirar_abajo": (0, 1)}
+WALKS = {"caminar_izquierda": "izquierda", "caminar_derecha": "derecha"}
 DOING = {
     "read": "leyendo un libro", "music": "escuchando música", "think": "pensando", "work": "trabajando en la laptop",
     "chair": "sentada en la silla, pensativa", "elegant": "sentada con las piernas cruzadas",
@@ -117,9 +140,11 @@ DOING = {
 # Only short messages said to her; the text comes in lower case and without accents.
 _SOFT = r"(?:hermos|lind|precios|divin|bell|tiern|dulce|geni|buen|la mejor|increible|bonit)"
 _WORDS = [(re.compile(pattern), gesture, face, trust) for pattern, gesture, face, trust in (
-    (r"\bte (?:odio|detesto)\b", "", "sad", -1),
+    (r"\bte (?:odio|detesto)\b", "cry", "sad", -1),
     (r"\b(?:sos|eres) (?:una? |muy |re |tan |bien |medio )*(?:tont|estupid|idiota|inutil|fea\b|bob|mal[ao]\b|pesad)",
-     "", "angry", -1),
+     "pout", "angry", -1),
+    (r"^(?:ja|je|ji){2,}\w*\b|\bque risa\b|\bme muero de risa\b", "laugh", "smile", 0),
+    (r"^(?:dame |tirame |mandame |te mando )?(?:un )?bes(?:o|ito|os|itos)\b", "kiss", "", 1),
     (r"\bte (?:amo|adoro|extran\w+)\b|\bte quiero(?! \w+[aei]r(?:te|me|lo|la|le|nos)?\b)", "shy", "", 1),
     (rf"\b(?:sos|eres|estas) (?:una? |muy |re |tan |bien |mi )*{_SOFT}", "shy", "", 1),
     (rf"\bque {_SOFT}\w* (?:sos|eres|estas)\b", "shy", "", 1),
@@ -159,6 +184,11 @@ def _plain(text: str) -> str:
     text = unicodedata.normalize("NFKD", str(text or "").lower())
     text = "".join(c for c in text if not unicodedata.combining(c))
     return " ".join(re.sub(r"[^\w\s]", " ", text).split())
+
+
+def key(text) -> str:
+    """The name of a move as the tables here write it."""
+    return _plain(text).replace(" ", "_")
 
 
 def _answer_to(text: str) -> tuple:
@@ -226,7 +256,14 @@ class Body:
         self._proved = False            # a tool proved the job was done
         self._posed = False             # this turn is about her body: no pose of its own
         self._phase, self._next_phase = "", 0.0
-        self._cheer_at = 0.0
+        self._after: Optional[tuple] = None  # (time, order) to do once her voice ends
+        self._told_face = ""            # the face her own words asked for
+        self._hers = False              # the pose on screen is her own idea: it ends when she talks
+        self._next_quiet = time.monotonic() + _QUIET_S
+        self._gaze, self._gaze_until = "him", 0.0
+        self._looked: Optional[tuple] = None
+        self._next_aim = 0.0
+        self.mind = None                # core.body_mind.Mind, when this is the running ERIS
         self._attend = False            # he spoke: put away what she was doing
         self._was = ""                  # ... and what it was
         self._notify: Optional[Callable[[str], None]] = None
@@ -262,7 +299,7 @@ class Body:
 
     def saying(self, text: str) -> None:
         """The words she is about to speak: they choose her face before her general mood does."""
-        self._words_face = _spoken_face(text)
+        self._words_face, self._told_face = self._told_face or _spoken_face(text), ""
 
     def voice(self, pcm: bytes, rate: int = 24000, delay: float = 0.0) -> None:
         """16-bit mono audio about to be played; ``delay`` is the speaker's own latency."""
@@ -298,7 +335,8 @@ class Body:
         if not self.online:
             return
         with self._lock:
-            self._cheer_at = 0.0
+            self._after, self._told_face = None, ""
+            self._gaze = "him"
             if not self._turn_at:
                 self._was, self._attend = self.state.get("scene") or "", True
         self._wake.set()
@@ -309,7 +347,9 @@ class Body:
         now = time.monotonic()
         with self._lock:
             if gesture in self.state.get("fidgets", ()):
-                self._jobs.append(_Job("fidget", {"name": gesture}, now + _GESTURE_WAIT_S, own=True))
+                cmd, fields = ("mood", {"value": gesture, "seconds": 3.0}) if gesture in FULL else \
+                    ("fidget", {"name": gesture})
+                self._jobs.append(_Job(cmd, fields, now + _GESTURE_WAIT_S, own=True))
             if trust and now - self._trust_at >= _TRUST_EVERY_S:
                 self._trust_at = now
                 self._jobs.append(_Job("trust", {"add": trust}, now + _GESTURE_WAIT_S))
@@ -321,7 +361,7 @@ class Body:
         with self._lock:
             self._turn_at, self._tool_at = time.monotonic(), 0.0
             self._proved = self._posed = False
-            self._cheer_at = 0.0
+            self._after = None
 
     def tool_started(self, name: str) -> None:
         with self._lock:
@@ -338,8 +378,9 @@ class Body:
     def turn_ended(self) -> None:
         now = time.monotonic()
         with self._lock:
-            if self._proved and not self._posed and self._tool_at and now - self._tool_at >= _CHEER_AFTER_S:
-                self._cheer_at = now + _CHEER_WAIT_S
+            if self._proved and not self._posed and not self._after and \
+                    self._tool_at and now - self._tool_at >= _CHEER_AFTER_S:
+                self._after = (now + _CHEER_WAIT_S, _Job("task", {"phase": "done"}, 0.0, own=True))
             self._turn_at = self._tool_at = 0.0
         self._wake.set()
 
@@ -352,14 +393,87 @@ class Body:
 
     def new_gestures(self) -> list:
         """Poses the body has that this program has no Spanish name for."""
-        known = {name for name, _ in GESTURES.values()}
+        known = {name for name, _ in GESTURES.values()} | FULL
         return [name for name in self.state.get("fidgets", ()) if name not in known]
 
-    def order(self, cmd: str, wait: float = 8.0, **fields) -> str:
+    # Every move she has, by its Spanish name (or the body's own, for a drawing added later).
+
+    def moves(self) -> list:
+        """The names of what she can do now: a gesture only when it is drawn."""
+        drawn = self.state.get("fidgets", ())
+        return [name for table in (GESTURES, EMOTIONS) for name, (own, _) in table.items() if own in drawn] \
+            + self.new_gestures() + [f for f in FACES if f != "feliz"] + [*LOOKS, *WALKS]
+
+    def find(self, name: str) -> Optional[tuple]:
+        """(kind, what the body calls it) for a move, or None."""
+        name = key(name)
+        for kind, table in (("look", LOOKS), ("walk", WALKS), ("face", FACES)):
+            if name in table:
+                return kind, table[name]
+        for table in (EMOTIONS, GESTURES):
+            for spanish, (own, _) in table.items():
+                if name in (spanish, own):
+                    return "emotion" if table is EMOTIONS else "pose" if own in DOING else "gesture", own
+        return ("gesture", name) if name in self.new_gestures() else None
+
+    def _as_order(self, kind: str, what: str, seconds: float) -> tuple:
+        if kind == "emotion":
+            return "mood", {"value": what, "seconds": min(60.0, max(2.0, seconds or 4.0))}
+        return "fidget", {"name": what, **({"seconds": seconds or 60.0} if kind == "pose" else {})}
+
+    def do(self, name: str, seconds: float = 0.0, own: bool = False) -> str:
+        """One move by name. ``own`` when it is her idea: it never covers her lips. "" when done."""
+        found = self.find(name)
+        if not found:
+            return f"No conozco ese movimiento ({name})."
+        kind, what = found
+        if kind == "look":
+            self.look_at(what, seconds or _LOOK_S)
+        elif kind == "face":
+            self.hold_mood(what, seconds or _HOLD_MOOD_S)
+        elif kind == "walk":
+            return self.walk(what, seconds or 3.0)
+        else:
+            cmd, fields = self._as_order(kind, what, seconds)
+            return self.order(cmd, own=own, **fields)
+        return ""
+
+    def express(self, moves: list) -> None:
+        """What her reply asked of her body: a face while she talks, anything else right after."""
+        for name in moves:
+            kind, what = self.find(name) or ("", "")
+            with self._lock:
+                if self._posed or not self.online:
+                    return
+                if kind == "face":
+                    self._told_face = what
+                elif kind in ("emotion", "gesture", "pose") and not self._after:
+                    self._after = (time.monotonic() + _CHEER_WAIT_S,
+                                   _Job(*self._as_order(kind, what, 0.0), until=0.0, own=True))
+            if kind == "look":
+                self.look_at(what)
+        self._wake.set()
+
+    def look_at(self, where, seconds: float = _LOOK_S) -> None:
+        """``"him"`` (the front), ``"mouse"`` or a direction (x, y) from -1 to 1."""
+        with self._lock:
+            self._gaze, self._gaze_until = where, time.monotonic() + seconds
+        self._wake.set()
+
+    def at_ease(self) -> bool:
+        """Nobody needs her and she is doing nothing: her next move is up to her."""
+        with self._lock:
+            if not self.online or self._turn_at or self._levels or self._jobs or self._after or \
+                    self._walk_until or self._ui_state in ("SPEAKING", "THINKING"):
+                return False
+        s = self.state
+        return not (s.get("fidgeting") or s.get("walking") or s.get("turning") or s.get("animation") in _HELD)
+
+    def order(self, cmd: str, wait: float = 8.0, own: bool = False, **fields) -> str:
         """Run one order, waiting until she can. ``""`` when done, else why not (Spanish)."""
         if not self.online:
             return "No pude: mi cuerpo está cerrado."
-        job = _Job(cmd, fields, time.monotonic() + wait)
+        job = _Job(cmd, fields, time.monotonic() + wait, own=own)
         with self._lock:
             self._jobs.append(job)
         self._wake.set()
@@ -388,13 +502,17 @@ class Body:
         """One line for her next turn, so she knows she has a body and who touched it."""
         if not self.online:
             return ""
-        line = ("[TU CUERPO] Tenés un cuerpo de pixel art en su escritorio que mueve los labios cuando hablás; "
-                "con la herramienta eris_body hacés gestos, caras y caminás. Si te pide un saludo, un gesto o "
-                "que camines, hacelo con esa herramienta: contarlo no mueve tu cuerpo. "
-                "Nunca escribas tus gestos entre corchetes o asteriscos.")
+        line = ("[TU CUERPO] Tenés un cuerpo de pixel art en su escritorio y es tuyo: nada se mueve solo, cada gesto, "
+                "paso y mirada lo decidís vos (respirar, pestañear y sobresaltarte cuando te toca te salen solos, "
+                "como a cualquiera). Los labios siguen tu voz. Si te pide un gesto, una emoción, que camines o que "
+                "te mires, hacelo con la herramienta eris_body: contarlo no mueve tu cuerpo. Cuando te salga a vos "
+                "al contestar, terminá la respuesta con esa marca exacta, por ejemplo [CUERPO: risa], una sola y sin "
+                f"nombrarla (no se ve ni se escucha). Puede ser: {', '.join(self._tag_names())}. No escribas gestos de otra forma.")
         new = self.new_gestures()
         if new:
             line += f" Gestos nuevos que también podés hacer, por su nombre: {', '.join(new)}."
+        if self.mind is not None:
+            line = f"{line} {self.mind.note()}".rstrip()
         if self._was in DOING:
             line += f" Cuando te habló estabas {DOING[self._was]}."
         now = time.monotonic()
@@ -412,6 +530,12 @@ class Body:
             line += f" Tu confianza con él: {round(trust)} de 100, {how}."
         return line
 
+    def _tag_names(self) -> list:
+        drawn = self.state.get("fidgets", ())
+        return [f for f in FACES if f not in ("normal", "feliz")] + [
+            name.replace("_", " ") for name, (own, _) in {**EMOTIONS, **GESTURES}.items()
+            if own in drawn and own not in DOING and own not in ("pat", "guard", "hold", "dodge")]
+
     # ── the orders thread ──
 
     def _run(self) -> None:
@@ -421,8 +545,9 @@ class Body:
                 with connect(self._url, open_timeout=3, close_timeout=1) as ws:
                     self.state = self._send(ws, "state").get("state", {})
                     self._mouth = 1.0  # a mouth left open by an earlier ERIS is closed
-                    if self.state.get("scene") in ("think", "work"):  # ... and her work is put away
-                        self._send(ws, "stop")
+                    self._looked = None
+                    if self.state.get("scene") and self.state.get("animation") not in _HELD:
+                        self._send(ws, "stop")  # ... and what an earlier ERIS or the program began is put away
                     self._link(True)
                     self._serve(ws)
             except Exception:
@@ -465,10 +590,13 @@ class Body:
             now = time.monotonic()
             sent = self._move_mouth(ws, now)
             sent = self._listen_to_him(ws) or sent
+            sent = self._free_lips(ws) or sent
             sent = self._show_phase(ws, now) or sent
             sent = self._run_job(ws, now) or sent
             sent = self._end_walk_on_time(ws, now) or sent
             sent = self._show_mood(ws, now) or sent
+            sent = self._show_gaze(ws, now) or sent
+            sent = self._keep_control(ws, now) or sent
             if sent:
                 beat = now
             elif now - beat > _HEARTBEAT_S:
@@ -479,6 +607,52 @@ class Body:
             left = now + 1 / FPS - time.monotonic()
             if left > 0:  # _wake may be set by every audio chunk
                 self._stop.wait(left)
+        self._send(ws, "look", x=0, y=0)  # without ERIS the program looks after her again
+
+    def _keep_control(self, ws, now: float) -> bool:
+        """Repeat how she stands: the program's own gestures and strolls need some quiet seconds to begin."""
+        if now < self._next_quiet or self._walk_until or self._jobs:
+            return False
+        self._next_quiet = now + _QUIET_S
+        self._looked = None
+        s = self._send(ws, "state").get("state", {})
+        if s.get("fidgeting") or s.get("animation") in _HELD:
+            return True
+        if self._turn_front(ws):
+            self._send(ws, "mood", value=self.state.get("mood", "neutral"))
+        else:
+            self._next_quiet = now + _AGAIN_S  # a stroll had begun: bring her back
+        return True
+
+    def _show_gaze(self, ws, now: float) -> bool:
+        with self._lock:
+            if now >= self._gaze_until:
+                self._gaze = "him"
+            gaze = self._gaze
+        if gaze == "mouse":
+            if now < self._next_aim and self._looked:
+                return False
+            self._next_aim = now + _AIM_S
+            gaze = _to_cursor()
+            if self._looked and max(abs(a - b) for a, b in zip(gaze, self._looked)) < _AIM_STEP:
+                return False
+        x, y = (0, 0) if gaze == "him" else gaze
+        aim = (x, y) if x or y else (_FRONT, 0)
+        if aim == self._looked:
+            return False
+        self._send(ws, "look", x=aim[0], y=aim[1])
+        self._looked = aim
+        return True
+
+    def _free_lips(self, ws) -> bool:
+        """She starts talking: a pose that was her own idea ends, because it hides her mouth."""
+        with self._lock:
+            if not self._hers or not (self._ui_state == "SPEAKING" or self._levels):
+                return False
+            self._hers = False
+        if self.state.get("scene"):
+            self._send(ws, "stop")
+        return True
 
     def _move_mouth(self, ws, now: float) -> bool:
         level = None
@@ -515,9 +689,10 @@ class Body:
 
     def _show_phase(self, ws, now: float) -> bool:
         with self._lock:
-            if self._cheer_at and now >= self._cheer_at and self._ui_state != "SPEAKING" and not self._levels:
-                self._cheer_at = 0.0
-                self._jobs.append(_Job("task", {"phase": "done"}, now, own=True))
+            if self._after and now >= self._after[0] and self._ui_state != "SPEAKING" and not self._levels:
+                job, self._after = self._after[1], None
+                job.until = now + _GESTURE_WAIT_S
+                self._jobs.append(job)
         wanted = self._wanted_phase(now)
         if wanted == self._phase or now < self._next_phase:
             return False
@@ -537,16 +712,19 @@ class Body:
         if job.own and self._levels:  # a pose hides the mouth, and she is already talking
             with self._lock:
                 self._jobs.popleft()
+            job.problem = "No pude: estoy hablando."
             job.done.set()
             return False
         reply = self._send(ws, job.cmd, **job.fields)
         if not reply.get("ok") and now < job.until:
             job.next_try = now + _AGAIN_S
-            if job.cmd == "fidget":
+            if job.cmd in ("fidget", "mood"):
                 self._turn_front(ws)
             return True
         if not reply.get("ok"):
             job.problem = "No pude: mi cuerpo está ocupado con otra cosa."
+        elif job.cmd in ("fidget", "mood"):
+            self._hers = job.own
         with self._lock:
             self._jobs.popleft()
         job.done.set()
@@ -587,6 +765,8 @@ class Body:
         wanted = self._wanted_mood(now)
         if wanted == self.state.get("mood", "neutral"):
             return False
+        if wanted == "neutral" and self.state.get("mood") in FULL:
+            return False  # an emotion ends by itself
         self._next_mood = now + _AGAIN_S
         if wanted != "neutral" and not self._turn_front(ws):
             return True
@@ -753,6 +933,21 @@ def keep_float() -> None:
         print(f"[ERIS] Body window: {type(exc).__name__}: {exc}")
 
 
+def _to_cursor() -> tuple:
+    """Where the mouse is from her eyes, -1 to 1 on each axis; (0, 0) when that is unknown."""
+    hwnd = window()
+    if not hwnd:
+        return 0, 0
+    import ctypes
+    from ctypes import wintypes
+    box, mouse = wintypes.RECT(), wintypes.POINT()
+    if not (_user32().GetWindowRect(ctypes.c_void_p(hwnd), ctypes.byref(box)) and _user32().GetCursorPos(ctypes.byref(mouse))):
+        return 0, 0
+    dx = mouse.x - (box.left + box.right) / 2
+    dy = mouse.y - (box.top + (box.bottom - box.top) * _EYES)
+    return tuple(round(max(-1.0, min(1.0, d / reach)), 2) for d, reach in ((dx, 700), (dy, 500)))
+
+
 def _post_click(x: float, y: float) -> bool:
     """Click the body's window at a fraction of its size, without moving the mouse."""
     hwnd = window()
@@ -838,16 +1033,28 @@ def start(notify: Callable[[str], None], on_link: Callable[[bool], None]) -> Opt
         _body = Body()
         _body.set_notifier(notify)
         _body.on_link(on_link)
+        from core.body_mind import Mind
+        _body.mind = Mind(_body)
         _body.start()
-        atexit.register(float_window, True)  # without ERIS nobody else could show her again
+        _body.mind.start()
+        atexit.register(_let_go, _body)
     launch()
     return _body
+
+
+def _let_go(body: Body) -> None:
+    """ERIS is closing: the body is seen again and goes back to living by itself."""
+    float_window(True)
+    body.stop()
+    time.sleep(0.2)
 
 
 def stop() -> None:
     """Back to the orb: unlink and close the body."""
     global _body
     if _body is not None:
+        if _body.mind is not None:
+            _body.mind.stop()
         _body.stop()
         _body = None
         close()
@@ -898,6 +1105,10 @@ def tool_started(name: str) -> None:
 
 def finished(proved: bool) -> None:
     _tell("finished", proved)
+
+
+def express(moves: list) -> None:
+    _tell("express", moves)
 
 
 def turn_ended() -> None:

@@ -917,7 +917,7 @@ class GeminiTextChat:
         note = await _asyncio.to_thread(
             turn_notes.build, user_text, self._replies,
             recall=getattr(self, "_recall_memories", False))
-        from core import turn_guard
+        from core import body_mind, eris_body, turn_guard
         guarded = getattr(self, "_recall_memories", False) and getattr(self, "_offer_tools", True)
         if guarded:
             learned = await _asyncio.to_thread(turn_guard.hint, user_text)
@@ -936,7 +936,6 @@ class GeminiTextChat:
                     first = reply
                     reply = await turn_guard.finish(user_text, reply, work, self._chat_failover, recent)
                     self._corrected = reply if reply != first else None
-                    from core import eris_body
                     eris_body.finished(bool(work.worked()) and not work.unfinished)
         finally:
             if guarded:
@@ -949,6 +948,9 @@ class GeminiTextChat:
         facts, follow, reply = memory_tags.split(reply)
         if (facts or follow) and getattr(self, "_recall_memories", False):
             await _asyncio.to_thread(memory_tags.save, facts, follow)
+        moves, reply = body_mind.split(reply)  # what she wants her body to do with it
+        if moves and getattr(self, "_recall_memories", False):
+            eris_body.express(moves)
         reply = turn_notes.trim_repeated_opening(reply, self._replies)
         self._replies.add(reply)
         if getattr(self, "_recent_turns", None) is not None:

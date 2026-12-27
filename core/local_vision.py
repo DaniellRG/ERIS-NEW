@@ -90,7 +90,7 @@ def _messages(parts: list) -> list[dict]:
     return messages
 
 
-def ask(parts: list, json_mode: bool = False) -> tuple[str | None, str | None]:
+def ask(parts: list, json_mode: bool = False, temperature: float = 0.1) -> tuple[str | None, str | None]:
     """Ask the local vision model. (answer, None) or (None, why)."""
     cfg = _config()
     if not cfg["enabled"]:
@@ -106,7 +106,7 @@ def ask(parts: list, json_mode: bool = False) -> tuple[str | None, str | None]:
         return None, f"visión local: falta requests ({e})"
     payload = {"model": cfg["model"], "messages": messages, "stream": False,
                "keep_alive": KEEP_ALIVE,
-               "options": {"temperature": 0.1, "num_ctx": cfg["num_ctx"]}}
+               "options": {"temperature": temperature, "num_ctx": cfg["num_ctx"]}}
     if json_mode:
         payload["format"] = "json"
     try:

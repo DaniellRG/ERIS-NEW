@@ -33,6 +33,9 @@ class FakeBody:
                 self.refuse[cmd] -= 1
             elif cmd == "listen":
                 self.listeners.append(ws)
+            elif cmd == "mood" and msg["value"] in eb.FULL:
+                self.scene(msg["value"])
+                self.state["mood"] = msg["value"]
             elif cmd == "mood":
                 self.state["mood"] = msg["value"]
             elif cmd == "face":
@@ -52,6 +55,9 @@ class FakeBody:
     def scene(self, name):
         """A long pose: on screen until it is told to end."""
         self.state["scene"], self.state["fidgeting"] = name, bool(name)
+        self.state["animation"] = f"fidget_{name}" if name else "idle_000"
+        if self.state["mood"] in eb.FULL:
+            self.state["mood"] = "neutral"
 
     def phases(self):
         return [m["phase"] for m in self.orders("task")]
@@ -142,12 +148,33 @@ def test_she_thinks_then_speaks_with_her_feeling_then_rests(body, fake):
     assert until(lambda: fake.state["mood"] == "neutral")
 
 
-def test_resting_sends_no_order_that_would_stop_her_stroll(body, fake):
+def test_nothing_moves_her_but_eris(body, fake, monkeypatch):
+    """The program plays gestures and strolls after some quiet seconds: ERIS never leaves it that long."""
+    monkeypatch.setattr(eb, "_QUIET_S", 0.2)
+    body._next_quiet = 0.0
     fake.got.clear()
-    body.on_state("LISTENING")
-    body.on_state("IDLE")
-    time.sleep(0.8)
-    assert not [m for m in fake.got if m["cmd"] not in ("state", "listen")]
+    assert until(lambda: len(fake.orders("mood")) >= 3 and len(fake.orders("look")) >= 3)
+    assert {m["value"] for m in fake.orders("mood")} == {"neutral"}
+    assert all(m["x"] and abs(m["x"]) < 0.05 for m in fake.orders("look"))  # 0,0 would let her head wander
+    fake.state["walking"], fake.state["facing"] = True, 90                  # a stroll the program began
+    assert until(lambda: not fake.state["walking"] and fake.state["facing"] == 0)
+
+
+def test_the_quiet_never_ends_what_she_is_doing(body, fake, monkeypatch):
+    monkeypatch.setattr(eb, "_QUIET_S", 0.1)
+    body._next_quiet = 0.0
+    assert body.do("leer", 60) == ""
+    fake.got.clear()
+    time.sleep(0.5)
+    assert fake.state["scene"] == "read" and not fake.orders("mood")
+    assert body.do("risa") == ""
+    time.sleep(0.5)
+    assert fake.state["mood"] == "laugh"
+    fake.scene("")
+    fake.state["animation"] = "fidget_perch"  # on the window where he put her
+    fake.got.clear()
+    time.sleep(0.4)
+    assert not fake.orders("mood") and not fake.orders("stop")
 
 
 def test_a_refused_mood_is_tried_again(body, fake):
@@ -201,7 +228,7 @@ def test_reaching_the_edge_ends_the_walk(body, fake):
 
 def test_asking_for_a_gesture_is_an_action_to_verify():
     from core import turn_guard
-    for asked in ("saludame con tu cuerpo", "sentate un rato", "hacé un gesto", "caminá a la derecha"):
+    for asked in ("saludame con tu cuerpo", "sentate un rato", "hacé un gesto", "caminá a la derecha", "reíte", "mirate al espejo"):
         assert turn_guard._wants_action(asked), asked
     assert not turn_guard._wants_action("¿cómo te sentís con tu cuerpo?")
 

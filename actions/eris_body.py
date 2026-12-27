@@ -5,8 +5,7 @@ import unicodedata
 from core import eris_body as _eb
 
 GESTURES = _eb.GESTURES
-MOODS = {"normal": "neutral", "sonrisa": "smile", "feliz": "smile", "enojada": "angry",
-         "triste": "sad", "pensando": "thinking"}
+MOODS = _eb.FACES
 _LONG_S = 180.0  # a long pose nobody ends (body.DOING)
 _CLOSED = "No pude: mi cuerpo está cerrado. Con action=show lo abro."
 
@@ -62,9 +61,16 @@ def eris_body(parameters: dict = None) -> str:
                 fields["seconds"] = _LONG_S
         return body.order("fidget", **fields) or f"Hecho: {found[1]}."
     if action == "mood":
+        emotion = _pick(name, _eb.EMOTIONS, {e: (e, said) for e, said in _eb.EMOTIONS.values()})
+        if emotion:
+            try:
+                seconds = float(p.get("seconds") or 4)
+            except (TypeError, ValueError):
+                seconds = 4.0
+            return body.do(emotion[0], seconds) or f"Hecho: {emotion[1]}."
         mood = _pick(name, MOODS, {m: m for m in MOODS.values()})
         if not mood:
-            return f"No conozco esa cara ({name or 'vacío'}). Tengo: {', '.join(MOODS)}."
+            return f"No conozco esa cara ({name or 'vacío'}). Tengo: {', '.join([*MOODS, *_eb.EMOTIONS])}."
         body.hold_mood(mood)
         return f"Hecho: pongo cara {name} por un minuto."
     if action == "walk":
@@ -83,11 +89,14 @@ def eris_body(parameters: dict = None) -> str:
     if action == "stop":
         return body.rest() or "Hecho: me quedé quieta, mirándote."
     if action == "look":
-        x, y = {"izquierda": (-1, 0), "derecha": (1, 0), "arriba": (0, -1), "abajo": (0, 1)}.get(name, (0, 0))
-        return body.order("look", x=x, y=y) or f"Hecho: miro {'libre' if (x, y) == (0, 0) else name}."
+        where = _eb.LOOKS.get(f"mirar_{name}", "him")
+        body.look_at(where)
+        return f"Hecho: {'te miro' if where == 'him' else 'sigo el mouse con la mirada' if where == 'mouse' else f'miro hacia {name}'}."
+    if action == "mirror":
+        return body.mind.mirror() if body.mind is not None else "No pude mirarme ahora."
     if action == "status":
         s = body.state
         doing = _eb.DOING.get(s.get("scene")) or (
             "caminando" if s.get("walking") else "haciendo un gesto" if s.get("fidgeting") else "parada")
         return f"Mi cuerpo está abierto, {doing}, cara {s.get('mood')}, confianza {s.get('trust', 0):g} de 100."
-    return f"No conozco esa acción ({action}). Uso: gesture, mood, walk, stop, look, show, hide, status."
+    return f"No conozco esa acción ({action}). Uso: gesture, mood, walk, stop, look, mirror, show, hide, status."
