@@ -16,6 +16,7 @@ import re
 import threading
 import time
 import unicodedata
+from collections import deque
 
 import numpy as np
 
@@ -331,6 +332,12 @@ def join_by_person(batch: list) -> list:
     return [tuple(v) for v in joined.values()]
 
 
+# No closing \b: a misheard request comes glued ("colocatiti me pregunto")
+_MUSIC_TALK_RE = re.compile(r"\b(music|cancion|tema\b|temazo|playlist|lista|disco\b|album|artista|spotify|"
+                            r"youtube|pon|coloc|reproduc|mete(?:le|te)?\b|toca|suena|sonar|"
+                            r"escuchar|canta|dj\b|otra\b|cambia)")
+
+
 class Listener:
     """Transcribe -> decide -> brain -> speak, one utterance at a time."""
 
@@ -342,6 +349,7 @@ class Listener:
         self.clock = clock
         self._window: dict = {}  # user_id -> until when they talk with her without her name
         self._window_lock = threading.Lock()
+        self._said: deque = deque(maxlen=2)  # the last phrases she answered
         self._cut_at = None  # when her voice was last cut
         self.command = command  # runs a spoken "join"/"leave"
         self.music = music  # text -> True when it took the phrase as a music request
@@ -426,6 +434,10 @@ class Listener:
         else:
             from core.discord_music import split_music_tags
             commands, reply = split_music_tags(reply)
+            if any(c[0] == "play" for c in commands) and not self._music_talk(text):
+                self.log(f"[Discord] nadie pidió música: no pongo {commands}")
+                commands = [c for c in commands if c[0] != "play"]
+                reply = str(reply or "").strip() or "¿Cómo? No te escuché bien."
             for command in commands if self.music_do is not None else []:
                 self.log(f"[Discord] música pedida por el cerebro: {command}")
                 self.music_do(command)
@@ -434,6 +446,7 @@ class Listener:
                     self.remember(user_id, name, text, str(reply or "").strip())
                 except Exception:
                     pass
+        self._said.append(text)
         reply = str(reply or "").strip()
         self._open_window(user_id)
         self.log(f"[Discord] respondo (pensado en {time.monotonic() - thinking:.1f} s): "
@@ -441,6 +454,11 @@ class Listener:
         # piece by piece: the first one plays while the next is being made
         for part in voice_parts(reply):
             self.say(part)
+
+    def _music_talk(self, text: str) -> bool:
+        """Someone spoke of music in this phrase or in the last ones answered: her
+        brain once put on a song when asked about something else."""
+        return bool(_MUSIC_TALK_RE.search(_plain(" ".join([*self._said, text]))))
 
     def in_window(self, user_id: int) -> bool:
         with self._window_lock:

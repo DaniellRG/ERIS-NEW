@@ -128,3 +128,78 @@ def test_a_server_error_that_only_mentions_429_does_not_rest_the_model(monkeypat
     assert asked == ["m1", "m2"]
     rest = gtc._MODEL_COOLDOWN["m1"] - gtc.time.time()
     assert 0 < rest <= gtc._MODEL_SKIP_SECONDS["5xx"]  # a short rest, never the hour of a 429
+
+
+# odd/tasks/eris-hearing.md S4 --------------------------------------------------
+
+def _hang(chat, hung, seconds=0.6):
+    """Models in ``hung`` take ``seconds`` before answering."""
+    import threading
+    ask = chat._client.models.generate_content
+
+    def slow(model, **kw):
+        if model in hung:
+            threading.Event().wait(seconds)  # time.sleep is faked here
+        return ask(model=model, **kw)
+    chat._client.models.generate_content = slow
+
+
+def test_in_a_call_a_hung_model_hands_the_turn_to_the_next_one(monkeypatch):
+    chat, asked = _chain_chat(monkeypatch, {"m1": "tarde", "m2": "hola", "m3": "no"})
+    _hang(chat, {"m1"})
+    chat.patience = 0.1
+    started = gtc.time.time()
+    assert asyncio.run(chat._chat_gemini("hola")) == "hola"
+    assert gtc.time.time() - started < 0.5  # Danie waited 60 s for this answer
+    assert 0 < gtc._MODEL_COOLDOWN["m1"] - gtc.time.time() <= 120
+
+
+def test_the_last_model_gets_more_time_and_then_gives_up(monkeypatch):
+    chat, _ = _chain_chat(monkeypatch, {"m1": "uno", "m2": "dos", "m3": "tres"})
+    _hang(chat, {"m1", "m2", "m3"})
+    chat.patience = 0.05
+    assert asyncio.run(chat._chat_gemini("hola")).startswith("Error de Gemini")
+
+
+def test_a_typed_chat_keeps_waiting(monkeypatch):
+    chat, asked = _chain_chat(monkeypatch, {"m1": "con calma", "m2": "no", "m3": "no"})
+    _hang(chat, {"m1"}, 0.2)
+    assert chat._patience() is None
+    assert asyncio.run(chat._chat_gemini("hola")) == "con calma"
+
+
+def test_a_spoken_pc_turn_does_not_wait_a_minute(monkeypatch):
+    from core import learning_log
+    chat, _ = _chain_chat(monkeypatch, {})
+    with learning_log.channel("cascade"):
+        assert chat._patience() == gtc.VOICE_PATIENCE
+        assert chat._patience(last=True) == gtc.VOICE_PATIENCE * 2
+
+
+def test_an_error_inside_the_wait_is_still_that_error(monkeypatch):
+    chat, asked = _chain_chat(monkeypatch, {"m1": RuntimeError("429 quota"), "m2": "hola", "m3": "no"})
+    chat.patience = 5
+    assert asyncio.run(chat._chat_gemini("hola")) == "hola"
+    assert gtc._MODEL_COOLDOWN["m1"] - gtc.time.time() > 3000
+
+
+def test_an_empty_answer_tries_the_next_gemini_model_first(monkeypatch):
+    chat, asked = _chain_chat(monkeypatch, {"m1": "", "m2": "hola", "m3": "no"})
+    assert asyncio.run(chat._chat_gemini("hola")) == "hola"
+    assert asked == ["m1", "m2"]
+    assert gtc._MODEL_COOLDOWN == {}  # not its fault: it is asked again next turn
+
+
+def test_discord_calls_are_impatient(monkeypatch):
+    from core import discord_bot as db
+
+    class Chat:
+        def __init__(self, **kw):
+            pass
+
+        def refresh_system_prompt(self, **kw):
+            pass
+    monkeypatch.setattr(gtc, "GeminiTextChat", Chat)
+    brain = db.Brain()
+    brain._ensure()
+    assert brain._chat.patience == db.CALL_PATIENCE

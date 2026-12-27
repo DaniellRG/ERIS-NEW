@@ -246,6 +246,9 @@ class NoTools:
             "result": "En Discord no uso herramientas: solo converso."})
 
 
+CALL_PATIENCE = 6.0  # seconds: an answer takes ~1.3 s, a hung model used to leave her deaf for 60
+
+
 class Brain:
     """One conversation (a channel, a call or the owner's DMs) on its own event
     loop. Only ``tools=True`` (the owner's private chat) runs tools, through the
@@ -271,6 +274,7 @@ class Brain:
                 extra = _OWNER_ADDITION
             else:
                 self._chat = GeminiTextChat(tool_dispatcher=NoTools(), offer_tools=False)
+                self._chat.patience = CALL_PATIENCE
                 extra = _ADDITION
             try:
                 from core.discord_style import inject

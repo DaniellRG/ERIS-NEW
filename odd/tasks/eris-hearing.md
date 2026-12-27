@@ -7,12 +7,16 @@ Branch: `feature/eris-architecture-consolidation`. Tests: `python -m pytest test
 - S1: she understands a spoken request ("le dije que que reproducirá tal musica, me coloco fue otra cosa"; "me responde con otra cosa sin sentido como si no me entendiera").
 - S2: "le hablaba que lo quietara y parece que no me entendía": pause and stop work by voice while music plays.
 - S3 (assumption): "Eris, entrá al Discord" said on the PC joins the call instead of opening the app.
+- S4: "Eris le estamos hablando y no nos escucha": a hung model never leaves her silent for a minute in a call.
+- S5: she puts on no music nobody asked for.
 
 ## Tasks
 - [x] T1 (S1, S2) inline: one shared speech-to-text, `core/speech_text.py` (Parakeet, Whisper as backup)
 - [x] T2 (S1, S2) inline: misheard song titles corrected before searching; "posa" is a pause
 - [x] T3 (S1) inline: `[TE HABLA POR VOZ]` turn note: read by sound, ask to repeat, never invent a topic
 - [x] T4 (S3) inline: `discord_bot.desktop_call`
+- [x] T6 (S4) inline: `patience` per model on spoken turns; an empty reply tries the next Gemini model
+- [x] T7 (S5) inline: `Listener._music_talk`; artists removed from the hints
 - [ ] T5 the owner's own voice and microphone confirm it
 
 ## Log
@@ -29,3 +33,6 @@ Branch: `feature/eris-architecture-consolidation`. Tests: `python -m pytest test
 | Parakeet with hints (now) | 11% | 7% | 29% | 0.2 s |
 
   The first set names artists that are in the hint list; the second mostly does not. Not measured with the owner's real voice.
+- L5 (2026-12-27, owner, screenshot of the call): "Eris le estamos hablando y no nos escucha mira si quieres as la prueba"
+- L6 cause: she heard "Alô Eris?" at 14:54:13, but gemini-flash-latest hung for 59 s and the call has one worker. At 14:55:18 an empty Gemini reply cost 30 s more in other providers. Of 158 call replies in the log: median 1.3 s, 12 over 8 s, longest 70.7 s. She also played "Dua Lipa - Houdini" unasked, and "Bad Bunny content" was written where it probably was not said.
+- L7 without artists in the hints the synthetic sets give 14% / 7% / 36% of the words wrong (before 11% / 7% / 29%); titles are corrected later by `song_as_meant`.

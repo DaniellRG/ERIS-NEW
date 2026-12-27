@@ -403,7 +403,7 @@ def _chat_chain() -> list[str]:
 
 # model -> time until which it is skipped (429: quota spent, 404: not available)
 _MODEL_COOLDOWN: dict[str, float] = {}
-_MODEL_SKIP_SECONDS = {"429": 3600, "404": 86400, "timeout": 600, "5xx": 120}
+_MODEL_SKIP_SECONDS = {"429": 3600, "404": 86400, "timeout": 600, "5xx": 120, "slow": 120}
 
 EMPTY_REPLY = "respuesta vacía"
 
@@ -415,9 +415,47 @@ def _empty(provider: str) -> str:
     return f"Error de {provider}: {EMPTY_REPLY}"
 
 
+# Spoken turns do not wait a minute for a hung model: the next one gets the turn.
+VOICE_PATIENCE = 20.0  # seconds per model on the PC voice (tools, longer answers)
+
+
+def _ask_within(call, seconds: float | None):
+    """``call()``, given up after ``seconds`` (the late answer is dropped). The SDK
+    cannot do this: Google refuses a request timeout under 10 s."""
+    if not seconds:
+        return call()
+    import queue
+    import threading
+    box: queue.Queue = queue.Queue(maxsize=1)
+
+    def run():
+        try:
+            box.put((call(), None))
+        except Exception as e:
+            box.put((None, e))
+    threading.Thread(target=run, daemon=True, name="eris-gemini-ask").start()
+    try:
+        answer, error = box.get(timeout=seconds)
+    except queue.Empty:
+        raise RuntimeError(f"SLOW_MODEL: no answer in {seconds:.0f} s") from None
+    if error is not None:
+        raise error
+    return answer
+
+
+def _says_nothing(response) -> bool:
+    """No text and no tool call."""
+    cand = response.candidates[0] if getattr(response, "candidates", None) else None
+    parts = getattr(getattr(cand, "content", None), "parts", None) or []
+    return not any((getattr(p, "text", None) or "").strip() or getattr(p, "function_call", None)
+                   for p in parts)
+
+
 def _transient_code(err: str) -> str | None:
     """A hung request or an overloaded model (5xx): the next model may answer."""
     import re as _re
+    if err.startswith("SLOW_MODEL"):
+        return "slow"
     if _re.match(r"\W*(?:\w+Error:\s*)?5\d\d\b", err) or any(
             w in err for w in ("UNAVAILABLE", "INTERNAL", "DEADLINE_EXCEEDED")):
         return "5xx"
@@ -1350,7 +1388,7 @@ class GeminiTextChat:
                         "Authorization": f"Bearer {self._openrouter_api_key}",
                         "Content-Type": "application/json",
                     },
-                    timeout=120,
+                    timeout=10 if getattr(self, "patience", None) else 120,
                 )
                 if r.status_code == 401:
                     return None  # trigger retry con rotacion de key
@@ -1500,7 +1538,7 @@ class GeminiTextChat:
                     json=payload,
                     headers={"Authorization": f"Bearer {api_key}",
                              "Content-Type": "application/json"},
-                    timeout=120,
+                    timeout=10 if getattr(self, "patience", None) else 120,
                 )
                 if r.status_code == 401:
                     return None  # trigger retry con rotacion
@@ -1716,6 +1754,15 @@ class GeminiTextChat:
 
     # ── Gemini backend ──
 
+    def _patience(self, last: bool = False) -> float | None:
+        """Seconds one model may take in a spoken turn; None (typed chats): the
+        client's own 60 s. The last model left gets twice as long."""
+        wait = getattr(self, "patience", None)
+        if wait is None:
+            from core import learning_log
+            wait = VOICE_PATIENCE if learning_log.current_channel() == "cascade" else None
+        return wait * 2 if wait and last else wait
+
     async def _chat_gemini(self, user_text: str, on_token=None) -> str:
         from google import genai
         from google.genai import types
@@ -1773,15 +1820,21 @@ class GeminiTextChat:
                         else:
                             response = None
                     else:
-                        response = self._client.models.generate_content(
-                            model=model,
-                            contents=self._history,
-                            config=types.GenerateContentConfig(
-                                system_instruction=self._system,
-                                tools=self._gemini_tool_cfg(user_text),
-                                temperature=0.7,
-                            ),
+                        config = types.GenerateContentConfig(
+                            system_instruction=self._system,
+                            tools=self._gemini_tool_cfg(user_text),
+                            temperature=0.7,
                         )
+                        history, asked = list(self._history), model
+                        response = _ask_within(
+                            lambda: self._client.models.generate_content(
+                                model=asked, contents=history, config=config),
+                            self._patience(last=len(models) == 1))
+                    if _round == 0 and len(models) > 1 and (response is None or _says_nothing(response)):
+                        models = [m for m in models if m != model]
+                        print(f"[GeminiText] {model}: {EMPTY_REPLY} -> pruebo {models[0]}")
+                        model, attempts = models[0], 0
+                        continue
                     break
                 except Exception as e:
                     last_error = e

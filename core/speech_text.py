@@ -33,8 +33,7 @@ THREADS = 4
 HINT_SCORE = 4.0
 
 HINTS = ("Eris", "Eris, coloca", "Eris, pon", "Eris, quita", "Eris, pausa", "Pausa",
-         "Reproduciendo", "Canción", "Discord", "YouTube",
-         "Bad Bunny", "Karol G", "Rosalía", "Feid", "Romeo Santos")
+         "Reproduciendo", "Canción", "Discord")  # no artists: "Bad Bunny" was heard where nobody said it
 
 _STATE = {"model": None, "fetching": False, "failed": False}
 _LOAD_LOCK = threading.Lock()

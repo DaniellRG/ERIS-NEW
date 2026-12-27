@@ -442,6 +442,31 @@ def test_every_song_her_brain_tags_is_queued():
     assert ran == [("play", "A - 1|B - 2")]
 
 
+def _brain_plays(phrases, reply="[MUSICA: Dua Lipa - Houdini]"):
+    said, ran, phrases = [], [], list(phrases)
+    w = ear.Listener(transcribe=lambda pcm: phrases.pop(0), brain=lambda t: reply,
+                     say=said.append, humans=lambda: 3, log=lambda *_: None,
+                     music=lambda text: False, music_do=ran.append)
+    while phrases:
+        w.handle(7, "Juan", b"\x00" * 3200)
+    return ran, said
+
+
+def test_music_nobody_asked_for_is_not_played():
+    ran, said = _brain_plays(["Eris, ¿qué te pareció el avatar que le hice?"])
+    assert ran == []
+    assert said  # and she does not stay silent
+
+
+@pytest.mark.parametrize("phrases", [
+    ["Eris, colocatiti me preguntó de Bad Bunny"], ["Eris, ponme algo de Feid"],
+    ["Eris, reproduce la de Karol G"], ["Eris, pon música", "Eris, la de Shakira"],
+])
+def test_music_asked_in_other_words_still_plays(phrases):
+    ran, _ = _brain_plays(phrases)
+    assert ("play", "Dua Lipa - Houdini") in ran
+
+
 # odd/tasks/eris-discord-talk.md S3-S5 -----------------------------------------
 
 class Clock:
