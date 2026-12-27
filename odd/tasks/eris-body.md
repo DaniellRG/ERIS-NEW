@@ -2,7 +2,7 @@
 
 Objective: ERIS drives the body the owner made (a separate Godot program) with her voice, mood and tools.
 Branch: feature/eris-architecture-consolidation. Delivery: ask-on-risk. Tests: `.venv/Scripts/python.exe -m pytest tests/test_eris_body.py`.
-Contract: `Eris-Reposo/ERIS_BODY_GUIDE.md` on the owner's PC (sections 3-7); the body project is never edited from here.
+Contract: `Eris-Reposo/ERIS_BODY_GUIDE.md` on the owner's PC (sections 3-7); another AI works in the body project: edit it only when the owner asks, after a backup.
 
 ## Specs
 
@@ -50,3 +50,5 @@ Contract: `Eris-Reposo/ERIS_BODY_GUIDE.md` on the owner's PC (sections 3-7); the
 - L15 Local model (`qwen3-vl:4b-instruct`): picture + plan in 28 s cold, 8-14 s warm. Its first reasons were invented drama ("como si estuviera vivo de nuevo"); the request now asks for simple reasons of the moment and strong emotions are offered only when she feels them.
 - L16 Live in the real ERIS (typed question): sat waiting by her own choice, stood when he wrote, thought, answered what she had been doing and laughed after her voice ended. Suite in 8 parts: 3246 passed, 1 skipped; `validate_tools.py` 563 == 563. Not done: independent review; a plan made by the running ERIS with him at the PC (the owner was away: checked through `Mind._think` against the real body).
 - L17 The body project (another AI's) does not open its link since its 10:26 edit: `desk.gd:98` `skins.dressed.connect(_outlines.clear)` fails, a Dictionary method cannot be passed like that; `func(): _outlines.clear()` works (checked on a temporary copy, the project was not touched).
+- L18 2026-12-27, owner, verbatim (three screenshots): "hay un problemas algunas veces distorciona la cara mira [Image #1] arregla eso [Image #2] [Image #3]". Cause: `performance.gd` of the body paints the front face over other drawings at positions from a table (`EYES`) written on 12-26 at 09:50; those drawings were redone at 22:35 and the table was not, so old eyes, brows and lashes showed beside the painted ones (37 of 48 drawings off by 1-12 px; `sk13`/`sk14` and `st19` are the owner's screenshots). Fixed in the body project (backup in `Eris-Reposo/respaldo_caras_2026-12-27`): positions measured again on the art, the three drawings with a turned head (`ha4`, `ha6`, `ha7`) keep their own face, and new `tests/face_fit.gd` fails when a redrawn clip moves a head (37 failures with the old table, 0 now). `tests/identity.gd` samples `thinking` after the turned drawings. 12 body tests pass; checked live on the desktop.
+- L19 `desk.gd:98` is fixed in the body project; ERIS runs with the original again and the temporary copy is deleted. Seen, not touched: a few light specks on the skirt in the drawing `sk16`.
