@@ -45,6 +45,9 @@ youtube-transcript-api
 # Oficina / documentos
 python-pptx
 python-docx
+pypdf
+reportlab
+fpdf2
 openpyxl
 
 # Servidor / API local

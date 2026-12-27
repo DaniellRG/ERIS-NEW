@@ -167,14 +167,14 @@ def _to_bullets(file_path: str, ext: str) -> str:
 def _extract_text(file_path: str, ext: str) -> str:
     if ext == ".pdf":
         try:
-            import PyPDF2
-            reader = PyPDF2.PdfReader(file_path)
+            import pypdf
+            reader = pypdf.PdfReader(file_path)
             text = ""
             for page in reader.pages[:10]:
                 text += page.extract_text() or ""
             return text[:5000] or "No se pudo extraer texto del PDF."
         except ImportError:
-            return "PyPDF2 no instalado. pip install PyPDF2"
+            return "pypdf no instalado. pip install pypdf"
         except Exception as e:
             return f"Error extrayendo PDF: {e}"
     elif ext == ".docx":

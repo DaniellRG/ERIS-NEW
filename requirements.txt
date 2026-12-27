@@ -34,6 +34,9 @@ eventlet
 vosk
 qtawesome
 python-docx
+pypdf
+reportlab
+fpdf2
 openpyxl
 # Scraping IA (sub_agent_crew WebExtractor: SmartScraperGraph/SearchGraph)
 scrapegraphai

@@ -421,7 +421,7 @@ def _read_pdf(params: dict) -> str:
         return result[:8000]
     except Exception as e:
         try:
-            from PyPDF2 import PdfReader
+            from pypdf import PdfReader
             reader = PdfReader(path)
             lines = []
             for i, page in enumerate(reader.pages):
@@ -467,6 +467,10 @@ def _convert_to_pdf(params: dict) -> str:
     save_path = params.get("output", str(p.with_suffix(".pdf")))
     if ext == ".pdf":
         return "Ya es PDF"
+    from core import office
+    if office.to_pdf(p, Path(save_path)):  # as it looks, with its tables and pictures
+        _track_created("PDF (convertido)", Path(save_path), p.name)
+        return "Convertido a PDF: '{}'".format(save_path)
     if ext == ".txt" or ext == ".md" or ext == ".csv" or ext == ".json" or ext == ".py":
         return _convert_text_to_pdf(p, save_path)
     elif ext == ".docx":
@@ -592,8 +596,8 @@ def _merge_pdfs(params: dict) -> str:
     if not paths or len(paths) < 2:
         return "Error: especifica 'paths' con al menos 2 PDFs"
     try:
-        from PyPDF2 import PdfMerger
-        merger = PdfMerger()
+        from pypdf import PdfWriter
+        merger = PdfWriter()
         for p in paths:
             if Path(p).exists():
                 merger.append(p)
@@ -610,7 +614,7 @@ def _split_pdf(params: dict) -> str:
     if not path:
         return "Error: especifica 'path'"
     try:
-        from PyPDF2 import PdfReader, PdfWriter
+        from pypdf import PdfReader, PdfWriter
         reader = PdfReader(path)
         out_dir = Path(params.get("output_dir", str(_DOCS_DIR / "split")))
         out_dir.mkdir(parents=True, exist_ok=True)

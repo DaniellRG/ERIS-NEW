@@ -54,7 +54,7 @@ def document_manager(parameters: dict, player=None) -> str:
             ext = file_path.suffix.lower()
             if ext == ".pdf":
                 try:
-                    from PyPDF2 import PdfReader
+                    from pypdf import PdfReader
                     reader = PdfReader(str(file_path))
                     text_parts = []
                     for i, page in enumerate(reader.pages):
@@ -68,7 +68,7 @@ def document_manager(parameters: dict, player=None) -> str:
                     return summary
                 except ImportError:
                     os.startfile(str(file_path))
-                    return f"Abriendo PDF '{file_path.name}' en el visor (PyPDF2 no disponible)."
+                    return f"Abriendo PDF '{file_path.name}' en el visor (pypdf no disponible)."
             elif ext in [".txt", ".md", ".json", ".csv", ".py", ".js", ".html", ".log"]:
                 text = file_path.read_text(encoding="utf-8", errors="replace")
                 # Return the first 2000 chars to avoid overflowing LLM context if too large
