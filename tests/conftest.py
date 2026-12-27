@@ -97,6 +97,8 @@ def _no_live_llm(monkeypatch):
     monkeypatch.setattr(aa, "_ollama_available", lambda: False)
     import core.local_vision as lv
     monkeypatch.setattr(lv, "_server_ready", lambda: False)
+    import core.speech_text as st
+    monkeypatch.setattr(st, "_recognizer", lambda: None)  # 670 MB model: never loaded or fetched
     import core.model_router as mr
     monkeypatch.setattr(mr, "_GEMINI_REST", {})
     monkeypatch.setattr(mr, "_GEMINI_STRIKES", {})

@@ -20,6 +20,7 @@ import threading
 import unicodedata
 from pathlib import Path
 
+from core import discord_music
 from core.discord_music import Mixer, MusicPlayer, music_command, split_music_tags
 from core.discord_voice import Speaker, voice_actions, voice_command
 
@@ -643,6 +644,7 @@ class DesktopMute:
             self._saved = None
 
 
+MEANT_WAIT = 8.0  # seconds to work out a misheard song title
 JOIN_RETRY_WAIT = 4.0  # seconds before the second try to enter a call
 
 
@@ -767,11 +769,22 @@ class VoiceManager:
 
     def _voice_music(self, guild, text: str, loop, command=None) -> bool:
         """A music request heard in the call (runs on the ear's thread)."""
+        heard = command is None  # said aloud: the title may be written as it sounded
         command = command or music_command(text)
         if not self._takes(guild, command):
             return False
 
         async def run():
+            nonlocal command
+            if heard and command[0] == "play":
+                try:
+                    meant = await asyncio.wait_for(
+                        asyncio.to_thread(discord_music.song_as_meant, command[1]), MEANT_WAIT)
+                except Exception:
+                    meant = command[1]
+                if meant != command[1]:
+                    self.log(f"[Discord] song heard as '{command[1]}', meant '{meant}'")
+                command = ("play", meant)
             reply = await self._player(guild).handle(command)
             if reply:
                 self._speaker(guild).say(reply)
@@ -1021,6 +1034,41 @@ def start(log=print) -> str:
     _BOT["thread"] = th
     th.start()
     return "Discord iniciado."
+
+
+_CALL_LEAD = r"^\W*(?:(?:eris|eres|oye|ey|hey|dale|bueno|ahora|por favor|porfa)\W+)*"
+_CALL_PLACE = (r"\W+(?:(?:a|al|en|de|del|el|la|mi)\W+)*(?:discord|llamada|call|canal de voz)"
+               r"(?:\W+(?:de|del|en)\W+(?:el\W+)?discord)?(?:\W+(?:conmigo|ya|ahora|por favor|porfa))*\W*$")
+_CALL_JOIN = re.compile(_CALL_LEAD + r"(?:veni|ven|vente|entra|entre|entrar|unite|unete|metete|conectate|"
+                        r"sumate|subite|subete)" + _CALL_PLACE)
+_CALL_LEAVE = re.compile(_CALL_LEAD + r"(?:sal|sali|salite|salte|salga|salir|andate|vete|desconectate)"
+                         + _CALL_PLACE)
+
+
+def call_request(text: str) -> str | None:
+    """'join' or 'leave' when the whole phrase asks only that; anything longer goes
+    to the brain ("entrá al Discord y mandale..." has a second part)."""
+    plain = _plain(text)
+    return "join" if _CALL_JOIN.match(plain) else "leave" if _CALL_LEAVE.match(plain) else None
+
+
+def desktop_call(text: str) -> str | None:
+    """"Eris, entrá al Discord" said on the PC: she joins the owner's call (she used
+    to open the Discord app). None when it is something else or the bot is not up."""
+    verb = call_request(text)
+    client, loop = _BOT.get("client"), _BOT.get("loop")
+    voice = getattr(getattr(client, "core", None), "voice", None)
+    if verb is None or voice is None or loop is None or loop.is_closed():
+        return None
+    try:
+        done = asyncio.run_coroutine_threadsafe(
+            voice.join_owner() if verb == "join" else voice.leave_all(), loop).result(timeout=25)
+    except Exception as e:
+        print(f"[Discord] call request failed: {type(e).__name__}")
+        return "No pude con la llamada de Discord. Probá de nuevo en un ratito."
+    if verb == "leave":
+        return "Listo, me salí de la llamada."
+    return "¡Voy para allá!" if done else _NOT_IN_CALL
 
 
 def stop() -> str:

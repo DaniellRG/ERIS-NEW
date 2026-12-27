@@ -128,6 +128,19 @@ def _body() -> str:
     return eris_body.note()
 
 
+_BY_VOICE = (
+    "[TE HABLA POR VOZ] Lo que sigue lo escribió un programa que oye el micrófono y a veces "
+    "escribe otra palabra parecida. Leelo por cómo suena y por lo que venían hablando, y respondé "
+    "a lo que quiso decir. Si aun así no tiene sentido, no inventes un tema ni comentes esas "
+    "palabras: pedile en una frase corta que lo repita. Nunca uses una herramienta por algo que "
+    "no entendiste.")
+
+
+def _by_voice() -> str:
+    from core import learning_log
+    return _BY_VOICE if learning_log.current_channel() == "cascade" else ""
+
+
 def build(user_text: str, memory: ReplyMemory, recall: bool = False) -> str:
     """All the notes for this turn; a part that fails is left out.
 
@@ -137,7 +150,7 @@ def build(user_text: str, memory: ReplyMemory, recall: bool = False) -> str:
     """
     parts = []
     makers = (mood_line, (lambda: _recall(user_text)) if recall else (lambda: ""),
-              _body if recall else (lambda: ""), memory.note)
+              _body if recall else (lambda: ""), memory.note, _by_voice)
     for make in makers:
         try:
             part = make()

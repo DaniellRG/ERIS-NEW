@@ -263,19 +263,15 @@ def _stt_size() -> str:
 
 
 class Transcriber:
-    """faster-whisper on CPU (the GPU has no CUDA libraries), loaded once."""
-
-    def __init__(self):
-        self._model = None
-        self._lock = threading.Lock()
+    """A voice note's words (``core/speech_text.py``, the same ear as the PC voice)."""
 
     def __call__(self, path: str) -> str:
-        with self._lock:
-            if self._model is None:
-                from faster_whisper import WhisperModel
-                self._model = WhisperModel(_stt_size(), device="cpu", compute_type="int8")
-            segments, _info = self._model.transcribe(path, language="es", beam_size=1, vad_filter=True)
-            return " ".join(s.text.strip() for s in segments).strip()
+        import numpy as np
+        from faster_whisper import decode_audio
+
+        from core import speech_text
+        audio = decode_audio(path, sampling_rate=speech_text.RATE)
+        return speech_text.transcribe((np.clip(audio, -1, 1) * 32767).astype(np.int16).tobytes())
 
 
 def _ffmpeg() -> str:

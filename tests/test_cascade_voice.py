@@ -597,12 +597,14 @@ def test_transcriber_tells_whisper_to_expect_the_name_eris(monkeypatch):
 
     monkeypatch.setitem(sys.modules, "faster_whisper",
                         types.SimpleNamespace(WhisperModel=FakeModel))
+    from core import discord_ear
+    monkeypatch.setitem(discord_ear._WHISPER, "model", None)
     mixin = next(v for v in vars(runtime).values()
                  if isinstance(v, type) and hasattr(v, "_cascade_transcriber"))
     transcribe = mixin._cascade_transcriber(None)
     assert transcribe(_tone(300)) == "Eris, hola"
-    assert calls[0]["hotwords"] == "Eris"
-    assert calls[0]["language"] == "es"
+    assert calls[-1]["hotwords"] == "Eris"
+    assert calls[-1]["language"] == "es"
 
 
 # ── A quick "ajá" or a laugh while she speaks is not a cut (idea: Capri desktop) ──

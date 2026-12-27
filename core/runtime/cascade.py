@@ -113,21 +113,10 @@ class CascadeMixin:
         return bool(cfg.get("cascade_barge_in", True))
 
     def _cascade_transcriber(self):
-        """faster-whisper on CPU (``cascade_stt_model``, default ``base``)."""
-        from faster_whisper import WhisperModel
-        try:
-            size = json.loads(API_CONFIG_PATH.read_text(encoding="utf-8")).get("cascade_stt_model", "base")
-        except Exception:
-            size = "base"
-        model = WhisperModel(size, device="cpu", compute_type="int8")
-
-        def transcribe(pcm: bytes) -> str:
-            audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
-            # hotwords: without it Whisper writes "Eres"/"Aeris" and the wake gate misses her name.
-            segments, _ = model.transcribe(audio, language="es", beam_size=1, vad_filter=True,
-                                           condition_on_previous_text=False, hotwords="Eris")
-            return " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6).strip()
-        return transcribe
+        """What the mic heard, as text (``core/speech_text.py``)."""
+        from core import speech_text
+        speech_text.warm_up()
+        return speech_text.transcribe
 
     def _cascade_respond(self, text: str):
         """Answer a spoken turn; the owner spoke, so he is present again."""
@@ -149,7 +138,9 @@ class CascadeMixin:
             voice_clone_client.wake()  # reload a voice freed while idle
         except Exception:
             pass
-        from core import learning_log
+        from core import discord_bot, learning_log
+        if reply := discord_bot.desktop_call(text):
+            return reply
         chat = self._gemini_text_chat
         chat.before_long_work = self._cascade_on_it
         try:

@@ -10,6 +10,7 @@ bot, so her voice is mixed over the music, which is lowered while she talks.
 from __future__ import annotations
 
 import asyncio
+import difflib
 import json
 import re
 import threading
@@ -72,7 +73,7 @@ _PLAY_QUEUE_RE = re.compile(
     r"(?:con\s+)?(?:(?:la|lo|las|los)\s+)?(?:(?:musica|canciones|cancion|temas)\s+)?"
     r"(?:que (?:esta|estan|hay)\s+)?(?:en\s+)?(?:la\s+)?cola\b")
 _LEAD_PLAIN = r"^\W*(?:(?:che|oye|ey|hey|dale|bueno|porfa|por favor|eris|eres|eri|aeris|heris)\W+)*"
-_PAUSE_RE = re.compile(r"\b(pausa|pausala|pausar|pausen)\b")
+_PAUSE_RE = re.compile(r"\b(pausa|pausala|pausar|pausen|posa)\b")
 _STOP_RE = re.compile(r"\b(para|parala|frena|frenala|quita|quitala|saca|sacala|apaga|apagala"
                       r"|corta|cortala|deten|detene)\b.*\b(musica|cancion|tema)\b|\bstop\b")
 # "Eris, quitá todo / quitá el video": only "quitá/sacá" at the start of the request
@@ -173,6 +174,43 @@ def music_command(text: str) -> tuple[str, object] | None:
     if not songs:
         return None
     return ("play", "|".join(songs))
+
+
+_MEANT = (
+    "Alguien pidió una canción en voz alta y un programa la escribió mal, como sonó. "
+    "Respondé SOLO con lo que hay que buscar en YouTube, en una línea: 'título - artista', o el "
+    "artista o género si no nombró un título. El título tiene que SONAR como el texto ('promenza' "
+    "es 'Provenza'): nunca lo cambies por otra canción del mismo artista; si ninguna suena "
+    "parecida, dejá el título como está y corregí solo el artista. No agregues nada más.{many}\n\nTexto: {query}")
+
+
+SOUNDS_ALIKE = 0.6
+
+
+def _alike(a: str, b: str) -> float:
+    a, b = (" ".join(re.findall(r"[a-z0-9]+", _plain(t))) for t in (a, b))
+    return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
+
+
+def song_as_meant(query: str, ask=None) -> str:
+    """The song he most likely said; what was heard when nothing better comes back.
+    "títima pregunto de baponi" played a video about a flying car."""
+    if _URL_RE.search(query):
+        return query
+    if ask is None:
+        from core.model_router import quick_chat as ask
+    many = " Son varias, separadas por '|': devolvelas en el mismo orden con '|'." if "|" in query else ""
+    try:
+        meant = str(ask(_MEANT.format(query=query, many=many), fast=True) or "").strip(" \"'`.")
+    except Exception:
+        return query
+    parts = [part.strip() for part in meant.split("|")]
+    if (not meant or "\n" in meant or len(parts) != query.count("|") + 1
+            or any(not 0 < len(part) <= 120 for part in parts)):
+        return query
+    if any(_alike(a, b) < SOUNDS_ALIKE for a, b in zip(query.split("|"), parts)):
+        return query  # the model picked some other song
+    return "|".join(parts)
 
 
 # "poné A y después B, luego C": several songs, queued in that order

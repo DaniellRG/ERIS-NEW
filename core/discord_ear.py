@@ -506,8 +506,17 @@ _WHISPER = {"model": None, "lock": threading.Lock()}
 
 
 def whisper_transcribe(pcm16: bytes, language: str | None = "es") -> str:
-    """faster-whisper on CPU, same model setting as the desktop cascade voice.
+    """Spanish goes through ``core/speech_text.py``, like the desktop voice.
     `language=None` lets Whisper detect it (songs and videos in other languages)."""
+    if language == "es":
+        from core import speech_text
+        return speech_text.transcribe(pcm16)
+    return whisper_model_transcribe(pcm16, language)
+
+
+def whisper_model_transcribe(pcm16: bytes, language: str | None = "es") -> str:
+    """faster-whisper on CPU (``cascade_stt_model``, default ``base``), loaded once.
+    hotwords: without it Whisper writes "Eres"/"Aeris" for her name."""
     with _WHISPER["lock"]:
         if _WHISPER["model"] is None:
             from faster_whisper import WhisperModel
@@ -517,5 +526,6 @@ def whisper_transcribe(pcm16: bytes, language: str | None = "es") -> str:
         model = _WHISPER["model"]
         audio = np.frombuffer(pcm16, dtype=np.int16).astype(np.float32) / 32768.0
         segments, _ = model.transcribe(audio, language=language, beam_size=1, vad_filter=True,
-                                       hotwords="Eris")
-        return " ".join(s.text.strip() for s in segments).strip()
+                                       condition_on_previous_text=False, hotwords="Eris")
+        return " ".join(s.text.strip() for s in segments
+                        if getattr(s, "no_speech_prob", 0.0) < 0.6).strip()
