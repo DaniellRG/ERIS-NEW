@@ -22,9 +22,10 @@ Branch: `feature/eris-architecture-consolidation` · Delivery: ask-on-risk, push
 - [x] T3 [S4, S6] turn note, tool `owner_facts`, prompts — inline
 - [x] T4 [S5] `gui/widgets/memories_window.py`, tray, Settings — inline
 - [x] T5 [S9] `memory/memory_manager.py` keeps everything, the prompt shows what fits — inline
-- [ ] T6 [S1-S9] live look with the owner's real talks — inline
+- [x] T6 [S1-S9] a real light model reads a made-up talk (the owner's real talks are never printed) — inline
 
 ## Log
 
 - L1 (2026-12-27) user: "si dale reinica y continua, he estado utilizando a Eris y me para diciendo no hay baken de lenguaje disponible no se por que dice eso?  otra cosa quiero que le coloques la skin, el plugin de los videos que te mande para que pueda controlar los programas sepa manejarlos busca el repositorio, tambien sigue colocandole las cosas que tenga capri"
 - L2 Evidence (2026-12-28, only counts were read, never the texts): after 74 replies since 2026-12-24 she held one fact about the owner, the name. No tastes, no notes, no questions for later, no `Recuerdos` in the vault. Her own `[RECORDAR: ...]` tags depend on the model writing them in the middle of an answer, and the light models never did. The answer is a reading of its own after the talk.
+- L3 (2026-12-28) A real light model read a made-up talk in 3.9 s: it kept the job, the coffee, the sister, the niece and the exam, and left out a song request, a joke, a headache, a sum and the Wi-Fi password. A second talk changed the job and the sister's city, and both notes were corrected (2.5 s). Fault found: "¿cómo te fue en el examen?" would have been asked six hours later, weeks before the exam; a question now waits until the day it is about is over.

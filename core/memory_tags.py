@@ -9,7 +9,8 @@ and in the owner's chats saves them (`save`):
 - a fact goes to what she knows about her owner (`core.owner_facts`), which
   every turn of these chats carries and they can see, correct and delete;
 - a question goes to `memory/followups.json`; PC small talk
-  (`presence.next_small_talk`) asks it once, 6 h to 14 days later.
+  (`presence.next_small_talk`) asks it once, 6 h to 14 days later, or after the
+  day it is about.
 
 Idea from videos of people who built their own AI companion: the model writes
 its own memory notes each turn and asks later how something went.
@@ -21,6 +22,7 @@ import re
 import threading
 import time
 import uuid
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from core import safe_json
@@ -76,8 +78,10 @@ def _write(items: list):
     safe_json.save(FOLLOWUPS_PATH, items[-MAX_KEPT:])
 
 
-def save(facts: list, follow: list, now: float | None = None):
-    """Keep the facts about the owner and the questions for later; errors are only logged."""
+def save(facts: list, follow: list, now: float | None = None, about: str = ""):
+    """Keep the facts about the owner and the questions for later; errors are only logged.
+
+    ``about`` is the day the questions are about (2027-01-20): they wait until it is over."""
     now = time.time() if now is None else now
     try:
         if facts:
@@ -90,21 +94,27 @@ def save(facts: list, follow: list, now: float | None = None):
                 known = {i.get("text", "").lower() for i in items if i.get("state") == "open"}
                 for q in follow:
                     if q.lower() not in known:
-                        items.append({"id": uuid.uuid4().hex[:10], "text": q,
-                                      "created": now, "state": "open"})
+                        items.append({"id": uuid.uuid4().hex[:10], "text": q, "created": now, "state": "open",
+                                      **({"about": about} if about else {})})
                 _write(items)
     except Exception as e:
         print(f"[ERIS] No pude guardar un recuerdo: {e}")
 
 
+def _since(item: dict) -> float:
+    """When a question starts to make sense: 6 h after the talk, or once the day it is about is over."""
+    moment = float(item.get("created", 0) or 0) + MIN_AGE
+    try:
+        return max(moment, (datetime.fromisoformat(str(item.get("about") or "")) + timedelta(days=1)).timestamp())
+    except ValueError:
+        return moment
+
+
 def due_followup(now: float | None = None) -> dict | None:
-    """The oldest open question that is 6 h to 14 days old."""
+    """The first open question whose time has come and is not old news yet."""
     now = time.time() if now is None else now
-    for item in _load():
-        age = now - float(item.get("created", 0) or 0)
-        if item.get("state") == "open" and MIN_AGE <= age <= MAX_AGE:
-            return item
-    return None
+    return next((item for item in _load()
+                 if item.get("state") == "open" and 0 <= now - _since(item) <= MAX_AGE - MIN_AGE), None)
 
 
 def put(item_id: str, text: str) -> str:

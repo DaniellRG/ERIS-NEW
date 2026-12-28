@@ -7,6 +7,7 @@ questions for later ([SEGUIMIENTO: ...]); the tags never reach the chat.
 from __future__ import annotations
 
 import asyncio
+import datetime
 import json
 import time
 
@@ -150,3 +151,17 @@ def test_the_chat_drops_a_repeated_opening(monkeypatch):
     chat, _ = _chat(monkeypatch, "Listo, Soul. Ahora va una de cumbia para levantar.", False)
     chat._replies.add("Listo, Soul. Pongo algo tranqui para arrancar la noche.")
     assert asyncio.run(chat.chat("otra")) == "Ahora va una de cumbia para levantar."
+
+
+def test_a_question_about_a_day_waits_until_that_day_is_over(store):
+    told = datetime.datetime(2026, 12, 26, 20, 0).timestamp()
+    memory_tags.save([], ["¿Cómo te fue en el examen?"], now=told, about="2027-01-20")
+    memory_tags.save([], ["¿Terminaste el libro?"], now=told)
+
+    def asked(*moment):
+        due = memory_tags.due_followup(datetime.datetime(*moment).timestamp())
+        return due["text"] if due else None
+    assert asked(2026, 12, 27, 9) == "¿Terminaste el libro?"      # not the exam, which is weeks away
+    assert asked(2027, 1, 20, 18) is None                         # today: it may not be over
+    assert asked(2027, 1, 21, 9) == "¿Cómo te fue en el examen?"  # older than 14 days, but fresh news
+    assert asked(2027, 2, 10, 9) is None

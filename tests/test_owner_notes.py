@@ -240,3 +240,14 @@ def test_her_guides_send_what_he_asks_about_himself_to_her_notes():
     compact = (prompts / "prompt_compact.txt").read_text(encoding="utf-8")
     assert all("owner_facts" in text for text in (about, memory, compact))
     assert "`relationship` action=status" not in about  # it only knows the nickname and a few moments
+
+
+@pytest.mark.parametrize("day", ["2027-01-20", ""])
+def test_a_question_about_a_plan_is_asked_after_its_day(day):
+    said = "el 20 de enero tengo el examen de manejo"
+    _talk([(said, "Te va a ir bien."), ("sí, ojalá que salga todo bien", "Seguro.")])
+    model = Model({"nuevo": [{"tipo": "plan", "dato": "Tiene el examen de manejo", "cita": said, "hasta": "2027-01-20"}],
+                   "preguntar": [{"pregunta": "¿Cómo te fue en el examen de manejo?", "cita": said, "dia": day}]})
+    assert owner_notes.look(now=NOW + 700, ask=model)["preguntar"] == 1
+    question, = memory_tags._load()
+    assert question["about"] == "2027-01-20"     # from the plan itself when the model leaves it out

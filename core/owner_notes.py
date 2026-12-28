@@ -33,10 +33,10 @@ TRIES = 2                  # answers that could not be read before the talk is l
 
 _ASK = """Abajo está una charla entre {who} (la persona con la que vivís en esta PC) y vos, Eris. Tomá nota de lo que valga la pena recordar de {who} dentro de un mes.
 Respondé SOLO un JSON con esta forma:
-{{"nuevo": [{{"tipo": "gusto", "dato": "...", "cita": "...", "hasta": ""}}], "cambia": [{{"antes": "...", "dato": "...", "cita": "..."}}], "ya_no": [{{"antes": "...", "cita": "..."}}], "preguntar": [{{"pregunta": "...", "cita": "..."}}]}}
+{{"nuevo": [{{"tipo": "gusto", "dato": "...", "cita": "...", "hasta": ""}}], "cambia": [{{"antes": "...", "dato": "...", "cita": "..."}}], "ya_no": [{{"antes": "...", "cita": "..."}}], "preguntar": [{{"pregunta": "...", "cita": "...", "dia": ""}}]}}
 - nuevo: quién es (a qué se dedica, qué estudia, dónde vive, su edad), lo que le gusta o no le gusta, su gente y sus mascotas, sus proyectos y sus planes con fecha. Cada dato es una frase corta en tercera persona y sin su nombre: "Estudia enfermería", "Su hermana se llama Laura", "Le gusta el café sin azúcar". tipo: quien, persona, gusto, proyecto, plan o cosa. hasta: el último día de un plan (2027-01-20), o vacío.
 - cambia: un dato de la lista de abajo que ahora es distinto; "antes" es ese dato copiado tal cual. ya_no: un dato de la lista que dejó de ser verdad.
-- preguntar: hasta 2 preguntas cortas para hacerle otro día sobre algo que le quedó pendiente ("¿Cómo te fue en el examen?").
+- preguntar: hasta 2 preguntas cortas para hacerle otro día sobre algo que le quedó pendiente ("¿Cómo te fue en el examen?"). dia: el día en que eso pasa (2027-01-20), o vacío si no tiene fecha.
 - cita: las palabras de {who} que lo dicen, copiadas tal cual de UNA sola línea suya. Sin cita no vale.
 - NUNCA anotes: lo que te pidió que hicieras o que pusieras (pedir una canción no es un gusto), lo que te preguntó, chistes, enojos del momento, lo que dijiste vos, lo que suponés, letras de canciones, fallas tuyas o del programa, claves, números de documentos o tarjetas, plata, salud, religión, política ni cosas íntimas.
 - Las fechas van completas: hoy es {today}, y cada línea dice qué día fue. "Mañana" dicho el 27/12 es "el 28 de diciembre de 2026".
@@ -150,7 +150,7 @@ def _keep(got: dict, rows: list) -> dict:
     from core.call_mind import _items
     count = {"nuevo": 0, "cambia": 0, "ya_no": 0, "preguntar": 0}
     known = {_plain(f.text): f for f in owner_facts.everything() if not f.fixed}
-    new = _items(got, "nuevo", dict)[:8]
+    new, days = _items(got, "nuevo", dict)[:8], {}
     for item in _items(got, "cambia", dict)[:4]:
         row, before = _said(item.get("cita"), rows), known.get(_plain(item.get("antes")))
         if row is None:
@@ -160,8 +160,10 @@ def _keep(got: dict, rows: list) -> dict:
         elif owner_facts.change(before.id, item.get("dato"), said=item["cita"], until=_until(item.get("hasta")), now=row["ts"]):
             count["cambia"] += 1
     for item in new:
-        row = _said(item.get("cita"), rows)
-        if row and owner_facts.add(item.get("dato"), str(item.get("tipo") or ""), said=item["cita"], until=_until(item.get("hasta")), now=row["ts"]):
+        row, until = _said(item.get("cita"), rows), _until(item.get("hasta"))
+        if row and until:
+            days[row["ts"]] = until
+        if row and owner_facts.add(item.get("dato"), str(item.get("tipo") or ""), said=item["cita"], until=until, now=row["ts"]):
             count["nuevo"] += 1
     for item in _items(got, "ya_no", dict)[:4]:
         row, before = _said(item.get("cita"), rows), known.get(_plain(item.get("antes")))
@@ -170,7 +172,7 @@ def _keep(got: dict, rows: list) -> dict:
     for item in _items(got, "preguntar", dict)[:2]:
         row, question = _said(item.get("cita"), rows), _line(item.get("pregunta"), 160)
         if row and question.endswith("?"):
-            memory_tags.save([], [question], now=row["ts"])
+            memory_tags.save([], [question], now=row["ts"], about=_until(item.get("dia")) or days.get(row["ts"], ""))
             count["preguntar"] += 1
     return count
 
