@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import sys
 import threading
 import time
 
@@ -64,6 +65,15 @@ def _levels(**rms):
 
 def test_it_moves_to_the_microphone_he_is_speaking_into():
     assert _levels(m2=0, m3=900).better(2, [3]) == 3
+
+
+def test_a_click_is_not_a_voice():
+    levels = _levels(m2=0)
+    for _ in range(mp.VOICE_BLOCKS - 1):
+        levels.add(2, _block(900))
+    assert not levels.voice(2)
+    levels.add(2, _block(900))
+    assert levels.voice(2)
 
 
 def test_a_working_microphone_is_kept():
@@ -137,6 +147,39 @@ def test_it_comes_back_as_soon_as_he_speaks_into_his_own_again():
     assert _levels(m2=900, m3=900).move(3, 2, [2]) == 2
     assert _levels(m2=0, m3=900).move(3, 2, [2]) is None
     assert _levels(m2=0, m3=900).move(2, 2, [3]) == 3     # the way out stays open: he may have changed headset
+
+
+def test_a_real_microphone_he_chose_is_never_left():
+    """The owner's microphone goes fully silent between phrases, and their headphones have one too."""
+    assert mp.is_chosen("Micrófono (YU8)", "Micrófono (YU8)")
+    assert not mp.is_chosen("Micrófono (AB13X USB Audio)", "Micrófono (YU8)")
+    assert not mp.is_chosen("SteelSeries Sonar - Microphone", "SteelSeries Sonar - Microphone ")
+    assert not mp.is_chosen("Micrófono (YU8)", "")
+
+
+def test_the_levels_can_be_read_while_sound_arrives():
+    levels, stop, wrong = _levels(m2=900), threading.Event(), []
+
+    def arrive():
+        while not stop.is_set():
+            levels.add(2, _block(900))
+    before = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    worker = threading.Thread(target=arrive)
+    worker.start()
+    try:
+        end = time.monotonic() + 1.5
+        while time.monotonic() < end:
+            try:
+                levels.voice(2), levels.loud(2)
+            except RuntimeError as exc:
+                wrong.append(exc)
+                break
+    finally:
+        stop.set()
+        worker.join()
+        sys.setswitchinterval(before)
+    assert not wrong
 
 
 def test_the_microphone_that_heard_him_is_remembered(tmp_path, monkeypatch):

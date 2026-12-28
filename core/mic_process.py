@@ -53,6 +53,12 @@ def is_virtual(name: str) -> bool:
     return not low.strip() or any(v in low for v in VIRTUAL)
 
 
+def is_chosen(name: str, saved: str) -> bool:
+    """He picked this one in Settings. An equalizer's is no choice."""
+    low, saved = (name or "").strip().lower(), (saved or "").strip().lower()
+    return bool(low and saved) and not is_virtual(saved) and (saved in low or low in saved)
+
+
 def home(saved: str = "") -> str:
     """The microphone that recognised the owner last, while the choice in Settings is the same."""
     try:
@@ -73,14 +79,11 @@ def ordered(devices: list[tuple[int, str]], saved: str = "", default: int | None
             home: str = "") -> list[tuple[int, str]]:
     """Which microphone to try first: the one that recognised him, the one he chose, the other real ones (Windows'
     own choice first), and an equalizer's only when no real one opens."""
-    saved = (saved or "").strip().lower()
-
     def rank(item: tuple[int, str]) -> tuple:
         index, name = item
         low = name.lower()
-        chosen = bool(saved) and not is_virtual(saved) and (saved in low or low in saved)
         mapper = "asignador" in low or "mapper" in low or "primario" in low
-        return (is_virtual(name), mapper, not home or name != home, not chosen, index != default,
+        return (is_virtual(name), mapper, not home or name != home, not is_chosen(name, saved), index != default,
                 any(w in low for w in WIRELESS), index)
     return sorted(((i, n) for i, n in devices if n.strip()), key=rank)
 
@@ -112,10 +115,11 @@ class Levels:
         return self._clock() - self._alive_at.get(index, self._clock())
 
     def voice(self, index: int) -> bool:
-        return sum(r >= VOICE_RMS for r in self._last.get(index, ())) >= VOICE_BLOCKS
+        last = list(self._last.get(index, ()))  # a copy: sound keeps arriving
+        return sum(r >= VOICE_RMS for r in last) >= VOICE_BLOCKS
 
     def loud(self, index: int) -> float:
-        last = self._last.get(index)
+        last = list(self._last.get(index, ()))
         return float(np.percentile(last, 90)) if last else 0.0
 
     def better(self, current: int, others: list[int]) -> int | None:
@@ -210,6 +214,7 @@ def run(saved: str) -> int:
     if not streams:
         return NO_MIC
     his = state["mic"]
+    stay = is_chosen(names[his], saved)  # many go fully silent between phrases: that is not a dead one
     state["at"] = time.monotonic()
     _say(mic=names[state["mic"]], real=not is_virtual(names[state["mic"]]))
 
@@ -242,7 +247,7 @@ def run(saved: str) -> int:
             return STALLED
         if microphones_now() != before:
             return CHANGED
-        if levels.quiet_for(state["mic"]) > QUIET_S:
+        if not stay and levels.quiet_for(state["mic"]) > QUIET_S:
             for i, name in order:
                 if i in streams or i in failed or is_virtual(name) or any(w in name.lower() for w in WIRELESS):
                     continue
