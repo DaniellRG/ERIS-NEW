@@ -17,7 +17,7 @@ from pathlib import Path
 
 from core.console_log import log_system
 from core.goal_setting import goal_setting_tool
-from core.identity_persistence import restore_latest
+from core.identity_persistence import repair
 from core.logging_setup import API_CONFIG_PATH
 from core.ollama_autostart import apply_autostart, ensure_ollama_running
 from core.time_utils import load_tz
@@ -56,9 +56,9 @@ def _init_console_log() -> None:
 
 def _restore_identity() -> None:
     try:
-        result = restore_latest()
+        result = repair()
         if result.get("files_restored", 0) > 0:
-            print("[ERIS] Identity restaurada: {} archivos".format(result.get("files_restored")))
+            print("[ERIS] Identity: {} archivos rotos o perdidos, recuperados".format(result.get("files_restored")))
     except Exception as _ir:
         print("[ERIS] Identity restore skip: {}".format(str(_ir)[:60]))
 

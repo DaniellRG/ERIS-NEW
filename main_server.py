@@ -55,10 +55,10 @@ def main():
 
     # 4) Identity restore
     try:
-        from core.identity_persistence import restore_latest
-        restore_result = restore_latest()
+        from core.identity_persistence import repair
+        restore_result = repair()
         if restore_result.get("files_restored", 0) > 0:
-            print(f"[MAIN-SERVER] Identity restaurada: {restore_result['files_restored']} archivos")
+            print(f"[MAIN-SERVER] Identity: {restore_result['files_restored']} archivos recuperados")
     except Exception as e:
         print(f"[MAIN-SERVER] Identity skip: {str(e)[:60]}")
 

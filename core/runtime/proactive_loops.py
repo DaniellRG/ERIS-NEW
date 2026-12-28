@@ -686,16 +686,11 @@ class ProactiveMixin:
         except Exception as _pc:
             _safe_log("[COMMS] Error: {}".format(str(_pc)[:60]))
 
-        # 7. Identity Persistence: backup cada 6 horas
+        # 7. Identity Persistence: una copia por día
         try:
-            from core.identity_persistence import identity_persistence_tool
-            import json as _cjson
-            result = identity_persistence_tool({"action": "status"})
-            data = _cjson.loads(result)
-            last = data.get("last_backup")
-            if not last:
-                identity_persistence_tool({"action": "save"})
-                _safe_log("[IDENTITY] Backup inicial creado")
+            from core.identity_persistence import backup_if_due
+            if backup_if_due():
+                _safe_log("[IDENTITY] Copia del día guardada")
         except Exception as _ip:
             _safe_log("[IDENTITY] Error: {}".format(str(_ip)[:60]))
 
