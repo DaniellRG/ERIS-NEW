@@ -153,6 +153,11 @@ def _focus() -> str:
     return focus_mode.note()
 
 
+def _music() -> str:
+    from core import music_watch
+    return music_watch.note()
+
+
 def _study() -> str:
     from core import study
     return study.note()
@@ -168,7 +173,7 @@ def build(user_text: str, memory: ReplyMemory, recall: bool = False) -> str:
     parts = []
     makers = (mood_line, (lambda: _recall(user_text)) if recall else (lambda: ""),
               _body if recall else (lambda: ""), _focus if recall else (lambda: ""),
-              _study if recall else (lambda: ""), _his_words if recall else (lambda: ""),
+              _study if recall else (lambda: ""), _music if recall else (lambda: ""), _his_words if recall else (lambda: ""),
               memory.note, _by_voice)
     for make in makers:
         try:

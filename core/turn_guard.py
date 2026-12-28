@@ -43,7 +43,7 @@ _PROVES_ITSELF = frozenset({
     "reminder", "reminders", "screen_mark", "screen_clip", "screen_alert", "focus_mode", "study_mode",
     "ai_notice", "proactive_monitor",
     "weather_report", "web_search",
-    "youtube_video", "smart_home", "music_control", "live_reactions"})
+    "youtube_video", "music_player", "play_direct", "use_program", "smart_home", "live_reactions"})
 
 
 def _fold(text: str) -> str:

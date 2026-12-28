@@ -6,6 +6,7 @@ import pytest
 
 from core import body_mind as bm
 from core import eris_body as eb
+from core.now_playing import Track
 from tests.test_eris_body import body, fake, tone, until  # noqa: F401  (fixtures and helpers)
 
 DRAWN = ["peace", "shy", "sit", "yawn", "wave", "read", "music", "stretch", "hair", *(e for e, _ in eb.EMOTIONS.values())]
@@ -16,6 +17,7 @@ def mind(body, fake, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(bm, "SELF_PATH", tmp_path / "body_self.json")
     monkeypatch.setattr(bm, "_idle_seconds", lambda: 0.0)
     monkeypatch.setattr(bm, "_playing", lambda: False)
+    monkeypatch.setattr(bm, "_song", lambda: None)
     monkeypatch.setattr(bm, "_room", lambda: True)
     monkeypatch.setattr(bm, "_picture", lambda: "cGljdHVyZQ==")
     monkeypatch.setattr(bm, "_ask", lambda *a, **k: (None, "no model in tests"))
@@ -123,6 +125,44 @@ def test_the_model_rests_between_plans_and_while_he_plays_or_is_away(mind, body,
     monkeypatch.setattr(bm, "_playing", lambda: True)
     mind._think_if_due(6000.0, away=False)
     assert len(asked) == 1
+
+
+# ── the music of the PC ──
+
+SONG = Track("Gasolina [HD]", "Daddy Yankee", "Firefox", True, 1, 192, "F")
+
+
+def test_she_puts_her_headphones_on_when_music_starts(mind, body, fake, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(bm, "_song", lambda: SONG)
+    monkeypatch.setattr(bm, "_PAUSE_S", (0.0, 0.0))
+    mind.tick(100.0)
+    order = fake.orders("fidget")[-1]
+    assert order["name"] == "music" and order["seconds"] >= 60 and "sonaba «Gasolina (HD)»" in mind.note()
+    fake.scene("")
+    body.order("state")
+    mind.tick(400.0)  # the same song: she goes on with her own things
+    assert mind._acts[-1][1] != "musica"
+
+
+def test_she_takes_them_off_when_the_music_ends_but_not_what_he_asked_for(mind, body, fake, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(bm, "_song", lambda: SONG)
+    mind.tick(100.0)
+    fake.scene("music")
+    fake.got.clear()
+    mind.tick(110.0)
+    assert not fake.orders("stop")
+    monkeypatch.setattr(bm, "_song", lambda: None)
+    mind.tick(120.0)
+    assert len(fake.orders("stop")) == 1
+    fake.scene("music")  # this one he asked for
+    mind.tick(130.0)
+    assert len(fake.orders("stop")) == 1
+
+
+def test_her_plan_knows_what_sounds(mind, monkeypatch):
+    assert "Suena" not in mind._now()
+    monkeypatch.setattr(bm, "_song", lambda: SONG)
+    assert "Suena «Gasolina (HD)» de Daddy Yankee en Firefox." in mind._now()
 
 
 def test_no_plan_when_the_pc_has_no_memory_left(mind, body, fake, monkeypatch):  # noqa: F811

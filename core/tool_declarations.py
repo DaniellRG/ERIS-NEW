@@ -2033,14 +2033,14 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "youtube_video",
-        "description": "Play/search YouTube videos. Acciones: play (query), play_direct (video_id), play_url (url), search (query, count).",
+        "description": "YouTube en su navegador: pone un video por su nombre (play), por su enlace (play_url) o por su ID (play_direct), o busca y lista videos (search). Responde 'Suena' solo si el video arrancó de verdad. Para canciones, pausar, seguir o saber qué suena: music_player.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "action": {"type": "STRING", "description": "play, play_direct, play_url, search"},
-                "query": {"type": "STRING", "description": "Search term"},
-                "video_id": {"type": "STRING", "description": "YouTube video ID"},
-                "url": {"type": "STRING", "description": "URL directa del video"},
+                "query": {"type": "STRING", "description": "Nombre del video o qué buscar"},
+                "video_id": {"type": "STRING", "description": "ID del video de YouTube"},
+                "url": {"type": "STRING", "description": "Enlace del video"},
                 "count": {"type": "INTEGER", "description": "Cantidad de resultados (default 5)"},
             },
             "required": ["action"],
@@ -3383,12 +3383,12 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "music_player",
-        "description": "Reproduce archivos de audio y video locales (MP3, WAV, MP4, AVI, etc). Busca en carpetas de música o abre cualquier archivo por ruta.",
+        "description": "Música en esta PC: poné, colocá o reproducí una canción o un artista (un archivo de la PC o el video real de YouTube en su navegador), y manejá lo que ya suena en cualquier programa (navegador, Spotify, VLC): qué canción suena, pausar, seguir, siguiente, anterior, parar la música. Responde 'Suena' solo si está sonando de verdad. Si pide música sin decir cuál, elegí vos una canción concreta que le guste y ponela.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "play (buscar y reproducir), play_file/abrir (por ruta exacta), pause, stop, next, previous, volume, list, shuffle"},
-                "query": {"type": "STRING", "description": "Nombre o artista a buscar"},
+                "action": {"type": "STRING", "description": "play (poner: query), now (qué suena ahora), pause, resume (seguir), next (siguiente), previous (anterior), stop (parar), play_file (un archivo: path), volume, list (sus archivos), shuffle (un archivo al azar), show_card (mostrar el reproductor chiquito en la pantalla), hide_card (sacarlo), card_off (no mostrarlo más)"},
+                "query": {"type": "STRING", "description": "Canción y artista a poner"},
                 "song": {"type": "STRING", "description": "Nombre de la cancion (para play)"},
                 "artist": {"type": "STRING", "description": "Artista (para play)"},
                 "path": {"type": "STRING", "description": "Ruta exacta del archivo a reproducir (cualquier formato, cualquier ubicación)"},
@@ -4238,7 +4238,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "play_direct",
-        "description": "Reproduce contenido multimedia directamente: YouTube (query/url/video_id) o archivos locales (file_path). Acciones: play (reproducir).",
+        "description": "Pone una sola cosa que ya se sabe cuál es: un video de YouTube (query, url o video_id) o un archivo de audio o video de la PC (file_path). Para canciones y para manejar lo que suena: music_player.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -6636,7 +6636,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "spotify_control",
-        "description": "Control de Spotify. Play, pausa, siguiente, anterior, volumen, buscar, playlist. Requiere SPOTIPY_CLIENT_ID/SECRET.",
+        "description": "Spotify con las claves de su cuenta (SPOTIPY_CLIENT_ID/SECRET): buscar, cola, dispositivos y playlists. Para poner una canción, pausar o saber qué suena en la PC: music_player.",
         "parameters": {
             "type": "OBJECT",
             "properties": {

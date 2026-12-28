@@ -106,9 +106,10 @@ _LOCAL_TOOLS = [
     }},
     {"type": "function", "function": {
         "name": "music_player",
-        "description": "Controla el reproductor de música. 'action' = play, pause, stop, next, previous, status.",
+        "description": "Música en la PC. 'action' = play (con 'query': canción o artista), now (qué suena), pause, resume, next, previous, stop.",
         "parameters": {"type": "object", "properties": {
             "action": {"type": "string"},
+            "query": {"type": "string"},
         }, "required": ["action"]},
     }},
     {"type": "function", "function": {

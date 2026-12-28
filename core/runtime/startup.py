@@ -235,6 +235,14 @@ class StartupMixin:
         except Exception as _vi_e:
             print(f"[ERIS] Voice idle init: {_vi_e}")
 
+        # What plays on the PC: her little player, her headphones and her notes.
+        try:
+            from core import music_watch
+            from gui.widgets import music_card
+            self._music_watch = music_watch.start(music_card)
+        except Exception as _mw_e:
+            print(f"[ERIS] Music watch init: {_mw_e}")
+
         # Code from the owner's other PC: check GitHub every few minutes and
         # offer the new commits on a floating card (core/code_sync.py).
         try:

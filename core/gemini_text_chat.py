@@ -183,6 +183,8 @@ _CORE_TOOLS = [
     "use_program",
     "computer_use",
     "draw_picture",
+    # Songs that really sound, and what plays on the PC.
+    "music_player",
 ]
 
 # Palabras clave por dominio para detectar el intent

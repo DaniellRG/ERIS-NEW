@@ -29,6 +29,8 @@ _PLAN_EVERY_S = 600.0      # the model is asked at most this often
 _PAUSE_S = (8.0, 25.0)     # standing still between two moves
 _ROOM_GB = 12.0             # memory Windows must have left: the model takes about 8
 _AWAY_S = 300.0            # no mouse or keyboard: he is not there
+_MUSIC_EVERY_S = 240.0     # her headphones go on for a song at most this often
+_MUSIC_S = (90, 180)
 _STEPS = 8
 _OFFERED = 24              # moves offered for one plan: another handful each time
 _NOTE_ACTS = 3
@@ -111,6 +113,17 @@ def _his_activity() -> str:
         return ""
 
 
+def _song():
+    """The music that sounds on the PC now, or None."""
+    from core import music_watch
+    return music_watch.song()
+
+
+def _named(track) -> str:
+    from core import music_watch
+    return music_watch.said(track)
+
+
 def _ask(prompt: str, picture: str, json_mode: bool = True) -> tuple:
     from core import local_vision
     parts = [{"text": prompt}, {"inline_data": {"mime_type": "image/png", "data": picture}}]
@@ -169,6 +182,7 @@ class Mind:
         self._next = 0.0
         self._thought_at = -_PLAN_EVERY_S
         self._stop = threading.Event()
+        self._heard, self._music_at, self._headphones = "", -_MUSIC_EVERY_S, False
         try:
             self._saw = json.loads(SELF_PATH.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -192,6 +206,12 @@ class Mind:
 
     def tick(self, now: float) -> None:
         """One look at whether it is time for her next move."""
+        song = _song()
+        if self._headphones and not song:  # the music ended
+            self._headphones = False
+            self.body.order("state")
+            if self.body.state.get("scene") == "music":
+                self.body.order("stop", own=True)
         if not self.body.at_ease():
             self._next = max(self._next, now + _AFTER_HIM_S)
             return
@@ -201,13 +221,20 @@ class Mind:
         if focus_mode.quiet():
             return  # he is working: she reads next to him (core.focus_mode)
         away = _idle_seconds() > _AWAY_S
-        self._think_if_due(now, away)
-        if not self.body.at_ease():
-            return  # he spoke while she was deciding
-        move, seconds, why = self._plan.popleft() if self._plan else self._improvise(away)
+        listen = song and song.title != self._heard and now - self._music_at >= _MUSIC_EVERY_S and "musica" in self.body.moves()
+        if listen:
+            self._heard, self._music_at = song.title, now
+            title = _named(song).split("»")[0][:80]
+            move, seconds, why = "musica", random.uniform(*_MUSIC_S), f"sonaba {title}»"
+        else:
+            self._think_if_due(now, away)
+            if not self.body.at_ease():
+                return  # he spoke while she was deciding
+            move, seconds, why = self._plan.popleft() if self._plan else self._improvise(away)
         if self.body.do(move, seconds, own=True):
             self._next = now + 3
             return
+        self._headphones = bool(listen)
         with self.body._lock:
             self._acts.append((time.time(), move, why))
         print(f"[ERIS] Body: {move} ({why})")
@@ -237,9 +264,10 @@ class Mind:
         from core import emotional_core
         s = emotional_core.get_sentience()
         cause = f" por {s['cause']}" if s.get("cause") else ""
-        doing = _his_activity()
+        doing, song = _his_activity(), _song()
         return (f"Te sentís {s['label']}{cause}. Son las {datetime.now():%H:%M}. "
-                + (f"Tu persona está en la PC, {doing}." if doing else "Tu persona está en la PC."))
+                + (f"Tu persona está en la PC, {doing}." if doing else "Tu persona está en la PC.")
+                + (f" Suena {_named(song)}." if song else ""))
 
     def _think(self, now: float) -> None:
         """She looks at herself and plans her next moves."""

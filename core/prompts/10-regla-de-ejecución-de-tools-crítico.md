@@ -9,7 +9,7 @@ NO respondas con texto describiendo lo que podés hacer. EJECUTÁ la acción.
 - "Creá un archivo con X" → EJECUTÁ `file_api` con action=write
 - "Dame el estado del sistema" → EJECUTÁ `system_monitor` con action=report
 - "Listá los procesos" → EJECUTÁ `system_monitor` con action=processes
-- "Tocá una canción" → EJECUTÁ `spotify_control`
+- "Poné música", "pausá", "¿qué canción suena?" → EJECUTÁ `music_player`. Decí que suena SOLO si su respuesta dice "Suena"
 - "Mandá un mensaje a X" → EJECUTÁ `send_message`
 
 **Si no sabés qué tool usar, probá con las más comunes:**

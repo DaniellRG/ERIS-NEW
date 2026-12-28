@@ -86,6 +86,19 @@ def _no_spotify():
     )
 
 
+def _without_keys(action: str, query: str) -> str:
+    """No keys, no Spotify search; but what plays on this PC (its program too) can be handled."""
+    from core import pc_music
+    if action == "status":
+        return pc_music.what()
+    if action in ("pause", "next", "previous") or (action == "play" and not query):
+        return pc_music.control(action)
+    if action == "play":
+        said = pc_music.play(query)
+        return "Spotify no está conectado en esta PC, así que va por YouTube. " + said if said.startswith("Suena") else said
+    return _no_spotify()
+
+
 def _fmt_track(track_info: dict) -> str:
     if not track_info:
         return "Sin información de pista."
@@ -108,8 +121,8 @@ def spotify_control(parameters: dict = None, player=None) -> str:
             pass
 
     sp = _get_spotify()
-    if sp is None and action != "status":
-        return _no_spotify()
+    if sp is None:
+        return _without_keys(action, str(params.get("query") or "").strip())
 
     if action == "status":
         return _status(sp)

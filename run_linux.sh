@@ -18,7 +18,7 @@ echo "==> Preparando entorno Linux para ERIS..."
 
 # 1) Paquetes de sistema (deja pasar si ya estan instalados)
 echo "==> Asegurando paquetes de sistema (portaudio)..."
-for pkg in portaudio pipewire-pulse; do
+for pkg in portaudio pipewire-pulse playerctl; do
     if ! pacman -Qs "$pkg" >/dev/null 2>&1; then
         echo "   Falta: $pkg -> intentando instalar con sudo pacman -S $pkg"
         sudo pacman -S --noconfirm "$pkg" || echo "   (instala $pkg manualmente si hace falta)"

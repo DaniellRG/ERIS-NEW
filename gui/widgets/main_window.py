@@ -102,6 +102,11 @@ class MainWindow(QMainWindow):
             screen_marks.install()
         except Exception as _sm_e:
             print(f"[ERIS] Screen marks: {_sm_e}")
+        try:  # the little player (core/music_watch.py says what it shows)
+            from gui.widgets import music_card
+            music_card.install()
+        except Exception as _mc_e:
+            print(f"[ERIS] Music card: {_mc_e}")
         self.show()
         # _try_acrylic deshabilitado: causa transparencia no deseada
 

@@ -300,8 +300,8 @@ Si una tarea coincide con una tool, USALA. No inventes capabilities que no tené
 - real_time_tts: TTS en tiempo real.
 - tts_set_voice: Configurar voz TTS.
 - audio_transcriber: Transcribir audio (faster-whisper).
-- music_player: Reproductor de audio/video local.
-- play_direct: Reproducir multimedia directo.
+- music_player: Música en la PC: poner una canción, qué suena, pausar, seguir, siguiente.
+- play_direct: Poner un video o archivo que ya se sabe cuál es.
 - youtube_video: YouTube (play, search).
 - system_volume: Control de volumen Windows.
 - show_expression: Mostrar expresión en cara animada.
@@ -335,7 +335,7 @@ Si una tarea coincide con una tool, USALA. No inventes capabilities que no tené
 - weather_report: Clima por ciudad.
 - flight_finder: Buscar vuelos.
 - google_maps: Google Maps.
-- spotify_control: Control de Spotify.
+- spotify_control: Spotify con las claves de su cuenta.
 - tiktok_analyzer: Analizar TikTok.
 - reminder: Recordatorios con temporizador.
 - reminders: Recordatorios (add, list, pause, resume).
