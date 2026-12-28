@@ -167,6 +167,17 @@ def run_http_server(host: str = "127.0.0.1", port: int = 8899, token: str = "") 
             auth = self.headers.get("Authorization", "")
             return auth == f"Bearer {_token}"
 
+        def _refuse(self, status: int, error: str):
+            """Answer after reading what was sent: closing with unread data makes Windows
+            reset the connection, and the client never sees the answer."""
+            try:
+                left = min(int(self.headers.get("Content-Length") or 0), 1 << 20)
+            except ValueError:
+                left = 0
+            if left > 0:
+                self.rfile.read(left)
+            self._send_json({"error": error}, status)
+
         def do_OPTIONS(self):
             self.send_response(204)
             self.send_header("Access-Control-Allow-Origin", "*")
@@ -197,10 +208,10 @@ def run_http_server(host: str = "127.0.0.1", port: int = 8899, token: str = "") 
 
         def do_POST(self):
             if self.path not in ("/mcp", "/mcp/"):
-                self._send_json({"error": "Not found"}, 404)
+                self._refuse(404, "Not found")
                 return
             if not self._check_auth():
-                self._send_json({"error": "Unauthorized"}, 401)
+                self._refuse(401, "Unauthorized")
                 return
             length = int(self.headers.get("Content-Length", 0))
             body = self.rfile.read(length)
