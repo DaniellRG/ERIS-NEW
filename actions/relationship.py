@@ -182,6 +182,14 @@ def relationship(parameters: dict = None, player=None) -> str:
         add_note(key, value)
         return f"Nota guardada: {key}: {value}"
 
+    elif action in ("bond", "vinculo", "vínculo"):
+        from core import bond
+        return bond.told()
+
+    elif action == "bond_window":
+        from gui.widgets import bond_window
+        return "Abrí la ventana «Eris y vos»." if bond_window.show() else "No pude abrir la ventana: ERIS no está abierta."
+
     elif action in ("remember", "momento"):
         text = params.get("text", "").strip()
         if not text:
@@ -197,5 +205,6 @@ def relationship(parameters: dict = None, player=None) -> str:
             "- set_name / nombre: guardar tu nombre (name='...')\n"
             "- set_trato / trato: cómo prefieres que me dirija a ti\n"
             "- add_note / nota: guardar nota sobre ti (key + value)\n"
-            "- remember / momento: guardar momento importante (text='...')"
+            "- remember / momento: guardar momento importante (text='...')\n"
+            "- bond: cuánto nos conocemos (bond_window abre la ventana)"
         )

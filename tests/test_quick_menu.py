@@ -22,6 +22,7 @@ class Host:
         self.calls = []
         self.muted = False
         self.recording = False
+        self.quiet = False
 
     def actions(self):
         return {
@@ -33,6 +34,8 @@ class Host:
             "stop_speaking": lambda: self.calls.append(("hush",)),
             "clear_marks": lambda: self.calls.append(("clear",)),
             "show_main": lambda: self.calls.append(("main",)),
+            "toggle_quiet": lambda: self.calls.append(("quiet",)),
+            "is_quiet": lambda: self.quiet,
         }
 
 
@@ -108,6 +111,15 @@ def test_the_mute_button_says_what_it_will_do(host):
     qm.toggle()
     _button(_menu(), qm.UNMUTE).click()
     assert host.calls == [("mute",), ("mute",)]
+
+
+def test_the_quiet_button_says_what_it_will_do(host):
+    qm.toggle()
+    _button(_menu(), qm.QUIET).click()
+    assert host.calls == [("quiet",)] and qm.current() is None
+    host.quiet = True
+    qm.toggle()
+    _button(_menu(), qm.TALK)
 
 
 def test_hush_clear_and_open(host):

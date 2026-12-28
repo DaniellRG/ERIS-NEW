@@ -23,6 +23,24 @@ from ui import ErisUI
 
 
 class StartupMixin:
+    def _toggle_quiet(self) -> None:
+        """The quiet switch (Ctrl+Alt+P, Alt+Q, tray): seen in the log and the tray, never said aloud."""
+        from core import focus_mode
+        text = ("Me quedo tranquila: no empiezo charla sola, pero te contesto." if focus_mode.toggle_hush()
+                else "Listo, vuelvo a hablarte por mi cuenta.")
+        self.ui.write_log("[TRANQUILA] " + text)
+        self._tray_message(text)
+
+    def _tray_message(self, text: str) -> None:
+        """A Windows notice from her tray icon: seen even when she is muted."""
+        try:
+            from core.gui_thread import run_on_gui
+            tray = self.ui.tray_icon
+            if tray is not None:
+                run_on_gui(lambda: tray.showMessage("ERIS", text))
+        except Exception as exc:
+            print(f"[ERIS] Tray notice: {type(exc).__name__}: {exc}")
+
     def _connect_body(self) -> None:
         """Open and link her body, or close it when he went back to the orb."""
         try:
@@ -315,13 +333,7 @@ class StartupMixin:
                 _self.ui.write_log(f"[{tag}] {text}")
                 if not getattr(_self.ui, "muted", False):
                     _self._announce(text)
-                try:  # seen even when muted
-                    from core.gui_thread import run_on_gui
-                    tray = getattr(getattr(_self.ui, "_win", None), "tray_icon", None)
-                    if tray is not None:
-                        run_on_gui(lambda: tray.showMessage("ERIS", text))
-                except Exception:
-                    pass
+                _self._tray_message(text)
             return tell
 
         # ElevenLabs stopped speaking for a cause that lasts: no credits, a wrong key (core.eleven_voice)
@@ -356,13 +368,7 @@ class StartupMixin:
                 _self.ui.write_log("[RECORDATORIO] " + text)
                 if not getattr(_self.ui, "muted", False):
                     _self._announce(text)
-                try:  # seen even when muted
-                    from core.gui_thread import run_on_gui
-                    tray = getattr(getattr(_self.ui, "_win", None), "tray_icon", None)
-                    if tray is not None:
-                        run_on_gui(lambda: tray.showMessage("ERIS", text))
-                except Exception:
-                    pass
+                _self._tray_message(text)
             reminder_engine.set_notifier(_remind_owner)
             reminder_engine.start()
         except Exception as _re_e:
@@ -391,6 +397,10 @@ class StartupMixin:
                     _self._announce(text)
             focus_mode.set_notifier(_focus_owner)
             focus_mode.resume()
+            focus_mode.start_hotkey(self._toggle_quiet)
+            self.ui._win.on_quiet_command = self._toggle_quiet
+            if focus_mode.hushed():
+                self.ui.write_log("[TRANQUILA] Sigo sin hablar por mi cuenta (Ctrl+Alt+P para cambiarlo).")
         except Exception as _fm_e:
             print(f"[ERIS] Focus init: {_fm_e}")
 
@@ -414,6 +424,7 @@ class StartupMixin:
         # Alt+Q quick menu (gui.widgets.quick_menu) over whatever is in front
         try:
             from core import screen_clip
+            from core import focus_mode
             from gui.widgets import quick_menu, screen_marks
 
             def _hush(_self=self):
@@ -430,6 +441,8 @@ class StartupMixin:
                 stop_speaking=_hush,
                 clear_marks=screen_marks.clear,
                 show_main=self.ui._win.show_main,
+                toggle_quiet=self._toggle_quiet,
+                is_quiet=lambda: focus_mode.hushed() is not None,
             )
             quick_menu.start_hotkey(self.ui._marshal)
         except Exception as _qm_e:
@@ -664,7 +677,7 @@ class StartupMixin:
         # ── Auto-informe semanal: genera balance en Obsidian el día configurado. ──
         try:
             def _informe_semanal_loop():
-                from core import focus_mode, game_mode, observer, presence
+                from core import bond, focus_mode, game_mode, observer, presence
                 from core.informe_semanal import _background_check, tell_if_due
 
                 def _tell(text):
@@ -677,13 +690,15 @@ class StartupMixin:
                         if time.monotonic() - checked >= 3600 or not checked:
                             checked = time.monotonic()
                             _background_check()
+                            bond.count()  # her prompt reads it without the log
                         # told once, when he is at the PC and free to listen
                         busy = (getattr(self.ui, "muted", False) or self._is_speaking
-                                or getattr(self, "_turn_busy", False) or focus_mode.current()
+                                or getattr(self, "_turn_busy", False) or focus_mode.current() or focus_mode.quiet()
                                 or game_mode.active() or observer.is_away()
                                 or presence.system_idle_seconds() > 60)
                         if not busy and 9 <= time.localtime().tm_hour < 23:
-                            tell_if_due(_tell)
+                            if not tell_if_due(_tell):
+                                bond.tell_year_if_due(_tell)
                     except Exception as _is_e:
                         print(f"[ERIS] Informe semanal: {type(_is_e).__name__}")
                     time.sleep(120)

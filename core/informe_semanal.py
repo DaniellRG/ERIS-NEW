@@ -314,13 +314,18 @@ def informe_semanal(parameters: dict = None, player=None) -> str:
         return generar_informe(force=str(params.get("force", "true")).lower() in ("true", "1"))
     if action in ("contar", "resumen", "semana"):
         return resumen_hablado() or "Esta semana todavía no hay nada anotado para contar."
+    if action in ("anio", "año"):
+        from core import bond
+        of = params.get("year")
+        of = int(of) if str(of or "").isdigit() else date.today().year
+        return bond.year_told(of) or f"De {of} no tengo nada anotado."
     if action == "status":
         due, semana = _due()
         last = _load(_LAST_FILE, {})
         last_w = last.get("week", "nunca")
         return (f"Informe semanal: última generada {last_w}, semana actual {semana}. "
                 f"¿Toca hoy? {due}. Día configurable: informe_semanal_day (default Sunday).")
-    return "Acciones: contar, generar, status"
+    return "Acciones: contar, anio, generar, status"
 
 
 def _background_check():

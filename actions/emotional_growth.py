@@ -87,8 +87,8 @@ def _load() -> dict:
 
 
 def _save(state: dict):
-    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    STATE_FILE.write_text(json.dumps(state, indent=2, ensure_ascii=False), "utf-8")
+    from core import safe_json
+    safe_json.save(STATE_FILE, state, indent=2)
 
 
 def _get_season() -> dict:
@@ -108,6 +108,15 @@ def _get_time_block() -> dict:
     return TIME_BLOCKS[-1]
 
 
+def _bond() -> dict:
+    try:
+        from core import bond
+        return bond.peek()
+    except Exception as exc:
+        print(f"[ERIS] Bond: {type(exc).__name__}")
+        return {"step": 0, "days": 0}
+
+
 def _get_relationship_stage(state: dict) -> dict:
     total = state.get("total_interactions", 0)
     current_stage_name = state.get("relationship_stage", "stranger")
@@ -115,6 +124,9 @@ def _get_relationship_stage(state: dict) -> dict:
     for s in RELATIONSHIP_STAGES:
         if total >= s["min_interactions"]:
             stage = s
+    known = RELATIONSHIP_STAGES[_bond()["step"]]  # what they really shared (core.bond)
+    if known["min_interactions"] > stage["min_interactions"]:
+        stage = known
     # Never downgrade below the current stored stage
     current_idx = next((i for i, s in enumerate(RELATIONSHIP_STAGES) if s["name"] == current_stage_name), 0)
     new_idx = next((i for i, s in enumerate(RELATIONSHIP_STAGES) if s["name"] == stage["name"]), 0)
@@ -222,6 +234,11 @@ def _consolidate(state: dict):
 
 def on_user_message(state: dict = None, text: str = ""):
     """Called on every user message. Updates relationship and mood."""
+    with _EMOTION_LOCK:         # a message and a tool may end at the same time
+        return _on_user_message(state, text)
+
+
+def _on_user_message(state: dict = None, text: str = ""):
     if state is None:
         state = _load()
     now = datetime.now()
@@ -254,7 +271,7 @@ def on_user_message(state: dict = None, text: str = ""):
 
     # Daily mood
     positivity = True
-    negative_words = {"no", "nunca", "mal", "error", "feo", "tonto", "estupido", "odio", "molesto", "triste", "cancelar", "detener", "para"}
+    negative_words = {"feo", "fea", "tonta", "estupida", "tonto", "estupido", "odio", "triste"}
     if text:
         words = set(text.lower().split())
         if words & negative_words:
@@ -267,6 +284,11 @@ def on_user_message(state: dict = None, text: str = ""):
 
 def on_tool_result(state: dict = None, tool_name: str = "", success: bool = True):
     """Called after each tool execution."""
+    with _EMOTION_LOCK:
+        _on_tool_result(state, tool_name, success)
+
+
+def _on_tool_result(state: dict = None, tool_name: str = "", success: bool = True):
     if state is None:
         state = _load()
     baselines = state.get("emotional_baselines", {})
@@ -358,8 +380,8 @@ def get_prompt_injection(state: dict) -> str:
     dm = state.get("daily_mood", {})
 
     h = baselines.get("happiness", 0.5)
-    w = baselines.get("warmth", 0.3)
-    t = baselines.get("trust", 0.2)
+    w = max(baselines.get("warmth", 0.3), stage["warmth"])
+    t = max(baselines.get("trust", 0.2), stage["trust"])
     e = baselines.get("energy", 0.6)
 
     if h > 0.7 and w > 0.6:
@@ -377,7 +399,7 @@ def get_prompt_injection(state: dict) -> str:
 
     rel = stage.get("label", "desconocida")
     today_mood = dm.get("current_mood", "neutral")
-    days = state.get("days_known", 0)
+    days = max(state.get("days_known", 0), _bond()["days"])
 
     return (
         f"[ESTADO EMOCIONAL: {tone} | RELACION: {rel} ({days} dias) | "

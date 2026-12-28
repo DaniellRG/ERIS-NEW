@@ -5,7 +5,12 @@ own (small talk, comments, alerts); what he asked for still sounds (reminders,
 "avisame cuando") and she answers when he talks to her. She tells him when each
 rest begins and ends. The minutes of every round stay in ``data/focus.json`` (per
 PC) for the weekly report. A session survives a restart; one whose round ended
-while the PC was off is closed without a word. Idea: Capri.
+while the PC was off is closed without a word.
+
+Apart from it there is the quiet switch ("no me hables hasta que te diga",
+Ctrl+Alt+P, Alt+Q, the tray): she starts nothing on her own until told, or until
+the minutes given are over, and answers as always. Both make ``quiet()`` true,
+which is what everything she starts by herself asks. Idea: Capri.
 """
 from __future__ import annotations
 
@@ -26,6 +31,8 @@ MAX_WORK, MAX_REST, MAX_ROUNDS, ROUNDS = 180, 60, 12, 4
 LATE_S = 600.0             # a change of round missed by more than this: the PC was off or asleep
 KEEP = 2000                # rounds kept in the file
 POSE_EVERY_S = 30.0        # how often she tries to sit down to read while he works
+MAX_HUSH = 24 * 60         # minutes of quiet that can be asked for; without minutes it has no end
+HOTKEY_ID = 0xE217         # Ctrl+Alt+P
 
 _LOCK = threading.RLock()
 _state: Optional[dict] = None
@@ -58,8 +65,12 @@ def _data() -> dict:
         if not isinstance(data, dict):
             data = {}
         history = data.get("history")
+        hush = data.get("hush")
         current = data.get("current")
+        valid = isinstance(hush, dict) and all(
+            isinstance(hush.get(k), (int, float)) for k in ("since", "until") if k == "since" or hush.get(k) is not None)
         _state = {"current": current if isinstance(current, dict) and "until" in current else None,
+                  "hush": hush if valid else None,
                   "history": [h for h in history if isinstance(h, dict)] if isinstance(history, list) else []}
     return _state
 
@@ -146,8 +157,10 @@ def current() -> Optional[dict]:
 
 
 def quiet(now: Optional[float] = None) -> bool:
-    """He is working: she starts nothing on her own."""
+    """He is working, or asked for quiet: she starts nothing on her own."""
     try:
+        if hushed(now):
+            return True
         found = current()
     except Exception:
         return False
@@ -159,8 +172,76 @@ def left(session: dict, now: Optional[float] = None) -> int:
     return max(1, round((session["until"] - (time.time() if now is None else now)) / MINUTE))
 
 
+# ── the quiet switch ──
+
+def hush(minutes=None, now: Optional[float] = None) -> dict:
+    """Start nothing on her own, for these minutes or until told."""
+    now = time.time() if now is None else now
+    minutes = _number(minutes, 0, MAX_HUSH)
+    with _LOCK:
+        _data()["hush"] = {"since": now, "until": now + minutes * MINUTE if minutes else None}
+        _save()
+        return dict(_data()["hush"])
+
+
+def speak_again() -> bool:
+    """End the quiet. False when there was none."""
+    with _LOCK:
+        was = hushed() is not None
+        if _data()["hush"]:
+            _data()["hush"] = None
+            _save()
+        return was
+
+
+def hushed(now: Optional[float] = None) -> Optional[dict]:
+    with _LOCK:
+        found = _data()["hush"]
+        if not found or (found.get("until") and (time.time() if now is None else now) >= found["until"]):
+            return None
+        return dict(found)
+
+
+def toggle_hush() -> bool:
+    """The switch of the shortcut and the menus; True when she is quiet now."""
+    if speak_again():
+        return False
+    hush()
+    return True
+
+
+def hush_end(found: dict) -> str:
+    return f"hasta las {_clock(found['until'])}" if found.get("until") else "hasta que me digas"
+
+
+def _config() -> dict:
+    try:
+        from memory.config_manager import load_api_keys
+        return load_api_keys() or {}
+    except Exception:
+        return {}
+
+
+def start_hotkey(on_press: Callable[[], None]) -> bool:
+    """Ctrl+Alt+P, unless ``quiet_hotkey_enabled`` is false (Windows only)."""
+    if os.name != "nt" or _config().get("quiet_hotkey_enabled", True) is False:
+        return False
+    from core import hotkeys
+    return hotkeys.register(HOTKEY_ID, hotkeys.MOD_CONTROL | hotkeys.MOD_ALT | hotkeys.MOD_NOREPEAT,
+                            ord("P"), on_press, name="Ctrl+Alt+P")
+
+
 def note() -> str:
     """What her brain should know this turn."""
+    asked = hushed()
+    lines = [_session_note()]
+    if asked:
+        lines.insert(0, f"[TRANQUILA] Te pidió que no le hables por tu cuenta {hush_end(asked).replace('me digas', 'te diga')}. "
+                        "Contestá normal lo que te diga, pero no abras otro tema ni le preguntes cosas de más.")
+    return "\n".join(line for line in lines if line)
+
+
+def _session_note() -> str:
     found = current()
     if not found:
         return ""

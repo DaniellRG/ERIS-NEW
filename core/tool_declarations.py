@@ -286,11 +286,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "relationship",
-        "description": "Memoria de relación con el usuario: guardar su nombre, el apodo cariñoso con el que le gusta que lo llames, cómo prefiere que te dirijas a él, notas sobre él, y momentos importantes que compartieron. Úsala cuando el usuario te diga cómo llamarlo, cuando compartan algo importante, o cuando pregunte qué sabes de él.",
+        "description": "Memoria de relación con el usuario: guardar su nombre, el apodo cariñoso con el que le gusta que lo llames, cómo prefiere que te dirijas a él, notas sobre él, y momentos importantes que compartieron. Úsala cuando el usuario te diga cómo llamarlo, cuando compartan algo importante, o cuando pregunte qué sabes de él. bond: '¿cuánto hace que nos conocemos?', '¿cuánto me querés?', '¿somos amigos?', '¿qué tan cercanos somos?': los días, charlas y cosas hechas juntos, contados de verdad (no inventes números); bond_window abre la ventana «Eris y vos».",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status (ver lo que sé), set_apodo, set_name, set_trato, add_note, remember"},
+                "action": {"type": "STRING", "description": "status (ver lo que sé), set_apodo, set_name, set_trato, add_note, remember, bond, bond_window"},
                 "apodo": {"type": "STRING", "description": "Apodo cariñoso para llamar al usuario (action=set_apodo)"},
                 "name": {"type": "STRING", "description": "Nombre del usuario (action=set_name)"},
                 "trato": {"type": "STRING", "description": "Cómo prefiere que te dirijas a él (action=set_trato)"},
@@ -4873,11 +4873,12 @@ TOOL_DECLARATIONS = [
 
     {
         "name": "informe_semanal",
-        "description": "¿Cómo fue mi semana? / resumen de la semana: action=contar dice cuánto se concentró y estudió, sus notas, cuánto hablaron y qué hicieron juntos en los últimos 7 días. AUTO-INFORME SEMANAL de ERIS a Obsidian: balance automático de la semana (digests diarios, novedades de evolución, sesiones con el usuario, estado del mundo) escrito por la propia ERIS en Vida/Retrospectivas/semana-YYYY-WW.md. El daemon lo genera solo el día configurado (informe_semanal_day, default Sunday). Acciones: generar (forzar escritura), status.",
+        "description": "¿Cómo fue mi semana? / resumen de la semana: action=contar dice cuánto se concentró y estudió, sus notas, cuánto hablaron y qué hicieron juntos en los últimos 7 días. Resumen del año / ¿qué hicimos este año?: action=anio. AUTO-INFORME SEMANAL de ERIS a Obsidian: balance automático de la semana (digests diarios, novedades de evolución, sesiones con el usuario, estado del mundo) escrito por la propia ERIS en Vida/Retrospectivas/semana-YYYY-WW.md. El daemon lo genera solo el día configurado (informe_semanal_day, default Sunday). Acciones: generar (forzar escritura), status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "contar (decirle cómo fue su semana), generar, status"},
+                "action": {"type": "STRING", "description": "contar (decirle cómo fue su semana), anio (cómo fue el año), generar, status"},
+                "year": {"type": "INTEGER", "description": "Qué año contar (action=anio); por defecto, este"},
                 "force": {"type": "STRING", "description": "'true' para forzar la generación aunque no toque (para action=generar)"},
             },
             "required": ["action"],
@@ -7825,12 +7826,12 @@ TOOL_DECLARATIONS.extend([
     },
     {
         "name": "focus_mode",
-        "description": "Concentración / modo concentración / pomodoro / quiero concentrarme / voy a trabajar o estudiar tranquilo: tu dueño trabaja y vos te callás (nada de charla ni comentarios tuyos; sus recordatorios sí suenan), le avisás cada descanso y cuando toca seguir. start: empezar (minutes, topic). stop: cortarla ('terminá la concentración', 'ya está'). status: cuánto falta y cuánto lleva hoy y en la semana.",
+        "description": "Concentración / modo concentración / pomodoro / quiero concentrarme / voy a trabajar o estudiar tranquilo: tu dueño trabaja y vos te callás (nada de charla ni comentarios tuyos; sus recordatorios sí suenan), le avisás cada descanso y cuando toca seguir. start: empezar (minutes, topic). stop: cortarla ('terminá la concentración', 'ya está'). status: cuánto falta y cuánto lleva hoy y en la semana. quiet: 'no me hables', 'no me molestes', 'dejame tranquilo', 'quedate tranquila', 'silencio hasta que te diga' sin rondas ni reloj: no empezás charla por tu cuenta pero contestás (minutes solo si dijo cuánto). talk: 'ya podés hablar', 'volvé a hablarme'.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "start, stop o status"},
-                "minutes": {"type": "INTEGER", "description": "Minutos de trabajo por ronda (1-180, por defecto 25)"},
+                "action": {"type": "STRING", "description": "start, stop, status, quiet o talk"},
+                "minutes": {"type": "INTEGER", "description": "start: minutos de trabajo por ronda (1-180, por defecto 25). quiet: por cuántos minutos (hasta 1440); sin él, hasta que diga"},
                 "topic": {"type": "STRING", "description": "En qué se concentra, si lo dijo"},
                 "break_minutes": {"type": "INTEGER", "description": "Minutos de descanso (por defecto 5, o 10 si trabaja 50 o más)"},
                 "rounds": {"type": "INTEGER", "description": "Cuántas rondas (1-12, por defecto 4); 1 si pidió una sola vez"},

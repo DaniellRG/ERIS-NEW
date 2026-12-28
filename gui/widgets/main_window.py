@@ -38,6 +38,7 @@ from PyQt6.QtWidgets import (
     QSplitter, QSizePolicy, QRadioButton,
 )
 
+from core import focus_mode
 from core.platform import _SHELL32, _WIN32
 from gui.styles import THEMES, C, _base_dir, _load_saved_theme
 from gui.widgets.orb import WebGLOrb, ParticleOrb, _OrbBridge
@@ -85,6 +86,7 @@ class MainWindow(QMainWindow):
         self.on_stop_command = None
         self.on_config_saved = None
         self.on_mute_command = None
+        self.on_quiet_command = None
         self._muted = False
         self._float_orb = float_orb
         self._vrm_avatar = vrm_avatar
@@ -109,7 +111,8 @@ class MainWindow(QMainWindow):
         except Exception as _mc_e:
             print(f"[ERIS] Music card: {_mc_e}")
         try:  # everything she knows about her owner (core/owner_facts.py)
-            from gui.widgets import games_window, memories_window
+            from gui.widgets import bond_window, games_window, memories_window
+            bond_window.install()
             memories_window.install()
             games_window.install()
         except Exception as _mw_e:
@@ -575,8 +578,14 @@ class MainWindow(QMainWindow):
         settings_a.triggered.connect(self._open_settings)
         memories_a = menu.addAction("Lo que sabe de vos")
         memories_a.triggered.connect(self._open_memories)
+        bond_a = menu.addAction("Eris y vos")
+        bond_a.triggered.connect(self._open_bond)
         games_a = menu.addAction("Jugar con Eris")
         games_a.triggered.connect(self._open_games)
+        quiet_a = menu.addAction("Tranquila (no me hables si no te hablo)")
+        quiet_a.setCheckable(True)
+        quiet_a.triggered.connect(lambda: self.on_quiet_command and self.on_quiet_command())
+        menu.aboutToShow.connect(lambda: quiet_a.setChecked(focus_mode.hushed() is not None))
         update_a = menu.addAction("Buscar actualizaciones")
         update_a.triggered.connect(self._check_updates)
         upload_a = menu.addAction("Subir mis cambios")
@@ -632,6 +641,10 @@ class MainWindow(QMainWindow):
         self._upload_card = UploadCard(preview)
         self._upload_card.place()
         self._upload_card.show()
+
+    def _open_bond(self):
+        from gui.widgets import bond_window
+        bond_window.show()
 
     def _open_games(self):
         from gui.widgets import games_window

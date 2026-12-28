@@ -2,7 +2,7 @@
 
 One line to ask ERIS anything (she answers by voice) and buttons for the
 quick things: record a clip, mute her, hush her now, mark something on the
-screen, clear the marks, open her window. Every action closes the panel and
+screen, clear the marks, open her window, keep her from starting talk. Every action closes the panel and
 gives the focus back to the window that had it (the game). The global
 shortcut is registered by ``start_hotkey`` (``quick_menu_enabled: false``
 turns it off); the panel is always built on the Qt thread.
@@ -40,6 +40,8 @@ HUSH = "Callate"
 MARK = "Marcar algo"
 CLEAR = "Borrar marcas"
 OPEN = "Abrir ERIS"
+QUIET = "Tranquila: no me hables si no te hablo"
+TALK = "Ya podés hablarme cuando quieras"
 PLACEHOLDER = "Pedile algo a ERIS y apretá Enter..."
 
 _DEFAULTS = {
@@ -51,6 +53,8 @@ _DEFAULTS = {
     "stop_speaking": lambda: None,
     "clear_marks": lambda: None,
     "show_main": lambda: None,
+    "toggle_quiet": lambda: None,
+    "is_quiet": lambda: False,
 }
 _actions = dict(_DEFAULTS)
 _menu = None
@@ -144,6 +148,7 @@ class QuickMenu(QWidget):
             (MARK, self._mark),
             (CLEAR, lambda: self._run("clear_marks")),
             (OPEN, lambda: self._run("show_main", restore=False)),
+            (TALK if _ask("is_quiet") else QUIET, lambda: self._run("toggle_quiet")),
         )
         for i, (label, fn) in enumerate(buttons):
             b = QPushButton(label)
@@ -151,7 +156,7 @@ class QuickMenu(QWidget):
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             b.setStyleSheet(_BUTTON)
             b.clicked.connect(fn)
-            grid.addWidget(b, i // 3, i % 3)
+            grid.addWidget(b, i // 3, i % 3, 1, 3 if i == 6 else 1)  # the long one has a row of its own
         box.addLayout(grid)
         self.adjustSize()
         self._place()
