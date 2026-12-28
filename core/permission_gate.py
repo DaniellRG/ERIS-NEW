@@ -621,9 +621,14 @@ class PermissionGate:
         # ── The owner's real mouse: medium, so his autonomy mode lets her work (she
         # stops when he moves the mouse and never types passwords). Unattended runs
         # and goals that spend, destroy or touch credentials stay high.
-        on_pc = tool_name == "computer_use" and mouse_on_pc(params)
+        if tool_name == "use_program" and str(params.get("action") or "").strip().lower() in (
+                "guide", "guia", "ver", "list", "listar", "lista", "forget", "olvidar"):
+            return False, "safe", ""  # only what she knows about programs
+        on_pc = tool_name == "use_program" or (tool_name == "computer_use" and mouse_on_pc(params))
         if on_pc or tool_name == "draw_picture":
             desc = "Manejar el mouse y el teclado de tu PC real mirando tu pantalla"
+            if tool_name == "use_program":
+                desc = f"Manejar el programa {params.get('program') or ''} de tu PC".replace("  ", " ")
             if is_unattended() or (on_pc and _risky_mouse_goal(str(params.get("goal") or ""))):
                 return True, "high", desc
             return True, "medium", desc

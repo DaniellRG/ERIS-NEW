@@ -25,6 +25,7 @@ _GLIDE_PAUSE = 0.008
 _STROKE_PX = 24          # longest jump inside a stroke
 _STROKE_PAUSE = 0.006
 _TYPE_CHUNK = 20        # characters typed between two safety checks
+_KEY_PAUSE, _UNICODE_PAUSE = 0.004, 0.03  # after each key; around a character his keyboard lacks
 # Keys that never put text into a field. Anything else (characters, space, numpad,
 # AltGr = ctrl+alt combos, pastes, redo/undo) counts as writing in a password field.
 _SAFE_KEYS = ({"enter", "tab", "esc", "up", "down", "left", "right", "home", "end", "pageup", "pagedown",
@@ -171,8 +172,56 @@ def _key(name: str, down: bool) -> None:
     _mine()
 
 
-def _send_unicode(text: str) -> None:
-    """Type text as Unicode key events (accents and ñ included)."""
+def _events(text: str, key_of) -> list:
+    """(virtual key, scan code, flags, pause after it) of every key event that types ``text``.
+
+    ``key_of(character)`` is (virtual key, scan code, with Shift) on his keyboard, or None. A program that is
+    slow to read mixes up the characters sent as Unicode (Windows 11's Notepad wrote "ccche" for "leche"), so
+    only what his keyboard lacks goes that way, alone between two pauses."""
+    unicode_flag, keyup, events = 0x0004, 0x0002, []
+    for ch in text.replace("\r\n", "\n"):
+        key = (0x0D, 28, False) if ch in "\r\n" else key_of(ch)
+        if key:
+            vk, scan, shift = key
+            strokes = [(vk, scan, 0), (vk, scan, keyup)]
+            if shift:
+                strokes = [(0x10, 42, 0), *strokes, (0x10, 42, keyup)]
+            events += [(*s, _KEY_PAUSE) for s in strokes]
+            continue
+        if events:
+            events[-1] = (*events[-1][:3], _UNICODE_PAUSE)
+        data = ch.encode("utf-16-le")
+        for i in range(0, len(data), 2):
+            unit = int.from_bytes(data[i:i + 2], "little")
+            events += [(0, unit, unicode_flag, _KEY_PAUSE), (0, unit, unicode_flag | keyup, _UNICODE_PAUSE)]
+    return events
+
+
+def _his_keyboard():
+    """``key_of`` for the layout of the window in front; None for what needs AltGr or a dead key."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    user32.GetKeyboardLayout.restype = ctypes.c_void_p
+    user32.VkKeyScanExW.argtypes, user32.VkKeyScanExW.restype = [wintypes.WCHAR, ctypes.c_void_p], ctypes.c_short
+    user32.MapVirtualKeyExW.argtypes = [wintypes.UINT, wintypes.UINT, ctypes.c_void_p]
+    user32.MapVirtualKeyExW.restype = wintypes.UINT
+    layout = user32.GetKeyboardLayout(user32.GetWindowThreadProcessId(wintypes.HWND(user32.GetForegroundWindow()), None))
+    capitals = bool(user32.GetKeyState(0x14) & 1)
+
+    def key_of(ch: str):
+        if ord(ch) > 0xFFFF:
+            return None
+        code = user32.VkKeyScanExW(ch, layout)
+        vk, held = code & 0xFF, (code >> 8) & 0xFF
+        if code == -1 or held > 1 or user32.MapVirtualKeyExW(vk, 2, layout) & 0x80000000:
+            return None
+        return vk, user32.MapVirtualKeyExW(vk, 0, layout), bool(held) != (capitals and ch.isalpha())
+    return key_of
+
+
+def _send_text(text: str) -> None:
+    """Type text into the focused field with the keys of his keyboard."""
     import ctypes
     from ctypes import wintypes
 
@@ -186,20 +235,10 @@ def _send_unicode(text: str) -> None:
     class INPUT(ctypes.Structure):
         _fields_ = [("type", wintypes.DWORD), ("u", _U)]
 
-    unicode_flag, keyup, return_vk = 0x0004, 0x0002, 0x0D
-    events = []
-    for ch in text.replace("\r\n", "\n"):
-        if ch == "\n":
-            events += [(return_vk, 0, 0), (return_vk, 0, keyup)]
-            continue
-        data = ch.encode("utf-16-le")
-        for i in range(0, len(data), 2):
-            unit = int.from_bytes(data[i:i + 2], "little")
-            events += [(0, unit, unicode_flag), (0, unit, unicode_flag | keyup)]
-    for vk, scan, flags in events:
+    for vk, scan, flags, pause in _events(text, _his_keyboard()):
         inp = INPUT(type=1, u=_U(ki=KEYBDINPUT(vk, scan, flags, 0, 0)))
         ctypes.windll.user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
-        time.sleep(0.004)
+        time.sleep(pause)
     _mine()
 
 
@@ -280,12 +319,13 @@ def _absolute(x: float, y: float, monitor=None) -> tuple[int, int]:
     return left + max(0, min(int(round(x)), width - 1)), top + max(0, min(int(round(y)), height - 1))
 
 
-def _glide(x: float, y: float) -> None:
-    """Move the real cursor to (x, y) along a human-looking curve."""
+def _glide(x: float, y: float, anywhere: bool = False) -> None:
+    """Move the real cursor to (x, y) along a human-looking curve. ``anywhere``: a point of
+    the whole desktop (any monitor) instead of the primary one."""
     global _last_pos
     from actions.human_mouse import _human_bezier_path
     start = _guard()
-    tx, ty = _absolute(x, y)
+    tx, ty = (int(round(x)), int(round(y))) if anywhere else _absolute(x, y)
     expected = before = start
     for px, py in _human_bezier_path(float(start[0]), float(start[1]), float(tx), float(ty), steps=_GLIDE_STEPS):
         if _owner_moved(expected, before):
@@ -371,10 +411,10 @@ def move(x: float, y: float, vm=None) -> None:
     _glide(x, y)
 
 
-def click(x: float, y: float, button: str = "left", double: bool = False, vm=None) -> None:
+def click(x: float, y: float, button: str = "left", double: bool = False, vm=None, anywhere: bool = False) -> None:
     if button not in _BUTTONS:
         raise PCConsoleError(f"Botón desconocido: {button}")
-    _glide(x, y)
+    _glide(x, y, anywhere)
     for _ in range(2 if double else 1):
         _button(button, True)
         _button(button, False)
@@ -477,4 +517,4 @@ def type_text(text: str, vm=None) -> None:
             except OwnerMoved as e:
                 e.typed = i
                 raise
-        _send_unicode(text[i:i + _TYPE_CHUNK])
+        _send_text(text[i:i + _TYPE_CHUNK])

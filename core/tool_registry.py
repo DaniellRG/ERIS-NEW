@@ -702,6 +702,7 @@ _TOOLS = {
     "gui_training_report":     ("actions.gui_train", "gui_training_report"),
     "gui_prepare_app":         ("actions.gui_train", "gui_prepare_app"),
     "computer_use":            ("actions.computer_use", "computer_use"),
+    "use_program":             ("actions.use_program", "use_program"),
     "draw_picture":            ("actions.draw_picture", "draw_picture"),
 
     # ── Árbitro de entrenamiento (P2b) ──

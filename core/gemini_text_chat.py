@@ -179,7 +179,8 @@ _CORE_TOOLS = [
     "study_mode",
     # Her pixel-art body on the desktop: gestures, faces, steps.
     "eris_body",
-    # Any program, by looking at the screen and using the mouse; and drawing in Paint.
+    # Any program: by its own buttons, or looking at the screen with the mouse; and drawing in Paint.
+    "use_program",
     "computer_use",
     "draw_picture",
 ]

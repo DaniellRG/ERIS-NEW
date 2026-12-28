@@ -79,7 +79,7 @@ _WRAPPED_NO_TIMEOUT = frozenset({
 _TOOL_TIMEOUT = 60.0
 LONG_TOOL_TIMEOUT = 1800.0
 LONG_TOOLS = frozenset({
-    "computer_use", "draw_picture", "agent_loop", "gui_train", "vm_practice", "run_checks",
+    "computer_use", "use_program", "draw_picture", "agent_loop", "gui_train", "vm_practice", "run_checks",
     "vm_snapshot_restore", "vm_exec", "video_analyzer", "code_graph", "dependency_manager",
     "browser_unified", "browser_control", "web_automation", "terminal_agent", "shell_session",
     "self_modify", "self_extend", "test_runner", "study_mode"})
@@ -171,7 +171,7 @@ _SPECIAL_TOOLS = frozenset({
 _FAIL_PREFIXES = ("error", "no configurado", "no encontrado", "not found",
                   "unknown action", "unknown tool", "no devolvio", "no devolvió",
                   "excedió el timeout", "excedio el timeout", "no se pudo",
-                  "no se puede", "falló", "fallo", "se canceló",
+                  "no se puede", "no lo logré", "falló", "fallo", "se canceló",
                   "operación abortada", "operacion abortada", "timeout", "fail")
 _EMPTY_HINT = "no devolvió ningún resultado"
 

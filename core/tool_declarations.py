@@ -1131,7 +1131,7 @@ TOOL_DECLARATIONS = [
                 "url": {"type": "STRING", "description": "URL a abrir (para open_tab)"},
                 "description": {"type": "STRING", "description": "Descripcion de la accion (referencia)"},
                 "field": {"type": "STRING", "description": "Campo a limpiar (para clear_field)"},
-                "clear_first": {"type": "BOOLEAN", "description": "Limpiar el campo antes de escribir (default true)"},
+                "clear_first": {"type": "BOOLEAN", "description": "Borrar lo que ya había en el campo antes de escribir (default false: agrega; true solo si él pidió reemplazarlo)"},
                 "tab_index": {"type": "INTEGER", "description": "Indice de la pestana (para switch_tab, 1-based)"},
                 "type": {"type": "STRING", "description": "Tipo de dato aleatorio: name, email, etc."},
             },
@@ -8621,6 +8621,20 @@ TOOL_DECLARATIONS.extend([
                 "force": {"type": "BOOLEAN", "description": "Volver a preparar aunque ya esté lista"},
             },
             "required": [],
+        }
+    },
+    {
+        "name": "use_program",
+        "description": "Manejar / usar / controlar cualquier programa de la PC («en ClipForge exportá el video», «en OBS empezá a grabar», «entrá a CapCut y creá un proyecto», «aprendé a usar este programa», «¿sabés manejar X?»): leés sus botones, menús y campos, los apretás y escribís sin quitarle el mouse, comprobás que quedó hecho y te acordás de cómo se hace. Es lo primero que usás para algo adentro de un programa; lo abre si está cerrado. Sí podés manejar los programas de la PC. Acciones: do (program + goal), learn (estudiarlo y escribir su guía), guide (lo que sabés de él), list (los que ya conocés), forget.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "do | learn | guide | list | forget (default do)"},
+                "program": {"type": "STRING", "description": "Nombre del programa, como él lo dice (ej: 'ClipForge Studio', 'OBS', 'Bloc de notas')"},
+                "goal": {"type": "STRING", "description": "Qué tiene que quedar hecho en el programa, completo y con los textos exactos (ej: 'crear una nota que diga comprar pan')"},
+                "task": {"type": "STRING", "description": "Solo para forget: qué cosa aprendida olvidar (sin esto olvida todo el programa)"},
+            },
+            "required": ["program"],
         }
     },
     {

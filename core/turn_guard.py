@@ -245,8 +245,9 @@ def missing(request: str, reply: str, work: TurnWork, recent=()) -> dict | None:
 # ── back to work ──
 
 _LADDER = (
-    "Elegí la herramienta que de verdad hace eso. computer_use con target='pc' maneja cualquier programa mirando la "
-    "pantalla y usando el mouse y el teclado; draw_picture dibuja en Paint.",
+    "Elegí la herramienta que de verdad hace eso. use_program maneja cualquier programa por sus botones, menús y campos; "
+    "computer_use con target='pc' mira la pantalla y usa el mouse, para los que no muestran botones; draw_picture dibuja "
+    "en Paint.",
     "Cambiá de camino: averiguá cómo se hace (web_search), escribí y corré un programa que lo haga (code_sandbox, "
     "terminal_agent) o armá el plan completo con agent_loop.",
     "Si te falta la capacidad, creala: self_extend para una herramienta nueva o dependency_manager para lo que haga "

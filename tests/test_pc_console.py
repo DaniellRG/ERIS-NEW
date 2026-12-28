@@ -32,7 +32,7 @@ def desk(monkeypatch):
     monkeypatch.setattr(pc, "_button", lambda button, down: d.events.append(("button", button, down)))
     monkeypatch.setattr(pc, "_wheel", lambda notches: d.events.append(("wheel", notches)))
     monkeypatch.setattr(pc, "_key", lambda name, down: d.events.append(("key", name, down)))
-    monkeypatch.setattr(pc, "_send_unicode", lambda text: d.events.append(("text", text)))
+    monkeypatch.setattr(pc, "_send_text", lambda text: d.events.append(("text", text)))
     monkeypatch.setattr(pc, "_focused_is_password", lambda: d.password)
     monkeypatch.setattr(pc, "_sleep", lambda s: None)
     monkeypatch.setattr(pc, "_last_pos", None)
@@ -46,6 +46,11 @@ def test_click_glides_to_the_point_on_the_primary_monitor(desk):
     pc.click(10, 20)
     assert desk.cursor == (110, 70)  # monitor offset added
     assert desk.events == [("button", "left", True), ("button", "left", False)]
+
+
+def test_a_click_can_land_on_another_monitor(desk):
+    pc.click(-900, 40, anywhere=True)
+    assert desk.cursor == (-900, 40)
 
 
 def test_double_and_right_click(desk):
@@ -83,9 +88,28 @@ def test_unknown_key_is_refused(desk, monkeypatch):
     assert desk.events == []
 
 
-def test_type_text_sends_unicode(desk):
+def test_type_text_sends_the_whole_text(desk):
     pc.type_text("Hola, ñandú")
     assert desk.events == [("text", "Hola, ñandú")]
+
+
+def test_letters_go_as_the_keys_of_his_keyboard():
+    """A slow program mixes up characters sent as Unicode: Windows 11's Notepad wrote "ccche" for "leche"."""
+    keyboard = {"l": (0x4C, 38, False), "L": (0x4C, 38, True)}
+    events = [e[:3] for e in pc._events("Ll\r\n", keyboard.get)]
+    assert events == [(0x10, 42, 0), (0x4C, 38, 0), (0x4C, 38, 2), (0x10, 42, 2), (0x4C, 38, 0), (0x4C, 38, 2),
+                      (0x0D, 28, 0), (0x0D, 28, 2)]
+
+
+def test_what_his_keyboard_lacks_is_sent_alone_with_a_pause_around():
+    events = pc._events("lál", {"l": (0x4C, 38, False)}.get)
+    assert [e[:3] for e in events] == [(0x4C, 38, 0), (0x4C, 38, 2), (0, 0xE1, 4), (0, 0xE1, 6), (0x4C, 38, 0), (0x4C, 38, 2)]
+    pauses = [e[3] for e in events]
+    assert pauses[1] >= 0.025 and pauses[3] >= 0.025 and pauses[0] < 0.01 and pauses[5] < 0.01
+
+
+def test_an_emoji_goes_in_its_two_halves():
+    assert [e[1] for e in pc._events("😀", lambda ch: None)][::2] == [0xD83D, 0xDE00]
 
 
 def test_never_types_into_a_password_field(desk):
@@ -193,7 +217,7 @@ def test_long_text_stops_when_the_owner_takes_over_midway(desk, monkeypatch):
         sent.append(text)
         desk.cursor = (900, 900)  # the owner grabs the mouse while ERIS types
 
-    monkeypatch.setattr(pc, "_send_unicode", send)
+    monkeypatch.setattr(pc, "_send_text", send)
     with pytest.raises(pc.PCConsoleError, match="moviste el mouse"):
         pc.type_text("x" * (pc._TYPE_CHUNK * 3))
     assert len(sent) == 1
@@ -271,7 +295,7 @@ def test_her_own_keys_are_not_his(desk, monkeypatch):
 def test_an_interrupted_text_says_how_much_was_typed(desk, monkeypatch):
     text = "a" * pc._TYPE_CHUNK + "b" * 5
     pc.click(10, 20)
-    monkeypatch.setattr(pc, "_send_unicode", lambda t: setattr(desk, "cursor", (900, 900)))
+    monkeypatch.setattr(pc, "_send_text", lambda t: setattr(desk, "cursor", (900, 900)))
     with pytest.raises(pc.OwnerMoved) as e:
         pc.type_text(text)
     assert text[e.value.typed:] == "bbbbb"
