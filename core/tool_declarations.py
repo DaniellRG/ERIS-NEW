@@ -98,7 +98,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "uia_control",
-        "description": "UI Automation de Windows (pywinauto uia): leer y accionar elementos por nombre/rol/bounds, no por coordenadas. click y type funcionan aunque la ventana NO este al frente ni enfocada (si una app no lo permite, la trae al frente y lo comprueba; si no puede, no escribe). Usalo para escribir en Bloc de notas, Word u otra app abierta. Acciones: list_windows, inspect (arbol con bounds), find (buscar por nombre), click (invocar elemento), type (escribir en elemento), ocr (fallback: captura y lee la pantalla). Cuando UIA no expone elementos/ventanas, cae automaticamente a OCR. Solo Windows; degrada en Linux.",
+        "description": "Maneja los botones, menús y campos de cualquier programa abierto («haz clic en el botón Guardar»), con UI Automation: leer y accionar elementos por nombre/rol/bounds, no por coordenadas. click y type funcionan aunque la ventana NO este al frente ni enfocada (si una app no lo permite, la trae al frente y lo comprueba; si no puede, no escribe). Usalo para escribir en Bloc de notas, Word u otra app abierta. Acciones: list_windows, inspect (arbol con bounds), find (buscar por nombre), click (invocar elemento), type (escribir en elemento), ocr (fallback: captura y lee la pantalla). Cuando UIA no expone elementos/ventanas, cae automaticamente a OCR. Solo Windows; degrada en Linux.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -114,7 +114,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "open_app",
-        "description": "Opens application by name",
+        "description": "Abre un programa, una aplicación o un juego instalado, por su nombre: «abre Discord», «entra a Spotify», «inicia la calculadora», «ejecuta el juego». Comprueba que la ventana apareció.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -141,7 +141,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "weather_report",
-        "description": "Weather by city",
+        "description": "Clima de una ciudad en este momento: temperatura, humedad y viento. Para «¿qué clima hace?», «¿hace frío?», «el tiempo en Madrid».",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -152,7 +152,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "window_manager",
-        "description": "Gestion de ventanas multi-monitor: listar, enfocar, mover, minimizar, cerrar, maximizar, snap y organizar en layouts. Acciones: list, list_monitors, focus, move_to_monitor, minimize, close, maximize, snap, organize.",
+        "description": "Ventanas y monitores («cierra esa ventana», «minimiza», «cierra el navegador»): listar, enfocar, mover, minimizar, cerrar, maximizar, snap y organizar en layouts. Acciones: list, list_monitors, focus, move_to_monitor, minimize, close, maximize, snap, organize.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -198,7 +198,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "code_helper",
-        "description": "Write, edit, explain, run, build, verify_project, help — code in any language. ALWAYS run action='verify_project' (with project_dir) before declaring any project/task DONE: it imports the app, runs pytest and hits the live endpoint — only PASS 3/3 means it's really finished. Use help for programming questions and guidance. Saves to Desktop/ERIS_Codigo by default.",
+        "description": "Escribe y corrige código. Write, edit, explain, run, build, verify_project, help — code in any language. ALWAYS run action='verify_project' (with project_dir) before declaring any project/task DONE: it imports the app, runs pytest and hits the live endpoint — only PASS 3/3 means it's really finished. Use help for programming questions and guidance. Saves to Desktop/ERIS_Codigo by default.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -257,7 +257,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "goals",
-        "description": "Manage personal goals and objectives",
+        "description": "Metas y objetivos personales de tu persona: agregar, ver, actualizar, borrar y anotar el progreso.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -335,7 +335,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "reminder",
-        "description": "Recordatorio: se lo decís en voz alta a la hora pedida, aunque te reinicien. Si no dijo cuándo, preguntale.",
+        "description": "Recordatorio («recuérdame a las 5…», «avísame en media hora»): se lo decís en voz alta a la hora pedida, aunque te reinicien. Si no dijo cuándo, preguntale.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -347,11 +347,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "rules_engine",
-        "description": "Process dynamic rules settings.",
+        "description": "Lista las reglas dinámicas configuradas.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "Action to perform"},
+                "action": {"type": "STRING", "description": "list"},
             },
             "required": ["action"],
         }
@@ -411,7 +411,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "codebase",
-        "description": "Codebase analysis: stats, tree, functions, classes, imports, search, glob, grep, dependencies, duplicates, structure, unused code, summary",
+        "description": "Analiza un proyecto de código: stats, tree, functions, classes, imports, search, glob, grep, dependencies, duplicates, structure, unused code, summary",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -428,7 +428,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "dev_agent",
-        "description": "Autonomous development agent: explore codebase, implement changes, test, compile, git flow, GitHub push, full pipeline, verify all, fix errors, rewrite git history, restart ERIS",
+        "description": "Programador autónomo, desarrolla un proyecto entero: explore codebase, implement changes, test, compile, git flow, GitHub push, full pipeline, verify all, fix errors, rewrite git history, restart ERIS",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -772,7 +772,7 @@ TOOL_DECLARATIONS = [
 
     {
         "name": "send_message",
-        "description": "Send via Discord/Signal/Messenger",
+        "description": "Manda un mensaje a una persona por la app de Telegram, Discord, Signal o Messenger: «mándale un mensaje a Juan», «escríbele», «envíale», «dile que…».",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -843,7 +843,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "whatsapp",
-        "description": "WhatsApp messaging (via pywhatkit). Acciones: send (enviar mensaje con imagen/caption opcional), read, list_contacts, add_contact (con name y phone).",
+        "description": "Mensajes de WhatsApp («mándale un whatsapp a Juan»). Acciones: send (enviar mensaje con imagen/caption opcional), read, list_contacts, add_contact (con name y phone).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -924,7 +924,7 @@ TOOL_DECLARATIONS = [
 
     {
         "name": "accessibility",
-        "description": "Screen reader, magnifier, narrator, and accessibility tools",
+        "description": "Accesibilidad de Windows: narrador (lee la pantalla en voz alta), lupa, alto contraste y dictado por voz.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -1046,7 +1046,7 @@ TOOL_DECLARATIONS = [
 
     {
         "name": "super_search",
-        "description": "Advanced file/content/app search on PC",
+        "description": "Búsqueda avanzada en la PC: archivos por nombre, contenido, tamaño o fecha, y aplicaciones.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -1107,7 +1107,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "computer_control",
-        "description": "Native PC control: click, type, hotkeys, scroll, screenshot, open apps and type, window management",
+        "description": "Maneja el mouse y el teclado de la PC: hacer clic, escribir, atajos de teclado, rueda, captura de pantalla, abrir una app y escribir en ella, ventanas.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -1312,7 +1312,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "screen_vision",
-        "description": "Lectura y analisis de pantalla con IA: describe que hay en pantalla, busca un elemento, o lee texto. Tambien analiza archivos de imagen locales. Acciones: describe, find, read, analyze_image (usando file/path).",
+        "description": "Mira la pantalla y la analiza («mira la pantalla», «¿qué ves?», «lee eso»): describe que hay en pantalla, busca un elemento, o lee texto. Tambien analiza archivos de imagen locales. Acciones: describe, find, read, analyze_image (usando file/path).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -1937,7 +1937,7 @@ TOOL_DECLARATIONS = [
 
     {
         "name": "skill_manage",
-        "description": "Manage ERIS skills: list, view, create, edit, patch, delete, sync",
+        "description": "Administra tus habilidades (skills): listar, ver, crear, editar, corregir, borrar y sincronizar.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -2417,7 +2417,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "ci_cd",
-        "description": "CI/CD pipeline: status, test, lint, typecheck, all, history, install_hooks, git_status, git_diff, git_log",
+        "description": "Integración continua (CI/CD) de un proyecto: status, test, lint, typecheck, all, history, install_hooks, git_status, git_diff, git_log",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -2846,7 +2846,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "code_generator",
-        "description": "Generate code files in any programming language — always saves to Desktop/ERIS_Scripts by default.",
+        "description": "Genera archivos de código. Generate code files in any programming language — always saves to Desktop/ERIS_Scripts by default.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -3696,7 +3696,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "self_heal",
-        "description": "Auto-detect and fix code issues",
+        "description": "Busca errores en tu propio código y los corrige.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -3708,7 +3708,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "self_healing_loop",
-        "description": "Self-healing orchestrator",
+        "description": "Ciclo de reparación de tu código: detectar, corregir, probar, validar y volver atrás si algo falla.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -3955,7 +3955,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "webfetch",
-        "description": "Fetch and extract content from a webpage",
+        "description": "Lee el texto de una página web a partir de su dirección (URL).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -4016,7 +4016,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "conversation_search",
-        "description": "Search past conversations by keyword or list recent conversation history. Useful when you need to remember what was discussed earlier.",
+        "description": "Busca en las conversaciones pasadas por palabra clave o lista las recientes: «¿te acuerdas de lo que hablamos de…?».",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -4066,11 +4066,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "dashboard",
-        "description": "dashboard tool",
+        "description": "Resumen rápido del estado de la PC (procesador, memoria, disco, batería) y del tuyo. Acciones: system, eris, all.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "Action to perform"},
+                "action": {"type": "STRING", "description": "system, eris, all"},
             },
             "required": ["action"],
         }
@@ -4095,7 +4095,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "db_memory",
-        "description": "Store, retrieve, search or list persistent memories. Used to remember or recall user information across sessions.",
+        "description": "Guarda, recupera, busca o lista recuerdos permanentes de una sesión a otra.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -4307,7 +4307,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "save_memory",
-        "description": "Save a fact about the user into long-term memory. Use this to remember user preferences, personal info, interests, or anything the user wants you to remember across sessions.",
+        "description": "Guarda en tu memoria de largo plazo un dato de tu persona: gustos, datos personales, intereses o lo que te pida que recuerdes.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -4410,11 +4410,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "sleep_mode",
-        "description": "sleep_mode tool",
+        "description": "Te duerme o te despierta: dormida no atiendes tu nombre ni escuchas. Acciones: on (dormir), off (despertar), status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "Action to perform"},
+                "action": {"type": "STRING", "description": "on (dormir), off (despertar), status"},
             },
             "required": ["action"],
         }
@@ -4911,11 +4911,11 @@ TOOL_DECLARATIONS = [
 
     {
         "name": "connectivity",
-        "description": "Action handler for connectivity management.",
+        "description": "Estado de la conexión a internet y modo sin conexión. Acciones: status, check, set_offline, set_online, config.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "Action to perform"},
+                "action": {"type": "STRING", "description": "status, check, set_offline, set_online, config"},
             },
             "required": ["action"],
         }
@@ -6262,7 +6262,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "web_search",
-        "description": "Búsqueda web REAL-TIME en DuckDuckGo. Usá esto cuando necesités información actual, noticias, o cualquier cosa que Eris no tenga en su conocimiento local. Acciones: search (búsqueda general), news (noticias recientes), images (imágenes).",
+        "description": "Búsqueda web en tiempo real (DuckDuckGo): «busca en internet», «averigua», «investiga», «¿quién ganó…?». Usá esto cuando necesités información actual, noticias, o cualquier cosa que Eris no tenga en su conocimiento local. Acciones: search (búsqueda general), news (noticias recientes), images (imágenes).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -6980,7 +6980,7 @@ TOOL_DECLARATIONS.extend([
 TOOL_DECLARATIONS.extend([
     {
         "name": "email_calendar_deep",
-        "description": "Email/Calendar deep integration. Resumir inbox, count unread, smart reply, calendar today, followup tracker.",
+        "description": "Correo y calendario a fondo. Resumir inbox, count unread, smart reply, calendar today, followup tracker.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
