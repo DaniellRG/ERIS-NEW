@@ -14,11 +14,12 @@ Branch: `feature/eris-architecture-consolidation`. Delivery: ask before pushing.
 
 ## Tasks
 
-- [ ] T1 (S1-S4, S6) `core/ai_notice.py`, wired in `core/runtime/startup.py`. Inline.
-- [ ] T2 (S5) Tool `ai_notice` (566 tools), AGENTS.md. Inline.
+- [x] T1 (S1-S4, S6) `core/ai_notice.py`, wired in `core/runtime/startup.py`. Inline.
+- [x] T2 (S5) Tool `ai_notice` (566 tools), AGENTS.md. Inline.
 - [ ] T3 (S1-S3) Real use with a live Claude Code session.
 
 ## Log
 
 - L1 (2026-12-27, verbatim): "si dale arranca con los avisos de las IA"
 - Evidence: Claude Code keeps `~/.claude/sessions/<pid>.json` with `status` busy, waiting or idle and `statusUpdatedAt` (the same data as the documented `claude agents --json`; the file itself is not documented). Codex writes `task_started`, `task_complete` (with `duration_ms`) and `turn_aborted` in its session file; it does not record that it waits for an approval, so only its questions can be noticed.
+- Evidence (2026-12-27): T1 and T2 done in `9ea5393e` (24 focused tests, 3657 in the full suite, 566 == 566 tools). CI run 52216661545 on `a68d5628` failed only in `tests/test_tool_promises.py` (a tool whose optional library is missing there reads as None): fixed in `0b683e8a`.

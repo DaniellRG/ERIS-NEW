@@ -85,7 +85,7 @@ ERIS_MAP = {
         "voice_translator.py": {"desc": "Traducción + voz — traducir y hablar en otro idioma (tool 'voice_translator')", "recently_created": True},
         "workflow_engine.py": {"desc": "Workflow/skill chaining — crear, ejecutar flujos multi-paso (tool 'workflow_engine')", "recently_created": True},
         "auto_healer.py": {"desc": "Auto-healing profundo — traceback parser, fix imports, error journal (tool 'auto_healer')", "recently_created": True},
-        "proactive_monitor.py": {"desc": "Monitor proactivo background — vault, CPU, Ollama, logs (tool 'proactive_monitor')", "recently_created": True},
+        "proactive_monitor.py": {"desc": "Vigila paginas, temas de noticias y monedas, y avisa (tool 'proactive_monitor')", "recently_created": True},
         "multi_ai_hub.py": {"desc": "Hub multi-AI — routing inteligente Ollama/OpenRouter/OpenAI/Anthropic (tool 'multi_ai_hub')", "recently_created": True},
         "knowledge_graph.py": {"desc": "Grafo conocimiento Obsidian — relaciones, clústers, visualización (tool 'knowledge_graph')", "recently_created": True},
         "test_generator.py": {"desc": "Generador tests AST — pytest automático, coverage, sugerencias (tool 'test_generator')", "recently_created": True},

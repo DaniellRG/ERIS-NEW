@@ -41,7 +41,7 @@ _LOOKING = frozenset({
 _PROVES_ITSELF = frozenset({
     "draw_picture", "flow_image", "eris_body", "open_app", "computer_settings", "system_volume", "spotify_control",
     "reminder", "reminders", "screen_mark", "screen_clip", "screen_alert", "focus_mode", "study_mode",
-    "ai_notice",
+    "ai_notice", "proactive_monitor",
     "weather_report", "web_search",
     "youtube_video", "smart_home", "music_control", "live_reactions"})
 

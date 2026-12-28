@@ -177,6 +177,7 @@ _CORE_TOOLS = [
     # "Concentración 25 minutos": quiet, with rests.
     "focus_mode",
     "ai_notice",
+    "proactive_monitor",
     # A PDF explained by parts, questions and a mark.
     "study_mode",
     # Her pixel-art body on the desktop: gestures, faces, steps.

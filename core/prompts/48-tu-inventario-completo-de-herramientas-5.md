@@ -313,7 +313,7 @@ Si una tarea coincide con una tool, USALA. No inventes capabilities que no tené
 - metrics_dashboard: Dashboard de métricas.
 - tool_benchmark: Benchmark de tiempos de tools.
 - tool_cache: Cache de resultados de tools.
-- proactive_monitor: Monitoreo proactivo (URLs, APIs, crypto).
+- proactive_monitor: Vigilás una página, un tema de noticias o una moneda y avisás en voz alta cuando pasa algo.
 - proactive_ia: Tareas y recordatorios proactivos.
 - proactive_suggester: Sugerencias después de tareas.
 - proactive_automation: Reglas de automatización por hábitos.

@@ -275,12 +275,10 @@ class StartupMixin:
         except Exception as _sa_e:
             print(f"[ERIS] Screen alert init: {_sa_e}")
 
-        # Claude Code or Codex finished or needs him (core.ai_notice): voice, log and tray
-        try:
-            from core import ai_notice
-
-            def _ai_owner(text, _self=self):
-                _self.ui.write_log("[IA] " + text)
+        def _notice(tag, _self=self):
+            """A notice in the log and the tray, and aloud unless muted."""
+            def tell(text):
+                _self.ui.write_log(f"[{tag}] {text}")
                 if not getattr(_self.ui, "muted", False):
                     _self._announce(text)
                 try:  # seen even when muted
@@ -290,11 +288,24 @@ class StartupMixin:
                         run_on_gui(lambda: tray.showMessage("ERIS", text))
                 except Exception:
                     pass
-            ai_notice.set_notifier(_ai_owner)
+            return tell
+
+        # Claude Code or Codex finished or needs him (core.ai_notice)
+        try:
+            from core import ai_notice
+            ai_notice.set_notifier(_notice("IA"))
             self._ai_notice = ai_notice.AiNoticeWatcher()
             self._ai_notice.start()
         except Exception as _an_e:
             print(f"[ERIS] AI notice init: {_an_e}")
+
+        # Pages, topics and coins he asked her to watch (core.proactive_monitor)
+        try:
+            from core import proactive_monitor
+            proactive_monitor.set_notifier(_notice("WEB"))
+            proactive_monitor.start()
+        except Exception as _pm_e:
+            print(f"[ERIS] Web watch init: {_pm_e}")
 
         # Reminders and alarms (core.reminder_engine): said out loud, in the log and in the tray
         try:
