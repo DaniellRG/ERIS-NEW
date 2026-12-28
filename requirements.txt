@@ -38,6 +38,10 @@ pypdf
 reportlab
 fpdf2
 openpyxl
+# Charts, news feeds and the translator
+matplotlib
+feedparser
+deep-translator
 # Scraping IA (sub_agent_crew WebExtractor: SmartScraperGraph/SearchGraph)
 scrapegraphai
 sentence-transformers>=3.0.0

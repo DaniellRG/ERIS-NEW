@@ -59,7 +59,7 @@ def rss_reader(parameters: dict = None, player=None) -> str:  # noqa: C901
     action = str(params.get("action", "list")).strip().lower()
     text = str(params.get("text", "")).strip()
     url = str(params.get("url", "")).strip()
-    feed_name = str(params.get("feed_name", "")).strip()
+    feed_name = str(params.get("feed_name") or params.get("name") or "").strip()
     max_entries = int(str(params.get("max_entries", 10)).strip() or 10)
     query = str(params.get("query", "")).strip().lower()
 
