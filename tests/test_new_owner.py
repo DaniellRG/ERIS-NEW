@@ -4,7 +4,7 @@ import json
 import pytest
 
 from actions import relationship
-from core import owner
+from core import owner, owner_facts
 from memory import memory_manager
 
 
@@ -13,6 +13,8 @@ def stores(tmp_path, monkeypatch):
     monkeypatch.setattr(relationship, "RELATIONSHIP_FILE", tmp_path / "relationship.json")
     monkeypatch.setattr(memory_manager, "MEMORY_PATH", tmp_path / "long_term.json")
     monkeypatch.setenv("ERIS_OBSIDIAN_VAULT", str(tmp_path / "vault"))
+    monkeypatch.setattr(owner_facts, "PATH", tmp_path / "about_owner.json")
+    monkeypatch.setattr(owner_facts, "_OLD", {"trato": owner_facts._Relationship()})
     return tmp_path
 
 
@@ -108,23 +110,20 @@ def test_relations_default_to_the_owner(stores, monkeypatch):
 def test_welcome_saves_the_name_and_first_memories(stores):
     from core import first_day
     assert first_day.needs_owner() is True
-    first_day.welcome("  Ana  ", "Soy enfermera y estudio inglés")
+    first_day.welcome("  Ana  ", "Soy enfermera y estudio inglés. Quiero que me ayudes a practicar")
     memory_manager._flush_pending() if memory_manager._pending_memory is not None else None
     assert owner.owner_name() == "Ana"
     assert first_day.needs_owner() is False
     saved = json.loads((stores / "long_term.json").read_text(encoding="utf-8"))
     assert saved["identity"]["name"]["value"] == "Ana"
-    notes = "".join(p.read_text(encoding="utf-8")
-                    for p in (stores / "vault" / "Recuerdos").glob("*.md"))
-    assert "Ana" in notes and "Soy enfermera y estudio inglés" in notes
+    known = [f.text for f in owner_facts.everything()]
+    assert known == ["Se llama Ana", "El primer día contó: Soy enfermera y estudio inglés.", "El primer día contó: Quiero que me ayudes a practicar"]
 
 
 def test_welcome_without_about_saves_only_the_name(stores):
     from core import first_day
     first_day.welcome("Ana", "")
-    notes = "".join(p.read_text(encoding="utf-8")
-                    for p in (stores / "vault" / "Recuerdos").glob("*.md"))
-    assert "Ana" in notes and "dedica" not in notes
+    assert [f.text for f in owner_facts.everything()] == ["Se llama Ana"]
 
 
 def test_welcome_refuses_an_empty_name(stores):

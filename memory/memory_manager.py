@@ -1,8 +1,9 @@
 """memory_manager.py — Long-term memory manager."""
 import sys
-import json
 import threading
 from pathlib import Path
+
+from core import safe_json
 
 def get_base_dir() -> Path:
     if getattr(sys, "frozen", False):
@@ -13,7 +14,7 @@ BASE_DIR = get_base_dir()
 MEMORY_PATH = BASE_DIR / "memory" / "long_term.json"
 
 MAX_VALUE_LENGTH = 500
-MEMORY_MAX_CHARS = 4000
+MEMORY_MAX_CHARS = 4000     # of it in the prompt; the file keeps everything
 _lock = threading.RLock()
 _SERIAL_QUEUE = None
 _pending_memory = None
@@ -26,13 +27,6 @@ def _empty_memory() -> dict:
         "preferences": {},
         "context": {}
     }
-
-
-def _atomic_write(path: Path, data: str) -> None:
-    """Escribe a archivo temporal y lo renombra: nunca deja el JSON a medio escribir."""
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(data, encoding="utf-8")
-    tmp.replace(path)
 
 
 def _debounced_save(memory: dict) -> None:
@@ -53,8 +47,7 @@ def _flush_pending() -> None:
     if memory is None:
         return
     try:
-        MEMORY_PATH.parent.mkdir(parents=True, exist_ok=True)
-        _atomic_write(MEMORY_PATH, json.dumps(memory, indent=2, ensure_ascii=False))
+        safe_json.save(MEMORY_PATH, memory, indent=2)
     except Exception as e:
         print(f"[Memory] Error saving: {e}")
 
@@ -80,16 +73,11 @@ class _SerialQueue:
 
 
 def load_memory() -> dict:
-    """Load long term memory file safely."""
+    """The long-term memory; OSError when the file stays held, so nobody writes over it."""
     with _lock:
         if _pending_memory is not None:
             _flush_pending()      # no devolver estado viejo si hay uno pendiente
-        if not MEMORY_PATH.exists():
-            return _empty_memory()
-        try:
-            return json.loads(MEMORY_PATH.read_text(encoding="utf-8"))
-        except Exception:
-            return _empty_memory()
+        return safe_json.load(MEMORY_PATH) or _empty_memory()
 
 def save_memory(memory: dict) -> None:
     """Schedule a save to disk (atomic write, debounced, serialized)."""
@@ -121,24 +109,18 @@ def _all_entries(mem: dict) -> list[tuple[str, str, str]]:
                 entries.append((cat, k, str(v)))
     return entries
 
-def _trim_to_limit(mem: dict) -> dict:
-    # Estimate size
-    entries = _all_entries(mem)
-    total_len = sum(len(c) + len(k) + len(v) for c, k, v in entries)
-    if total_len <= MEMORY_MAX_CHARS:
-        return mem
-    
-    # Simple FIFO trimming
-    while total_len > MEMORY_MAX_CHARS and entries:
-        cat, k, _ = entries.pop(0)
-        if cat in mem and k in mem[cat]:
-            del mem[cat][k]
-        entries = _all_entries(mem)
-        total_len = sum(len(c) + len(k) + len(v) for c, k, v in entries)
-    return mem
+def _what_fits(entries: list) -> list:
+    """Who her owner is, then the newest entries, up to what the prompt may hold."""
+    kept, room = set(), MEMORY_MAX_CHARS
+    for i in sorted(range(len(entries)), key=lambda i: (entries[i][0] != "identity", -i)):
+        room -= sum(map(len, entries[i])) + 6
+        if room < 0:
+            break
+        kept.add(i)
+    return [entry for i, entry in enumerate(entries) if i in kept]
 
 def update_memory(updates: dict) -> None:
-    """Recursively update the memory with updates, truncating and trimming size limits."""
+    """Recursively update the memory with updates; long values are cut, nothing is dropped."""
     mem = load_memory()
     # Apply truncation
     truncated_updates = {}
@@ -154,9 +136,7 @@ def update_memory(updates: dict) -> None:
         else:
             truncated_updates[cat] = items
 
-    mem = _recursive_update(mem, truncated_updates)
-    mem = _trim_to_limit(mem)
-    save_memory(mem)
+    save_memory(_recursive_update(mem, truncated_updates))
 
 def remember(category: str, key: str, value: str) -> None:
     """Store a single memory value."""
@@ -175,10 +155,11 @@ def forget_memory() -> None:
 
 def format_memory_for_prompt(memory: dict) -> str:
     """Format memory dict into a system prompt segment."""
-    entries = _all_entries(memory)
-    if not entries:
+    known = _all_entries(memory)
+    if not known:
         return ""
-    
+    entries = _what_fits(known)
+
     lines = ["[LONG-TERM MEMORY & USER CONTEXT]"]
     current_cat = None
     for cat, k, v in sorted(entries, key=lambda x: x[0]):
@@ -186,4 +167,6 @@ def format_memory_for_prompt(memory: dict) -> str:
             lines.append(f"\n* {cat.upper()}:")
             current_cat = cat
         lines.append(f"  - {k}: {v}")
+    if len(entries) < len(known):
+        lines.append(f"\n(y {len(known) - len(entries)} cosas más guardadas)")
     return "\n".join(lines) + "\n"

@@ -163,6 +163,11 @@ def _study() -> str:
     return study.note()
 
 
+def _about_them(user_text: str) -> str:
+    from core import owner_facts
+    return owner_facts.note(user_text)
+
+
 def build(user_text: str, memory: ReplyMemory, recall: bool = False) -> str:
     """All the notes for this turn; a part that fails is left out.
 
@@ -171,7 +176,7 @@ def build(user_text: str, memory: ReplyMemory, recall: bool = False) -> str:
     server anyone could ask about them.
     """
     parts = []
-    makers = (mood_line, (lambda: _recall(user_text)) if recall else (lambda: ""),
+    makers = (mood_line, (lambda: _about_them(user_text)) if recall else (lambda: ""), (lambda: _recall(user_text)) if recall else (lambda: ""),
               _body if recall else (lambda: ""), _focus if recall else (lambda: ""),
               _study if recall else (lambda: ""), _music if recall else (lambda: ""), _his_words if recall else (lambda: ""),
               memory.note, _by_voice)

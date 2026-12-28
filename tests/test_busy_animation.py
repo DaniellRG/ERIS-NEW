@@ -93,6 +93,6 @@ def test_an_empty_reply_does_not_leave_the_orb_thinking(monkeypatch):
 
 def test_after_a_tool_the_dispatcher_keeps_thinking_during_a_turn():
     src = (BASE / "core" / "tool_dispatcher.py").read_text(encoding="utf-8")
-    assert src.count('"THINKING" if getattr(self._eris, "_turn_busy", False)') == 2
+    assert src.count('"THINKING" if getattr(self._eris, "_turn_busy", False)') == 1  # every tool ends here
     assert 'self.ui.set_state("LISTENING")\n' not in src.split("async def execute(self, fc)")[1] \
         .split("# ── Special: sleep_mode")[0]

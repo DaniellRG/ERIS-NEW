@@ -6,10 +6,11 @@ the nightly maintenance task ``evolve_tastes`` applies at most
 ``MAX_CHANGES_PER_NIGHT`` (oldest first) and records each one, dated, in
 ``eris_historial``. The owner's tastes (``user_*``) change at once.
 """
-import json
-import os
+import copy
 from datetime import date, datetime
 from pathlib import Path
+
+from core import safe_json
 
 _DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 _GUSTOS_FILE = _DATA_DIR / "gustos.json"
@@ -40,25 +41,12 @@ _DEFAULT_GUSTOS = {
 
 
 def _load() -> dict:
-    if _GUSTOS_FILE.exists():
-        try:
-            with open(_GUSTOS_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            if "eris" not in data:
-                data["eris"] = json.loads(json.dumps(_DEFAULT_GUSTOS["eris"]))
-            if "usuario" not in data:
-                data["usuario"] = {}
-            return data
-        except Exception:
-            return json.loads(json.dumps(_DEFAULT_GUSTOS))
     # A deep copy: a change must never touch the defaults in memory.
-    return json.loads(json.dumps(_DEFAULT_GUSTOS))
+    return {**copy.deepcopy(_DEFAULT_GUSTOS), **safe_json.load(_GUSTOS_FILE)}
 
 
 def _save(data: dict) -> None:
-    _DATA_DIR.mkdir(parents=True, exist_ok=True)
-    with open(_GUSTOS_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+    safe_json.save(_GUSTOS_FILE, data, indent=2)
 
 
 def _norm(value: str) -> str:
@@ -264,7 +252,7 @@ def gustos(parameters: dict = None, player=None) -> str:
         return "\n".join(out)
 
     elif action == "reset":
-        data["eris"] = json.loads(json.dumps(_DEFAULT_GUSTOS["eris"]))
+        data["eris"] = copy.deepcopy(_DEFAULT_GUSTOS["eris"])
         _save(data)
         return "Gustos de ERIS restablecidos a valores por defecto."
 

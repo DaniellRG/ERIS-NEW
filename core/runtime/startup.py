@@ -243,6 +243,13 @@ class StartupMixin:
         except Exception as _mw_e:
             print(f"[ERIS] Music watch init: {_mw_e}")
 
+        # What she learns about her owner: read once each talk is over.
+        try:
+            from core import owner_notes
+            owner_notes.start()
+        except Exception as _on_e:
+            print(f"[ERIS] Owner notes init: {_on_e}")
+
         # Code from the owner's other PC: check GitHub every few minutes and
         # offer the new commits on a floating card (core/code_sync.py).
         try:

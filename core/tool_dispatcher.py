@@ -157,7 +157,7 @@ def _should_learn(name: str, result: str) -> bool:
 
 # ── Tools that need special handling (not just parameters=, player=) ──
 _SPECIAL_TOOLS = frozenset({
-    "shutdown_eris", "save_memory", "sleep_mode", "eris_ui_control",
+    "shutdown_eris", "sleep_mode", "eris_ui_control",
     "agent_task", "db_memory", "db_knowledge", "db_tasks",
     "plugin_manage", "openrouter_agent", "computer_settings",
     "screen_recorder", "translator", "meeting_transcriber",
@@ -418,24 +418,6 @@ class ToolDispatcher:
                     id=fc.id, name=name,
                     response={"result": _msg}
                 )
-
-        # ── Special: save_memory ──
-        if name == "save_memory":
-            category = args.get("category", "notes")
-            key = args.get("key", "")
-            value = args.get("value", "")
-            if key and value:
-                from memory.memory_manager import update_memory
-                update_memory({category: {key: {"value": value}}})
-                print(f"[Memory] 💾 save_memory: {category}/{key} = {value}")
-            if not self.ui.muted:
-                # Still in a text/voice turn: keep the busy animation going.
-                self.ui.set_state("THINKING" if getattr(self._eris, "_turn_busy", False)
-                                  else "LISTENING")
-            return types.FunctionResponse(
-                id=fc.id, name=name,
-                response={"result": "Memory saved."}
-            )
 
         # ── Special: sleep_mode ──
         if name == "sleep_mode":

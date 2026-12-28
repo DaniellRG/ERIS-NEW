@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from core import memory_tags, presence, turn_notes
+from core import memory_tags, owner_facts, presence, turn_notes
 from core.turn_notes import ReplyMemory
 
 
@@ -73,14 +73,15 @@ def test_a_reply_that_was_only_a_tag_still_says_something():
 def store(tmp_path, monkeypatch):
     monkeypatch.setattr(memory_tags, "FOLLOWUPS_PATH", tmp_path / "followups.json")
     monkeypatch.setattr(memory_tags, "_vault_dir", lambda: tmp_path / "vault")
+    monkeypatch.setattr(owner_facts, "PATH", tmp_path / "about_owner.json")
+    monkeypatch.setattr(owner_facts, "_OLD", {})
     return tmp_path
 
 
-def test_save_writes_the_memory_to_the_vault_and_keeps_the_question(store):
+def test_save_keeps_the_memory_with_the_others_and_the_question(store):
     now = time.mktime((2026, 12, 21, 21, 30, 0, 0, 0, -1))
     memory_tags.save(["Daniel tiene examen el martes"], ["¿Cómo te fue en el examen?"], now=now)
-    note = (store / "vault" / "Recuerdos" / "2026-12-21.md").read_text(encoding="utf-8")
-    assert "Daniel tiene examen el martes" in note and "21:30" in note
+    assert [(f.text, f.day) for f in owner_facts.everything()] == [("Daniel tiene examen el martes", "2026-12-21")]
     kept = json.loads((store / "followups.json").read_text(encoding="utf-8"))
     assert [k["text"] for k in kept] == ["¿Cómo te fue en el examen?"]
 

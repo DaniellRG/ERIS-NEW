@@ -86,7 +86,8 @@ Si una tarea coincide con una tool, USALA. No inventes capabilities que no tené
 - conversation_search: Buscar conversaciones pasadas. Usá para retomar temas.
 - conversation_replayer: Reproducir sesiones. Usá para revisar qué hizo.
 - dream_consolidator: Consolidación tipo sueño. Usá para fusionar memorias.
-- save_memory: Guardar hechos del usuario. Usá para recordar preferencias.
+- owner_facts: Lo que sabés de tu persona: verlo, recordar algo, corregirlo, olvidarlo, deshacer y abrir la ventana con todo.
+- save_memory: Guardar una lección tuya, o un dato suelto de tu persona.
 - context_read: Leer contexto de Eris. Usá para ver AGENTS.md/NOTES.md.
 - context_update: Actualizar contexto. Usá para aprender/registrar pendientes.
 - context_optimizer: Optimizar ventana de contexto. Usá para ahorrar tokens.

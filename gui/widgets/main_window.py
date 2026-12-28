@@ -107,6 +107,11 @@ class MainWindow(QMainWindow):
             music_card.install()
         except Exception as _mc_e:
             print(f"[ERIS] Music card: {_mc_e}")
+        try:  # everything she knows about her owner (core/owner_facts.py)
+            from gui.widgets import memories_window
+            memories_window.install()
+        except Exception as _mw_e:
+            print(f"[ERIS] Memories window: {_mw_e}")
         self.show()
         # _try_acrylic deshabilitado: causa transparencia no deseada
 
@@ -566,6 +571,8 @@ class MainWindow(QMainWindow):
         show_a.triggered.connect(lambda: (self.show(), self.raise_(), self.activateWindow()))
         settings_a = menu.addAction("Configuración")
         settings_a.triggered.connect(self._open_settings)
+        memories_a = menu.addAction("Lo que sabe de vos")
+        memories_a.triggered.connect(self._open_memories)
         update_a = menu.addAction("Buscar actualizaciones")
         update_a.triggered.connect(self._check_updates)
         upload_a = menu.addAction("Subir mis cambios")
@@ -621,6 +628,10 @@ class MainWindow(QMainWindow):
         self._upload_card = UploadCard(preview)
         self._upload_card.place()
         self._upload_card.show()
+
+    def _open_memories(self):
+        from gui.widgets import memories_window
+        memories_window.show()
 
     def _open_settings(self):
         current_theme = C.get_theme()

@@ -4307,13 +4307,13 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "save_memory",
-        "description": "Guarda en tu memoria de largo plazo un dato de tu persona: gustos, datos personales, intereses o lo que te pida que recuerdes.",
+        "description": "Guarda una lección tuya (category 'lecciones': cómo resolviste algo) para no repetir un error. Para lo que te cuenta tu dueño de su vida usá owner_facts.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "category": {"type": "STRING", "description": "Memory category. Examples: 'user_info', 'preferences', 'notes', 'projects', 'habits'"},
-                "key": {"type": "STRING", "description": "Memory key/name. Examples: 'user_name', 'user_game', 'user_hobby'"},
-                "value": {"type": "STRING", "description": "The fact to remember. Examples: 'Ana', 'Ya no juego Aion2'"},
+                "category": {"type": "STRING", "description": "'lecciones' para algo que aprendiste; otra categoría va a lo que sabés de tu dueño"},
+                "key": {"type": "STRING", "description": "El tema en pocas palabras"},
+                "value": {"type": "STRING", "description": "Lo que hay que recordar, completo"},
             },
             "required": ["key", "value"],
         }
@@ -7778,6 +7778,20 @@ TOOL_DECLARATIONS.extend([
                 "topic": {"type": "STRING", "description": "Tema que quiere que le expliques o le preguntes (opcional)"},
                 "questions": {"type": "INTEGER", "description": "Cuántas preguntas (1-15, por defecto 5)"},
                 "text": {"type": "STRING", "description": "Su respuesta, con sus palabras (para answer)"},
+            },
+            "required": ["action"],
+        }
+    },
+    {
+        "name": "owner_facts",
+        "description": "Lo que sabés de tu dueño: qué sabés de mí / qué te acordás de mí / acordate de que me gusta... / anotá que mi hermana... / olvidate de eso, borralo / eso cambió, corregilo / deshacé / mostrame tus notas sobre mí / no anotes más. Sus gustos, su gente, sus planes y sus proyectos: ver, recordar, corregir y olvidar. Vos ya anotás sola después de cada charla; esto es para cuando te lo pide.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "list (qué sabés; text = un tema, si lo dijo), add (recordar: text), forget (olvidar: text), change (corregir: text y new_text), undo (recuperar lo último que olvidaste), show (abrir la ventana con todo), on u off (anotar sola después de cada charla)"},
+                "text": {"type": "STRING", "description": "Con add: el dato en tercera persona y completo ('Su hermana se llama Laura', 'El 20 de enero de 2027 viaja a Cali'). Con forget o change: el texto que está anotado o las palabras con que lo pidió"},
+                "new_text": {"type": "STRING", "description": "Con change: cómo tiene que quedar"},
+                "kind": {"type": "STRING", "description": "Con add: quien (quién es), persona (su gente y mascotas), gusto, proyecto, plan o cosa"},
             },
             "required": ["action"],
         }

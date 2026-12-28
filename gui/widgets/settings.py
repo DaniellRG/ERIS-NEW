@@ -118,6 +118,61 @@ class _StatusLabel(QLabel):
 _CHEVRON = (_base_dir() / "assets" / "ui" / "chevron_down.svg").as_posix()
 
 
+def dialog_sheet() -> str:
+    """The controls of ERIS's black dialogs (Settings, what she knows about her owner)."""
+    return f"""
+    QDialog {{ background: transparent; }}
+    QWidget {{ font-family: 'Segoe UI', sans-serif; }}
+    QLabel {{ background: transparent; }}
+    QScrollArea {{ background: transparent; border: none; }}
+    QScrollArea > QWidget > QWidget {{ background: transparent; }}
+    QScrollBar:vertical {{ width: 8px; background: transparent; margin: 4px 2px; }}
+    QScrollBar::handle:vertical {{ background: #27272a; border-radius: 3px; min-height: 30px; }}
+    QScrollBar::handle:vertical:hover {{ background: #3f3f46; }}
+    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+    QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
+    QComboBox {{
+        background: {P.BG3}; color: {P.TEXT}; border: 1px solid #27272a;
+        border-radius: 8px; padding: 6px 28px 6px 10px; font-size: 12px; min-width: 140px;
+    }}
+    QComboBox:hover {{ border-color: #3f3f46; }}
+    QComboBox:focus {{ border-color: {P.PRI}; }}
+    QComboBox::drop-down {{ border: none; width: 24px; }}
+    QComboBox::down-arrow {{ image: url({_CHEVRON}); width: 12px; height: 12px; margin-right: 8px; }}
+    QComboBox QAbstractItemView {{
+        background: {P.BG3}; color: {P.TEXT}; border: 1px solid #27272a;
+        selection-background-color: #27272a; selection-color: {P.TEXT_BRIGHT};
+        outline: none; padding: 4px;
+    }}
+    QCheckBox {{ color: {P.TEXT}; font-size: 12px; spacing: 10px; background: transparent; }}
+    QCheckBox::indicator {{
+        width: 16px; height: 16px; border-radius: 4px;
+        border: 1px solid #3f3f46; background: {P.BG3};
+    }}
+    QCheckBox::indicator:hover {{ border-color: #52525b; }}
+    QCheckBox::indicator:checked {{ background: {P.PRI}; border-color: {P.PRI}; }}
+    QGroupBox {{
+        background: {P.SURFACE2}; border: 1px solid #1f1f27;
+        border-radius: 12px; margin-top: 26px; padding: 16px 16px 14px 16px;
+        font-size: 11px; color: {P.TEXT_DIM}; font-weight: 700; letter-spacing: 1px;
+    }}
+    QGroupBox::title {{
+        subcontrol-origin: margin; subcontrol-position: top left; left: 4px; padding: 0 0 8px 0;
+    }}
+    QLineEdit {{
+        background: {P.BG3}; color: {P.PRI_LIGHT}; border: 1px solid #27272a;
+        border-radius: 8px; padding: 7px 10px; font-size: 12px;
+        selection-background-color: #3f3f46; selection-color: #ffffff;
+    }}
+    QLineEdit:hover {{ border-color: #3f3f46; }}
+    QLineEdit:focus {{ border-color: {P.PRI}; }}
+    QTextEdit, QPlainTextEdit, QListWidget {{
+        background: {P.BG3}; color: {P.TEXT}; border: 1px solid #27272a; border-radius: 8px;
+    }}
+    QToolTip {{ background: #18181b; color: #f4f4f5; border: 1px solid #27272a; padding: 4px 8px; }}
+    """
+
+
 def _strip_leading_symbols(title: str) -> str:
     i = 0
     while i < len(title) and not title[i].isalnum():
@@ -379,56 +434,7 @@ class SettingsDialog(QDialog):
         super().mouseReleaseEvent(e)
 
     def _apply_styles(self):
-        self.setStyleSheet(f"""
-            QDialog {{ background: transparent; }}
-            QWidget {{ font-family: 'Segoe UI', sans-serif; }}
-            QLabel {{ background: transparent; }}
-            QScrollArea {{ background: transparent; border: none; }}
-            QScrollArea > QWidget > QWidget {{ background: transparent; }}
-            QScrollBar:vertical {{ width: 8px; background: transparent; margin: 4px 2px; }}
-            QScrollBar::handle:vertical {{ background: #27272a; border-radius: 3px; min-height: 30px; }}
-            QScrollBar::handle:vertical:hover {{ background: #3f3f46; }}
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
-            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
-            QComboBox {{
-                background: {P.BG3}; color: {P.TEXT}; border: 1px solid #27272a;
-                border-radius: 8px; padding: 6px 28px 6px 10px; font-size: 12px; min-width: 140px;
-            }}
-            QComboBox:hover {{ border-color: #3f3f46; }}
-            QComboBox:focus {{ border-color: {P.PRI}; }}
-            QComboBox::drop-down {{ border: none; width: 24px; }}
-            QComboBox::down-arrow {{ image: url({_CHEVRON}); width: 12px; height: 12px; margin-right: 8px; }}
-            QComboBox QAbstractItemView {{
-                background: {P.BG3}; color: {P.TEXT}; border: 1px solid #27272a;
-                selection-background-color: #27272a; selection-color: {P.TEXT_BRIGHT};
-                outline: none; padding: 4px;
-            }}
-            QCheckBox {{ color: {P.TEXT}; font-size: 12px; spacing: 10px; background: transparent; }}
-            QCheckBox::indicator {{
-                width: 16px; height: 16px; border-radius: 4px;
-                border: 1px solid #3f3f46; background: {P.BG3};
-            }}
-            QCheckBox::indicator:hover {{ border-color: #52525b; }}
-            QCheckBox::indicator:checked {{ background: {P.PRI}; border-color: {P.PRI}; }}
-            QGroupBox {{
-                background: {P.SURFACE2}; border: 1px solid #1f1f27;
-                border-radius: 12px; margin-top: 26px; padding: 16px 16px 14px 16px;
-                font-size: 11px; color: {P.TEXT_DIM}; font-weight: 700; letter-spacing: 1px;
-            }}
-            QGroupBox::title {{
-                subcontrol-origin: margin; subcontrol-position: top left; left: 4px; padding: 0 0 8px 0;
-            }}
-            QLineEdit {{
-                background: {P.BG3}; color: {P.PRI_LIGHT}; border: 1px solid #27272a;
-                border-radius: 8px; padding: 7px 10px; font-size: 12px;
-            }}
-            QLineEdit:hover {{ border-color: #3f3f46; }}
-            QLineEdit:focus {{ border-color: {P.PRI}; }}
-            QTextEdit, QPlainTextEdit, QListWidget {{
-                background: {P.BG3}; color: {P.TEXT}; border: 1px solid #27272a; border-radius: 8px;
-            }}
-            QToolTip {{ background: #18181b; color: #f4f4f5; border: 1px solid #27272a; padding: 4px 8px; }}
-        """)
+        self.setStyleSheet(dialog_sheet())
 
     def _load_config(self) -> dict:
         from core.logging_setup import API_CONFIG_PATH
@@ -946,6 +952,20 @@ class SettingsDialog(QDialog):
         gb_layout.addWidget(self._tz)
         form.addWidget(gb)
 
+        gb_mem = QGroupBox("🧠  LO QUE SABE DE VOS")
+        mem_row = QHBoxLayout(gb_mem)
+        mem_says = QLabel("Lo que fue anotando de tus charlas: verlo, corregirlo o borrarlo.")
+        mem_says.setWordWrap(True)
+        mem_says.setStyleSheet(f"color: {P.TEXT}; font-size: 12px; font-weight: 400; letter-spacing: 0;")
+        self._memories_btn = QPushButton("Ver y corregir")
+        self._memories_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._memories_btn.setAutoDefault(False)
+        self._memories_btn.setStyleSheet(f"background: {P.BG3}; color: {P.TEXT}; border: 1px solid #27272a; border-radius: 8px; padding: 7px 16px; font-size: 12px;")
+        self._memories_btn.clicked.connect(self._open_memories)
+        mem_row.addWidget(mem_says, 1)
+        mem_row.addWidget(self._memories_btn)
+        form.addWidget(gb_mem)
+
         gb2 = QGroupBox("🖥  SYSTEM PATHS")
         gb2_layout = QVBoxLayout(gb2)
         gb2_layout.setSpacing(6)
@@ -988,6 +1008,10 @@ class SettingsDialog(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(scroll)
         return w
+
+    def _open_memories(self):
+        from gui.widgets.memories_window import MemoriesWindow
+        MemoriesWindow(self).exec()
 
     # ── Section: Fábrica (tus creaciones) ───────────────────────────────────
     def _build_fabrica_section(self):
@@ -1293,6 +1317,10 @@ class SettingsDialog(QDialog):
             except Exception:
                 pass
 
+    def _now_saved(self) -> dict:
+        """The settings of this moment: what she changed while this was open stays changed."""
+        return {**self._cfg, **self._load_config()}
+
     def _save_impl(self):
         self._status_bar.setText("◆  COMMITTING configuration...  ◆")
 
@@ -1322,7 +1350,7 @@ class SettingsDialog(QDialog):
             from core.audio_config import get_device_name
             return get_device_name(int(data))
 
-        cfg = dict(self._cfg)
+        cfg = self._now_saved()
         cfg.update({
             "gemini_api_key": self._api_key.entry.text(),
             "model_for_conversation": self._model_conv.currentText(),

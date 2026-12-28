@@ -175,6 +175,8 @@ _CORE_TOOLS = [
     "focus_mode",
     "ai_notice",
     "proactive_monitor",
+    # "¿Qué sabés de mí?", "olvidate de eso".
+    "owner_facts",
     # A PDF explained by parts, questions and a mark.
     "study_mode",
     # Her pixel-art body on the desktop: gestures, faces, steps.

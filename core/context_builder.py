@@ -95,7 +95,10 @@ def build_system_prompt(host=None, max_chars: int = MAX_SYSTEM_CHARS) -> str:
     from core.time_utils import get_time_context
     from memory.memory_manager import load_memory, format_memory_for_prompt
 
-    memory     = load_memory()
+    try:
+        memory = load_memory()
+    except OSError:      # the file is held by somebody else at this moment
+        memory = {}
     mem_str    = format_memory_for_prompt(memory)
     sys_prompt = _prompt_loader.load_system_prompt()
 
