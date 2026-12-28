@@ -52,6 +52,13 @@ def build_server(engine, token: str, host: str = "127.0.0.1", port: int = 0) -> 
             self._json(200, health)
 
         def do_POST(self):
+            # Read before any refusal: closing with unread bytes cuts the connection on Windows
+            # and the caller never sees the answer.
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = -1
+            body = self.rfile.read(length) if 0 < length <= MAX_BODY_BYTES else b""
             if self.path != "/speak":
                 return self._json(404, {"error": "not found"})
             if self.headers.get("Origin"):
@@ -60,14 +67,10 @@ def build_server(engine, token: str, host: str = "127.0.0.1", port: int = 0) -> 
                 return self._json(401, {"error": "bad token"})
             if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
                 return self._json(415, {"error": "application/json required"})
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-            except ValueError:
-                length = -1
             if not 0 < length <= MAX_BODY_BYTES:
                 return self._json(400, {"error": "bad body size"})
             try:
-                text = json.loads(self.rfile.read(length)).get("text")
+                text = json.loads(body).get("text")
             except Exception:
                 return self._json(400, {"error": "invalid json"})
             if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT_CHARS:

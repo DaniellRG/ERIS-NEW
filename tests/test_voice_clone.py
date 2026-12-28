@@ -579,3 +579,17 @@ def test_feed_queue_that_failed_after_audio_counts_as_spoken(monkeypatch):
 def test_feed_queue_that_failed_before_any_audio_asks_for_the_fallback(monkeypatch):
     monkeypatch.setattr(vc, "stream_pcm", _stream_then_fail(0))
     assert vc.feed_queue("Hola, soy Eris.", lambda c: None) is False
+
+
+def test_a_refused_request_is_read_before_the_answer(server):
+    """Unread bytes at close cut the connection on Windows (2 of 3000 answers were lost)."""
+    import socket
+    srv, _ = server
+    with socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=5) as s:
+        s.sendall(b"POST /speak HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n")
+        s.settimeout(0.3)
+        with pytest.raises(TimeoutError):
+            s.recv(100)
+        s.settimeout(5)
+        s.sendall(b"0123456789")
+        assert b" 401 " in s.recv(100)
