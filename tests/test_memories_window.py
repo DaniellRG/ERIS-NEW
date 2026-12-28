@@ -5,7 +5,7 @@ import threading
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QEvent, Qt
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
@@ -99,6 +99,21 @@ def test_a_fact_is_corrected_in_its_place(app, window):
     QTest.keyClick(row.edit, Qt.Key.Key_Return)
     app.processEvents()
     assert "Su hermana se llama Lorena" in _rows(window) and "Su hermana se llama Lorena" in [f.text for f in owner_facts.everything()]
+
+
+def test_a_row_is_alive_until_its_own_key_or_click_ends(app, window):
+    """The list was drawn again inside the key of one of its rows, which was deleted under it (Linux: crash)."""
+    from PyQt6 import sip
+    row = _row(window, "Su hermana se llama Laura")
+    row.pencil.click()
+    row.edit.setText("Su hermana se llama Lorena")
+    QTest.keyClick(row.edit, Qt.Key.Key_Return)
+    assert "Su hermana se llama Lorena" in _rows(window) and not sip.isdeleted(row.edit)
+    other = _row(window, "Le gusta el café")
+    QTest.mouseClick(other.trash, Qt.MouseButton.LeftButton)
+    assert "Le gusta el café" not in _rows(window) and not sip.isdeleted(other.trash)
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    assert sip.isdeleted(row) and sip.isdeleted(other)
 
 
 def test_escape_leaves_the_text_as_it_was_and_the_window_open(app, window):

@@ -309,6 +309,11 @@ class MemoriesWindow(QDialog):
                 self.rows.append(_Row(fact, self))
                 box.addWidget(self.rows[-1])
         box.addStretch()
+        before = self._scroll.takeWidget()
+        if before is not None:      # a row may still be answering the key or click that brought us here
+            before.setParent(self)
+            before.hide()
+            before.deleteLater()
         self._scroll.setWidget(inside)
         self._scroll.setVisible(bool(self.rows))
         self.empty.setText("Nada con esas palabras." if words else "Todavía no sé nada de vos. Cuando charlemos voy anotando acá lo importante; también lo podés escribir vos arriba.")
