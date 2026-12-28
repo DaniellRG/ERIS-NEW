@@ -24,6 +24,7 @@ class Game:
         self.config = {"game_reactions_enabled": True}
         self.took = 0.0
         monkeypatch.setattr(gb, "STATE", tmp_path / "game_buddy.json")
+        monkeypatch.setattr(gb, "SUPPORTED", True)        # the tests run on Linux too
         monkeypatch.setattr(gb, "_config", lambda: self.config)
         monkeypatch.setattr(gb, "_quiet", lambda: False)
         monkeypatch.setattr(gb, "_day", lambda: self.day)
