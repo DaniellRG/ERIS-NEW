@@ -260,7 +260,7 @@ def computer_control(parameters: dict, player=None) -> str:
     url = parameters.get("url", "")
     description = parameters.get("description", "")
     field = parameters.get("field", "")
-    clear_first = parameters.get("clear_first", True)
+    clear_first = parameters.get("clear_first", False)  # what he wrote is not hers to erase
     smooth = parameters.get("smooth", True)
 
     if not action:
@@ -372,8 +372,7 @@ def computer_control(parameters: dict, player=None) -> str:
             pyautogui.hotkey("ctrl", "y")
             return "Rehacer ejecutado."
         elif action == "save":
-            pyautogui.hotkey("ctrl", "s")
-            return "Guardado (Ctrl+S)."
+            return _save()
         elif action == "enter":
             pyautogui.press("enter")
             return "Enter presionado."
@@ -524,8 +523,7 @@ def _type_text(text: str, clear_first: bool = False) -> str:
     if not text:
         return "Error: No se proporciono texto."
     if clear_first:
-        pyautogui.hotkey("ctrl", "a")
-        time.sleep(0.05)
+        _select_field()
     pyperclip.copy(text)
     time.sleep(0.03)
     pyautogui.hotkey("ctrl", "v")
@@ -625,9 +623,30 @@ def _screenshot(save_path: str = "") -> str:
     return "Screenshot guardada en: {}".format(save_path)
 
 
-def _clear_field() -> str:
-    pyautogui.hotkey("ctrl", "a")
+def _select_field() -> None:
+    """All the text of the focused field; Ctrl+A opens a file in a Spanish Notepad."""
+    pyautogui.hotkey("ctrl", "home")
+    pyautogui.hotkey("ctrl", "shift", "end")
     time.sleep(0.05)
+
+
+def _save() -> str:
+    """Save what is in front from its own menu, and say only what is known."""
+    from core import background_input
+    from core.program_ui import Window
+    try:
+        saved = Window(background_input.foreground_hwnd()).save()
+    except Exception:
+        saved = None
+    if saved is None:
+        pyautogui.hotkey("ctrl", "s")
+        return "Apreté Ctrl+S, pero no pude comprobar que quedó guardado."
+    return "Guardado desde el menú del programa." if saved else \
+        "El programa pide un nombre para guardar el archivo: todavía no está guardado (seguí con use_program)."
+
+
+def _clear_field() -> str:
+    _select_field()
     pyautogui.press("delete")
     return "Campo limpiado."
 

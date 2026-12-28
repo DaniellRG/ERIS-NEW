@@ -3,6 +3,8 @@ typed (eris-foundations S13)."""
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import actions.uia_control as uia  # noqa: E402
@@ -163,6 +165,55 @@ def test_computer_control_type_with_a_window_does_not_use_the_focus(monkeypatch)
     out = cc.computer_control({"action": "type", "window": "Notepad", "text": "hola", "clear_first": False})
     assert got == [("Notepad", "hola", True)]
     assert "Notepad" in out
+
+
+class _Keys:
+    """pyautogui, only writing down what it was asked."""
+
+    def __init__(self):
+        self.sent = []
+
+    def hotkey(self, *keys):
+        self.sent.append("+".join(keys))
+
+    press = hotkey
+
+
+def test_typing_in_his_window_adds_unless_he_asked_to_replace(monkeypatch):
+    """It used to replace by default: his whole note was lost."""
+    import actions.computer_control as cc
+    got = []
+    monkeypatch.setattr(bi, "write_to_window", lambda t, x, append=True: got.append(append) or (True, "background"))
+    monkeypatch.setattr(cc, "pyautogui", _Keys())
+    cc.computer_control({"action": "type", "window": "Notepad", "text": "hola"})
+    cc.computer_control({"action": "type", "window": "Notepad", "text": "hola", "clear_first": True})
+    assert got == [True, False]
+
+
+def test_a_field_is_emptied_without_ctrl_a(monkeypatch):
+    """Ctrl+A opens a file in a Spanish Notepad."""
+    import actions.computer_control as cc
+    keys = _Keys()
+    monkeypatch.setattr(cc, "pyautogui", keys)
+    monkeypatch.setattr(cc, "pyperclip", type("Clip", (), {"copy": staticmethod(lambda text: None)}))
+    cc.computer_control({"action": "type", "text": "hola"})
+    assert keys.sent == ["ctrl+v"]
+    cc.computer_control({"action": "type", "text": "hola", "clear_first": True})
+    cc.computer_control({"action": "clear_field"})
+    assert keys.sent[1:] == ["ctrl+home", "ctrl+shift+end", "ctrl+v", "ctrl+home", "ctrl+shift+end", "delete"]
+
+
+@pytest.mark.parametrize("by_menu, said, keys_sent", [
+    (True, "Guardado", []), (False, "nombre", []), (None, "Ctrl+S", ["ctrl+s"])])
+def test_saving_uses_the_menu_of_the_program_and_never_claims_more(monkeypatch, by_menu, said, keys_sent):
+    import actions.computer_control as cc
+    from core import program_ui
+    keys = _Keys()
+    monkeypatch.setattr(cc, "pyautogui", keys)
+    monkeypatch.setattr(bi, "foreground_hwnd", lambda: 7)
+    monkeypatch.setattr(program_ui.Window, "save", lambda self: by_menu)
+    out = cc.computer_control({"action": "save"})
+    assert said in out and keys.sent == keys_sent and (by_menu or "Guardado" not in out)
 
 
 def test_open_and_type_never_pastes_without_its_window(monkeypatch):
