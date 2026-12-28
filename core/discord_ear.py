@@ -11,9 +11,10 @@ spoken in the call (``Listener``).
 from __future__ import annotations
 
 import difflib
+import logging
 import queue
-import random
 import re
+import struct
 import threading
 import time
 import unicodedata
@@ -75,16 +76,55 @@ def dave_decrypt(vc, packet, data: bytes) -> bytes:
         return OPUS_SILENCE
 
 
+def _is_feedback(data: bytes) -> bool:
+    """RTCP the library does not know (RFC 5761: second byte 192-223; it only knows 200-204). Discord sends
+    205 and 206, reports on the quality of the connection: no sound, and opened as audio they always fail."""
+    return len(data) > 1 and 192 <= data[1] <= 223 and not 200 <= data[1] <= 204
+
+
+def _shape(packet) -> str:
+    """What kind of packet it is, never what is in it."""
+    kind = getattr(packet, "payload", 0) | (128 if getattr(packet, "marker", False) else 0)
+    return (f"tipo {kind}, {len(getattr(packet, 'data', b''))} bytes, fuentes {getattr(packet, 'cc', 0)}, "
+            f"extendido {bool(getattr(packet, 'extended', False))}, relleno {bool(getattr(packet, 'padding', False))}")
+
+
 def attach_dave(reader) -> None:
     transport = reader.decryptor.decrypt_rtp
+    receive = getattr(reader, "callback", None)
 
     def decrypt_rtp(packet):
-        data = transport(packet)
+        sources = getattr(packet, "csrcs", ())
+        if sources and str(getattr(reader.decryptor, "mode", "rtpsize")).endswith("rtpsize"):
+            # They are part of the signed header; the library leaves them out and the packet never opens.
+            packet.header += struct.pack(f">{len(sources)}I", *sources)
+        try:
+            data = transport(packet)
+        except Exception:
+            _count("transport_fail")
+            if STATS["transport_fail"] in (1, 100, 1000):
+                known = reader.voice_client._get_id_from_ssrc(packet.ssrc) is not None
+                print(f"[Discord] no pude abrir {STATS['transport_fail']} paquete(s) de audio; el último: "
+                      f"{_shape(packet)}, {'de alguien de la llamada' if known else 'de nadie conocido'}")
+            raise
         if getattr(packet, "padding", False) and data:
             data = data[: len(data) - data[-1]]
         return dave_decrypt(reader.voice_client, packet, data)
 
+    def callback(packet_data):
+        if _is_feedback(packet_data):
+            _count("feedback")
+            return None
+        return receive(packet_data)
+
     reader.decryptor.decrypt_rtp = decrypt_rtp
+    if receive is not None:
+        reader.callback = callback
+
+
+def _not_each_packet(record) -> bool:
+    """The library writes one line per packet it cannot open; decrypt_rtp counts them and says it once."""
+    return "CryptoError decoding packet data" not in str(record.msg)
 
 
 def guard_decode(original):
@@ -167,6 +207,7 @@ def install_dave() -> None:
             print(f"[Discord] DAVE listening unavailable: {e}")
 
     vr_reader.AudioReader.__init__ = __init__
+    logging.getLogger(vr_reader.__name__).addFilter(_not_each_packet)
     from discord.ext.voice_recv import opus as vr_opus
     vr_opus.PacketDecoder._decode_packet = guard_decode(vr_opus.PacketDecoder._decode_packet)
     from discord import gateway, voice_state
