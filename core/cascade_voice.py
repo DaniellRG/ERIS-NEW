@@ -423,6 +423,7 @@ class CascadeVoice:
         self._turn_at = 0.0   # when his last turn ended
         self._spoke_at = 0.0  # when she started speaking the current reply
         self._cut: Optional[tuple[str, float]] = None  # (note, when) after he cut her off
+        self.heard_seconds = 0.0  # how long the phrase being judged lasted
 
     def feed_mic(self, pcm: bytes) -> None:
         """Mic audio at 16 kHz int16 (any thread). Ignored while ERIS answers."""
@@ -474,6 +475,7 @@ class CascadeVoice:
             if is_phantom(text):
                 return None
             heard = text
+            self.heard_seconds = len(audio) / (2 * SAMPLE_RATE)
             text = self._accept(text)
             if not text:
                 _log(f"[ERIS] Heard (ignored, sin 'Eris'): {heard}")
@@ -546,6 +548,7 @@ class CascadeVoice:
             text = (self._transcribe(audio) or "").strip()
             if is_phantom(text):
                 return
+            self.heard_seconds = len(audio) / (2 * SAMPLE_RATE)
             if is_stop_phrase(text):
                 if self._cut_if_speaking(reply):
                     self._learn_cut("stop_phrase", text)

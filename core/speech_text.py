@@ -158,6 +158,17 @@ def fix_name(text: str) -> str:
     return _NAME.sub(lambda m: m.group(1) + "Eris", text, count=1)
 
 
+# In the middle of a phrase only what is no word of every day: "quieres" and "interesante" hold "eres".
+_HER = re.compile(r"\b(?:eris|heris|aeris|eiris|airis|erys|eriz|erris|iris)\b")
+_ARE_YOU_THERE = re.compile(r"\W*(?:(?:hola|oye|ey|hey|che|eh)\W+)*(?:estas ahi|me (?:escuchas|oyes)|despierta(?:te)?)\W*")
+
+
+def calls_her(text: str) -> bool:
+    """Her name, or a phrase that only asks whether she is there."""
+    plain = _plain(fix_name(text))
+    return bool(_HER.search(plain) or _ARE_YOU_THERE.fullmatch(plain))
+
+
 def _pieces(audio: np.ndarray):
     """At most ``PIECE_S`` each, cut at the quietest 0.1 s of the last 8 s."""
     limit, step = PIECE_S * RATE, RATE // 10

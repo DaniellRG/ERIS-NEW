@@ -16,12 +16,15 @@ from core.audio_config import resolve_mic
 from core.audio_config import resolve_speaker
 from core.logging_setup import API_CONFIG_PATH
 from core.runtime.helpers import _WAKE_CONVO_TIMEOUT
-from core.runtime.helpers import _has_wake_word
 from core.runtime.sound import sd
+from core.speech_text import calls_her
 
 
 _ON_IT = ("Dale, me pongo con eso.", "Va, lo hago yo.", "Ya mismo, dejámelo a mí.",
           "Me encargo, dame un ratito.", "Voy con eso.")
+
+
+_ANSWER_WINDOW = 25.0  # seconds he has to answer a question she started with
 
 
 class CascadeMixin:
@@ -33,21 +36,49 @@ class CascadeMixin:
             return False
         return cfg.get("voice_pipeline") == "cascade" and self._gemini_text_chat is not None
 
+    def _still_talking(self, began: float) -> bool:
+        """Their talk goes on while she works or speaks, and for a while after the last word of either:
+        counted from his alone, a long answer used up all the time he had to go on."""
+        if self._is_speaking or getattr(self, "_turn_busy", False):
+            return True
+        return began - max(self._wake_last_activity, self._speech_ended_ts) <= _WAKE_CONVO_TIMEOUT
+
+    def _answers_her(self, began: float) -> bool:
+        """She asked him something on her own and this is his voice: he need not say her name."""
+        return (getattr(self, "_asked_him", False) and getattr(self, "_knows_his_voice", False)
+                and began - self._speech_ended_ts <= _ANSWER_WINDOW)
+
     def _cascade_accept(self, text: str):
         """Wake-word mode on the transcript: answer only inside a conversation."""
         if not self._wake_mode:
             return text
         now = time.time()
-        if self._wake_gate_open and now - self._wake_last_activity > _WAKE_CONVO_TIMEOUT:
+        began = now - getattr(getattr(self, "_cascade_voice_obj", None), "heard_seconds", 0.0)
+        if self._wake_gate_open and not self._still_talking(began):
             self._close_wake_gate()
         if not self._wake_gate_open:
-            if not _has_wake_word(text):
+            if not (calls_her(text) or self._answers_her(began)):
                 return None
             self._open_wake_gate()
+        self._asked_him = False
         self._wake_last_activity = now
         if self._is_end_conversation(text):
             self._close_wake_gate()
         return text
+
+    def _wake_idle_check(self) -> None:
+        """Back to standby when their talk is over, so the orb shows whether she still listens."""
+        if self._wake_mode and self._wake_gate_open and not getattr(self.ui, "muted", False) \
+                and not self._still_talking(time.time()):
+            self._close_wake_gate()
+
+    async def _watch_the_talk(self) -> None:
+        while True:
+            await asyncio.sleep(1.0)
+            try:
+                self._wake_idle_check()
+            except Exception as exc:
+                print(f"[ERIS] Wake check: {type(exc).__name__}: {exc}")
 
     def _cascade_speak(self, text: str) -> None:
         """Speak a whole reply with the cloned voice (Edge for a block it cannot say).
@@ -176,6 +207,7 @@ class CascadeMixin:
         if gate is None:
             return lambda audio: None
         if gate.enrolled() and gate.warm_up():
+            self._knows_his_voice = True
             print("[ERIS] Solo tu voz: activo")
         elif not gate.enrolled():
             print("[ERIS] Solo tu voz: sin perfil (python scripts/voice_enroll.py)")
@@ -222,8 +254,7 @@ class CascadeMixin:
             if not (self._wake_mode and not self._wake_gate_open):
                 self.ui.set_state("LISTENING")
             try:
-                while True:
-                    await asyncio.sleep(3600)
+                await self._watch_the_talk()
             finally:
                 mic.stop()
         try:
@@ -250,5 +281,4 @@ class CascadeMixin:
         if not (self._wake_mode and not self._wake_gate_open):
             self.ui.set_state("LISTENING")
         with stream:
-            while True:
-                await asyncio.sleep(3600)
+            await self._watch_the_talk()

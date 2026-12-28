@@ -106,6 +106,7 @@ class SpeechMixin:
             except Exception:
                 pass
             if voice.announce(text):
+                self._asked_him = text.rstrip(" \"'»)").endswith("?")  # he may answer without her name
                 return
 
         def _job():
