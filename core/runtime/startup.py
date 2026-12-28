@@ -227,6 +227,13 @@ class StartupMixin:
         except Exception as _gm_e:
             print(f"[ERIS] Game mode init: {_gm_e}")
 
+        # She reacts while the owner plays, once they asked for it (core.game_buddy)
+        try:
+            from core import game_buddy
+            game_buddy.start(self)
+        except Exception as _gb_e:
+            print(f"[ERIS] Game reactions init: {_gb_e}")
+
         # Idle voice: free the cloned voice's memory after a while without speaking.
         try:
             from core.voice_idle import VoiceIdleWatcher

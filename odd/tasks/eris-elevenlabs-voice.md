@@ -23,8 +23,8 @@ Assumption: the voice made with Voice Design in December 2026 was designed for E
 - [x] T1 — S1, S3-S5 — inline — `core/eleven_voice.py` with its tests.
 - [x] T2 — S1, S4, S6-S8 — inline — every place that chooses her voice (cascade, typed turns, Live, game mode, idle, start, self check, tool).
 - [x] T3 — S2, S3, S9 — inline — `gui/widgets/eleven_panel.py` in Settings, the voice test on Windows.
-- [ ] T4 — S1-S9 — inline — prompts, AGENTS.md, whole suite, commit.
-- [ ] T5 — S1, S2 — owner — the real voice: needs the owner's key pasted in Settings (never in a chat).
+- [x] T4 — S1-S9 — inline — prompts, AGENTS.md, whole suite, commit.
+- [x] T5 — S1, S2 — owner — the real voice: needs the owner's key pasted in Settings (never in a chat).
 
 ## Log
 
@@ -34,3 +34,4 @@ Assumption: the voice made with Voice Design in December 2026 was designed for E
 - **L4 (real service, made-up key):** HTTP answers 401 with `code: "unauthorized"` and the precise cause in the older `status: "invalid_api_key"`, so both fields are read; the websocket opens in 0.28 s and answers `{"message", "error": "invalid_api_key", "code": 1008}`.
 - **L5 (her own log, counts only):** 74 replies and 16,804 letters between 24 and 27 December, 6,970 on the busiest day: at half a credit per letter the free plan lasts about five days of use a month, at one credit about two and a half.
 - **L6:** Using a sample of that voice as the reference of the local cloned voice would be free and unlimited, but ElevenLabs' use policy forbids using its output to develop or improve other AI models and does not say whether a reference counts, so it is not done.
+- 2026-12-28: the owner connected the account; a real phrase gave its first sound in 0.69 s (2.6 s of sound in 3.3 s), not played aloud. How it sounds to the owner is still to be heard.

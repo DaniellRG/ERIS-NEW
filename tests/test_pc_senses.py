@@ -169,4 +169,6 @@ def test_tool_actions_reach_the_senses(monkeypatch):
     monkeypatch.setattr(pc_senses, "watch", lambda seconds=None, question="": f"vi {seconds} {question}")
     assert tool_wrappers.live_reactions({"action": "listen", "seconds": 5, "question": "qué es"}) == "oí 5 qué es"
     assert tool_wrappers.live_reactions({"action": "watch_along"}) == "vi None "
-    assert tool_wrappers.live_reactions({"action": "watch_along", "enable": False}) == "Watch-along disabled."
+    from core import game_buddy
+    monkeypatch.setattr(game_buddy, "turn", lambda on: f"comentar: {on}")
+    assert tool_wrappers.live_reactions({"action": "watch_along", "enable": False}) == "comentar: False"

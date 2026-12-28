@@ -143,7 +143,7 @@ class GameModeWatcher:
         from core import voice_clone_client
         _ACTIVE.set()
         print(f"[ERIS] Game mode on ({game}): "
-              f"{voice_clone_client.stop_server()} Gemini's voice stands in for it.")
+              f"{voice_clone_client.stop_server()} A voice of the cloud speaks meanwhile.")
 
     def _leave(self, cfg: dict) -> None:
         from core import voice_clone_client

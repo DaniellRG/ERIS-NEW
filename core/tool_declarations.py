@@ -7840,16 +7840,15 @@ TOOL_DECLARATIONS.extend([
     },
     {
         "name": "live_reactions",
-        "description": "Tus oídos y ojos en la PC. listen: escuchás lo que suena en la PC (música, video, llamada) unos segundos y te digo qué es (qué canción suena, de qué habla el video). watch_along: mirás la pantalla y escuchás a la vez (ver un video o un partido juntos). toggle/react: reacciones en vivo sobre juegos en pantalla completa.",
+        "description": "Tus oídos y ojos en la PC. listen: escuchás lo que suena en la PC (música, video, llamada) unos segundos y te digo qué es (qué canción suena, de qué habla el video). watch_along: mirás la pantalla y escuchás a la vez (ver un video o un partido juntos). toggle: reaccionás por tu cuenta mientras juega («reaccioná mientras juego», «comentá mi partida», «acompañame a jugar»); con enable=false lo dejás («no comentes más»). status: si está prendido. react: mostrás un texto tuyo sobre la pantalla.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "listen, watch_along, toggle, react"},
+                "action": {"type": "STRING", "description": "listen, watch_along, toggle, status, react"},
                 "seconds": {"type": "INTEGER", "description": "Segundos a escuchar (listen/watch_along, 2-30, por defecto 10)"},
                 "question": {"type": "STRING", "description": "Qué te preguntaron sobre lo que suena o se ve (opcional)"},
-                "enable": {"type": "BOOLEAN", "description": "Activar/desactivar (para toggle)"},
-                "text": {"type": "STRING", "description": "Texto de reacción (opcional, aleatorio si vacío)"},
-                "context": {"type": "STRING", "description": "game o video"},
+                "enable": {"type": "BOOLEAN", "description": "false para dejar de comentar (toggle)"},
+                "text": {"type": "STRING", "description": "Para react: lo que se muestra"},
             },
             "required": ["action"],
         }

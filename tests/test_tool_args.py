@@ -107,11 +107,11 @@ def test_stt_transcribe_runs_the_async_transcriber(monkeypatch):
 
 def test_desktop_companion_and_reactions_dispatch_by_action(monkeypatch):
     import actions.desktop_companion as dc
-    import actions.live_reactions as lr
+    from gui.widgets import game_bubble
     monkeypatch.setattr(dc, "head_pat", lambda: "mimos")
-    monkeypatch.setattr(lr, "show_reaction", lambda text, context: f"{text}@{context}")
+    monkeypatch.setattr(game_bubble, "show", lambda text: True)
     assert tw.desktop_companion({"action": "head_pat"}) == "mimos"
-    assert tw.live_reactions({"action": "react", "text": "jaja"}) == "jaja@game"
+    assert tw.live_reactions({"action": "react", "text": "jaja"}) == "Mostré «jaja» en la pantalla."
     assert tw.desktop_companion({"action": "nada"}) == "Acción no soportada: nada"
 
 

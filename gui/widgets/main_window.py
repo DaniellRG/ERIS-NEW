@@ -103,8 +103,9 @@ class MainWindow(QMainWindow):
         except Exception as _sm_e:
             print(f"[ERIS] Screen marks: {_sm_e}")
         try:  # the little player (core/music_watch.py says what it shows)
-            from gui.widgets import music_card
+            from gui.widgets import game_bubble, music_card
             music_card.install()
+            game_bubble.install()
         except Exception as _mc_e:
             print(f"[ERIS] Music card: {_mc_e}")
         try:  # everything she knows about her owner (core/owner_facts.py)
