@@ -52,6 +52,12 @@ class SecretScanner(BaseScanner):
             "Clave API de Anthropic",
         ),
         (
+            "elevenlabs_key",
+            re.compile(r"\bsk_[A-Za-z0-9]{20,}"),
+            ThreatLevel.CRITICAL,
+            "Clave API de ElevenLabs",
+        ),
+        (
             "aws_access_key",
             re.compile(r"AKIA[0-9A-Z]{16}"),
             ThreatLevel.CRITICAL,

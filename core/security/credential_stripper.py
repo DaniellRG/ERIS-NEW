@@ -28,6 +28,11 @@ _CREDENTIAL_PATTERNS: List[tuple[str, re.Pattern, str]] = [
         "Clave API de Anthropic",
     ),
     (
+        "elevenlabs_key",
+        re.compile(r"\bsk_[A-Za-z0-9]{20,}"),
+        "Clave API de ElevenLabs",
+    ),
+    (
         "aws_access_key",
         re.compile(r"AKIA[0-9A-Z]{16}"),
         "Clave de acceso AWS",

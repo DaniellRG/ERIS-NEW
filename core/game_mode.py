@@ -143,15 +143,15 @@ class GameModeWatcher:
         from core import voice_clone_client
         _ACTIVE.set()
         print(f"[ERIS] Game mode on ({game}): "
-              f"{voice_clone_client.stop_server()} Speaking with Gemini's voice.")
+              f"{voice_clone_client.stop_server()} Gemini's voice stands in for it.")
 
     def _leave(self, cfg: dict) -> None:
         from core import voice_clone_client
         _ACTIVE.clear()
         voice_clone_client.touch()  # the idle clock starts again with the reload
         print("[ERIS] Game mode off.")
-        if cfg.get("tts_backend") == "qwen_clone":
-            self._restart(lambda: print("[ERIS] " + voice_clone_client.ensure_server()))
+        if cfg.get("tts_backend") in voice_clone_client.HER_VOICES:
+            self._restart(lambda: print("[ERIS] " + voice_clone_client.prepare(cfg["tts_backend"])))
 
     def start(self) -> None:
         if self._thread is not None and self._thread.is_alive():

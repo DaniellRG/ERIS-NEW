@@ -299,7 +299,7 @@ Si una tarea coincide con una tool, USALA. No inventes capabilities que no tené
 - voice_translator: Traducción + voz.
 - speaker_recognition: Reconocimiento de hablantes.
 - real_time_tts: TTS en tiempo real.
-- tts_set_voice: Configurar voz TTS.
+- tts_set_voice: Mi voz: con cuál hablo, cambiarla (también a la de ElevenLabs), y cuántos créditos de ElevenLabs quedan (`credits`).
 - audio_transcriber: Transcribir audio (faster-whisper).
 - music_player: Música en la PC: poner una canción, qué suena, pausar, seguir, siguiente.
 - play_direct: Poner un video o archivo que ya se sabe cuál es.

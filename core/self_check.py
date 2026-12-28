@@ -14,7 +14,7 @@ import socket
 import threading
 import time
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -107,12 +107,35 @@ def _cloned_voice() -> tuple:
                   "reiniciame; si sigue igual, puede faltar memoria en la placa de video."), b""
 
 
+def _eleven_voice() -> tuple:
+    """(what it says about her voice of ElevenLabs, its sound or b"")."""
+    from core import eleven_voice as eleven
+    began = time.monotonic()
+    try:
+        why = eleven.resting() if eleven.chosen() else "setup"
+        if why:
+            raise eleven.Unavailable(why)
+        pcm = b"".join(eleven.stream_pcm(PHRASE))
+    except eleven.Unavailable as e:
+        return Result("Voz", WARN, f"no estoy hablando con ElevenLabs. {eleven.words(e.why)}"), b""
+    text = f"mi voz de ElevenLabs anda ({time.monotonic() - began:.1f} s para decir una frase)."
+    try:
+        text += " " + eleven.credits_words(eleven.credits(eleven.saved().key))
+    except eleven.Unavailable:
+        pass  # the key may not see them
+    return Result("Voz", OK, text), pcm
+
+
 def voice_and_ear() -> list:
     out, pcm = [], b""
     backend = str(_config().get("tts_backend") or "edge")
-    if backend == "qwen_clone":
-        result, pcm = _cloned_voice()
+    hers = backend in ("qwen_clone", "elevenlabs")
+    if hers:
+        result, pcm = _cloned_voice() if backend == "qwen_clone" else _eleven_voice()
         out.append(result)
+    if backend == "elevenlabs" and not pcm:
+        result, pcm = _cloned_voice()
+        out.append(replace(result, part="Voz de esta PC"))
     if not pcm:
         try:
             pcm = _say(PHRASE, "edge")
@@ -120,7 +143,7 @@ def voice_and_ear() -> list:
             pcm = b""
         if not pcm:
             out.append(Result("Voz de repuesto", FAIL, "no respondió.", "necesita internet."))
-        elif backend != "qwen_clone":
+        elif not hers:
             out.append(Result("Voz", OK, "puedo hablar."))
     out.append(_ear(pcm))
     return out

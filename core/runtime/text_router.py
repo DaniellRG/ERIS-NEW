@@ -580,7 +580,8 @@ class TextRouterMixin:
         if response:
             try:
                 from core.audio_config import get_config as _vc_cfg
-                if _vc_cfg().get("tts_backend") == "qwen_clone":
+                from core.voice_clone_client import HER_VOICES
+                if _vc_cfg().get("tts_backend") in HER_VOICES:
                     # Same player as a voice reply: it moves the orb's waves, sets the
                     # speaking state and falls back to Edge block by block.
                     self._cascade_speak(response)

@@ -2,8 +2,8 @@
 core/tts_engine.py — Text-to-speech engine for ERIS.
 
 Gemini Live delivers native audio through response.data and does not use this
-module. The local fallback here is Edge TTS. The previous cloned-voice and
-cloud TTS integrations are no longer present.
+module. Her own voices (the cloned one and the owner's of ElevenLabs) go through
+core/voice_clone_client.py; the fallback here is Edge TTS.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import json
 
 SUPPORTED_BACKENDS = (
     "gemini", "edge", "system", "kokoro", "pykokoro",
-    "fish", "sapi", "piper", "gtts", "qwen_clone",
+    "fish", "sapi", "piper", "gtts", "qwen_clone", "elevenlabs",
 )
 
 
@@ -80,8 +80,8 @@ async def synthesize(text: str, backend: str | None = None, voice: str = "",
     """Synthesize text with the local Edge TTS fallback.
 
     Gemini's own voice is played from the Live response audio and never arrives
-    here. "qwen_clone" asks the local cloned-voice server
-    (core.voice_clone_client) and uses Edge when it cannot speak.
+    here. "qwen_clone" and "elevenlabs" are her own voices
+    (core.voice_clone_client), with Edge when neither can speak.
     Any other configured backend than "edge" falls back to Edge so
     callers that ask for audio (translator, CLI, local announcements) keep
     producing sound.
@@ -91,12 +91,12 @@ async def synthesize(text: str, backend: str | None = None, voice: str = "",
     if voice is None:
         voice = get_voice()
 
-    if backend == "qwen_clone":
-        from core import voice_clone_client
+    from core import voice_clone_client
+    if backend in voice_clone_client.HER_VOICES:
         pcm = await asyncio.to_thread(voice_clone_client.synthesize_pcm, text)
         if pcm:
             return pcm
-        print("[TTS] Cloned voice unavailable; using edge fallback")
+        print("[TTS] Her own voice is unavailable; using edge fallback")
         voice = ""
     elif backend == "edge":
         if rate is None:
@@ -144,8 +144,47 @@ def list_voices() -> list[dict]:
             for vid, name in edge_voices]
 
 
+def _eleven_voice(action: str, name: str, cfg: dict) -> str:
+    """The part of ``tts_set_voice`` that is about the owner's ElevenLabs account."""
+    from core import eleven_voice as eleven, voice_clone_client
+    from memory.config_manager import save_api_keys
+    account = eleven.saved()
+    if not account.key or (action == "set_backend" and not account.voice):
+        return "No se pudo usar ElevenLabs. " + eleven.words("setup")
+    try:
+        if action == "credits":
+            credits = eleven.credits(account.key)
+            letters = f"{eleven.letters_for(credits, account.model):,}".replace(",", ".")
+            return f"{eleven.credits_words(credits)} Alcanzan para decir unas {letters} letras."
+        if action == "set_voice":
+            found = eleven.voices(account.key)
+            voice = eleven.named(found, name)
+            if voice is None:
+                return (f"No se pudo: en ElevenLabs no hay una voz llamada «{name}». Están: "
+                        + ", ".join(v.name for v in found[:30]) + ".")
+            cfg.update(elevenlabs_voice_id=voice.id, elevenlabs_voice_name=voice.name)
+    except eleven.Unavailable as e:
+        return "No se pudo. " + eleven.words(e.why)
+    cfg["tts_backend"] = "elevenlabs"
+    save_api_keys(cfg)
+    voice_clone_client.prepare_later("elevenlabs")
+    why = eleven.resting()
+    return (f"Desde ahora hablo con la voz «{cfg.get('elevenlabs_voice_name') or 'elegida'}» de ElevenLabs."
+            + (f" Pero ahora no puede sonar: {eleven.words(why)}" if why else ""))
+
+
+def _eleven_listed() -> list[dict]:
+    from core import eleven_voice as eleven
+    key = eleven.saved().key
+    try:
+        return [{"backend": "elevenlabs", "name": v.name, "type": "cloud", "voice": v.name}
+                for v in eleven.voices(key)] if key else []
+    except eleven.Unavailable:
+        return []
+
+
 def tts_set_voice(parameters: dict | None = None) -> str:
-    """Configure TTS: list voices, set voice, speed or backend.
+    """Configure TTS: list voices, set voice, speed or backend, and the ElevenLabs credits.
 
     Entry point for the `tts_set_voice` tool (see core/tool_registry.py).
     Persists changes to api_keys.json.
@@ -157,7 +196,12 @@ def tts_set_voice(parameters: dict | None = None) -> str:
     cfg = load_api_keys()
 
     if action == "list_voices":
-        return json.dumps(list_voices(), ensure_ascii=False)
+        return json.dumps(_eleven_listed() + list_voices(), ensure_ascii=False)
+
+    asked = str(params.get("backend") or "").lower()
+    if action == "credits" or (asked == "elevenlabs" and (
+            action == "set_backend" or action == "set_voice" and params.get("voice"))):
+        return _eleven_voice(action, str(params.get("voice") or ""), cfg)
 
     if action == "set_voice":
         voice = params.get("voice")
@@ -179,6 +223,8 @@ def tts_set_voice(parameters: dict | None = None) -> str:
                     f"Valid: {', '.join(SUPPORTED_BACKENDS)}")
         cfg["tts_backend"] = backend
         save_api_keys(cfg)
+        from core import voice_clone_client
+        voice_clone_client.prepare_later(backend)
         return f"Backend set to: {backend}"
 
     if action == "set_speed":
@@ -195,7 +241,7 @@ def tts_set_voice(parameters: dict | None = None) -> str:
 
     return (
         f"Unknown action: {action}. Valid: list_voices, set_voice, "
-        f"set_speed, set_backend"
+        f"set_speed, set_backend, credits"
     )
 
 

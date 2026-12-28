@@ -61,6 +61,7 @@ eventlet
 
 # TTS
 edge-tts
+websockets
 gtts
 
 # Entretenimiento / integraciones

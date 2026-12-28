@@ -102,6 +102,8 @@ def _no_live_llm(monkeypatch):
     monkeypatch.setattr(lv, "_server_ready", lambda: False)
     import core.speech_text as st
     monkeypatch.setattr(st, "_recognizer", lambda: None)  # 670 MB model: never loaded or fetched
+    import core.eleven_voice as ev
+    monkeypatch.setattr(ev, "_config", lambda: {})  # the owner pays for every letter said
     import core.gemini_quota as quota
     monkeypatch.setattr(quota, "_until", {})
     import core.model_router as mr

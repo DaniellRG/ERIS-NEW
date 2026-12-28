@@ -217,40 +217,41 @@ class SettingsDialog(QDialog):
         self._voice_test_btn.setEnabled(True)
 
     def _test_voice(self):
-        """Synthesize and play a real sample through the system's default sink."""
+        """Say a phrase out loud with the engine chosen in the list, saved or not."""
         backend = self._tts.currentText().strip().lower()
         voice = self._voice.currentData() or self._voice.currentText()
+        if backend == "elevenlabs":
+            self._eleven.try_voice()
+            return
+        if backend == "gemini":
+            self._status_bar.setText("La voz de Gemini solo suena conversando: acá se prueban las otras.")
+            return
         self._voice_test_btn.setEnabled(False)
-        self._status_bar.setText("◆  VOICE TEST: synthesizing sample...  ◆")
+        self._status_bar.setText("Preparando la voz…")
 
         def worker():
+            from core import voice_clone_client
+            text = "Hola. Esta es una prueba de mi voz."
             try:
-                import asyncio
-                import subprocess
-                from core.tts_engine import synthesize
-
-                if backend == "gemini":
-                    raise RuntimeError("Gemini Live speaks during a conversation; choose Edge to test TTS here.")
-                pcm = asyncio.run(asyncio.wait_for(
-                    synthesize("Hola, soy Eris. Esta es una prueba de mi voz.",
-                               backend=backend, voice=str(voice)),
-                    timeout=25.0,
-                ))
+                if backend == "qwen_clone":
+                    pcm = b"".join(voice_clone_client.stream_cloned(text))
+                else:
+                    import asyncio
+                    from core.tts_engine import synthesize
+                    pcm = asyncio.run(asyncio.wait_for(synthesize(text, backend=backend, voice=str(voice)),
+                                                       timeout=25.0))
                 if not pcm or len(pcm) < 100:
-                    raise RuntimeError("El motor no generó audio. Revisa la conexión y el backend elegido.")
-
-                proc = subprocess.run(
-                    ["pacat", "--rate=24000", "--format=S16LE", "--channels=1"],
-                    input=pcm, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                    timeout=20.0, check=False,
-                )
-                if proc.returncode:
-                    detail = proc.stderr.decode("utf-8", errors="replace").strip()[:180]
-                    raise RuntimeError(f"pacat terminó con código {proc.returncode}: {detail}")
-                result = "◆  VOICE TEST: sample played through default audio output  ◆"
+                    raise RuntimeError("la voz elegida no generó sonido. Puede ser internet.")
+                voice_clone_client.play_sample(pcm)
+                result = "Así suena."
+            except voice_clone_client.VoiceCloneUnavailable:
+                result = "La voz clonada no está cargada: guardá los cambios y tarda unos 35 segundos."
             except Exception as exc:
-                result = f"◆  VOICE TEST ERROR: {type(exc).__name__}: {str(exc)[:180]}  ◆"
-            self._voice_test_finished.emit(result)
+                result = f"No pude probar la voz: {str(exc)[:180] or type(exc).__name__}"
+            try:
+                self._voice_test_finished.emit(result)
+            except RuntimeError:  # Settings was closed meanwhile
+                pass
 
         threading.Thread(target=worker, name="eris-voice-test", daemon=True).start()
 
@@ -499,6 +500,9 @@ class SettingsDialog(QDialog):
         gb_backup_layout.addWidget(self._openrouter_key)
         self._cerebras_key = _Field("CEREBRAS API KEY", "API key (https://cloud.cerebras.ai)", password=True, default=self._cfg.get("cerebras_api_key", ""))
         gb_backup_layout.addWidget(self._cerebras_key)
+        eleven_hint = QLabel("La clave de ElevenLabs va en «Voz y audio», junto con la voz.")
+        eleven_hint.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 11px; font-weight: 400; letter-spacing: 0px;")
+        gb_backup_layout.addWidget(eleven_hint)
         form.addWidget(gb_backup)
 
         # Ollama
@@ -565,6 +569,12 @@ class SettingsDialog(QDialog):
         form.setContentsMargins(24, 16, 24, 16)
         form.setSpacing(4)
 
+        from gui.widgets.eleven_panel import ElevenPanel
+        self._eleven = ElevenPanel(self._cfg)
+        self._eleven.connected.connect(lambda: self._tts.setCurrentText("elevenlabs"))
+        self._eleven.said.connect(lambda text: self._status_bar.setText(text))
+        form.addWidget(self._eleven)
+
         gb = QGroupBox("🗣  TEXT-TO-SPEECH")
         gb_layout = QVBoxLayout(gb)
         gb_layout.setSpacing(6)
@@ -574,7 +584,7 @@ class SettingsDialog(QDialog):
         lbl_eng.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
         hl.addWidget(lbl_eng)
         self._tts = QComboBox()
-        self._tts.addItems(["gemini", "qwen_clone", "edge"])
+        self._tts.addItems(["gemini", "qwen_clone", "elevenlabs", "edge"])
         self._tts.setCurrentText(self._cfg.get("tts_backend", "gemini"))
         hl.addWidget(self._tts)
         hl.addStretch()
@@ -1302,6 +1312,10 @@ class SettingsDialog(QDialog):
     def _save(self):
         """Guarda la configuración. Todo error se muestra y se loguea (antes
         una excepción al recolectar campos quedaba MUDO: botón sin efecto)."""
+        if self._eleven.unseen():
+            self._switch_section(1)  # «Voz y audio»: a voice may have to be chosen there
+            self._eleven.connect_account(then=self._save)
+            return
         self._status_bar.setText("◆  COMMITTING configuration...  ◆")
         try:
             self._save_impl()
@@ -1394,6 +1408,7 @@ class SettingsDialog(QDialog):
             "webgl_orb": self._orb_renderer.currentText() == "WebGL (3D)",
             "central_visual": self._central_visual.currentData() or "orb",
             "floating_visual": self._floating_visual.currentData() or "orb",
+            **self._eleven.values(),
             "os_system": self._cfg.get("os_system", "windows"),
         })
         # Si se eligió un micro concreto, guardar su tasa nativa (Linux/ALSA:

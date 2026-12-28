@@ -207,13 +207,13 @@ class StartupMixin:
         except Exception as _oe:
             print(f"[ERIS] Offline pipeline init: {_oe}")
 
-        # Cloned voice: start the local voice server in the background.
+        # Her own voice: ElevenLabs, or the local voice server started in the background.
         try:
             from core.audio_config import get_config as _vc_cfg
-            if _vc_cfg().get("tts_backend") == "qwen_clone":
-                from core import voice_clone_client
+            from core import voice_clone_client
+            if _vc_cfg().get("tts_backend") in voice_clone_client.HER_VOICES:
                 self._voice_server_start_thread = threading.Thread(
-                    target=lambda: print("[ERIS] " + voice_clone_client.ensure_server()),
+                    target=lambda: print("[ERIS] " + voice_clone_client.prepare()),
                     daemon=True, name="eris-voice-server-start")
                 self._voice_server_start_thread.start()
         except Exception as _vc_e:
@@ -304,6 +304,13 @@ class StartupMixin:
                 except Exception:
                     pass
             return tell
+
+        # ElevenLabs stopped speaking for a cause that lasts: no credits, a wrong key (core.eleven_voice)
+        try:
+            from core import eleven_voice
+            eleven_voice.set_notifier(_notice("VOZ"))
+        except Exception as _ev_e:
+            print(f"[ERIS] ElevenLabs notice init: {_ev_e}")
 
         # Claude Code or Codex finished or needs him (core.ai_notice)
         try:

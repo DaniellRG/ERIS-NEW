@@ -98,8 +98,8 @@ class OfflineVoicePipeline:
             backend = self._tts_backend or "sapi"
             if backend in ("windows", "local"):
                 backend = "sapi"
-            if backend == "qwen_clone":
-                from core import voice_clone_client
+            from core import voice_clone_client
+            if backend in voice_clone_client.HER_VOICES:
                 if voice_clone_client.speak(text):
                     return
                 backend = "edge"
@@ -312,7 +312,8 @@ class OfflineVoicePipeline:
 
     def set_tts_backend(self, backend: str):
         """Cambia el motor de voz local (sapi, edge, kokoro)."""
-        if backend in ("sapi", "edge", "kokoro", "windows", "local", "qwen_clone"):
+        from core.voice_clone_client import HER_VOICES
+        if backend in ("sapi", "edge", "kokoro", "windows", "local", *HER_VOICES):
             self._tts_backend = "sapi" if backend in ("windows", "local") else backend
 
     def stop(self):

@@ -7,7 +7,6 @@ config reload and the reconnect/health watchers.
 import asyncio
 import core.audio_config as _audio_cfg
 import json
-import threading
 import time
 from core.logging_setup import API_CONFIG_PATH
 from core.runtime.helpers import _AUTO_CONT_COOLDOWN_S
@@ -234,13 +233,12 @@ class RoutinesMixin:
             pass
         # Apply TTS backend change
         try:
+            from core import voice_clone_client
+            voice_clone_client.prepare_later(cfg.get("tts_backend"))
             if self._offline_pipeline:
                 new_backend = cfg.get("tts_backend", "sapi")
                 if new_backend == "gemini":
                     new_backend = "edge"
-                if new_backend == "qwen_clone":
-                    from core import voice_clone_client
-                    threading.Thread(target=voice_clone_client.ensure_server, daemon=True).start()
                 self._offline_pipeline.set_tts_backend(new_backend)
                 print(f"[ERIS] ⚙️ TTS backend changed to: {new_backend}")
         except Exception as _tts_e:

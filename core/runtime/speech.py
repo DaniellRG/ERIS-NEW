@@ -172,55 +172,8 @@ class SpeechMixin:
         return self._controller.tts_backend_works(backend)
 
     def _voice_resilient_fallback(self):
-        """Auto-reparación de voz: si la cuota de TTS en nube (Gemini/elevens/fish)
-        se agota, Eris pasa SOLA a TTS local (kokoro si está, sino edge) y lo
-        persiste, para no quedarse muda. Después de llamarla, si el usuario quiere
-        volver, solo cambia el backend en Ajustes.
-
-        Blindaje: solo persiste un backend local que REALMENTE sintetice (ver
-        _tts_backend_works). Si ninguno funciona (p. ej. edge caído/403), NO cambia
-        nada: quedarse en nube es mejor que quedar mudo para siempre. Bug real
-        2026-10-12: persistía `edge` sin edge-tts instalado → silencio total."""
-        from pathlib import Path as _P
-        import json as _j
-        _cfg_path = _P(__file__).resolve().parents[2] / "config" / "api_keys.json"
-        _cur = "gemini"
-        try:
-            _all = _j.loads(_cfg_path.read_text(encoding="utf-8"))
-            _cur = str(_all.get("tts_backend", "gemini")).lower()
-        except Exception:
-            _all = {}
-        if _cur in ("kokoro", "pykokoro", "edge"):
-            if getattr(self, "_voice_resilient", False):
-                self.ui.write_log("SYS: Voz ya en modo local (resiliente).")
-            return
-        _new = None
-        for _cand in ("sapi", "kokoro", "piper", "edge", "gtts"):
-            if self._tts_backend_works(_cand):
-                _new = _cand
-                break
-        if _new is None:
-            # Ningún TTS local funcional: no persistimos un backend que dejaría a
-            # Eris muda. Se queda en nube (se recupera sola cuando vuelva la cuota).
-            print("[ERIS] ⚠️ Cuota de voz agotada y sin TTS local funcional: sigo en nube.")
-            try:
-                self.ui.write_log("SYS: ⚠️ Cuota de voz en nube agotada y sin TTS local disponible; reintentaré en nube.")
-            except Exception:
-                pass
-            return
-        _all["tts_backend"] = _new
-        self._voice_resilient = True
-        try:
-            _cfg_path.write_text(_j.dumps(_all, indent=2, ensure_ascii=False), encoding="utf-8")
-            print(f"[ERIS] 💾 Cuota de voz agotada → tts_backend={_new} (persistido).")
-            self.ui.write_log(f"SYS: 💸 Cuota de voz en nube agotada. Pasé a TTS local ({_new}). Mi voz sigue conmigo.")
-        except Exception as _e:
-            print(f"[ERIS] Voice fallback persist error: {_e}")
-        try:
-            self._remember("Hoy agoté la cuota de voz en nube. Pasé sola a TTS local (" + _new + ") para seguir hablando. Puedo volver a nube si me lo piden.")
-        except Exception:
-            pass
-
+        """La cuota de voz en nube se agotó: pasar a una voz local que de verdad hable (``Controller``)."""
+        self._controller.voice_resilient_fallback(self.ui.write_log, remember_cb=self._remember)
     def _on_stop_pressed(self):
         """Llamado desde el hilo de la UI al presionar DETENER o ESC."""
         self._stop_requested.set()

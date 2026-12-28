@@ -273,6 +273,8 @@ def split_for_voice(text: str, limit: int = 1500) -> list[str]:
 # The cloned voice drifts (fainter, then noise) on long requests: about 80 s
 # of audio in one request lost most of its level. Short blocks keep it clean.
 VOICE_BLOCK_CHARS = 300
+PCM_SECOND = 48000    # bytes of one second of her voice (24 kHz, 16 bits)
+PAID_AHEAD_S = 6.0    # sound kept ready with a voice paid by the letter
 
 
 class _Stopped(Exception):
@@ -309,26 +311,33 @@ def open_speaker(opener: Callable[[Any], Any], device: Any, *, sleep: Callable[[
 
 def play_blocks(blocks: list[str], *, feed: Callable[[str, Callable[[bytes], None]], bool],
                 fallback: Callable[[str], bytes], play: Callable[[Iterator[bytes]], None],
-                hush: threading.Event) -> None:
+                hush: threading.Event, ahead: Optional[float] = None) -> None:
     """Speak ``blocks`` as one continuous stream.
 
     A producer thread generates each block (``feed(block, put)``; ``fallback``
     when it delivered nothing) while ``play`` is still playing the previous
-    one, so short blocks leave no pause. ``hush`` stops both.
+    one, so short blocks leave no pause. ``hush`` stops both. With ``ahead`` a
+    block is asked for only when fewer seconds of sound than that wait to be
+    heard: a voice paid by the letter is not paid for what an interruption cuts.
     """
     chunks: "queue.Queue[Optional[bytes]]" = queue.Queue()
     done = threading.Event()
     delivered = [False]  # audio of the current block already queued
+    made, taken = [0], [0]  # bytes queued and handed to the speaker, each counted by one thread
 
     def put(chunk: bytes) -> None:
         if hush.is_set() or done.is_set():
             raise _Stopped()
         delivered[0] = True
+        made[0] += len(chunk)
         chunks.put(chunk)
 
     def produce() -> None:
         try:
             for block in blocks:
+                while ahead is not None and made[0] - taken[0] > ahead * PCM_SECOND:
+                    if hush.wait(0.05) or done.is_set():
+                        return
                 if hush.is_set() or done.is_set():
                     return
                 delivered[0] = False
@@ -348,6 +357,7 @@ def play_blocks(blocks: list[str], *, feed: Callable[[str, Callable[[bytes], Non
                         print(f"[ERIS] Voice fallback failed: {type(exc).__name__}: {exc}")
                         pcm = b""
                     if pcm:
+                        made[0] += len(pcm)
                         chunks.put(pcm)
         finally:
             chunks.put(None)
@@ -360,6 +370,7 @@ def play_blocks(blocks: list[str], *, feed: Callable[[str, Callable[[bytes], Non
                 continue
             if chunk is None or hush.is_set():
                 return
+            taken[0] += len(chunk)
             yield chunk
 
     producer = threading.Thread(target=produce, daemon=True, name="eris-voice-blocks")

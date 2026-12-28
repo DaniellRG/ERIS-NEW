@@ -453,7 +453,7 @@ def test_a_stop_before_the_live_turn_ends_cancels_the_cloned_voice():
     src = _eris_source()
     turn = src.split("if sc.turn_complete:", 1)[1]
     assert turn.index("_stopped_turn = self._stop_requested.is_set()") < turn.index("self._stop_requested.clear()")
-    branch = turn.split('elif _cached_tts_backend == "qwen_clone" and _stopped_turn:', 1)[1].split("elif ", 1)[0]
+    branch = turn.split('elif _cached_tts_backend in HER_VOICES and _stopped_turn:', 1)[1].split("elif ", 1)[0]
     assert "_clone_spk.cancel()" in branch and "finish(" not in branch
 
 

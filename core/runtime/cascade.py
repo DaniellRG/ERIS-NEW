@@ -81,14 +81,15 @@ class CascadeMixin:
                 print(f"[ERIS] Wake check: {type(exc).__name__}: {exc}")
 
     def _cascade_speak(self, text: str) -> None:
-        """Speak a whole reply with the cloned voice (Edge for a block it cannot say).
+        """Speak a whole reply with her own voice (Edge for a block it cannot say).
 
         The reply goes out in short blocks (``VOICE_BLOCK_CHARS``): the next one is
         generated while the current one plays, in one output stream.
         ``_cascade_interrupt()`` (barge-in) cuts the stream and skips the rest.
         """
-        from core import voice_clone_client
-        from core.cascade_voice import VOICE_BLOCK_CHARS, open_speaker, play_blocks, split_for_voice
+        from core import eleven_voice, voice_clone_client
+        from core.cascade_voice import (PAID_AHEAD_S, VOICE_BLOCK_CHARS, open_speaker, play_blocks,
+                                        split_for_voice)
         from core.audio_config import resolve_speaker
         from core import eris_body
 
@@ -119,7 +120,8 @@ class CascadeMixin:
         self.set_speaking(True)
         try:
             play_blocks(split_for_voice(text, VOICE_BLOCK_CHARS), feed=voice_clone_client.feed_queue,
-                        fallback=edge, play=player, hush=hush)
+                        fallback=edge, play=player, hush=hush,
+                        ahead=PAID_AHEAD_S if eleven_voice.usable() else None)
         finally:
             eris_body.hush()
             self.ui.set_audio_level(0)

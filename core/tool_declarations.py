@@ -1908,14 +1908,14 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "tts_set_voice",
-        "description": "Configura el motor de texto a voz: lista voces, selecciona voz, ajusta velocidad o cambia backend. Acciones: list_voices, set_voice, set_speed, set_backend.",
+        "description": "Cambia la voz con la que hablás. «Usá tu voz de ElevenLabs»: action=set_backend, backend=elevenlabs. «Volvé a tu voz de antes» o a la voz clonada: action=set_backend, backend=qwen_clone. «¿Cuántos créditos te quedan de ElevenLabs?»: action=credits. Otra voz de su cuenta de ElevenLabs: action=set_voice, backend=elevenlabs, voice=<nombre>. También lista las voces (list_voices) y cambia la velocidad (set_speed).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "list_voices, set_voice, set_speed, set_backend"},
+                "action": {"type": "STRING", "description": "list_voices, set_voice, set_speed, set_backend, credits"},
                 "voice": {"type": "STRING", "description": "Nombre de la voz (para set_voice)"},
                 "speed": {"type": "NUMBER", "description": "Velocidad: 0.5 a 2.0 (default 1.0)"},
-                "backend": {"type": "STRING", "description": "Backend: gemini, edge, system, kokoro, pykokoro, fish, sapi, piper, gtts"},
+                "backend": {"type": "STRING", "description": "elevenlabs (su cuenta de ElevenLabs), qwen_clone (la voz clonada de esta PC), gemini, edge, system, kokoro, pykokoro, fish, sapi, piper, gtts"},
             },
             "required": ["action"],
         }

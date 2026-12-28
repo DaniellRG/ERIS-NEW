@@ -234,15 +234,17 @@ class Controller:
         from pathlib import Path as _P
 
         _cfg_path = CONFIG_PATH
-        _cur = "gemini"
         try:
             _all = _j.loads(_cfg_path.read_text(encoding="utf-8"))
             _cur = str(_all.get("tts_backend", "gemini")).lower()
-        except Exception:
-            _all = {}
+        except Exception as _e:  # saving now would lose every key
+            print(f"[ERIS] Voice fallback: settings not readable ({type(_e).__name__})")
+            return
 
-        if _cur in ("kokoro", "pykokoro", "edge", "qwen_clone"):
-            log_cb("SYS: Voz ya en modo local (resiliente).")
+        from core.voice_clone_client import HER_VOICES
+        if _cur in ("kokoro", "pykokoro", "edge", *HER_VOICES):  # she has a voice without Gemini
+            if getattr(self, "_voice_resilient", False):
+                log_cb("SYS: Voz ya en modo local (resiliente).")
             return
 
         _new = None
