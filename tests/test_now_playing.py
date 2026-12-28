@@ -78,3 +78,15 @@ def test_a_browser_calls_everything_music_so_it_never_counts(system, source, kin
 def test_what_the_program_lets_do_is_known(system):
     system["sessions"] = [_s("Un video", can=("play", "pause")), _s("Sin decir", "AIMP")]
     assert [t.can for t in np.look()] == [("play", "pause"), ("play", "pause", "next", "previous")]
+
+
+def test_linux_moves_with_playerctl(monkeypatch):
+    asked = []
+    monkeypatch.setattr(np.os, "name", "posix")
+    monkeypatch.setattr(np, "_playerctl", lambda *a: asked.append(a) or "")
+    assert np.seek(90, "vlc") and asked == [("-p", "vlc", "position", "90.0")]
+
+
+def test_a_system_that_does_not_move_it_is_a_no(monkeypatch):
+    monkeypatch.setattr(np, "_seek", lambda *a: 1 / 0)
+    assert np.seek(5, "x") is False

@@ -119,6 +119,9 @@ def music_player(parameters: dict = None, player=None) -> str:
         from core import music_watch
         return {"show_card": music_watch.show_card, "hide_card": music_watch.hide_card, "card_off": music_watch.card_off}[action]()
 
+    elif action in ("seek", "adelantar", "retroceder"):
+        return pc_music.seek(params.get("time"))
+
     elif action in _ORDERS:
         return pc_music.control(_ORDERS[action])
 

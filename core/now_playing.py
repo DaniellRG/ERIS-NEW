@@ -95,6 +95,14 @@ def command(name: str, source: str = "") -> bool:
         return False
 
 
+def seek(seconds: float, source: str) -> bool:
+    """Go to that second of what a program plays. True when the program took the order."""
+    try:
+        return bool(_seek(max(0.0, seconds), source))
+    except Exception:
+        return False
+
+
 def cover(source: str) -> bytes:
     """The picture of what a program plays, or b""."""
     if os.name != "nt":
@@ -111,6 +119,13 @@ def _sessions() -> list:
 
 def _command(name: str, source: str) -> bool:
     return _wait(_windows_command(name, source)) if os.name == "nt" else _linux_command(name, source)
+
+
+def _seek(seconds: float, source: str) -> bool:
+    if os.name == "nt":
+        return _wait(_windows_seek(seconds, source))
+    _playerctl("-p", source, "position", f"{seconds:.1f}")
+    return True
 
 
 # ── Windows: media sessions ──────────────────────────────────────────────────
@@ -160,6 +175,13 @@ async def _windows_command(name: str, source: str) -> bool:
     for session in await _windows_all():
         if session.source_app_user_model_id == source:
             return bool(await getattr(session, _ORDERS[name])())
+    return False
+
+
+async def _windows_seek(seconds: float, source: str) -> bool:
+    for session in await _windows_all():
+        if session.source_app_user_model_id == source:
+            return bool(await session.try_change_playback_position_async(int(seconds * 10_000_000)))
     return False
 
 

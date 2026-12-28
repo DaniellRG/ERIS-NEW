@@ -3383,12 +3383,13 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "music_player",
-        "description": "Música en esta PC: poné, colocá o reproducí una canción o un artista (un archivo de la PC o el video real de YouTube en su navegador), y manejá lo que ya suena en cualquier programa (navegador, Spotify, VLC): qué canción suena, pausar, seguir, siguiente, anterior, parar la música. Responde 'Suena' solo si está sonando de verdad. Si pide música sin decir cuál, elegí vos una canción concreta que le guste y ponela.",
+        "description": "Música en esta PC: poné, colocá o reproducí una canción o un artista (un archivo de la PC o el video real de YouTube en su navegador), y manejá lo que ya suena en cualquier programa (navegador, Spotify, VLC): qué canción suena, pausar, seguir, siguiente, anterior, parar la música, adelantar o retroceder el video o la canción. Responde 'Suena' solo si está sonando de verdad. Si pide música sin decir cuál, elegí vos una canción concreta que le guste y ponela.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "play (poner: query), now (qué suena ahora), pause, resume (seguir), next (siguiente), previous (anterior), stop (parar), play_file (un archivo: path), volume, list (sus archivos), shuffle (un archivo al azar), show_card (mostrar el reproductor chiquito en la pantalla), hide_card (sacarlo), card_off (no mostrarlo más)"},
+                "action": {"type": "STRING", "description": "play (poner: query), now (qué suena ahora), pause, resume (seguir), next (siguiente), previous (anterior), stop (parar), seek (adelantar, retroceder o ir a un minuto: time), play_file (un archivo: path), volume, list (sus archivos), shuffle (un archivo al azar), show_card (mostrar el reproductor chiquito en la pantalla), hide_card (sacarlo), card_off (no mostrarlo más)"},
                 "query": {"type": "STRING", "description": "Canción y artista a poner"},
+                "time": {"type": "STRING", "description": "Con seek: '+60' adelanta 60 segundos, '-30' vuelve 30, '5:00' va al minuto 5, '0' al principio"},
                 "song": {"type": "STRING", "description": "Nombre de la cancion (para play)"},
                 "artist": {"type": "STRING", "description": "Artista (para play)"},
                 "path": {"type": "STRING", "description": "Ruta exacta del archivo a reproducir (cualquier formato, cualquier ubicación)"},
@@ -7814,11 +7815,12 @@ TOOL_DECLARATIONS.extend([
     },
     {
         "name": "ai_notice",
-        "description": "Avisos de otras IA / cómo va Claude / qué está haciendo Claude Code o Codex / ¿ya terminó Claude? / avisame cuando termine Claude o Codex / no me avises más de las IA: le decís a tu dueño en voz alta cuando Claude Code o Codex terminan un trabajo largo en esta PC, o cuando Claude Code se queda esperando su permiso o su respuesta. Ya viene encendido. action=status cuenta qué están haciendo ahora; on y off encienden y apagan los avisos. Solo avisás: nunca aprobás ni contestás nada en esos programas.",
+        "description": "Avisos de otras IA / cómo va Claude / qué está haciendo Claude Code o Codex / ¿ya terminó Claude? / avisame cuando termine Claude o Codex / no me avises más de las IA: le decís a tu dueño en voz alta cuando Claude Code o Codex terminan un trabajo largo en esta PC, o cuando Claude Code se queda esperando su permiso o su respuesta. Ya viene encendido. action=status cuenta qué están haciendo ahora; day cuenta qué hicieron en un día (¿qué hicieron las IA hoy?, ¿qué hizo Claude ayer?, ¿qué hizo Codex?): pedidos, archivos, commits y errores; on y off encienden y apagan los avisos. Solo avisás: nunca aprobás ni contestás nada en esos programas.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, on u off"},
+                "action": {"type": "STRING", "description": "status, day, on u off"},
+                "day": {"type": "STRING", "description": "Con day: hoy (por defecto), ayer, anteayer o AAAA-MM-DD"},
                 "min_seconds": {"type": "INTEGER", "description": "Con on: cuánto tiene que durar un trabajo, en segundos, para avisar que terminó (por defecto 60; 0 avisa siempre)"},
             },
             "required": ["action"],

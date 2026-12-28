@@ -150,6 +150,46 @@ def control(name: str) -> str:
     return f"No pude pasar {where}: sigue {named(now)}.{instead}"
 
 
+_TIME = re.compile(r"([+-]?)\s*(?:(\d+):)?(\d+)(?::(\d+)|\s*(s|seg|segundos?|m|min|minutos?|h|horas?))?")
+_CLOSE_S = 5.0     # a program rounds to the nearest picture it can show
+
+
+def _target(time_said: str, position: float) -> float | None:
+    """'+60', '-1:30', '5:00', '2 minutos' or '0' as a second of the song; None when it is not a time."""
+    said = str(time_said or "").strip().lower()
+    if said in ("inicio", "principio", "start"):
+        return 0.0
+    found = _TIME.fullmatch(said)
+    if not found:
+        return None
+    sign, hours, first, seconds, unit = found.groups()
+    if seconds is None and hours is not None:       # "5:30" is 5 minutes and 30 seconds
+        hours, first, seconds = None, hours, first
+    if seconds is not None:
+        total = int(hours or 0) * 3600 + int(first) * 60 + int(seconds)
+    else:
+        total = int(first) * {"m": 60, "h": 3600}.get((unit or "s")[0], 1)
+    return max(0.0, position + (total if sign == "+" else -total)) if sign else float(total)
+
+
+def seek(time_said: str) -> str:
+    """Forward, back or to a minute of what sounds; the answer says where it really is."""
+    tracks = now_playing.look()
+    if not tracks:
+        return control("play")      # the same words: nothing there, or this PC cannot tell
+    now = tracks[0]
+    to = _target(time_said, now.position)
+    if to is None:
+        return "Error: no entendí a dónde. Usá time='+60', '-30', '5:00' o '0'."
+    if now.length and to >= now.length:
+        return f"No llega hasta ahí: {named(now)} dura {_clock(now.length)} y va por {_clock(now.position)}."
+    now_playing.seek(to, now.source)
+    there = _until(lambda t: t.source == now.source and abs(t.position - to) <= _CLOSE_S, CHANGE_WAIT)
+    if there:
+        return f"Listo, {named(there)} está en {_clock(there.position)}" + (f" de {_clock(there.length)}." if there.length else ".")
+    return f"Ese programa no me dejó moverlo: {named(now)} sigue en {_clock(now.position)}."
+
+
 def play(query: str) -> str:
     """Put a song on: its real video in his browser."""
     query = str(query or "").strip()

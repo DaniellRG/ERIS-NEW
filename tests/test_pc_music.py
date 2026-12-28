@@ -271,3 +271,44 @@ def test_she_always_has_it_at_hand_and_her_instructions_name_it(asked):
 def test_her_answer_proves_a_one_step_request():
     from core.turn_guard import _PROVES_ITSELF
     assert {"music_player", "play_direct", "use_program"} <= _PROVES_ITSELF
+
+
+# ── moving inside what sounds ──
+
+@pytest.mark.parametrize("said, second", [
+    ("+60", 160), ("-30", 70), ("-500", 0), ("5:00", 300), ("1:02:03", 3723), ("+1:30", 190), ("0", 0), ("inicio", 0),
+    ("+2 minutos", 220), ("90", 90), ("+ 10 seg", 110), ("al fondo", None), ("", None), (None, None)])
+def test_a_time_is_understood(said, second):
+    assert pc_music._target(said, 100) == second
+
+
+def _lets_move(pc, monkeypatch, moves=True):
+    def seek(seconds, source):
+        if moves:
+            pc.tracks = [Track(t.title, t.artist, t.app, t.playing, seconds, t.length, t.source) for t in pc.tracks]
+        return moves
+    monkeypatch.setattr(now_playing, "seek", seek)
+    pc.tracks = [Track("Gasolina", "", "Firefox", True, 62, 192, "F")]
+
+
+def test_it_goes_forward_and_says_where_it_is(pc, monkeypatch):
+    _lets_move(pc, monkeypatch)
+    assert pc_music.seek("+60") == "Listo, «Gasolina» en Firefox está en 2:02 de 3:12."
+    assert "0:00" in pc_music.seek("0")
+    assert "dura 3:12" in pc_music.seek("9:00")
+
+
+def test_a_program_that_does_not_move_is_said(pc, monkeypatch):
+    _lets_move(pc, monkeypatch, moves=False)
+    assert "no me dejó" in pc_music.seek("+60")
+
+
+def test_moving_nothing(pc):
+    assert "No hay nada sonando" in pc_music.seek("+60")
+
+
+def test_the_music_tool_moves_it(pc, monkeypatch):
+    from actions.music_player import music_player
+    _lets_move(pc, monkeypatch)
+    assert "1:32" in music_player({"action": "seek", "time": "+30"})
+    assert music_player({"action": "seek"}).startswith("Error")
