@@ -63,7 +63,7 @@ FALLBACK_RULES = [
     {"id": "delete-other", "effect": "delete", "decision": "ask"},
 ]
 
-_FILE_TOOLS = {"file_api", "file_controller", "file_editor", "file_manager"}
+_FILE_TOOLS = {"file_api", "file_controller", "file_editor", "file_manager", "file_system"}
 _DELETE_ACTIONS = {"delete", "remove", "eliminar", "borrar"}
 _SHELL_PUSH = re.compile(r"\bgit\b[^|;&\n]*\bpush\b", re.IGNORECASE)
 _SHELL_INSTALL = re.compile(

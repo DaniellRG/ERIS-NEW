@@ -349,6 +349,19 @@ def mouse_on_pc(params: dict) -> bool:
                          str(params.get("goal") or ""), re.IGNORECASE)
 
 
+# Actions that destroy data, close programs or start one, by tool.
+_DESTRUCTIVE = {
+    "disk_wiper": dict.fromkeys(("wipe_file", "wipe_folder", "wipe_free", "wipe_disk"), "critical"),
+    "res_protect": {"kill": "high"},
+    "system_monitor": {"kill": "high"},
+    "security_scanner": dict.fromkeys(("delete", "eliminar", "quarantine", "cuarentena"), "high"),
+    "backup_system": {"delete": "high"},
+    "app_installer": {"run": "high"},
+    "mcp_tool": {"connect_standard": "high"},
+    "skill_system": {"load_plugin": "high"},
+}
+
+
 class PermissionGate:
     """
     Checks if a tool call is risky and requests confirmation if needed.
@@ -574,6 +587,13 @@ class PermissionGate:
                           "suspend", "hibernate", "logoff"):
                 return True, "high", f"Control de energía: {action}"
             return False, "safe", ""
+
+        # ── Tools whose own "confirm" the model could fill in by itself ──
+        level = _DESTRUCTIVE.get(tool_name, {}).get(str(params.get("action") or "").strip().lower())
+        if level:
+            target = next((params[k] for k in ("path", "drive", "name", "pid", "app_name", "app_path", "command", "server")
+                           if params.get(k)), "")
+            return True, level, f"{tool_name} {params.get('action')}: {target}"
 
         # ── process_manager: matar procesos pide confirmación ──
         if tool_name == "process_manager":
