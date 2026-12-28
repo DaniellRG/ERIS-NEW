@@ -157,6 +157,7 @@ _TOOLS = {
     "owner_facts":           ("actions.owner_facts", "owner_facts"),
     "mini_games":            ("actions.mini_games", "mini_games"),
     "study_mode":            ("actions.study_mode", "study_mode"),
+    "ask_gpt":               ("actions.ask_gpt", "ask_gpt"),
     "screen_mark":           ("core.screen_mark", "screen_mark"),
     "screen_clip":           ("actions.screen_clip", "screen_clip"),
     "flow_image":            ("actions.flow_image", "flow_image"),

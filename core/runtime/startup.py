@@ -352,6 +352,13 @@ class StartupMixin:
         except Exception as _an_e:
             print(f"[ERIS] AI notice init: {_an_e}")
 
+        # A job GPT did in a folder with the owner's ChatGPT account (core.gpt_codex)
+        try:
+            from core import gpt_codex
+            gpt_codex.set_notifier(_notice("GPT"))
+        except Exception as _gc_e:
+            print(f"[ERIS] GPT notice init: {_gc_e}")
+
         # Pages, topics and coins he asked her to watch (core.proactive_monitor)
         try:
             from core import proactive_monitor

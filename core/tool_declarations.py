@@ -7769,6 +7769,20 @@ TOOL_DECLARATIONS.extend([
         }
     },
     {
+        "name": "ask_gpt",
+        "description": "Hablar con GPT / ChatGPT / Codex con la cuenta de ChatGPT de tu dueño: preguntale a GPT, qué opina GPT, que GPT te haga, que GPT programe, pasale esto a GPT. ask: le hacés una pregunta y volvés con su respuesta. work: GPT trabaja solo en una carpeta (programa, escribe, arregla, prueba) y avisás cuando termina. status: cómo va o qué hizo. cancel: pararlo. Usala solo cuando nombren a GPT o pidan otra opinión; cuenta contra su plan. Contá lo que dijo GPT como dicho por GPT.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "ask, work, status, cancel"},
+                "question": {"type": "STRING", "description": "Con ask: la pregunta completa, con todo lo que GPT necesita saber (no ve esta charla)"},
+                "goal": {"type": "STRING", "description": "Con work: qué tiene que hacer, con las palabras de tu dueño y todos los detalles"},
+                "folder": {"type": "STRING", "description": "Con work: carpeta del proyecto. Si no nombró ninguna, dejalo vacío y se crea una nueva en Documentos/GPT"},
+            },
+            "required": ["action"],
+        }
+    },
+    {
         "name": "study_mode",
         "description": "Estudiar juntos / modo estudio / explicame este PDF / tomame la lección / haceme una prueba / qué nota saqué: abrís un PDF (también Word o texto, y hojas escaneadas), se lo explicás por partes, le hacés preguntas de a una y le ponés nota sobre 10. open: abrir (file = ruta o palabras del nombre; vacío = el PDF más nuevo de Descargas). explain: la parte que sigue, o part/topic. quiz: empezar la prueba (questions). answer: corregir lo que respondió (text = sus palabras tal cual). status: avance, minutos y notas. stop: cerrar.",
         "parameters": {

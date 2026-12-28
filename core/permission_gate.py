@@ -639,6 +639,14 @@ class PermissionGate:
                 return False, "safe", ""
             return True, "medium", "Instalar una app en una VM del laboratorio en segundo plano y guardarla como copia lista"
 
+        # ── ask_gpt: a question changes nothing; a job writes in a folder, in Codex's sandbox ──
+        if tool_name == "ask_gpt":
+            g_action = str(params.get("action") or ("work" if params.get("goal") else "ask")).strip().lower()
+            if g_action == "work":
+                where = params.get("folder") or "una carpeta nueva en Documentos/GPT"
+                return True, "medium", f"Dejar que GPT trabaje solo en {where}"
+            return False, "safe", ""
+
         # ── skill_proposals: only approve installs a skill ──
         if tool_name == "skill_proposals":
             if str(params.get("action", "")).strip().lower() == "approve":

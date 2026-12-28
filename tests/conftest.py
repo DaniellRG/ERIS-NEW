@@ -113,6 +113,8 @@ def _no_live_llm(monkeypatch):
     monkeypatch.setattr(st, "_recognizer", lambda: None)  # 670 MB model: never loaded or fetched
     import core.eleven_voice as ev
     monkeypatch.setattr(ev, "_config", lambda: {})  # the owner pays for every letter said
+    import core.gpt_codex as gpt
+    monkeypatch.setattr(gpt, "_command", lambda: [])  # the owner's ChatGPT plan pays for every run
     import core.gemini_quota as quota
     monkeypatch.setattr(quota, "_until", {})
     import core.model_router as mr
