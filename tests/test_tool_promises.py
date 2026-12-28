@@ -115,9 +115,14 @@ def _function(name: str):
     return inspect.unwrap(tool_registry.get_tool(name))
 
 
+def _loaded() -> list[dict]:
+    """The declarations whose tool loads here (some need a library this machine may not have)."""
+    return [d for d in TOOL_DECLARATIONS if tool_registry.get_tool(d["name"]) is not None]
+
+
 @lru_cache(maxsize=1)
 def _tools_per_file() -> Counter:
-    return Counter(inspect.getsourcefile(_function(d["name"])) for d in TOOL_DECLARATIONS)
+    return Counter(inspect.getsourcefile(_function(d["name"])) for d in _loaded())
 
 
 def _sources(name: str) -> list[str]:
@@ -131,7 +136,7 @@ def _sources(name: str) -> list[str]:
 
 def broken_promises() -> dict[str, list[str]]:
     broken = {}
-    for declaration in TOOL_DECLARATIONS:
+    for declaration in _loaded():
         offered = declared_actions(declaration)
         if offered:
             known = set().union(*(known_actions(s) for s in _sources(declaration["name"])))
@@ -144,7 +149,7 @@ def broken_promises() -> dict[str, list[str]]:
 def unread_parameters() -> dict[str, list[str]]:
     """Declared parameters whose name the tool's code never mentions."""
     unread = {}
-    for declaration in TOOL_DECLARATIONS:
+    for declaration in _loaded():
         name = declaration["name"]
         files = [inspect.getsourcefile(_function(name))] + [ROOT / f for f in _ALSO.get(name, ())]
         words = set(inspect.signature(_function(name)).parameters)
@@ -162,6 +167,22 @@ def test_every_offered_action_exists_in_the_code():
 
 def test_every_offered_parameter_is_read_by_the_code():
     assert unread_parameters() == {}
+
+
+def test_nearly_every_tool_is_checked():
+    names = {d["name"] for d in TOOL_DECLARATIONS} - {d["name"] for d in _loaded()}
+    assert len(names) <= 15, f"these tools do not load here: {sorted(names)}"
+
+
+def test_a_tool_that_does_not_load_here_is_left_out(monkeypatch):
+    load = tool_registry.get_tool
+    monkeypatch.setattr(tool_registry, "get_tool", lambda name: None if name == "focus_mode" else load(name))
+    _tools_per_file.cache_clear()
+    try:
+        assert "focus_mode" not in {d["name"] for d in _loaded()}
+        assert broken_promises() == {} and unread_parameters() == {}
+    finally:
+        _tools_per_file.cache_clear()
 
 
 def test_the_check_reads_every_way_of_choosing_an_action():
