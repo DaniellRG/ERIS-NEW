@@ -407,6 +407,15 @@ def test_a_line_of_its_own_starts_on_a_new_line(mind, goal, text, after):
     assert pilot.work(app, "Notepad", goal).ok and app.text == HIS + after
 
 
+def test_a_job_learned_without_the_line_break_gets_it_too(mind):
+    goal = "agregá una línea que diga pan"
+    memory.remember("Notepad", goal, [{"do": "add", "text": "pan", "keys": "", "role": "Document", "name": "Text editor"}],
+                    ["compras.txt. Modified. (elegida)"])
+    app, m = Pad(), mind()
+    app.text = HIS
+    assert pilot.work(app, "Notepad", goal).ok and app.text == HIS + "\npan" and not m.asked
+
+
 def test_the_judge_knows_a_long_text_is_cut_and_looks_only_at_what_was_asked(monkeypatch):
     asked = []
     monkeypatch.setattr(pilot, "_ask", lambda p: asked.append(p) or '{"ok": true, "why": "está"}')

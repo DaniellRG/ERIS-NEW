@@ -447,6 +447,7 @@ def _again(run: _Run, screen: ui.Screen) -> tuple:
             if control is None:
                 run.history.append(f"{memory.step_words(step)} → ese control ya no está")
                 break
+        step = _own_line(run.goal, step, control)
         refusal = run.refusal(step, control, screen)
         if refusal:
             run.history.append(f"{memory.step_words(step)} → NO: {refusal}")
