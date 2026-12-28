@@ -15,6 +15,7 @@ Gemini's own presence/frequency penalties fail on the newest models, so this
 is done in the prompt.
 """
 import re
+import time
 from collections import Counter, deque
 
 RECENT = 6          # replies remembered per chat
@@ -158,6 +159,25 @@ def _music() -> str:
     return music_watch.note()
 
 
+OWN_S = 600.0       # what she said by herself is what he answers for this long
+_OWN: list = []     # (when, line), the last ones
+
+
+def said_alone(text: str) -> None:
+    """A line she started by herself: small talk, an alert, a comment."""
+    text = " ".join(str(text or "").split())
+    if text:
+        _OWN[:] = [*_OWN[-1:], (time.monotonic(), text[:300])]
+
+
+def _own_lines() -> str:
+    lines = [text for when, text in list(_OWN) if time.monotonic() - when < OWN_S]
+    if not lines:
+        return ""
+    return ("[LO QUE DIJISTE RECIÉN] Lo dijiste vos por tu cuenta, en voz alta, y puede que te esté contestando a eso: "
+            + " / ".join(f"«{line}»" for line in lines) + ". Si no tiene que ver, no lo menciones.")
+
+
 def _game() -> str:
     from core import game_buddy
     return game_buddy.note()
@@ -188,7 +208,7 @@ def build(user_text: str, memory: ReplyMemory, recall: bool = False) -> str:
     parts = []
     makers = (mood_line, (lambda: _about_them(user_text)) if recall else (lambda: ""), (lambda: _recall(user_text)) if recall else (lambda: ""),
               _body if recall else (lambda: ""), _focus if recall else (lambda: ""),
-              _study if recall else (lambda: ""), _music if recall else (lambda: ""), _game if recall else (lambda: ""), _mini_games if recall else (lambda: ""), _his_words if recall else (lambda: ""),
+              _study if recall else (lambda: ""), _music if recall else (lambda: ""), _own_lines if recall else (lambda: ""), _game if recall else (lambda: ""), _mini_games if recall else (lambda: ""), _his_words if recall else (lambda: ""),
               memory.note, _by_voice)
     for make in makers:
         try:

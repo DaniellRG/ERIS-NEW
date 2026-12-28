@@ -99,6 +99,8 @@ class SpeechMixin:
         the turn in progress); the old path queues audio for Gemini Live, whose
         queue does not exist in cascade mode, so those lines used to be silent.
         """
+        from core import turn_notes
+        turn_notes.said_alone(text)         # so she knows what he is answering
         voice = getattr(self, "_cascade_voice_obj", None)
         if voice is not None:
             try:

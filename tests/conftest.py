@@ -83,6 +83,10 @@ def _isolate_runtime_files(tmp_path_factory, monkeypatch):
     from core import call_mind  # what the calls taught her
     monkeypatch.setattr(call_mind, "WORDS_PATH", tmp / "discord_words.json")
     monkeypatch.setattr(call_mind, "SONGS_PATH", tmp / "discord_songs.json")
+    from core import old_moments, turn_notes  # her own small talk: no model, no line of another test
+    monkeypatch.setattr(old_moments, "STATE", tmp / "old_moments.json")
+    monkeypatch.setattr(old_moments, "prepare_later", lambda: None)
+    monkeypatch.setattr(turn_notes, "_OWN", [])
     yield
 
 
