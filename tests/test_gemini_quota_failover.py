@@ -96,7 +96,7 @@ def test_a_model_out_of_quota_hands_the_turn_to_the_next_gemini_model(monkeypatc
     assert asked == ["m1", "m2"]  # the configured model first, no retry while another is left
     asked.clear()
     assert asyncio.run(chat._chat_gemini("otra")) == "hola"
-    assert asked == ["m2"]  # m1 rests for an hour instead of costing a request each turn
+    assert asked == ["m2"]  # m1 rests instead of costing a request each turn
 
 
 def test_a_model_that_does_not_exist_is_skipped(monkeypatch):
@@ -180,7 +180,7 @@ def test_an_error_inside_the_wait_is_still_that_error(monkeypatch):
     chat, asked = _chain_chat(monkeypatch, {"m1": RuntimeError("429 quota"), "m2": "hola", "m3": "no"})
     chat.patience = 5
     assert asyncio.run(chat._chat_gemini("hola")) == "hola"
-    assert gtc._MODEL_COOLDOWN["m1"] - gtc.time.time() > 3000
+    assert gtc.gemini_quota.resting("m1")
 
 
 def test_an_empty_answer_tries_the_next_gemini_model_first(monkeypatch):

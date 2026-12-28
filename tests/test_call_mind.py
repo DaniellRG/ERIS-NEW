@@ -401,7 +401,7 @@ def test_a_model_that_keeps_hanging_rests_longer(monkeypatch):
     from core import gemini_text_chat as g
     monkeypatch.setattr(g, "_SLOW_IN_A_ROW", {})
     assert [g._rest_seconds("m", "slow") for _ in range(4)] == [120, 360, 1080, 1800]
-    assert g._rest_seconds("m", "429") == 3600
+    assert g._rest_seconds("m", "404") == 86400
 
 
 def test_his_own_words_reach_his_chats_and_only_his(tmp_path, monkeypatch):

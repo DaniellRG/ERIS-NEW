@@ -35,6 +35,10 @@ from google.genai import types
 from pathlib import Path
 
 
+_QUOTA_WAIT = ("Dame unos segundos, que ya sigo.", "Bancame un momentito y te contesto.",
+               "Un segundito, que estoy tomando aire.", "Esperame unos segundos, no me fui.")
+
+
 class TextRouterMixin:
     def _remember(self, text: str, cap: int = 24, max_len: int = 600):
         """Acumula interacciones recientes para reinyectarlas al reconectar.
@@ -508,10 +512,22 @@ class TextRouterMixin:
             self._turn_busy = False
             eris_body.turn_ended()
 
+    def _quota_note(self, seconds: float) -> None:
+        """She waits for Gemini's limit per minute: told, so it does not look like silence."""
+        self.ui.write_log(f"[ESPERA] Gemini pide {seconds:.0f} s de pausa (cupo por minuto).")
+        from core import learning_log
+        voice = getattr(self, "_cascade_voice_obj", None)
+        if (voice is not None and learning_log.current_channel() == "cascade"
+                and not getattr(self.ui, "muted", False)):
+            from core.variety import pick
+            voice.say_now(pick("quota_wait", _QUOTA_WAIT))
+            self.ui.set_state("THINKING")
+
     def _gemini_turn(self, text: str) -> str:
         try:
             self.ui.set_state("THINKING")
             self.ui.write_log(f"Tú: {text}")
+            self._gemini_text_chat.on_quota_wait = self._quota_note
             loop = asyncio.new_event_loop()
             try:
                 # Real system prompt (memory/RAG/personality), refreshed at most
@@ -537,8 +553,12 @@ class TextRouterMixin:
             finally:
                 loop.close()
             if response:
+                from core.gemini_text_chat import in_plain_words, no_answer
+                failed, response = no_answer(response), in_plain_words(response)
                 self.ui.write_log(f"ERIS: {response}")
                 self.ui.set_state("LISTENING")
+                if failed:  # nothing worth keeping
+                    return response
                 self._persist_chat_history()
                 try:
                     from core import obsidian_distill

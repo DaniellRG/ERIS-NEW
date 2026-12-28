@@ -19,6 +19,8 @@ import sys
 import time
 from pathlib import Path
 
+from core import gemini_quota
+
 # ── Config keys ───────────────────────────────────────────────────────────────
 _TASK_CFG_KEYS: dict[str, str] = {
     "conversation": "model_for_conversation",
@@ -65,7 +67,8 @@ _gemini_failed = False   # set True on quota error; resets on restart
 # Gemini model -> time until which _quick_gemini skips it (same rests as the chat)
 _GEMINI_REST: dict[str, float] = {}
 _GEMINI_STRIKES: dict[str, int] = {}  # failures in a row of a busy or slow model
-_GEMINI_REST_SECONDS = {"429": 3600, "404": 86400, "5xx": 120, "timeout": 600}
+# (a 429 rests in core.gemini_quota: seconds for the limit per minute, an hour for the day's)
+_GEMINI_REST_SECONDS = {"404": 86400, "5xx": 120, "timeout": 600}
 # one-shot requests: a model that hangs this long rests 10 min (busy days the
 # full Flash took 60 s for "ok" while the lite ones answered in ~1.5 s)
 _GEMINI_TIMEOUT_MS = 30_000
@@ -182,11 +185,9 @@ def gemini_ok() -> bool:
 def _gemini_resting() -> bool:
     """Every model of the chain is resting after a 429/404/5xx: use another
     provider until one of them is back (without giving up Gemini for good)."""
-    if not _GEMINI_REST:
-        return False
     from core.model_config import chain as _model_chain
-    now = time.time()
-    return all(_GEMINI_REST.get(m, 0) > now for m in _model_chain("agent"))
+    models = _model_chain("agent")
+    return bool(models) and not awake(models)
 
 
 def ollama_ok() -> bool:
@@ -306,8 +307,12 @@ def quick_chat(
     raise RuntimeError(f"No provider available for task '{task}'.")
 
 
-def rest_model(model: str, code: str) -> None:
-    """``model`` answered 429/404/5xx or hung: text and vision requests skip it a while."""
+def rest_model(model: str, code: str, error: object = "") -> None:
+    """``model`` answered 429/404/5xx or hung: text and vision requests skip it a while.
+    ``error``: what it answered (a 429 says how long)."""
+    if code == "429":
+        gemini_quota.spent(model, error)
+        return
     rest = _GEMINI_REST_SECONDS[code]
     if code in ("5xx", "timeout"):
         # an overloaded model costs ~30 s per try: longer rests while it goes on
@@ -323,7 +328,7 @@ def model_worked(model: str) -> None:
 def awake(models) -> list[str]:
     """The models that are not resting, in order."""
     now = time.time()
-    return [m for m in models if _GEMINI_REST.get(m, 0) <= now]
+    return [m for m in models if _GEMINI_REST.get(m, 0) <= now and not gemini_quota.resting(m)]
 
 
 def post_vision(models, payload: dict, api_key: str, timeout: float):
@@ -346,7 +351,8 @@ def post_vision(models, payload: dict, api_key: str, timeout: float):
         except Exception as e:
             return None, model, f"error llamando a Gemini ({model}): {type(e).__name__}"
         if resp.status_code in (404, 429) or resp.status_code >= 500:
-            rest_model(model, "5xx" if resp.status_code >= 500 else str(resp.status_code))
+            rest_model(model, "5xx" if resp.status_code >= 500 else str(resp.status_code),
+                       getattr(resp, "text", ""))
             tried.append(f"{model} HTTP {resp.status_code}")
             continue
         if resp.status_code != 200:
@@ -431,7 +437,7 @@ def _quick_gemini(prompt: str, system: str = "", _depth: int = 0, fast: bool = F
                 last_err = e
                 code = _gemini_error_code(str(e))
                 if code:
-                    rest_model(model, code)
+                    rest_model(model, code, e)
                     if code == "5xx" and not round_:
                         busy.append(model)
                 print(f"[ModelRouter] Gemini '{model}' no sirve, pruebo el siguiente: "

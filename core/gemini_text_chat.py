@@ -9,12 +9,9 @@ import contextvars
 import json, time, traceback, sys
 from pathlib import Path
 
+from core import gemini_quota
 from core.tool_declarations import TOOL_DECLARATIONS
 
-# A 429 (quota) gets one quick retry, then the turn goes to the next provider:
-# waiting minutes left the voice deaf and silent while the owner talked.
-_MAX_RETRIES = 2
-_RETRY_DELAYS = [2]
 _GEMINI_TIMEOUT_MS = 60_000  # a hung request must not silence ERIS forever
 
 # ── Compactación de contexto (patrón compact de opencode) ──
@@ -189,14 +186,14 @@ _CORE_TOOLS = [
 
 # Palabras clave por dominio para detectar el intent
 _DOMAIN_KEYWORDS: dict[str, list[str]] = {
-    "web": ["busca", "buscar", "google", "web", "url", "http", "navega", "abre",
+    "web": ["busca", "buscar", "google", "web", "url", "http", "navega", "abre", "abri",
             "pagina", "website", "fetch", "descarga", "scrape"],
     "archivos": ["archivo", "carpeta", "file", "documento", "crea", "escribe",
                  "guarda", "lee", "txt", "pdf", "excel", "word"],
     "codigo": ["codigo", "code", "python", "git", "commit", "push", "refactoriza",
                "terminal", "shell", "script", "pr", "pull request", "debug"],
-    "sistema": ["pantalla", "screenshot", "ventana", "app", "abre", "cierra",
-                "escritorio", "volumen", "brillo", "monitor"],
+    "sistema": ["pantalla", "screenshot", "ventana", "app", "abre", "abri", "cierra",
+                "cerra", "programa", "escritorio", "volumen", "brillo", "monitor"],
     "comunicacion": ["whatsapp", "telegram", "mensaje", "email", "correo",
                      "recordatorio", "calendario", "reunión", "agenda"],
     "memoria": ["recuerda", "memoria", "guarda", "obsidian", "nota",
@@ -287,10 +284,51 @@ def _fold_accents(text: str) -> str:
 
 
 def _detect_domains(user_text: str) -> list[str]:
-    """Tool domains named in the message; accents never matter ("código" = "codigo")."""
+    """Tool domains named in the message; accents never matter ("código" = "codigo").
+    A keyword starts a word, and one of two letters is a whole word: "ia" used to be
+    found in "gracias" and "pr" in "programa"."""
+    import re
     text = _fold_accents(user_text)
-    return [domain for domain, keywords in _DOMAIN_KEYWORDS.items()
-            if any(_fold_accents(kw) in text for kw in keywords)]
+
+    def named(keyword: str) -> bool:
+        word = re.escape(_fold_accents(keyword))
+        return bool(re.search(rf"\b{word}" + (r"\b" if len(keyword) < 3 else ""), text))
+    return [domain for domain, keywords in _DOMAIN_KEYWORDS.items() if any(map(named, keywords))]
+
+
+# The tools that do not fit the request travel in few words. All 120 whole weigh about
+# 35,000 tokens, and Gemini's free plan stops a model at 250,000 a minute.
+_SHORT_TEXT, _SHORT_ACTIONS, _SHORT_PARAMS = 120, 160, 8
+_SHORT: dict[tuple, tuple[dict, dict]] = {}  # (tool name, about) -> (its declaration, the short one)
+
+
+def _cut(text: str, limit: int) -> str:
+    """The first ``limit`` characters, ending at a whole word."""
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0].rstrip(" ,;:.(") + "…"
+
+
+def _in_short(decl: dict, about: int = 0) -> dict:
+    """The same tool in few words, enough to call it: what it does, its actions and the
+    names of its first parameters (with ``about`` characters on each)."""
+    known = _SHORT.get((decl["name"], about))
+    if known and known[0] is decl:
+        return known[1]
+    short = {"name": decl["name"], "description": _cut(decl.get("description"), _SHORT_TEXT)}
+    params = decl.get("parameters")
+    if params:
+        required = params.get("required") or []
+        props = {}
+        for name, spec in (params.get("properties") or {}).items():
+            if len(props) >= _SHORT_PARAMS and name not in required:
+                continue
+            props[name] = {k: v for k, v in spec.items() if k != "description"}
+            room = _SHORT_ACTIONS if name in ("action", "accion", "mode") else about
+            if room and spec.get("description"):
+                props[name]["description"] = _cut(spec["description"], room)
+        short["parameters"] = {**params, "properties": props}
+    _SHORT[(decl["name"], about)] = (decl, short)
+    return short
 
 
 def _select_tools_for_intent(user_text: str, max_tools: int = 80) -> list:
@@ -299,8 +337,11 @@ def _select_tools_for_intent(user_text: str, max_tools: int = 80) -> list:
     Siempre incluye _CORE_TOOLS.
     Detecta dominios presentes en user_text y agrega sus tools.
     Respeta max_tools como techo.
+    Whole declarations for the core, the best ranked and the domains named; the others
+    travel in few words (_in_short).
     """
     detected_domains = _detect_domains(user_text)
+    named_domains = list(detected_domains)
 
     # Si no detecta nada específico, incluir dominios generales
     if not detected_domains:
@@ -316,6 +357,9 @@ def _select_tools_for_intent(user_text: str, max_tools: int = 80) -> list:
         for name in _TOOL_DOMAIN_MAP.get(domain, []):
             if name not in priority_names:
                 priority_names.append(name)
+
+    whole = {*_CORE_TOOLS, *(d["name"] for d in ranked[:_RANKED_FIRST])}
+    whole.update(name for domain in named_domains for name in _TOOL_DOMAIN_MAP.get(domain, []))
 
     # Mapear names → declaraciones completas
     decl_by_name = {d["name"]: d for d in TOOL_DECLARATIONS}
@@ -340,7 +384,7 @@ def _select_tools_for_intent(user_text: str, max_tools: int = 80) -> list:
 
     domains_str = ", ".join(detected_domains) if detected_domains else "general"
     print(f"[DynamicTools] 🎯 Dominios: [{domains_str}] → {len(picked)} tools seleccionadas")
-    return picked
+    return [decl if decl["name"] in whole else _in_short(decl) for decl in picked]
 
 
 def _gemini_tools(user_text: str = "") -> list:
@@ -407,11 +451,39 @@ def _chat_chain() -> list[str]:
         return []
 
 
-# model -> time until which it is skipped (429: quota spent, 404: not available)
+# model -> time until which it is skipped (404: not available, hung or busy). A model
+# out of quota (429) rests in core.gemini_quota, which every part of ERIS shares.
 _MODEL_COOLDOWN: dict[str, float] = {}
-_MODEL_SKIP_SECONDS = {"429": 3600, "404": 86400, "timeout": 600, "5xx": 120, "slow": 120}
+_MODEL_SKIP_SECONDS = {"404": 86400, "timeout": 600, "5xx": 120, "slow": 120}
+
+# How long a turn waits for a model that is only over its limit per minute.
+QUOTA_WAIT_START = 10.0    # at the start of a turn: another brain may answer
+QUOTA_WAIT_NO_OTHER = 25.0  # the others failed and the PC's own model is weaker
+QUOTA_WAIT_WORKING = 70.0  # in the middle of a job: what it found is in Gemini's history
 
 EMPTY_REPLY = "respuesta vacía"
+
+# Every brain failed. The chats and their checks look for it; a person reads in_plain_words.
+NO_BRAIN = "No hay backend de lenguaje disponible."
+
+
+def no_answer(reply: str) -> bool:
+    """``reply`` is not an answer: nobody could give one."""
+    return str(reply or "").startswith(("No hay backend", *(
+        f"Error de {name}" for name in ("Gemini", "OpenRouter", "xKiro", "Groq", "Ollama"))))
+
+
+def in_plain_words(reply: str) -> str:
+    """The reply for a person: when no brain answered, why and until when, said by her."""
+    if not no_answer(reply):
+        return reply
+    left = min(map(_back_in, _all_chat_models()), default=0)
+    if left > 180:
+        return ("Se me acabó el cupo de Gemini por ahora y ningún respaldo me contesta. Vuelvo a probar sola "
+                "cada rato; pedímelo más tarde.")
+    if left > 0:
+        return f"Me pasé del cupo por minuto de Gemini. En {max(5, round(left, -1)):.0f} segundos vuelvo: pedímelo de nuevo."
+    return "No me contesta ningún cerebro, puede ser internet. Probá de nuevo en un momento."
 
 
 def _empty(provider: str) -> str:
@@ -482,14 +554,27 @@ def _rest_seconds(model: str, code: str) -> int:
     return min(_MODEL_SKIP_SECONDS[code] * 3 ** (times - 1), 1800)
 
 
+def _rest_model(model: str, code: str, error: str) -> None:
+    """``model`` failed: later requests skip it for a while."""
+    if code == "429":
+        gemini_quota.spent(model, error)
+    else:
+        _MODEL_COOLDOWN[model] = time.time() + _rest_seconds(model, code)
+
+
+def _back_in(model: str) -> float:
+    """Seconds until ``model`` may be asked again (0: now)."""
+    return max(0.0, max(_MODEL_COOLDOWN.get(model, 0), gemini_quota.until(model)) - time.time())
+
+
+def _all_chat_models() -> list[str]:
+    return list(dict.fromkeys(m for m in [_get_chat_model(), *_chat_chain()] if m))
+
+
 def _chat_models(light_first: bool = False) -> list[str]:
     """The configured model first, then the chain, without the resting ones.
     ``light_first``: the lite models before the others (calls: they answer sooner)."""
-    now = time.time()
-    models = []
-    for m in [_get_chat_model(), *_chat_chain()]:
-        if m and m not in models and _MODEL_COOLDOWN.get(m, 0) <= now:
-            models.append(m)
+    models = [m for m in _all_chat_models() if not _back_in(m)]
     if light_first:
         models.sort(key=lambda m: "lite" not in m)
     return models
@@ -546,6 +631,26 @@ _OPENROUTER_FREE_FALLBACKS = (
     "nvidia/nemotron-3-ultra-550b-a55b:free",
 )
 _OPENROUTER_RETRY_STATUS = {402, 404, 408, 429, 500, 502, 503, 504}
+
+# A model that failed is not asked again every turn: her free models took 10-40 s to say
+# that they were busy, and the one without credit was asked first every time.
+_OPENROUTER_REST: dict[str, float] = {}  # model (or ":free", all of them) -> until when
+_OPENROUTER_REST_SECONDS = {402: 6 * 3600, 404: 86400, 429: 60}
+_OPENROUTER_REST_OTHER = 600  # an empty reply, 5xx, hung
+
+
+def _rest_openrouter(model: str, status: int = 0, body: str = "") -> None:
+    rest = _OPENROUTER_REST_SECONDS.get(status, _OPENROUTER_REST_OTHER)
+    if status == 429 and "per-day" in body:  # the account's limit: every free model
+        model, rest = ":free", 3600
+    _OPENROUTER_REST[model] = time.time() + rest
+
+
+def _openrouter_resting(model: str) -> bool:
+    until = _OPENROUTER_REST.get(model, 0)
+    if model.endswith(":free"):
+        until = max(until, _OPENROUTER_REST.get(":free", 0))
+    return until > time.time()
 
 
 def _openrouter_fallbacks(cfg: dict) -> list[str]:
@@ -803,6 +908,8 @@ class GeminiTextChat:
         self._recent_turns = collections.deque(maxlen=3)
         # called once per turn, before the first tool that takes minutes
         self.before_long_work = None
+        # called with the seconds she is going to wait for Gemini's limit per minute
+        self.on_quota_wait = None
         # False for a chat that never runs tools (Discord): no declarations are
         # sent, which makes every request much smaller and faster.
         self._offer_tools = offer_tools
@@ -1068,61 +1175,80 @@ class GeminiTextChat:
     def _system_compact(self, value):
         self.__dict__["_system_compact_base"] = _without_note(self, value)
 
-    async def _chat_failover(self, user_text: str) -> str:
+    async def _chat_failover(self, user_text: str, on_token=None) -> str:
         """Failover secuencial real: Gemini → OpenRouter → xKiro → Groq → Ollama.
-        Cada backend que falla (devuelve 'Error de X') cede el turno al siguiente."""
+        Cada backend que falla (devuelve 'Error de X') cede el turno al siguiente,
+        que sabe lo que ya hicieron las herramientas de este pedido."""
         await self._compact_history()
-        # 1. Gemini (primario)
-        if self._use_gemini:
-            result = await self._chat_gemini(user_text)
-            if result and not result.startswith("Error de Gemini"):
-                return _won("gemini", result or "Listo.")
-        # 2. OpenRouter (fallback 1)
-        if self._use_openrouter:
-            result = await self._chat_openrouter(user_text)
-            if result and not result.startswith("Error de OpenRouter"):
-                return _won("openrouter", result or "Listo.")
-        # 2.5. xKiro (failover intermedio — proveedor con scoped-key capability)
-        if self._use_xkairo:
-            result = await self._chat_xkairo(user_text)
-            if result and not result.startswith("Error de xKiro"):
-                return _won("xkiro", result or "Listo.")
-        # 3. Groq (fallback 2)
-        if self._use_groq:
-            result = await self._chat_groq(user_text)
-            if result and not result.startswith("Error de Groq"):
-                return _won("groq", result or "Listo.")
-        # 4. Ollama (fallback 3, local)
+        extra = {"on_token": on_token} if on_token else {}
+        for backend, label, provider in (("gemini", "Gemini", "gemini"), ("openrouter", "OpenRouter", "openrouter"),
+                                         ("xkairo", "xKiro", "xkiro"), ("groq", "Groq", "groq")):
+            if not getattr(self, f"_use_{backend}"):
+                continue
+            asked = user_text if backend == "gemini" else user_text + self._done_so_far()
+            result = await getattr(self, f"_chat_{backend}")(asked, **extra)
+            if result and not result.startswith(f"Error de {label}"):
+                return _won(provider, result)
         if self._use_ollama:
-            return _won("ollama", await self._chat_ollama(user_text))
-        return "No hay backend de lenguaje disponible."
+            return _won("ollama", await self._chat_ollama(user_text, **extra))
+        return await self._last_resort(user_text, extra)
 
     async def _stream_failover(self, user_text: str, on_token=None) -> str:
-        await self._compact_history()
-        # 1. Gemini (primario)
-        if self._use_gemini:
-            result = await self._chat_gemini(user_text, on_token=on_token)
-            if result and not result.startswith("Error de Gemini"):
-                return _won("gemini", result or "Listo.")
-        # 2. OpenRouter (fallback 1)
-        if self._use_openrouter:
-            result = await self._chat_openrouter(user_text, on_token=on_token)
-            if result and not result.startswith("Error de OpenRouter"):
-                return _won("openrouter", result or "Listo.")
-        # 2.5. xKiro (failover intermedio — proveedor con scoped-key capability)
-        if self._use_xkairo:
-            result = await self._chat_xkairo(user_text, on_token=on_token)
-            if result and not result.startswith("Error de xKiro"):
-                return _won("xkiro", result or "Listo.")
-        # 3. Groq (fallback 2)
-        if self._use_groq:
-            result = await self._chat_groq(user_text, on_token=on_token)
-            if result and not result.startswith("Error de Groq"):
-                return _won("groq", result or "Listo.")
-        # 4. Ollama (fallback 3, local)
-        if self._use_ollama:
-            return _won("ollama", await self._chat_ollama(user_text, on_token=on_token))
-        return "No hay backend de lenguaje disponible."
+        return await self._chat_failover(user_text, on_token=on_token)
+
+    @staticmethod
+    def _done_so_far() -> str:
+        """What this turn's tools already did, for the brain that takes over."""
+        from core import turn_guard
+        work = turn_guard.current()
+        done = [t for t in work.tools if t["status"] == "ok"] if work else []
+        if not done:
+            return ""
+        return ("\n\n[YA HECHO EN ESTE PEDIDO, no lo repitas: "
+                + "; ".join(f"{t['name']} -> {t['result'][:200]}" for t in done[-6:]) + "]")
+
+    async def _last_resort(self, user_text: str, extra: dict) -> str:
+        """No cloud brain answered. Gemini, when it is back in a moment; else the model on
+        this PC (only in the owner's chats, which have tools); else Gemini in a minute."""
+        patience = getattr(self, "patience", None)
+
+        async def gemini(limit: float) -> str:
+            left = min(map(_back_in, _all_chat_models()), default=0)
+            if not self._use_gemini or left <= 0 or not self._wait_for_gemini(limit):
+                return ""
+            result = await self._chat_gemini(user_text, **extra)
+            return _won("gemini", result) if result and not no_answer(result) else ""
+
+        reply = await gemini(patience or QUOTA_WAIT_NO_OTHER)
+        if not reply and getattr(self, "_recall_memories", False) and getattr(self, "_offer_tools", True):
+            if reply := await self._chat_local(user_text):
+                return _won("local", reply)
+            reply = await gemini(QUOTA_WAIT_WORKING)
+        return reply or NO_BRAIN
+
+    async def _chat_local(self, user_text: str) -> str:
+        """The model on this PC answers, with a few tools (core.local_chat); "" when it cannot."""
+        from core import local_chat
+        past = []
+        for msg in self._history:
+            text = " ".join(p.text for p in getattr(msg, "parts", None) or [] if getattr(p, "text", None))
+            if text:
+                past.append({"role": "assistant" if msg.role == "model" else "user", "content": text[:600]})
+        if past and past[-1] == {"role": "user", "content": user_text[:600]}:
+            past.pop()
+        names = list(dict.fromkeys([d["name"] for d in _rank_tools(user_text)][:local_chat.RANKED]
+                                   + list(local_chat.ALWAYS)))
+        decls = {d["name"]: d for d in TOOL_DECLARATIONS}
+        tools = [{"type": "function", "function": _normalize_json_schema(_in_short(decls[n], about=70))}
+                 for n in names if n in decls]
+        reply = await local_chat.answer(user_text + self._done_so_far(), past[-8:], tools, self._execute_tool)
+        if not reply:
+            return ""
+        from google.genai import types
+        if getattr(self._history[-1] if self._history else None, "role", "") != "user":
+            self._history.append(types.Content(role="user", parts=[types.Part.from_text(text=user_text)]))
+        self._append_model_content(reply)
+        return reply
 
     # ── Compactación de contexto ──
 
@@ -1394,36 +1520,60 @@ class GeminiTextChat:
             if m not in models:
                 models.append(m)
 
+        # calls 10 s, the PC voice 20 s, typed 60 s; and twice that for all the models together
+        timeout = max(10, self._patience() or 60)
+        give_up = time.monotonic() + 2 * timeout
+
         def _round_response():
-            for i, model in enumerate(models):
+            failed = None
+            for model in models:
+                # the only brain, or in the middle of a job: ask it even if it failed before
+                if _openrouter_resting(model) and self._use_gemini and not ran_tools:
+                    continue
+                if failed and time.monotonic() > give_up:
+                    break
                 payload = {
                     "model": model,
                     "messages": msgs,
                     "tools": or_tools,
                     "max_tokens": self._openrouter_max_tokens or 2048,
                 }
-                r = requests.post(
-                    self._openrouter_url,
-                    json=payload,
-                    headers={
-                        "Authorization": f"Bearer {self._openrouter_api_key}",
-                        "Content-Type": "application/json",
-                    },
-                    timeout=10 if getattr(self, "patience", None) else 120,
-                )
+                try:
+                    r = requests.post(
+                        self._openrouter_url,
+                        json=payload,
+                        headers={
+                            "Authorization": f"Bearer {self._openrouter_api_key}",
+                            "Content-Type": "application/json",
+                        },
+                        timeout=timeout,
+                    )
+                except requests.exceptions.Timeout as e:
+                    _rest_openrouter(model)
+                    failed = e
+                    print(f"[ERIS] OpenRouter {model}: {timeout:.0f} s sin contestar -> next model", file=sys.stderr)
+                    continue
                 if r.status_code == 401:
                     return None  # trigger retry con rotacion de key
-                last = i + 1 == len(models)
-                if r.status_code in _OPENROUTER_RETRY_STATUS and not last:
+                if r.status_code in _OPENROUTER_RETRY_STATUS:
+                    _rest_openrouter(model, r.status_code, str(getattr(r, "text", "")))
+                    failed = RuntimeError(f"{model}: HTTP {r.status_code}")
                     print(f"[ERIS] OpenRouter {model}: {r.status_code} -> next model", file=sys.stderr)
                     continue
                 r.raise_for_status()
                 c = r.json()["choices"][0]["message"]
                 content, calls = c.get("content") or "", c.get("tool_calls") or []
-                if not content.strip() and not calls and not last:
+                if not content.strip() and not calls:
+                    failed = RuntimeError(EMPTY_REPLY)
+                    if ran_tools:
+                        break  # the work is done: the empty answer closes the turn
+                    _rest_openrouter(model)
                     print(f"[ERIS] OpenRouter {model}: {EMPTY_REPLY} -> next model", file=sys.stderr)
                     continue
                 return content, calls
+            if ran_tools and str(failed) == EMPTY_REPLY:
+                return "", []
+            raise failed or RuntimeError("todos sus modelos descansan")
 
         # Reintentos con rotación de key ante 401 (key vencida → key_manager rota)
         ran_tools = False
@@ -1784,105 +1934,133 @@ class GeminiTextChat:
             wait = VOICE_PATIENCE if learning_log.current_channel() == "cascade" else None
         return wait * 2 if wait and last else wait
 
-    async def _chat_gemini(self, user_text: str, on_token=None) -> str:
-        from google import genai
+    def _ask_gemini(self, user_text: str, _round: int, on_token=None):
+        """One answer from the first Gemini model that gives one: (response, None), or
+        (None, the last error); (None, None) when every model is resting."""
         from google.genai import types
 
-        self._history.append(types.Content(
-            role="user",
-            parts=[types.Part.from_text(text=user_text)]
-        ))
-
-        for _round in range(_TOOL_ROUNDS):
-            response = None
-            last_error = None
-            models = _chat_models(True) if getattr(self, "light_first", False) else _chat_models()
-            model = models[0] if models else None
-            attempts = 0
-            while model is not None:
-                try:
-                    if on_token:
-                        chunks = []
-                        stream_parts = []
-                        had_fc = False
-                        for chunk in self._client.models.generate_content_stream(
-                            model=model,
-                            contents=self._history,
-                            config=types.GenerateContentConfig(
-                                system_instruction=self._system,
-                                tools=self._gemini_tool_cfg(user_text),
-                                temperature=0.7,
-                            ),
-                        ):
-                            chunks.append(chunk)
-                            if chunk.candidates and chunk.candidates[0].content and chunk.candidates[0].content.parts:
-                                for _p in chunk.candidates[0].content.parts:
-                                    stream_parts.append(_p)
-                                    if getattr(_p, "function_call", None):
-                                        had_fc = True
-                            if on_token and not had_fc and getattr(chunk, "text", ""):
-                                on_token(chunk.text)
-                        # En streaming los function_call pueden llegar en chunks tempranos,
-                        # así que construimos la "respuesta" consolidando todas las partes.
-                        if chunks and (stream_parts or any(
-                            (ch.candidates and ch.candidates[0].content and ch.candidates[0].content.parts) for ch in chunks
-                        )):
-                            from google.genai import types as _gtypes
-                            agg_parts = []
-                            for _ch in chunks:
-                                if _ch.candidates and _ch.candidates[0].content and _ch.candidates[0].content.parts:
-                                    agg_parts.extend(_ch.candidates[0].content.parts)
-                            response = _gtypes.GenerateContentResponse(
-                                candidates=[
-                                    _gtypes.Candidate(content=_gtypes.Content(
-                                        role="model", parts=agg_parts))
-                                ]
-                            )
-                        else:
-                            response = None
-                    else:
-                        config = types.GenerateContentConfig(
+        response = None
+        last_error = None
+        models = _chat_models(True) if getattr(self, "light_first", False) else _chat_models()
+        model = models[0] if models else None
+        while model is not None:
+            try:
+                if on_token:
+                    chunks = []
+                    stream_parts = []
+                    had_fc = False
+                    for chunk in self._client.models.generate_content_stream(
+                        model=model,
+                        contents=self._history,
+                        config=types.GenerateContentConfig(
                             system_instruction=self._system,
                             tools=self._gemini_tool_cfg(user_text),
                             temperature=0.7,
+                        ),
+                    ):
+                        chunks.append(chunk)
+                        if chunk.candidates and chunk.candidates[0].content and chunk.candidates[0].content.parts:
+                            for _p in chunk.candidates[0].content.parts:
+                                stream_parts.append(_p)
+                                if getattr(_p, "function_call", None):
+                                    had_fc = True
+                        if on_token and not had_fc and getattr(chunk, "text", ""):
+                            on_token(chunk.text)
+                    # En streaming los function_call pueden llegar en chunks tempranos,
+                    # así que construimos la "respuesta" consolidando todas las partes.
+                    if chunks and (stream_parts or any(
+                        (ch.candidates and ch.candidates[0].content and ch.candidates[0].content.parts) for ch in chunks
+                    )):
+                        from google.genai import types as _gtypes
+                        agg_parts = []
+                        for _ch in chunks:
+                            if _ch.candidates and _ch.candidates[0].content and _ch.candidates[0].content.parts:
+                                agg_parts.extend(_ch.candidates[0].content.parts)
+                        response = _gtypes.GenerateContentResponse(
+                            candidates=[
+                                _gtypes.Candidate(content=_gtypes.Content(
+                                    role="model", parts=agg_parts))
+                            ]
                         )
-                        history, asked = list(self._history), model
-                        response = _ask_within(
-                            lambda: self._client.models.generate_content(
-                                model=asked, contents=history, config=config),
-                            self._patience(last=len(models) == 1))
-                    if _round == 0 and len(models) > 1 and (response is None or _says_nothing(response)):
-                        models = [m for m in models if m != model]
-                        print(f"[GeminiText] {model}: {EMPTY_REPLY} -> pruebo {models[0]}")
-                        model, attempts = models[0], 0
-                        continue
-                    _SLOW_IN_A_ROW.pop(model, None)
+                    else:
+                        response = None
+                else:
+                    config = types.GenerateContentConfig(
+                        system_instruction=self._system,
+                        tools=self._gemini_tool_cfg(user_text),
+                        temperature=0.7,
+                    )
+                    history, asked = list(self._history), model
+                    response = _ask_within(
+                        lambda: self._client.models.generate_content(
+                            model=asked, contents=history, config=config),
+                        self._patience(last=len(models) == 1))
+                if _round == 0 and len(models) > 1 and (response is None or _says_nothing(response)):
+                    models = [m for m in models if m != model]
+                    print(f"[GeminiText] {model}: {EMPTY_REPLY} -> pruebo {models[0]}")
+                    model = models[0]
+                    continue
+                _SLOW_IN_A_ROW.pop(model, None)
+                break
+            except Exception as e:
+                last_error = e
+                err_str = str(e)
+                code = _skip_code(err_str) or _transient_code(err_str)
+                if code is None:
+                    print(f"[GeminiText] {model}: {err_str[:200]}")
                     break
-                except Exception as e:
-                    last_error = e
-                    err_str = str(e)
-                    code = _skip_code(err_str) or _transient_code(err_str)
-                    if code is None:
-                        print(f"[GeminiText] {model}: {err_str[:200]}")
-                        break
-                    left = [m for m in models if m != model]
-                    if left:  # another model has its own quota: no waiting
-                        _MODEL_COOLDOWN[model] = time.time() + _rest_seconds(model, code)
-                        print(f"[GeminiText] {model}: {code} -> pruebo {left[0]}")
-                        models, model, attempts = left, left[0], 0
-                        continue
-                    attempts += 1
-                    if code == "429" and attempts < _MAX_RETRIES:
-                        delay = _RETRY_DELAYS[min(attempts - 1, len(_RETRY_DELAYS) - 1)]
-                        print(f"[GeminiText] Rate limit. Reintentando en {delay}s... ({attempts}/{_MAX_RETRIES})")
-                        time.sleep(delay)
-                        continue
-                    _MODEL_COOLDOWN[model] = time.time() + _rest_seconds(model, code)
+                _rest_model(model, code, err_str)
+                models = [m for m in models if m != model]
+                if not models:
                     break
+                print(f"[GeminiText] {model}: {code} -> pruebo {models[0]}")
+                model = models[0]  # another model has its own quota: no waiting
+        return response, last_error
+
+    def _asked_last(self, user_text: str) -> bool:
+        """His message already closes the history: another brain failed to answer it."""
+        last = self._history[-1] if self._history else None
+        texts = [getattr(p, "text", None) for p in getattr(last, "parts", None) or []]
+        return getattr(last, "role", "") == "user" and texts == [user_text]
+
+    def _wait_for_gemini(self, limit: float) -> bool:
+        """Wait for the first Gemini model to come back, when that takes ``limit`` s at
+        most. False: it takes longer, or he said "pará"."""
+        left = min(map(_back_in, _all_chat_models()), default=limit + 1)
+        if left > limit:
+            return False
+        print(f"[GeminiText] Tope por minuto de Gemini: espero {left:.0f} s")
+        hook = getattr(self, "on_quota_wait", None)
+        if hook and left > 4:
+            try:
+                hook(left)
+            except Exception as e:
+                print(f"[GeminiText] on_quota_wait: {type(e).__name__}: {e}")
+        return gemini_quota.wait(left)
+
+    async def _chat_gemini(self, user_text: str, on_token=None) -> str:
+        from google.genai import types
+
+        if not self._asked_last(user_text):
+            self._history.append(types.Content(
+                role="user",
+                parts=[types.Part.from_text(text=user_text)]
+            ))
+        patience = getattr(self, "patience", None)
+        start_wait = min(QUOTA_WAIT_START, patience / 2) if patience else QUOTA_WAIT_START
+
+        for _round in range(_TOOL_ROUNDS):
+            response, last_error = self._ask_gemini(user_text, _round, on_token)
+            for _wait in range(2):
+                err = str(last_error or "429")
+                if response is not None or not (_skip_code(err) or _transient_code(err)):
+                    break
+                if not self._wait_for_gemini(QUOTA_WAIT_WORKING if _round else start_wait):
+                    break
+                response, last_error = self._ask_gemini(user_text, _round, on_token)
 
             if response is None:
-                err_str = str(last_error) if last_error is not None else "429 todos los modelos en pausa"
-                if _skip_code(err_str) == "429":
+                if last_error is None or _skip_code(str(last_error)) == "429":
                     print("[GeminiText] Cuota de Gemini agotada: paso al siguiente proveedor.")
                     return "Error de Gemini: cuota agotada (429)"
                 return f"Error de Gemini: {last_error}"

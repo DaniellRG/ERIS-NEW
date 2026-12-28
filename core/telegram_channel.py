@@ -362,7 +362,8 @@ class Brain:
 
     def __call__(self, text: str) -> str:
         self._ensure()
-        return self._loop.run_until_complete(self._chat.chat(text))
+        from core.gemini_text_chat import in_plain_words
+        return in_plain_words(self._loop.run_until_complete(self._chat.chat(text)))
 
 
 # ── photos ───────────────────────────────────────────────────────────────────

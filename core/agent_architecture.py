@@ -528,9 +528,11 @@ def _gemini_contents(messages: list) -> tuple[list, str]:
     return contents, "\n\n".join(system)
 
 
-# model -> time until which it is skipped (quota exhausted / not available).
+# model -> time until which it is skipped (not available). A model out of quota rests
+# in core.gemini_quota.
 _GEMINI_COOLDOWN: dict[str, float] = {}
-_GEMINI_SKIP_SECONDS = {429: 3600, 404: 86400}
+_GEMINI_SKIP_SECONDS = {404: 86400}
+_QUOTA_WAIT = 70.0  # a job waits this long for the limit per minute, never for the day's
 
 
 def _gemini_models() -> list[str]:
@@ -547,19 +549,32 @@ def _chat_gemini(messages: list, max_tokens: int, tools: list[dict] | None = Non
 
     Tries the `agent` model chain in order; a model that answers 429 (free-tier
     quota) or 404 is skipped for a while instead of spending a request each call.
+    When every model is only over its limit per minute, it waits for the first one.
     """
+    from core import gemini_quota
     key = _gemini_key()
     if not key:
         return None
-    now = time.time()
-    models = [m for m in _gemini_models() if _GEMINI_COOLDOWN.get(m, 0) <= now]
-    for model in models:
-        result = _gemini_generate(model, key, messages, max_tokens, tools)
-        if isinstance(result, int):
+
+    def back_in(model: str) -> float:
+        return max(_GEMINI_COOLDOWN.get(model, 0), gemini_quota.until(model)) - time.time()
+
+    for waited in (False, True):
+        models = _gemini_models()
+        for model in [m for m in models if back_in(m) <= 0]:
+            result = _gemini_generate(model, key, messages, max_tokens, tools)
+            if not isinstance(result, int):
+                return result
             if result in _GEMINI_SKIP_SECONDS:
                 _GEMINI_COOLDOWN[model] = time.time() + _GEMINI_SKIP_SECONDS[result]
-            continue
-        return result
+            elif result == 429 and not gemini_quota.resting(model):
+                gemini_quota.spent(model)
+        left = min(map(back_in, models), default=0)
+        if waited or not 0 < left <= _QUOTA_WAIT:
+            return None
+        print(f"[agent] Tope por minuto de Gemini: espero {left:.0f} s")
+        if not gemini_quota.wait(left):
+            return None
     return None
 
 
@@ -583,6 +598,13 @@ def _gemini_generate(model: str, key: str, messages: list, max_tokens: int,
         with urllib.request.urlopen(req, timeout=120) as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
+        if e.code == 429:
+            from core import gemini_quota
+            try:
+                why = e.read().decode("utf-8", "replace")
+            except Exception:
+                why = ""
+            gemini_quota.spent(model, why)
         return e.code
     except Exception:
         return None

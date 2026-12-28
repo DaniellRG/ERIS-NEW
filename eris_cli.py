@@ -372,7 +372,7 @@ def _intent_system(chat, text: str, shared):
 # ── Chat principal ──
 async def chat_loop():
     """Loop principal de chat por terminal."""
-    from core.gemini_text_chat import GeminiTextChat
+    from core.gemini_text_chat import GeminiTextChat, in_plain_words
     from core.tool_dispatcher import ToolDispatcher
 
     # Cargar tools custom (fábrica) para que estén disponibles en el CLI
@@ -685,7 +685,7 @@ Estás operando en modo terminal de texto (sin interfaz gráfica, sin cámara, s
                                 chat.stream_chat("", on_token=_printer),
                                 timeout=120.0
                             )
-                        return resp
+                        return in_plain_words(resp)
                 finally:
                     thinking["on"] = False
 
@@ -752,7 +752,7 @@ Estás operando en modo terminal de texto (sin interfaz gráfica, sin cámara, s
                                 chat.stream_chat("", on_token=_printer),
                                 timeout=120.0
                             )
-                            return resp
+                            return in_plain_words(resp)
                     finally:
                         thinking["on"] = False
 
