@@ -177,3 +177,10 @@ def test_escape_leaves_the_piece_and_then_the_window(window):
 def test_the_middle_of_the_board_is_where_he_clicks(window):
     window.games["cuatro"].click()
     assert window.board.spot_at(QPoint(-5, -5)) is None
+
+
+def test_a_signal_that_comes_late_changes_nothing(window, monkeypatch):
+    monkeypatch.setattr(mg, "_table", mg.Table())     # no game started: an error here ends the program
+    said = window.talk.text()
+    window._refresh()
+    assert window.talk.text() == said

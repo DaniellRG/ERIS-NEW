@@ -65,6 +65,14 @@ def test_a_short_line_takes_one_line(bubble):
     assert short < window.height()
 
 
+def test_a_short_line_after_a_long_one_shrinks_the_bubble(bubble):
+    _, window = bubble
+    window.say("Una frase bastante larga sobre lo que acaba de pasar en la partida, " * 2, 5)
+    tall = window.height()
+    window.say("¡Uy, casi!", 5)
+    assert window.height() == window.label.height() < tall
+
+
 def test_without_the_window_nothing_breaks(monkeypatch):
     monkeypatch.setattr(gb, "_bridge", None)
     assert gb.show("hola") is False

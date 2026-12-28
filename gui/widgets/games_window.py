@@ -417,6 +417,8 @@ class GamesWindow(QDialog):
 
     def _refresh(self) -> None:
         table = mg.table()
+        if table.game not in self.games:     # a late signal; an error in here would end the program
+            return
         if (table.game, table.board) != self._shown if hasattr(self, "_shown") else False:
             self._shown = (table.game, table.board)
             self.board.fresh()

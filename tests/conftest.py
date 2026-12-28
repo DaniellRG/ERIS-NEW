@@ -118,3 +118,28 @@ def _no_live_llm(monkeypatch):
     import core.model_router as mr
     monkeypatch.setattr(mr, "_GEMINI_REST", {})
     monkeypatch.setattr(mr, "_GEMINI_STRIKES", {})
+
+
+_qt_app: list = []
+
+
+def _keep_qt_app() -> None:
+    """One QApplication for the whole run.
+
+    Most window tests make theirs in a fixture; when the fixture ended Python dropped it,
+    Qt destroyed it and the next file made another (29 in a run). Widgets and fonts of the
+    dead one were still around, and on Linux that ended the process now and then.
+    """
+    widgets = sys.modules.get("PyQt6.QtWidgets")
+    app = widgets.QApplication.instance() if widgets else None
+    if app is not None and not _qt_app:
+        _qt_app.append(app)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item):
+    _keep_qt_app()
+    try:
+        return (yield)
+    finally:
+        _keep_qt_app()

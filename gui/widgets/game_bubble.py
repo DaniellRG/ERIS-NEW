@@ -39,6 +39,7 @@ class GameBubble(QWidget):
         self.label.ensurePolished()     # its font comes from the style: measure with that one
         one_line = self.label.fontMetrics().horizontalAdvance(text) + 58
         self.label.setFixedWidth(min(WIDTH, one_line))
+        self.label.setMinimumHeight(0)  # the height of the line before counts when measuring this one
         self.label.setFixedHeight(self.label.heightForWidth(self.label.width()))
         self.adjustSize()
         screen = QGuiApplication.primaryScreen()
