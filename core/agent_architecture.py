@@ -353,13 +353,15 @@ def _chat_openrouter(messages: list, tools: list[dict] | None, max_tokens: int) 
 
 def _chat_openai(messages: list, tools: list[dict] | None, max_tokens: int) -> dict | None:
     """GPT through OpenAI's chat/completions. None on any failure (next provider)."""
-    from core.openai_brain import API
+    from core import openai_brain as brain
+    if brain.resting():
+        return None
     model = _openai_model()
-    payload = {"model": model, "max_completion_tokens": max_tokens, "messages": messages}
+    payload = {"model": model, "max_completion_tokens": max(max_tokens, brain.ANSWER_TOKENS), "messages": messages}
     if tools:
         payload["tools"] = tools
     req = urllib.request.Request(
-        f"{API}/chat/completions", data=json.dumps(payload).encode("utf-8"),
+        f"{brain.API}/chat/completions", data=json.dumps(payload).encode("utf-8"),
         headers={"Authorization": f"Bearer {_openai_key()}", "Content-Type": "application/json"},
         method="POST")
     try:
@@ -368,12 +370,15 @@ def _chat_openai(messages: list, tools: list[dict] | None, max_tokens: int) -> d
         r = _normalize_openai_message(data["choices"][0]["message"], "openai")
         r["model"] = model
         r["usage"] = data.get("usage") or {}
+        brain.worked()
         return r
     except urllib.error.HTTPError as e:
         try:
-            detail = e.read().decode("utf-8", "replace")[:200]
+            detail = e.read().decode("utf-8", "replace")
         except Exception:
             detail = ""
+        brain.failed(e.code, detail)
+        detail = detail[:200]
         key = _openai_key()
         if key:
             detail = detail.replace(key, "<key>")

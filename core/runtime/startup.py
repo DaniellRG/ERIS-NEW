@@ -354,8 +354,9 @@ class StartupMixin:
 
         # A job GPT did in a folder with the owner's ChatGPT account (core.gpt_codex)
         try:
-            from core import gpt_codex
+            from core import gpt_codex, openai_brain
             gpt_codex.set_notifier(_notice("GPT"))
+            openai_brain.set_notifier(_notice("GPT"))  # no credit or a refused key in a long job
         except Exception as _gc_e:
             print(f"[ERIS] GPT notice init: {_gc_e}")
 

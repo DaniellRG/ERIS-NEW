@@ -115,6 +115,9 @@ def _no_live_llm(monkeypatch):
     monkeypatch.setattr(ev, "_config", lambda: {})  # the owner pays for every letter said
     import core.gpt_codex as gpt
     monkeypatch.setattr(gpt, "_command", lambda: [])  # the owner's ChatGPT plan pays for every run
+    import core.openai_brain as brain
+    monkeypatch.setattr(brain, "_rest_until", 0.0)
+    monkeypatch.setattr(brain, "_told", "")
     import core.gemini_quota as quota
     monkeypatch.setattr(quota, "_until", {})
     import core.model_router as mr

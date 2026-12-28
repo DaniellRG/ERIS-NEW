@@ -1490,7 +1490,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "agent_loop",
-        "description": "Motor de agente autónomo de ERIS: descompone un objetivo en pasos, los ejecuta con herramientas, verifica y corrige hasta completarlo. Acciones: run (planificar y ejecutar con 'goal', opcional 'done_when', 'max_rounds', 'context', 'max_steps' y 'workspace'), plan (solo descomponer en pasos con 'goal'), status (ver ejecuciones recientes).",
+        "description": "Trabajos grandes y largos de varios pasos / haceme un proyecto, un programa o una app entera / encargate de todo / investigá y armá: acá piensa GPT por la API de tu dueño (si no hay saldo, Gemini). Descompone un objetivo en pasos, los ejecuta con herramientas, verifica y corrige hasta completarlo. No la uses para charlar ni para pedidos de un solo paso: cada uso se paga. Acciones: run (planificar y ejecutar con 'goal', opcional 'done_when', 'max_rounds', 'context', 'max_steps' y 'workspace'), plan (solo descomponer en pasos con 'goal'), status (ver ejecuciones recientes).",
         "parameters": {
             "type": "OBJECT",
             "properties": {

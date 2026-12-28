@@ -116,7 +116,7 @@ def test_the_gpt_request_carries_model_tools_and_key(monkeypatch):
     assert seen["url"] == "https://api.openai.com/v1/chat/completions"
     assert seen["auth"] == f"Bearer {FAKE_KEY}"
     assert seen["body"]["model"] == "gpt-test"
-    assert seen["body"]["max_completion_tokens"] == 900
+    assert seen["body"]["max_completion_tokens"] == 25_000  # its thinking is counted there too
     assert seen["body"]["tools"] == tools
     assert r["provider"] == "openai"
     assert r["tool_calls"][0]["name"] == "run_checks"
@@ -135,6 +135,37 @@ def test_a_rejected_gpt_request_is_logged_without_the_key(monkeypatch, capsys):
     assert aa._chat_openai([{"role": "user", "content": "x"}], None, 100) is None
     out = capsys.readouterr().out
     assert "429" in out and FAKE_KEY not in out
+
+
+def _refusing(monkeypatch, code, body):
+    from core import openai_brain
+    monkeypatch.setattr(aa, "_openai_key", lambda: FAKE_KEY)
+    monkeypatch.setattr(aa, "_openai_model", lambda: "gpt-test")
+    asked, told = [], []
+
+    def urlopen(req, timeout=None):
+        asked.append(1)
+        raise aa.urllib.error.HTTPError(req.full_url, code, "x", {}, io.BytesIO(body))
+
+    monkeypatch.setattr(aa.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(openai_brain, "_notifier", told.append)
+    for _ in range(3):
+        assert aa._chat_openai([{"role": "user", "content": "x"}], None, 100) is None
+    return asked, told
+
+
+@pytest.mark.parametrize("code,body,word", [
+    (429, b'{"error": {"message": "' + b"x" * 300 + b'", "code": "credit_balance_exhausted"}}', "saldo"),
+    (429, b'{"error": {"code": "insufficient_quota"}}', "saldo"),
+    (401, b'{"error": {"code": "invalid_api_key"}}', "clave")])
+def test_without_credit_or_key_the_owner_is_told_once_and_gpt_rests(monkeypatch, code, body, word):
+    asked, told = _refusing(monkeypatch, code, body)
+    assert len(asked) == 1 and len(told) == 1 and word in told[0] and FAKE_KEY not in told[0]
+
+
+def test_a_busy_gpt_is_asked_again_and_nothing_is_told(monkeypatch):
+    asked, told = _refusing(monkeypatch, 429, b'{"error": {"code": "rate_limit_exceeded"}}')
+    assert len(asked) == 3 and told == []
 
 
 # Setup helpers -------------------------------------------------------------------
