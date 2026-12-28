@@ -7782,6 +7782,18 @@ TOOL_DECLARATIONS.extend([
         }
     },
     {
+        "name": "ai_notice",
+        "description": "Avisos de otras IA / cómo va Claude / qué está haciendo Claude Code o Codex / ¿ya terminó Claude? / avisame cuando termine Claude o Codex / no me avises más de las IA: le decís a tu dueño en voz alta cuando Claude Code o Codex terminan un trabajo largo en esta PC, o cuando Claude Code se queda esperando su permiso o su respuesta. Ya viene encendido. action=status cuenta qué están haciendo ahora; on y off encienden y apagan los avisos. Solo avisás: nunca aprobás ni contestás nada en esos programas.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "status, on u off"},
+                "min_seconds": {"type": "INTEGER", "description": "Con on: cuánto tiene que durar un trabajo, en segundos, para avisar que terminó (por defecto 60; 0 avisa siempre)"},
+            },
+            "required": ["action"],
+        }
+    },
+    {
         "name": "focus_mode",
         "description": "Concentración / modo concentración / pomodoro / quiero concentrarme / voy a trabajar o estudiar tranquilo: tu dueño trabaja y vos te callás (nada de charla ni comentarios tuyos; sus recordatorios sí suenan), le avisás cada descanso y cuando toca seguir. start: empezar (minutes, topic). stop: cortarla ('terminá la concentración', 'ya está'). status: cuánto falta y cuánto lleva hoy y en la semana.",
         "parameters": {

@@ -275,6 +275,27 @@ class StartupMixin:
         except Exception as _sa_e:
             print(f"[ERIS] Screen alert init: {_sa_e}")
 
+        # Claude Code or Codex finished or needs him (core.ai_notice): voice, log and tray
+        try:
+            from core import ai_notice
+
+            def _ai_owner(text, _self=self):
+                _self.ui.write_log("[IA] " + text)
+                if not getattr(_self.ui, "muted", False):
+                    _self._announce(text)
+                try:  # seen even when muted
+                    from core.gui_thread import run_on_gui
+                    tray = getattr(getattr(_self.ui, "_win", None), "tray_icon", None)
+                    if tray is not None:
+                        run_on_gui(lambda: tray.showMessage("ERIS", text))
+                except Exception:
+                    pass
+            ai_notice.set_notifier(_ai_owner)
+            self._ai_notice = ai_notice.AiNoticeWatcher()
+            self._ai_notice.start()
+        except Exception as _an_e:
+            print(f"[ERIS] AI notice init: {_an_e}")
+
         # Reminders and alarms (core.reminder_engine): said out loud, in the log and in the tray
         try:
             from core import reminder_engine
