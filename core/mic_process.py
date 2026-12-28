@@ -10,7 +10,9 @@ and its parent opens a new one with a fresh list.
 It opens the real microphone, never the one an equalizer publishes: Windows lets both
 listen at once, and the real one sounds the same whatever program is running. While that
 one stays dead it also listens to the other real microphones and moves to the one he
-is speaking into.
+is speaking into. The first of the list is the one that recognised his voice last
+(``data/owner_mic.json``): it stays open and gets the turn back as soon as someone
+speaks into it, because a noise is enough to move away and another one kept her there.
 
 Standard library, numpy and sounddevice only: it must start fast.
 """
@@ -22,12 +24,15 @@ import os
 import sys
 import threading
 import time
+from pathlib import Path
 
 import numpy as np
 
 RATE = 16000
 BLOCK_MS = 20
 BLOCK = RATE * BLOCK_MS // 1000
+HOME_FILE = Path(__file__).resolve().parent.parent / "data" / "owner_mic.json"
+KEEP_BLOCKS = 50  # the last second of the others: his first words, when it moves
 CHANGED, STALLED, NO_MIC = 3, 4, 5  # exit codes
 CHECK_S = 2.0
 STALL_S = 4.0
@@ -48,8 +53,25 @@ def is_virtual(name: str) -> bool:
     return not low.strip() or any(v in low for v in VIRTUAL)
 
 
-def ordered(devices: list[tuple[int, str]], saved: str = "", default: int | None = None) -> list[tuple[int, str]]:
-    """Which microphone to try first: the one he chose, the other real ones (Windows'
+def home(saved: str = "") -> str:
+    """The microphone that recognised the owner last, while the choice in Settings is the same."""
+    try:
+        note = json.loads(HOME_FILE.read_text(encoding="utf-8"))
+        name = note["name"] if note.get("saved", "") == (saved or "") else ""
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return ""
+    return name if isinstance(name, str) else ""
+
+
+def set_home(name: str, saved: str = "") -> None:
+    part = HOME_FILE.with_suffix(".tmp")
+    part.write_text(json.dumps({"name": name, "saved": saved or ""}, ensure_ascii=False), encoding="utf-8")
+    os.replace(part, HOME_FILE)
+
+
+def ordered(devices: list[tuple[int, str]], saved: str = "", default: int | None = None,
+            home: str = "") -> list[tuple[int, str]]:
+    """Which microphone to try first: the one that recognised him, the one he chose, the other real ones (Windows'
     own choice first), and an equalizer's only when no real one opens."""
     saved = (saved or "").strip().lower()
 
@@ -58,7 +80,7 @@ def ordered(devices: list[tuple[int, str]], saved: str = "", default: int | None
         low = name.lower()
         chosen = bool(saved) and not is_virtual(saved) and (saved in low or low in saved)
         mapper = "asignador" in low or "mapper" in low or "primario" in low
-        return (is_virtual(name), mapper, not chosen, index != default,
+        return (is_virtual(name), mapper, not home or name != home, not chosen, index != default,
                 any(w in low for w in WIRELESS), index)
     return sorted(((i, n) for i, n in devices if n.strip()), key=rank)
 
@@ -103,6 +125,12 @@ class Levels:
         heard = [i for i in others if self.voice(i) and self.loud(current) < self.loud(i) / 5]
         return max(heard, key=self.loud) if heard else None
 
+    def move(self, current: int, his: int, others: list[int]) -> int | None:
+        """The microphone to change to, if any: his own as soon as it hears someone."""
+        if current != his and his in others and self.voice(his):
+            return his
+        return self.better(current, others)
+
 
 def microphones_now() -> tuple | None:
     """Ids of the microphones Windows has right now (None when it cannot tell)."""
@@ -144,7 +172,8 @@ def run(saved: str) -> int:
 
     before = microphones_now()
     devices, default = _inputs(sd)
-    order = ordered(devices, saved, default)
+    order = ordered(devices, saved, default, home(saved))
+    kept: dict = {}
     blocks: collections.deque = collections.deque()
     ready = threading.Event()
     levels = Levels()
@@ -159,6 +188,8 @@ def run(saved: str) -> int:
                     state["at"] = time.monotonic()
                     blocks.append(block.tobytes())
                     ready.set()
+                else:
+                    kept.setdefault(index, collections.deque(maxlen=KEEP_BLOCKS)).append(block.tobytes())
             try:
                 stream = sd.InputStream(device=index, samplerate=rate, channels=1, dtype="int16",
                                         blocksize=rate * BLOCK_MS // 1000, callback=callback)
@@ -178,6 +209,7 @@ def run(saved: str) -> int:
             break
     if not streams:
         return NO_MIC
+    his = state["mic"]
     state["at"] = time.monotonic()
     _say(mic=names[state["mic"]], real=not is_virtual(names[state["mic"]]))
 
@@ -194,12 +226,14 @@ def run(saved: str) -> int:
         current = state["mic"]
         if len(streams) > 1:
             others = [i for i in streams if i != current]
-            found = levels.better(current, others)
+            found = levels.move(current, his, others)
             if found is not None:
+                blocks.extend(kept.pop(found, ()))
                 state["mic"], state["at"] = found, now
-                _say(mic=names[found], real=True, instead_of=names[current])
+                ready.set()
+                _say(mic=names[found], real=True, **({"back": True} if found == his else {"instead_of": names[current]}))
             if levels.voice(state["mic"]):  # it works: the others are not needed
-                for i in [i for i in streams if i != state["mic"]]:
+                for i in [i for i in streams if i not in (state["mic"], his)]:
                     streams.pop(i).close()
         if now - checked < CHECK_S:
             continue
@@ -208,7 +242,7 @@ def run(saved: str) -> int:
             return STALLED
         if microphones_now() != before:
             return CHANGED
-        if len(streams) == 1 and levels.quiet_for(current) > QUIET_S:
+        if levels.quiet_for(state["mic"]) > QUIET_S:
             for i, name in order:
                 if i in streams or i in failed or is_virtual(name) or any(w in name.lower() for w in WIRELESS):
                     continue

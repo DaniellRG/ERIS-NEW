@@ -126,6 +126,49 @@ def _wait(ready, seconds=3.0):
     return ready()
 
 
+def test_where_he_was_recognised_comes_first():
+    assert mp.ordered(DEVICES, "SteelSeries Sonar", default=2, home="Micrófono (AB13X USB Audio)")[0][0] == 3
+    assert mp.ordered(DEVICES, "Micrófono (YU8)", home="Micrófono (AB13X USB Audio)")[0][0] == 3
+    assert mp.ordered(DEVICES, "", default=2, home="Micrófono (que ya no está)")[0][0] == 2
+
+
+def test_it_comes_back_as_soon_as_he_speaks_into_his_own_again():
+    """12:08, 2026-12-28: a noise took her to a microphone he does not use, whose own noises kept her there."""
+    assert _levels(m2=900, m3=900).move(3, 2, [2]) == 2
+    assert _levels(m2=0, m3=900).move(3, 2, [2]) is None
+    assert _levels(m2=0, m3=900).move(2, 2, [3]) == 3     # the way out stays open: he may have changed headset
+
+
+def test_the_microphone_that_heard_him_is_remembered(tmp_path, monkeypatch):
+    monkeypatch.setattr(mp, "HOME_FILE", tmp_path / "owner_mic.json")
+    source = mic_source.MicSource(lambda b: None, saved=lambda: "Sonar", log=lambda line: None)
+    source.name = "Micrófono (YU8)"
+    source.heard_owner()
+    assert mp.home("Sonar") == "Micrófono (YU8)"
+    assert mp.home("Micrófono (AB13X USB Audio)") == ""     # he chose another one in Settings since
+    source.name = "SteelSeries Sonar - Microphone"
+    source.heard_owner()
+    assert mp.home("Sonar") == "Micrófono (YU8)"            # an equalizer's is never his
+
+
+def test_a_damaged_note_is_no_note(tmp_path, monkeypatch):
+    monkeypatch.setattr(mp, "HOME_FILE", tmp_path / "owner_mic.json")
+    for text in ("", "[1]", '{"name": 3}'):
+        mp.HOME_FILE.write_text(text, encoding="utf-8")
+        assert mp.home("") == ""
+
+
+@pytest.mark.parametrize("verdict, told", [(True, 1), (False, 0), (None, 0)])
+def test_only_his_voice_marks_the_microphone(verdict, told, monkeypatch):
+    from core.cascade_voice import CascadeVoice
+    marks = []
+    monkeypatch.setattr(mic_source, "_ACTIVE", type("S", (), {"heard_owner": lambda self: marks.append(1)})())
+    voice = CascadeVoice.__new__(CascadeVoice)
+    voice._is_owner = lambda audio: verdict
+    assert voice._other_voice(b"") is (verdict is False)
+    assert len(marks) == told
+
+
 def test_when_the_devices_change_a_new_process_takes_over():
     block = b"\x01\x00" * mp.BLOCK
     procs = [_Proc(block, [{"mic": "SteelSeries Sonar", "real": False}]),

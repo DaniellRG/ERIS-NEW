@@ -500,7 +500,13 @@ class CascadeVoice:
     def _other_voice(self, audio: bytes) -> bool:
         """True only when the voice check is sure this is not the owner."""
         try:
-            return self._is_owner(audio) is False
+            verdict = self._is_owner(audio)
+            if verdict:
+                from core import mic_source
+                source = mic_source.active()
+                if source is not None:
+                    source.heard_owner()
+            return verdict is False
         except Exception:
             return False
 

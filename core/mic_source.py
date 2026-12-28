@@ -125,8 +125,19 @@ class MicSource:
                 self._log(f"[ERIS] Mic: {note['error']}")
             elif note.get("mic") and (note["mic"] != self.name or note.get("instead_of")):
                 self.name = note["mic"]
-                extra = f" (en {note['instead_of']} no se oía nada)" if note.get("instead_of") else ""
+                extra = (f" (en {note['instead_of']} no se oía nada)" if note.get("instead_of")
+                         else " (volví al micrófono de siempre)" if note.get("back") else "")
                 self._log(f"[ERIS] 🎙️ Escucho por: {self.name}{extra}")
+
+    def heard_owner(self) -> None:
+        """His voice was recognised here: next time this microphone comes first."""
+        saved = self._saved()
+        if not self.name or mic_process.is_virtual(self.name) or self.name == mic_process.home(saved):
+            return
+        try:
+            mic_process.set_home(self.name, saved)
+        except OSError as exc:
+            self._log(f"[ERIS] Mic: no pude anotar el micrófono: {exc}")
 
     def _watch(self) -> None:
         while not self._stop.wait(2.0):
