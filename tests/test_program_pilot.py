@@ -55,6 +55,12 @@ class Notes:
     def keys(self, combo, c=None):
         self.did.append(combo)
 
+    def holds(self, c):
+        return self.text
+
+    def kept(self, c, text):
+        return text.strip() in self.text
+
     def picture(self):
         return b"png"
 
@@ -260,6 +266,161 @@ def test_a_wrong_number_with_the_right_name_presses_the_name(mind):
     mind(wrong)
     pilot.work(app, "Notas", "guardá la nota")
     assert app.did == ["Guardar"]
+
+
+def _named(*steps, state="sigo"):
+    """A plan whose steps say the name of their control, as the light models write them."""
+    return {"pasos": [dict(zip(("hacer", "n", "control", "texto"), s)) for s in steps], "estado": state, "por_que": ""}
+
+
+PAD = ui.build("Notepad", [
+    Row("Window", "Notepad", 0), Row("Document", "Text editor", 1, can={"value"}), Row("MenuItem", "File", 1, can={"expand"}),
+    Row("MenuItem", "Save", 2, can={"press"}), Row("MenuItem", "Save as", 2, can={"press"}),
+    Row("TabItem", "Guía de Google Flow (. Modified.", 1, can={"select"}), Row("Button", "Reproducir Lista 1", 1, can={"press"})])
+
+
+@pytest.mark.parametrize("n, called, name", [
+    (3, "Save", "Save"), (5, "Save", "Save"), (4, "Save", "Save"),  # the name wins
+    (3, "menú «Save» (Ctrl+G)", "Save"), (5, "4 menú «Save as» (Ctrl+Shift+S)", "Save as"),  # the whole line of the list
+    (2, "Save as = Ctrl+Shift+S", "Save as"), (2, "botón Save", "Save"), (5, "Guía de Google", "Guía de Google Flow (. Modified."),
+    (6, "Reproducir", "Reproducir Lista 1"), (1, "Editor de texto", "Text editor"), (1, "área de escritura", "Text editor"),
+    (2, "", "File"), (2, "Print", None), (5, "Open", None), (99, "Print", None), (3, "Save all", None), (4, "Save all", None)])
+def test_a_control_is_the_one_it_names(n, called, name):
+    """Notepad: "Save" was not on the list, its number was a tab of his, and she pressed the tab."""
+    found = pilot._pick(PAD, {"do": "add" if name == "Text editor" else "press", "n": n, "called": called})
+    assert (found.name if found else None) == name
+
+
+def test_what_a_step_opens_is_used_by_the_next_one(mind):
+    """The menu is planned whole: its options are found by name once it is open."""
+    app = Notes()
+    m = mind(_named(("apretar", 1, "Archivo"), ("apretar", 4, "Nueva nota"), ("escribir", 2, "Contenido", "comprar pan"),
+                    ("apretar", 9, "Guardar"), state="listo"))
+    assert pilot.work(app, "Notas", GOAL).ok and len(m.asked) == 1
+    assert app.did == ["Archivo", "Nueva nota", "Contenido=comprar pan", "Guardar"]
+
+
+def test_a_name_that_is_not_there_is_told_and_nothing_else_is_pressed(mind):
+    app = Notes()
+    m = mind(_named(("apretar", 1, "Archivo"), ("apretar", 3, "Exportar")), _plan(state="no_se_puede"))
+    pilot.work(app, "Notas", "exportá las notas")
+    assert app.did == ["Archivo"] and "«Exportar» no está en la lista" in m.asked[1]
+
+
+def test_an_open_menu_is_not_closed_by_pressing_it_again(mind):
+    app = Notes()
+    app.menu = True
+    mind(_named(("apretar", 1, "Archivo"), ("apretar", 2, "Nueva nota")), _plan(state="no_se_puede"))
+    pilot.work(app, "Notas", GOAL)
+    assert app.did == ["Nueva nota"]
+
+
+@pytest.mark.parametrize("answer", [
+    '{"pasos": [], "estado": "listo", "por_que": "abr\\u00 el men\\u00uacute; File"}',
+    '```json\n{"pasos": [], "estado": "listo", "por_que": "dos\nlíneas"}\n```'])
+def test_a_badly_written_accent_does_not_lose_the_answer(answer):
+    assert pilot._plan(answer)[1] == "listo"
+
+
+class Pad(Notes):
+    """A notepad whose tab says "Modified" until its menu saves."""
+
+    def __init__(self):
+        super().__init__()
+        self.changed = False
+
+    def read(self):
+        rows = [Row("Window", "Notepad", 0), Row("Document", "Text editor", 1, can={"value"}, value=self.text),
+                Row("TabItem", f"compras.txt. {'Modified' if self.changed else 'Unmodified'}.", 1, can={"select"}, on=True),
+                Row("MenuItem", "File", 1, can={"expand"}, open=self.menu)]
+        return ui.build("Notepad", rows + ([Row("MenuItem", "Save", 2, can={"press"})] if self.menu else []))
+
+    def press(self, c):
+        self.did.append(c.name)
+        self.menu = c.name == "File" and not self.menu
+        self.changed = self.changed and c.name != "Save"
+
+    def write(self, c, text, add=False):
+        super().write(c, text, add)
+        self.changed = True
+
+
+SAVING = _named(("agregar", 1, "Text editor", "pan"), ("apretar", 3, "File"), ("apretar", 4, "Save"))
+
+
+def test_when_it_is_saved_the_proof_is_looked_for_at_once(mind, monkeypatch):
+    """She kept pressing things after the file was saved."""
+    seen = []
+    monkeypatch.setattr(pilot, "_proved", lambda goal, window, screen, history: seen.append(history[-1]) or (True, "está"))
+    app, m = Pad(), mind(SAVING)
+    assert pilot.work(app, "Notepad", "agregá pan y guardá").ok
+    assert app.did == ["Text editor=pan", "File", "Save"] and len(m.asked) == 1 and "quedó guardado" in seen[0]
+
+
+def test_saved_but_not_finished_goes_on_from_there(mind, monkeypatch):
+    looks = iter([(False, "falta la leche"), (True, "está")])
+    monkeypatch.setattr(pilot, "_proved", lambda *a: next(looks))
+    app, m = Pad(), mind(SAVING, _named(("agregar", 1, "Text editor", " y leche"), state="listo"))
+    assert pilot.work(app, "Notepad", "agregá pan, guardá, y agregá leche").ok
+    assert "falta la leche" in m.asked[1] and "Dijiste" not in m.asked[1]
+    assert len(memory.load("Notepad")["known"][0]["steps"]) == 4  # what went before was no wrong turn
+
+
+def test_a_job_without_saving_does_not_ask_for_proof_before_time(mind):
+    app, m = Pad(), mind(SAVING, _plan(state="listo"))
+    assert pilot.work(app, "Notepad", "agregá pan").ok and len(m.asked) == 2
+
+
+def test_what_she_wrote_is_read_back_and_told_to_the_judge(mind, monkeypatch):
+    told = []
+    monkeypatch.setattr(pilot, "_proved", lambda goal, window, screen, history: told.append(history[-1]) or (True, "está"))
+    mind(_named(("agregar", 1, "Text editor", "pan"), state="listo"))
+    assert pilot.work(Pad(), "Notepad", "agregá pan").ok and "quedó escrito" in told[0]
+    app = Pad()  # the program mixed it up, and she repeats what she knows
+    app.kept = lambda c, text: False
+    app.holds = lambda c: "lista⏎pna"
+    m = mind(_plan(state="no_se_puede"))
+    pilot.work(app, "Notepad", "agregá pan")
+    assert len(told) == 1 and "no quedó como lo mandé" in m.asked[0] and "pna" in m.asked[0]
+
+
+ADD = _named(("agregar", 1, "Text editor", "\npan"), state="listo")
+
+
+@pytest.mark.parametrize("goal, times", [("agregá pan", 1), ("agregá pan dos veces", 2), ("agregá pan, leche y pan", 2)])
+def test_a_judge_that_is_wrong_does_not_make_her_write_it_again(mind, monkeypatch, goal, times):
+    looks = iter([(False, "no veo la línea"), (True, "ahora sí")])
+    monkeypatch.setattr(pilot, "_proved", lambda *a: next(looks))
+    app, m = Pad(), mind(ADD, ADD, _plan(state="listo"))
+    assert pilot.work(app, "Notepad", goal).ok and app.text.count("pan") == times
+    assert ("ya quedó escrito" in m.asked[-1]) is (times == 1)
+
+
+@pytest.mark.parametrize("goal, text, after", [
+    ("agregá una línea que diga pan", "pan", "\npan"), ("agregá un renglón: pan", "\npan", "\npan"),
+    ("agregá la palabra pan al final", " pan", " pan")])
+def test_a_line_of_its_own_starts_on_a_new_line(mind, goal, text, after):
+    """The model forgot the line break and two of his lines became one."""
+    app = Pad()
+    app.text = HIS
+    mind(_named(("agregar", 1, "Text editor", text), state="listo"))
+    assert pilot.work(app, "Notepad", goal).ok and app.text == HIS + after
+
+
+def test_the_judge_knows_a_long_text_is_cut_and_looks_only_at_what_was_asked(monkeypatch):
+    asked = []
+    monkeypatch.setattr(pilot, "_ask", lambda p: asked.append(p) or '{"ok": true, "why": "está"}')
+    pilot._proved("agregá pan", Notes(), Notes().read(), ["agregar «pan» → quedó escrito"])
+    assert "cortado" in asked[0] and "quedó escrito" in asked[0] and "de antes" in asked[0]
+
+
+def test_the_menus_she_opens_are_kept_for_the_next_time(mind):
+    mind(_named(("apretar", 1, "Archivo")), _plan(state="no_se_puede"))
+    pilot.work(Notes(), "Notas", GOAL)
+    assert memory.load("Notas")["menus"] == {"Archivo": ["Nueva nota", "Borrar todo"]}
+    m = mind(_plan(state="no_se_puede"))
+    pilot.work(Notes(), "Notas", "otra cosa")
+    assert "Archivo > Nueva nota, Borrar todo" in m.asked[0]
 
 
 def test_the_proof_is_read_before_it_is_looked_at(monkeypatch):

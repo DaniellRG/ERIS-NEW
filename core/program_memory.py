@@ -189,6 +189,15 @@ def keep_keys(program: str, shown: dict) -> None:
             save(guide)
 
 
+def keep_menu(program: str, menu: str, options: list) -> None:
+    """What a menu holds, seen while working: the next time its option is found without looking first."""
+    with _LOCK:
+        guide = load(program)
+        if options and guide.get("menus", {}).get(menu) != options:
+            guide["menus"] = {**guide.get("menus", {}), menu: options}
+            save(guide)
+
+
 def lesson(program: str, text: str) -> None:
     """Something she found out the hard way; the newest few are kept."""
     text = " ".join(str(text).split())[:200]

@@ -136,6 +136,12 @@ def _lines(text: str) -> str:
     return re.sub(r"\r\n|\r|\n", "⏎", str(text or "")).strip("⏎")
 
 
+def _ends(text: str, most: int) -> str:
+    """A long text by its beginning and its end, where what was just added is."""
+    head = most // 3
+    return text if len(text) <= most else f"{text[:head]} … {text[len(text) - (most - head - 3):]}"
+
+
 def _active(row: Row, leaf: bool, inside: str) -> bool:
     """Is it something to press or fill? ``inside`` is the name of the control that holds it."""
     if row.readonly and row.role in ("Edit", "Document"):
@@ -187,7 +193,7 @@ def build(title: str, rows: list) -> Screen:
                 seen.add(twin)
                 screen.controls.append(Control(
                     n=len(screen.controls) + 1, role=row.role, name=name[:120], id=row.id,
-                    value="" if row.password else _lines(row.value)[:VALUE_SHOWN], shortcut=row.shortcut, on=row.on, open=row.open,
+                    value="" if row.password else _ends(_lines(row.value), VALUE_SHOWN), shortcut=row.shortcut, on=row.on, open=row.open,
                     enabled=row.enabled, hidden=row.hidden, password=row.password, can=frozenset(row.can), box=row.box,
                     where=areas[-1][1] if areas else "", el=row.el))
         if row.role in _AREAS and name and row.depth and name != title:
@@ -215,7 +221,7 @@ def _state(c: Control) -> str:
 def line(c: Control) -> str:
     text = f"{c.n} {_SAID.get(c.role, 'control')} «{c.name[:70]}»"
     if c.value and c.value != c.name and c.role != "Hyperlink":
-        text += f" = «{c.value[:80]}»"
+        text += f" = «{_ends(c.value, 120)}»"
     if c.shortcut:
         text += f" ({c.shortcut})"
     state = _state(c)
@@ -271,8 +277,8 @@ def _labels(screen: Screen) -> dict:
     found = {}
     for c in screen.controls:
         state = _state(c)
-        text = c.name + (f" ({state})" if state else "") + (f" = {c.value[:60]}" if c.value and c.role in _FIELDS else "")
-        found.setdefault(steady(text) + ("|" + fold(c.value[:60]) if c.role in _FIELDS else ""), text)
+        text = c.name + (f" ({state})" if state else "") + (f" = {_ends(c.value, 80)}" if c.value and c.role in _FIELDS else "")
+        found.setdefault(steady(text) + ("|" + fold(c.value) if c.role in _FIELDS else ""), text)
     for t in screen.texts:
         found.setdefault(steady(t), t)
     return found
@@ -673,6 +679,15 @@ class Window:
         """The text of a field or a page, also when the list cannot show it."""
         return "" if c.password else _lines(_value(c.el))
 
+    def kept(self, c: Control, text: str) -> bool | None:
+        """Did what was written stay? None when the field does not show its text."""
+        held = "" if c.password else _value(c.el)
+        if not held.strip():
+            return None
+        if _loose(text) in _loose(held):
+            return True
+        return _finds(c.el, max(re.split(r"[\r\n]+", text), key=len).strip()) if len(held) >= _READ_TEXT else False
+
     def write(self, c: Control, text: str, add: bool = False) -> None:
         if c.password:
             raise ProgramError(f"«{c.name}» es un campo de contraseña: ahí no escribo")
@@ -681,7 +696,7 @@ class Window:
             if _call(c.el, "RangeValue", "SetValue", float(text.replace(",", "."))):
                 return
         held = _value(c.el)
-        if add and len(held) < _READ_TEXT and held.endswith(("\r", "\n")):
+        if add and len(held) < _READ_TEXT and (held.endswith(("\r", "\n")) or not held and "value" in c.can):
             text = re.sub(r"^(\r\n|\r|\n)", "", text)  # the last line is already empty
         # A document with something written is only changed with the keyboard: setting its whole value
         # would lose the format, whatever did not fit in the reading, and the undo.
@@ -771,6 +786,29 @@ class Window:
             pc_console.type_text(text)
         elif not add:
             pc_console.press("delete")
+
+
+_QUOTES = str.maketrans("“”„‘’", "\"\"\"''")
+
+
+def _loose(text: str) -> str:
+    """A text without what a program changes by itself: capitals, quotes, spaces."""
+    return re.sub(r"\s+", " ", str(text).replace("\u200b", "").translate(_QUOTES)).strip().casefold()
+
+
+def _finds(el, line: str) -> bool | None:
+    """Windows' own search in a long text, from its end; None when the field cannot be searched."""
+    dll, _ = _automation()
+
+    def work():
+        found = el.GetCurrentPattern(dll.UIA_TextPatternId)
+        if not found:
+            return None
+        return bool(found.QueryInterface(dll.IUIAutomationTextPattern).DocumentRange.FindText(line, True, True))
+    try:
+        return _run(work, READ_LIMIT)
+    except Exception:
+        return None
 
 
 def _same(held: str, wanted: str) -> bool:

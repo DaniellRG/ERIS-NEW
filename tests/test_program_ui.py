@@ -41,6 +41,30 @@ def test_the_list_shows_name_state_value_and_shortcut():
     assert "1 menú «Archivo» (cerrado)" in text and "CPU: 0.3%" in text
 
 
+def test_a_long_text_shows_how_it_ends():
+    """She added a line at the end, only saw the beginning, took it for lost and added it twice more."""
+    def pad(text):
+        return ui.build("Notepad", [_row("Window", "Notepad", 0), _row("Document", "Texto", can={"value"}, value=text)])
+    long = "lista de prueba\r" + "cosas para la casa\r" * 40
+    before, after = pad(long), pad(long + "comprar piña")
+    assert "lista de prueba" in ui.line(after.controls[0]) and "comprar piña»" in ui.line(after.controls[0])
+    assert len(ui.line(after.controls[0])) < 200 and len(after.controls[0].value) == ui.VALUE_SHOWN
+    assert "comprar piña" in ui.changes(before, after)[0][0]
+
+
+@pytest.mark.parametrize("held, text, found, kept", [
+    ("uno\r\ncomprar piña", "\ncomprar piña", None, True), ("uno\rcomprar pina", "\ncomprar piña", None, False),
+    ("Comprar “pan”", 'comprar "pan"', None, True),  # Word writes its own capitals and quotes
+    ("x" * 4000, "\nfin del cuento", True, True), ("x" * 4000, "\nfin del cuento", False, False), ("", "hola", None, None)])
+def test_what_was_written_is_looked_for_in_the_field(monkeypatch, held, text, found, kept):
+    """A page longer than what is read is searched by Windows; a field that shows nothing cannot tell."""
+    asked = []
+    monkeypatch.setattr(ui, "_value", lambda el: held)
+    monkeypatch.setattr(ui, "_finds", lambda el, line: asked.append(line) or found)
+    assert ui.Window(1).kept(ui.Control(1, "Document", "Texto"), text) is kept
+    assert asked == (["fin del cuento"] if len(held) >= 4000 else [])
+
+
 def test_a_password_field_never_shows_what_it_holds():
     screen = ui.build("Entrar", [_row("Window", "Entrar", 0),
                                  _row("Edit", "Contraseña", password=True, value="hunter2", can={"value"})])
@@ -213,6 +237,11 @@ def test_an_added_line_leaves_no_empty_line_before_it(monkeypatch):
     monkeypatch.setattr(ui, "_value", lambda el: "uno")
     window.write(doc, "\ndos", add=True)
     assert typed == ["dos", "\ndos"]
+    monkeypatch.setattr(ui, "_value", lambda el: "")  # nothing written yet; a page that shows no text keeps it
+    monkeypatch.setattr(ui, "_call", lambda *a: False)
+    window.write(doc, "\nuno", add=True)
+    window.write(ui.Control(1, "Document", "Página", can=frozenset()), "\nuno", add=True)
+    assert typed[2:] == ["uno", "\nuno"]
 
 
 @pytest.mark.parametrize("by_windows", [True, False])
