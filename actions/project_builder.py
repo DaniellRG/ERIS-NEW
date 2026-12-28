@@ -1,33 +1,64 @@
-import os
-import sys
-import subprocess
+"""project_builder.py: the skeleton of a small Python project (a folder, main.py and one test).
 
-def _generate_python(params):
-    project_name = params.get('project_name', 'my_python_project')
-    fields_list = params.get('fields', [])
-    
+A complete project, or one in another language, is agent_loop's job.
+"""
+
+import re
+from pathlib import Path
+
+_MAIN = '''def main():
+    print("Hola desde {name}")
+
+
+if __name__ == "__main__":
+    main()
+'''
+
+_TEST = '''import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import main
+
+
+class TestMain(unittest.TestCase):
+    def test_main_runs(self):
+        self.assertIsNone(main.main())
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
+
+def _folder(params: dict) -> Path:
+    """Where the project goes: the asked folder, or the desktop he sees."""
+    asked = str(params.get("output_dir") or "").strip()
+    if asked:
+        return Path(asked).expanduser()
+    from core.user_folders import folder
+
+    return folder("desktop")
+
+
+def project_builder(parameters: dict = None, player=None) -> str:
+    params = parameters or {}
+    kind = str(params.get("project_type") or params.get("tipo") or "python").strip().lower()
+    name = str(params.get("project_name") or params.get("nombre") or "").strip()
+    if kind != "python":
+        return (f"Error: esta herramienta solo crea proyectos Python, no '{kind}'. "
+                "Para otro tipo de proyecto se usa agent_loop con la meta completa.")
+    if not re.fullmatch(r"\w[\w .-]*", name) or name.endswith("."):
+        return "Error: hace falta project_name, solo con letras, números, espacios, guiones o puntos."
+    target = _folder(params) / name
+    if target.exists():
+        return f"Error: ya existe {target}. No se cambió nada: hace falta otro nombre."
     try:
-        os.makedirs(project_name, exist_ok=True)
-        main_content = f"def main():\n    print(f'Hola desde {project_name}')\n\nif __name__ == '__main__':\n    main()"
-        with open(os.path.join(project_name, 'main.py'), 'w') as f:
-            f.write(main_content)
-        
-        # FIX: Check if fields_list is not empty before accessing index 0
-        test_entity_name = fields_list[0].get('name', 'item').lower().replace(' ', '_').replace('-', '_') if fields_list and fields_list[0] else 'item'
-
-        test_content = f"import unittest\nimport main\nimport os\n\nclass TestProject(unittest.TestCase):\n    def test_main_file_exists(self):\n        self.assertTrue(os.path.exists(f'{project_name}/main.py'))\n\nif __name__ == '__main__':\n    unittest.main()"
-        
-        tests_path = os.path.join(project_name, 'tests')
-        os.makedirs(tests_path, exist_ok=True)
-        with open(os.path.join(tests_path, 'test_main.py'), 'w') as f:
-            f.write(test_content)
-        
-        return f'Proyecto {project_name} creado con éxito y tests generados.'
-    except Exception as e:
-        return f'Error al crear el proyecto {project_name}: {e}'
-
-# Simulación de la función generator que llama a _generate_python
-def project_builder(params):
-    if params.get('project_type') == 'python':
-        return _generate_python(params)
-    return "Tipo de proyecto no soportado para esta prueba."
+        (target / "tests").mkdir(parents=True)
+        (target / "main.py").write_text(_MAIN.format(name=name), encoding="utf-8")
+        (target / "tests" / "test_main.py").write_text(_TEST, encoding="utf-8")
+    except OSError as e:
+        return f"Error al crear el proyecto {name}: {e}"
+    return f"Proyecto {name} creado en {target}, con main.py y una prueba (python -m unittest discover tests)."

@@ -250,7 +250,7 @@ def tool_file_organizer(parameters: dict = None, player=None) -> str:
     elif action == "add_rule":
         pattern = parameters.get("pattern", "")
         destination = parameters.get("destination", "")
-        act = parameters.get("action", "move")
+        act = "copy" if str(parameters.get("move_action", "")).strip().lower() == "copy" else "move"
         if not pattern or not destination:
             return "Debes especificar pattern y destination."
         rules = _load_rules()

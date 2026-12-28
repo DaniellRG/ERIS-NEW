@@ -466,23 +466,6 @@ class ToolDispatcher:
                 from core import tool_wrappers
                 return await loop.run_in_executor(
                     TOOL_EXECUTOR, lambda: getattr(tool_wrappers, name)(args))
-            # ── Call mode (capri-desktop inspired) ──
-            elif name == "call_mode":
-                try:
-                    from actions.call_mode import call_mode_status, call_cover, call_join, call_mode_toggle
-                    action = args.get("action", "")
-                    if action == "status":
-                        return call_mode_status()
-                    elif action == "cover":
-                        return call_cover(args.get("excuse", ""), args.get("game", ""))
-                    elif action == "join":
-                        return call_join(args.get("app", "auto"))
-                    elif action == "toggle":
-                        return call_mode_toggle(args.get("enable", True))
-                    return "Acción no soportada: " + action
-                except Exception as e:
-                    return f"Error en call_mode: {e}"
-
             # ── Pipecat voice pipeline ──
             elif name == "pipecat_voice":
                 try:

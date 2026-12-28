@@ -42,11 +42,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "computer_settings",
-        "description": "Volume, brightness, window control",
+        "description": "Volumen y brillo de la PC, minimizar todo y avisos. Acciones: volume (value 0-100), brightness (value 0-100), minimize (minimizar todo), notification.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "volume, minimize, maximize"},
+                "action": {"type": "STRING", "description": "volume, brightness, minimize, notification"},
                 "value": {"type": "STRING", "description": "Value (e.g. '50', 'up', 'down')"},
             },
             "required": ["action"],
@@ -54,11 +54,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "desktop_control",
-        "description": "Control de ventanas y escritorio: listar, minimizar, maximizar, restaurar, cerrar, enfocar, buscar, cascada, mosaico, ajustar opacidad, abrir aplicaciones y ver uso de aplicaciones por periodo. Acciones: list_windows, list_detailed, minimize, maximize, restore, close, focus, search, cascade, tile_horizontal, tile_vertical, minimize_all, restore_all, set_opacity, open_app, close_app, app_usage.",
+        "description": "Control de ventanas y escritorio: listar, minimizar, maximizar, restaurar, cerrar, enfocar, buscar, cascada, mosaico, ajustar opacidad, abrir aplicaciones y ver uso de aplicaciones por periodo. Acciones: list_windows, list_detailed, list_apps, minimize, maximize, restore, close, focus, search, cascade, tile_horizontal, tile_vertical, minimize_all, restore_all, set_opacity, always_on_top, open_app, close_app, what_did_i_do (qué se usó en un periodo).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "list_windows, list_detailed, minimize, maximize, restore, close, focus, search, cascade, tile_horizontal, tile_vertical, minimize_all, restore_all, set_opacity, open_app, close_app, app_usage"},
+                "action": {"type": "STRING", "description": "list_windows, list_detailed, list_apps, minimize, maximize, restore, close, focus, search, cascade, tile_horizontal, tile_vertical, minimize_all, restore_all, set_opacity, always_on_top, open_app, close_app, what_did_i_do"},
                 "name": {"type": "STRING", "description": "Titulo de ventana o nombre de app"},
                 "app": {"type": "STRING", "description": "Nombre de app para open_app/close_app"},
                 "query": {"type": "STRING", "description": "Texto a buscar en titulos de ventana (search)"},
@@ -71,11 +71,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "file_processor",
-        "description": "Process files: info, describe, summarize, validate, convert, compress",
+        "description": "Procesa archivos: información, resumen, conversión, validación y compresión. Acciones: info, describe, word_count, summarize, to_bullet (pasar a viñetas), extract_text, convert, trim, analyze, validate, format, fix, compress.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "info, describe, word_count, summarize, to_bullets, extract_text, convert, trim, analyze, validate, format, fix, compress"},
+                "action": {"type": "STRING", "description": "info, describe, word_count, summarize, to_bullet, extract_text, convert, trim, analyze, validate, format, fix, compress"},
                 "file_path": {"type": "STRING", "description": "File path"},
                 "instruction": {"type": "STRING", "description": "Additional instruction"},
                 "format": {"type": "STRING", "description": "Target format for convert"},
@@ -125,11 +125,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "system_monitor",
-        "description": "Monitoreo del sistema: CPU, RAM, disco, GPU, red y procesos. Acciones: overview (resumen), cpu, ram, disk, gpu, network, processes (lista de procesos), top (top procesos), disk_info (info de un disco), kill (matar proceso), report (reporte general).",
+        "description": "Monitoreo del sistema: CPU, RAM, disco, GPU, red y procesos. Acciones: report (resumen general), cpu, ram, disk, gpu, network, battery, temperature, uptime, processes (lista de procesos), kill (matar proceso).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "overview, report, cpu, ram, disk, gpu, network, processes, top, disk_info, kill"},
+                "action": {"type": "STRING", "description": "report, cpu, ram, disk, gpu, network, battery, temperature, uptime, processes, kill"},
                 "path": {"type": "STRING", "description": "Punto de montaje/disco a inspeccionar para disk_info (Linux: '/', '/home'; Windows: 'C:\\\\'). Default: raiz del sistema ('/' en Linux, 'C:\\\\' en Windows)."},
                 "sort": {"type": "STRING", "description": "Orden de procesos: cpu, ram, name (default cpu)"},
                 "count": {"type": "INTEGER", "description": "Cantidad de procesos a listar (default 10)"},
@@ -222,11 +222,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "document_creator",
-        "description": "Crea documentos de texto, Word o Excel locales. Acciones: create (crear desde title+content), create_sheet (crear Excel desde sheets), create_presentation (crear PowerPoint desde slides). Guarda en Desktop por defecto.",
+        "description": "Crea documentos de texto, Word o Excel locales. Acciones: word (Word desde title+content), excel (Excel desde sheets), powerpoint (PowerPoint desde slides), text (texto simple). Guarda en Desktop por defecto.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "create, create_sheet, create_presentation"},
+                "action": {"type": "STRING", "description": "word, excel, powerpoint, text"},
                 "title": {"type": "STRING", "description": "Titulo del documento (default Documento_Sin_Titulo)"},
                 "content": {"type": "STRING", "description": "Contenido en markdown (para create)"},
                 "sheets": {"type": "STRING", "description": "Hoja(s) para Excel (JSON, para create_sheet)"},
@@ -238,11 +238,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "document_handler",
-        "description": "Create Word, PDF, Excel, PowerPoint, CSV, TXT documents with content and memory — always saves to Desktop. Actions: create_word, create_pptx, create_excel, create_pdf, create_txt, create_csv, read, summarize, what_i_wrote, working_doc, merge (unir varios PDFs), split, translate (traducir), ask (preguntar sobre el documento).",
+        "description": "Create Word, PDF, Excel, PowerPoint, CSV, TXT documents with content and memory — always saves to Desktop. Acciones: create_word, create_pptx, create_excel, create_pdf, create_txt, create_csv, read, info, open, summarize, interpret (explicar o responder question sobre el documento), translate (a target_lang), convert_to_pdf, merge_pdfs (unir los PDF de paths), split_pdf, what_i_wrote, working_doc, list_recent.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "create_word, create_pptx, create_excel, create_pdf, create_txt, create_csv, read, summarize, what_i_wrote, working_doc, merge, split, translate, ask"},
+                "action": {"type": "STRING", "description": "create_word, create_pptx, create_excel, create_pdf, create_txt, create_csv, read, info, open, summarize, interpret, translate, convert_to_pdf, merge_pdfs, split_pdf, what_i_wrote, working_doc, list_recent"},
                 "title": {"type": "STRING", "description": "Document title"},
                 "content": {"type": "STRING", "description": "Document content in markdown (for create actions)"},
                 "path": {"type": "STRING", "description": "Full path or directory to save the document. If a directory, auto-generates filename. Examples: '~\\Desktop' or '~\\Desktop\\mi_doc.docx'. Defaults to Desktop\\ERIS_Documentos."},
@@ -303,11 +303,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "knowledge_base",
-        "description": "Base de conocimiento local de ERIS: agregar, buscar, actualizar, eliminar y exportar entradas con titulo, contenido, tipo y etiquetas. Acciones: add, search, list, update, remove, stats, export.",
+        "description": "Base de conocimiento local de ERIS: agregar, buscar, actualizar, eliminar y exportar entradas con titulo, contenido, tipo y etiquetas. Acciones: add, search, list, get, update, delete (borrar por entry_id), stats, export.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "add, search, list, update, remove, stats, export"},
+                "action": {"type": "STRING", "description": "add, search, list, get, update, delete, stats, export"},
                 "title": {"type": "STRING", "description": "Titulo de la entrada (para add/update)"},
                 "content": {"type": "STRING", "description": "Contenido de la entrada (para add/update)"},
                 "type": {"type": "STRING", "description": "Tipo de entrada: note, info, config (default note)"},
@@ -575,44 +575,35 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "code_assistant",
-        "description": "Asistente de codigo proactivo. Escaneo completo automatico: detecta si hay un IDE abierto, lee el codigo, y encuentra errores de sintaxis, advertencias, y sugerencias de mejora. Retorna un reporte con problemas encontrados. USAR SIEMPRE que el usuario mencione programacion, codigo, errores, o compilar.",
+        "description": "Asistente de codigo proactivo. Escaneo completo automatico: detecta si hay un IDE abierto, lee el codigo, y encuentra errores de sintaxis, advertencias, y sugerencias de mejora. Retorna un reporte con problemas encontrados. USAR SIEMPRE que el usuario mencione programacion, codigo, errores, o compilar. Acciones: scan (escaneo completo del código abierto en el IDE).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "scan (escaneo completo), format (formatear reporte)"},
+                "action": {"type": "STRING", "description": "scan"},
             },
             "required": ["action"],
         }
     },
     {
         "name": "project_builder",
-        "description": "Generador autonomo de proyectos COMPLETOS de software. Crea toda la estructura de carpetas, codigo fuente, configuracion de build, y compila/valida. SOPORTA: java_maven (Java+Maven+NetBeans Swing con .form XML), python (dataclasses, repositorios, tests), csharp (ASP.NET/Blazor), html_css_js (HTML+CSS+JS vanilla), react (React+Vite), angular (Angular 17+), vue (Vue3+Vite), mysql (schema+data+procedures+views). PARAMETROS: project_type (java_maven/python/csharp/html_css_js/react/angular/vue/mysql), project_name (nombre del proyecto), description (descripcion), output_dir (donde crearlo, default Desktop), fields (JSON array de entidades con campos), database (nombre BD para MySQL), features (JSON array de features). USAR cuando el usuario pida crear un sistema, aplicacion, proyecto, o programa completo. Ejemplo: project_builder(project_type='java_maven', project_name='SistemaMantenimiento', description='Sistema de registro', fields='[{\"name\":\"equipo\",\"fields\":[{\"name\":\"id\",\"type\":\"int\"},{\"name\":\"nombre\",\"type\":\"String\"}]}]')",
+        "description": "Crea el esqueleto de un proyecto Python: carpeta, main.py y una prueba. Para un proyecto completo o en otro lenguaje se usa agent_loop.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "create (crear proyecto completo), list (listar tipos soportados)"},
-                "project_type": {"type": "STRING", "description": "java_maven, python, csharp, html_css_js, react, angular, vue, mysql"},
+                "project_type": {"type": "STRING", "description": "python"},
                 "project_name": {"type": "STRING", "description": "Nombre del proyecto"},
-                "tipo": {"type": "STRING", "description": "Alias de project_type (tipo de proyecto)"},
-                "nombre": {"type": "STRING", "description": "Alias de project_name (nombre del proyecto)"},
-                "description": {"type": "STRING", "description": "Descripcion del proyecto"},
-                "descripcion": {"type": "STRING", "description": "Alias de description (descripcion del proyecto)"},
-                "output_dir": {"type": "STRING", "description": "Ruta donde crear el proyecto (default: Desktop)"},
-                "fields": {"type": "STRING", "description": "Campos/entidades como JSON array. Ejemplo: [{\"name\":\"equipo\",\"fields\":[{\"name\":\"id\",\"type\":\"int\"},{\"name\":\"nombre\",\"type\":\"String\"},{\"name\":\"marca\",\"type\":\"String\"},{\"name\":\"estado\",\"type\":\"String\"}]}]"},
-                "campos": {"type": "STRING", "description": "Alias de fields (campos/entidades)"},
-                "database": {"type": "STRING", "description": "Nombre de base de datos (para MySQL)"},
-                "features": {"type": "STRING", "description": "Features como JSON array: [\"login\",\"dashboard\",\"reportes\"]"},
+                "output_dir": {"type": "STRING", "description": "Carpeta donde crearlo (default: el escritorio)"},
             },
-            "required": ["project_type", "project_name"],
-        }
+            "required": ["project_name"],
+        },
     },
     {
         "name": "web_generator",
-        "description": "Generador completo de sitios web profesionales: landing pages, dashboards, portafolios, galerias, blogs. Crea HTML+CSS+JS con Bootstrap 5, animaciones, particles, navegacion smooth, formularios con validacion, graficos Chart.js, lightbox, y estructura completa de archivos. Abre automaticamente la pagina en el navegador. Tambien puede lanzar live-server",
+        "description": "Generador completo de sitios web profesionales: landing pages, dashboards, portafolios, galerias, blogs. Crea HTML+CSS+JS con Bootstrap 5, animaciones, particles, navegacion smooth, formularios con validacion, graficos Chart.js, lightbox, y estructura completa de archivos. Abre automaticamente la pagina en el navegador. Tambien puede lanzar live-server. Acciones: list (plantillas), create (crear la página), memory (lo ya creado), reset (olvidar lo creado).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "list, create, preview, live"},
+                "action": {"type": "STRING", "description": "list, create, memory, reset"},
                 "template": {"type": "STRING", "description": "landing, dashboard, portfolio, galeria, blog"},
                 "title": {"type": "STRING", "description": "Titulo del sitio web"},
                 "folder": {"type": "STRING", "description": "Carpeta donde crear el sitio (default: Desktop)"},
@@ -837,19 +828,18 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "unified_communications",
-        "description": "Centraliza el envío y consulta de mensajes en múltiples plataformas (WhatsApp, Telegram, Discord, Gmail). Acciones: send (enviar mensaje a un destinatario en la plataforma indicada), read, status.",
+        "description": "Manda un mensaje por WhatsApp Web, Telegram, Discord o Gmail. Solo envía: no lee mensajes.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "send, read, status"},
-                "platform": {"type": "STRING", "description": "Plataforma: whatsapp, telegram, discord, gmail, webhook"},
-                "recipient": {"type": "STRING", "description": "Destinatario: numero, email, ID de chat o URL de webhook"},
-                "message": {"type": "STRING", "description": "Mensaje a enviar"},
-                "subject": {"type": "STRING", "description": "Asunto (para gmail)"},
-                "token": {"type": "STRING", "description": "Token del bot (para telegram)"},
+                "platform": {"type": "STRING", "description": "whatsapp, telegram, discord o gmail"},
+                "recipient": {"type": "STRING", "description": "Número, correo, ID de chat o webhook"},
+                "message": {"type": "STRING", "description": "Texto del mensaje"},
+                "subject": {"type": "STRING", "description": "Asunto (para Gmail)"},
+                "token": {"type": "STRING", "description": "Token del bot (para Telegram)"},
             },
-            "required": ["action"],
-        }
+            "required": ["platform", "recipient", "message"],
+        },
     },
     {
         "name": "whatsapp",
@@ -873,11 +863,11 @@ TOOL_DECLARATIONS = [
 
     {
         "name": "gmail_control",
-        "description": "Read, send, and manage Gmail messages",
+        "description": "Correo de la persona (cuenta IMAP/SMTP configurada): ver, leer, buscar y enviar mensajes. Acciones: list, read, search, send, count (sin leer), folders.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "list, read, send, search, trash, archive"},
+                "action": {"type": "STRING", "description": "list, read, search, send, count, folders"},
                 "query": {"type": "STRING", "description": "Search query for list/search"},
                 "to": {"type": "STRING", "description": "Recipient email for send"},
                 "subject": {"type": "STRING", "description": "Email subject"},
@@ -960,11 +950,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "contextual_control",
-        "description": "Control Contextual de Entorno. Ajusta dinámicamente volumen, brillo, energía y notificaciones",
+        "description": "Ajusta el entorno según el momento: volumen, brillo, energía y notificaciones. Acciones: set_volume, set_brightness, set_power_plan, set_dnd (state on/off), adjust_context (ajustar todo según el momento).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "adjust, status"},
+                "action": {"type": "STRING", "description": "set_volume, set_brightness, set_power_plan, set_dnd, adjust_context"},
                 "state": {"type": "STRING", "description": "Estado a aplicar: day, night, work, relax"},
                 "volume": {"type": "INTEGER", "description": "Nivel de volumen 0-100"},
                 "brightness": {"type": "INTEGER", "description": "Nivel de brillo 0-100"},
@@ -974,11 +964,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "human_mouse",
-        "description": "Control del mouse con movimiento natural y humano. Acciones: click, double_click, right_click, move (mover a x,y), move_to (mover a elemento), drag (de x,y a x2,y2), scroll (direccion y cantidad), type (escribir texto), select_option (elegir opcion por texto), etc.",
+        "description": "Control del mouse con movimiento natural y humano. Acciones: click, double_click, right_click, middle_click, move (a x,y), hover, drag (de x,y a x2,y2), scroll (direction y amount), scroll_to_element, type (escribir text), select_text, position, screen_size, window_move, window_resize, window_minimize, window_maximize, window_close, window_restore, window_snap.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "click, double_click, right_click, move, move_to, drag, scroll, type, select_option"},
+                "action": {"type": "STRING", "description": "click, double_click, right_click, middle_click, move, hover, drag, scroll, scroll_to_element, type, select_text, position, screen_size, window_move, window_resize, window_minimize, window_maximize, window_close, window_restore, window_snap"},
                 "x": {"type": "INTEGER", "description": "Coordenada X"},
                 "y": {"type": "INTEGER", "description": "Coordenada Y"},
                 "x2": {"type": "INTEGER", "description": "Coordenada X final (para drag)"},
@@ -1002,11 +992,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "native_ui",
-        "description": "Automatizacion de UI nativa de Windows: listar ventanas, enfocar, escribir texto, hacer clic, obtener informacion de la pantalla. Acciones: list_windows (listar ventanas), focus (enfocar ventana), type (escribir texto), click (hacer clic), get_info (info de ventana activa).",
+        "description": "Automatizacion de UI nativa de Windows: listar ventanas, enfocar, escribir texto, hacer clic, obtener informacion de la pantalla. Acciones: list_windows (listar ventanas), focus_window (enfocar), type_in_window (escribir text), click_center (clic en el centro de la ventana).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "list_windows, focus, type, click, get_info"},
+                "action": {"type": "STRING", "description": "list_windows, focus_window, type_in_window, click_center"},
                 "window_title": {"type": "STRING", "description": "Titulo de la ventana (para focus)"},
                 "text": {"type": "STRING", "description": "Texto a escribir (para type)"},
             },
@@ -1015,11 +1005,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "proactive_automation",
-        "description": "Reglas de automatizacion proactiva basadas en habitos y comportamientos del sistema. Acciones: status (ver reglas activas), add (crear regla: rule_name, trigger, trigger_value, action_to_take), remove (eliminar regla por rule_name).",
+        "description": "Reglas de automatizacion proactiva basadas en habitos y comportamientos del sistema. Acciones: list_rules (ver reglas), add_rule (rule_name, trigger, trigger_value, action_to_take), delete_rule (por rule_name), trigger_check (revisar ahora).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, add, remove"},
+                "action": {"type": "STRING", "description": "list_rules, add_rule, delete_rule, trigger_check"},
                 "rule_name": {"type": "STRING", "description": "Nombre de la regla"},
                 "trigger": {"type": "STRING", "description": "Disparador: cpu_high, time_of_day, app_open, etc."},
                 "trigger_value": {"type": "STRING", "description": "Valor del disparador: '85', '22:00', 'chrome.exe'"},
@@ -1100,11 +1090,11 @@ TOOL_DECLARATIONS = [
 
     {
         "name": "auto_programmer",
-        "description": "Desarrollo y Auto-Programacion autonoma: permite escribir herramientas nuevas a partir de una descripcion, validar el codigo y probarlo. Acciones: create_tool (crear herramienta), test (probar con parametros), list, info.",
+        "description": "Desarrollo y Auto-Programacion autonoma: permite escribir herramientas nuevas a partir de una descripcion, validar el codigo y probarlo. Acciones: plan_code (planificar), create_tool (crear herramienta), fix_tool (corregirla), test_tool (probar con test_parameters), list_tools.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "create_tool, test, list, info"},
+                "action": {"type": "STRING", "description": "plan_code, create_tool, fix_tool, test_tool, list_tools"},
                 "tool_name": {"type": "STRING", "description": "Nombre de la nueva herramienta"},
                 "description": {"type": "STRING", "description": "Descripcion de lo que debe hacer"},
                 "parameters_schema": {"type": "STRING", "description": "Esquema de parametros JSON ({} por defecto)"},
@@ -1121,7 +1111,7 @@ TOOL_DECLARATIONS = [
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "click, double_click, right_click, type, smart_type, open_and_type (abre app + escribe o teclea en ella, ej. '345*27=' en calc, y dice lo que muestra), press, hotkey, scroll, scroll_up/down, smooth_scroll, drag, get_mouse_pos, move, copy, paste, screenshot, wait, clear_field, focus_window, open_tab, close_tab, switch_tab, next_tab, prev_tab, new_tab, select_all, undo, redo, save, enter, tab, escape, backspace, delete, home"},
+                "action": {"type": "STRING", "description": "click, double_click, right_click, type, smart_type, open_and_type (abre app + escribe o teclea en ella, ej. '345*27=' en calc, y dice lo que muestra), press, hotkey, scroll, scroll_up, scroll_down, smooth_scroll, drag, get_mouse_pos, move, copy, paste, screenshot, wait, clear_field, focus_window, open_tab, close_tab, switch_tab, next_tab, prev_tab, new_tab, select_all, undo, redo, save, enter, tab, escape, backspace, delete, home"},
                 "x": {"type": "INTEGER", "description": "X coordinate"},
                 "y": {"type": "INTEGER", "description": "Y coordinate"},
                 "end_x": {"type": "INTEGER", "description": "X final del arrastre (para drag)"},
@@ -1213,11 +1203,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "undo",
-        "description": "Patrón /undo de opencode: restaura el estado previo de archivos antes de una operación de escritura/edición (backup automático tomado por el dispatcher). Acciones: undo (restaurar la más reciente), undo_n (con n=índice, 1 = la más reciente), list (historial con n=cuántas), stats (resumen).",
+        "description": "Patrón /undo de opencode: restaura el estado previo de archivos antes de una operación de escritura/edición (backup automático tomado por el dispatcher). Acciones: undo (restaura el cambio n; 1 = el más reciente), list (historial, n = cuántos), stats (resumen).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "undo, undo_n, list, stats"},
+                "action": {"type": "STRING", "description": "undo, list, stats"},
                 "n": {"type": "INTEGER", "description": "Índice para undo_n o cantidad para list (default 1/10)"},
             },
             "required": ["action"],
@@ -1342,11 +1332,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "security_scanner",
-        "description": "Escaneo de seguridad del sistema: malware, procesos, firewall, vulnerabilidades. Acciones: scan (escanear con path), block (confirm para bloquear), firewall, list. Params: action, confirm, path.",
+        "description": "Escaneo de seguridad de archivos, carpetas y USB en busca de malware y amenazas. Acciones: status, quick_scan (rápido), full_scan (completo), scan_file (path), scan_folder (path), scan_usb, check_threats (amenazas encontradas), quarantine (aislar path), delete (borrar path, con confirm). Params: action, confirm, path.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "scan, block, firewall, list"},
+                "action": {"type": "STRING", "description": "status, quick_scan, full_scan, scan_file, scan_folder, scan_usb, check_threats, quarantine, delete"},
                 "confirm": {"type": "BOOLEAN", "description": "Confirmacion del usuario para acciones que modifican el sistema"},
                 "path": {"type": "STRING", "description": "Ruta o directorio a escanear"},
             },
@@ -1355,11 +1345,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "vision_guardian",
-        "description": "Continuous vision monitoring: watches screen for changes and alerts",
+        "description": "Vigila la pantalla y avisa de cambios. Acciones: enable (activar), disable (desactivar), status, check_now (mirar ahora), analyze, monitor.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "start, stop, status"},
+                "action": {"type": "STRING", "description": "enable, disable, status, check_now, analyze, monitor"},
                 "interval": {"type": "INTEGER", "description": "Check interval in seconds"},
                 "prompt": {"type": "STRING", "description": "What to watch for"},
                 "path": {"type": "STRING", "description": "Ruta/carpeta a vigilar (opcional)"},
@@ -1370,11 +1360,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "eris_guardian",
-        "description": "Guardian de ERIS: vigila la salud del codigo y del sistema. Escanea todos los archivos .py del proyecto, detecta errores de sintaxis o importacion, intenta repararlos automaticamente (con backup), monitorea CPU/RAM/GPU/disco, reinicia ERIS si se cae y mantiene un diario de reparaciones. Acciones: status (estado general del sistema + guardia), scan (escaneo completo de codigo), repair (reparar errores con backup), start (iniciar monitoreo en background), stop (detener monitoreo), journal (ver diario de reparaciones), fix (reparar un archivo especifico), memory (gestionar memoria), learn (aprender de un error).",
+        "description": "Guardian de ERIS: vigila la salud del codigo y del sistema. Escanea todos los archivos .py del proyecto, detecta errores de sintaxis o importacion, intenta repararlos automaticamente (con backup), monitorea CPU/RAM/GPU/disco, reinicia ERIS si se cae y mantiene un diario de reparaciones. Acciones: status (estado general), scan (escaneo del código), fix (reparar con copia de seguridad), monitor, start, stop, journal (diario de reparaciones), propose, updates.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, scan, repair, start, stop, journal, fix, memory, learn"},
+                "action": {"type": "STRING", "description": "status, scan, fix, monitor, start, stop, journal, propose, updates"},
                 "repair": {"type": "BOOLEAN", "description": "Intentar reparar errores detectados (default true)"},
                 "target": {"type": "STRING", "description": "Archivo .py especifico a escanear/reparar"},
                 "file": {"type": "STRING", "description": "Alias de target (archivo a reparar)"},
@@ -1428,11 +1418,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "personality",
-        "description": "Motor de personalidad de ERIS: analiza y adapta respuestas segun contexto y tono. Acciones: analyze (analizar text con context/topic), apply, status.",
+        "description": "Personalidad de ERIS: chistes, opiniones, intereses y datos curiosos propios. Acciones: status, joke (chiste), opinion (sobre topic), save_opinion, interest, save_interest, fact (dato curioso), save_fact, suggest, react (reaccionar a text).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "analyze, apply, status"},
+                "action": {"type": "STRING", "description": "status, joke, opinion, save_opinion, interest, save_interest, fact, save_fact, suggest, react"},
                 "text": {"type": "STRING", "description": "Texto a analizar"},
                 "context": {"type": "STRING", "description": "Contexto de la conversacion"},
                 "topic": {"type": "STRING", "description": "Tema de la conversacion"},
@@ -1454,11 +1444,11 @@ TOOL_DECLARATIONS = [
 
     {
         "name": "data_connectors",
-        "description": "Conectores de datos: SQL, CSV, API, etc. Acciones: connect (conectar), query (consultar), list. Params: query (consulta), limit (max filas).",
+        "description": "Busca datos públicos en catálogos de internet por query. Acciones: huggingface (modelos), wikidata (hechos), github (repositorios), data_gov (datos públicos), kaggle (datasets). Params: query (consulta), limit (max filas).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "connect, query, list"},
+                "action": {"type": "STRING", "description": "huggingface, wikidata, github, data_gov, kaggle"},
                 "query": {"type": "STRING", "description": "Consulta SQL o API a ejecutar"},
                 "limit": {"type": "INTEGER", "description": "Maximo de filas/resultados (default 100)"},
             },
@@ -1467,11 +1457,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "knowledge_ingestor",
-        "description": "Ingesta masiva de conocimiento: indexa archivos, URLs y texto directo en la base de conocimiento. Acciones: ingest (indexar archivo/carpeta por path), ingest_url (indexar url), ingest_text (indexar texto con label), status, search.",
+        "description": "Ingesta masiva de conocimiento: indexa archivos, URLs y texto directo en la base de conocimiento. Acciones: ingest_file (path), ingest_dir (carpeta en path), ingest_url (url), ingest_text (text con label), list_knowledge, stats.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "ingest, ingest_url, ingest_text, status, search"},
+                "action": {"type": "STRING", "description": "ingest_file, ingest_dir, ingest_url, ingest_text, list_knowledge, stats"},
                 "path": {"type": "STRING", "description": "Ruta del archivo o carpeta a indexar (para ingest)"},
                 "url": {"type": "STRING", "description": "URL a indexar (para ingest_url)"},
                 "text": {"type": "STRING", "description": "Texto a indexar (para ingest_text)"},
@@ -1807,11 +1797,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "game_agent",
-        "description": "Agente autonomo de juego: analiza la pantalla, controla el personaje, explora, pelea. Acciones: analyze (describir que juego/que ve el jugador), play (ejecutar 'instructions' por 'steps' pasos), look_around (girar 360°), explore (explorar), seek (buscar 'target' en pantalla), navigate (ir a 'destination'), status. Requiere el juego en foco.",
+        "description": "Agente autonomo de juego: analiza la pantalla, controla el personaje, explora, pelea. Acciones: analyze (describir qué se ve), play (seguir instructions por steps pasos), look_around (girar), explore, find (buscar target), navigate (ir a destination), fight, auto, learn. Requiere el juego en foco.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "analyze | play | look_around | explore | seek | navigate | status"},
+                "action": {"type": "STRING", "description": "analyze, play, look_around, explore, find, navigate, fight, auto, learn"},
                 "game": {"type": "STRING", "description": "Nombre del juego"},
                 "instructions": {"type": "STRING", "description": "Que debe hacer el agente (para play)"},
                 "steps": {"type": "INTEGER", "description": "Pasos a ejecutar (default 1)"},
@@ -1967,11 +1957,11 @@ TOOL_DECLARATIONS = [
 
     {
         "name": "browser_control",
-        "description": "Automatizacion de navegador: navegar, buscar, hacer clic, leer paginas, hacer scroll, resultados de busqueda, clic por coordenadas. Acciones: go_to (ir a url), search (buscar en buscador), new_tab, close_tab, scroll (direction=up|down, amount), read_page (leer contenido, max_chars, scrolls), click_element (description=descripcion del elemento), click_coords (x,y), go_back, play_pause, scan_results (leer resultados de busqueda).",
+        "description": "Automatizacion de navegador: navegar, buscar, hacer clic, leer paginas, hacer scroll, resultados de busqueda, clic por coordenadas. Acciones: go_to (ir a url), search (buscar query), new_tab, close_tab, scroll (direction=up|down, amount), read_page (leer contenido, max_chars, scrolls), click_element (description del elemento), mouse_click (en x,y), go_back, play_pause, scan_results (leer resultados), select_result (por index).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "go_to, search, new_tab, close_tab, scroll, read_page, click_element, click_coords, go_back, play_pause, scan_results"},
+                "action": {"type": "STRING", "description": "go_to, search, new_tab, close_tab, scroll, read_page, click_element, mouse_click, go_back, play_pause, scan_results, select_result"},
                 "url": {"type": "STRING", "description": "URL a navegar (go_to)"},
                 "query": {"type": "STRING", "description": "Texto de busqueda (search)"},
                 "direction": {"type": "STRING", "description": "up, down (scroll)"},
@@ -1989,11 +1979,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "file_controller",
-        "description": "File CRUD, read fragmentado (offset/limit), grep con file:line, glob por nombre, find, organize, disk usage, journal (bitácora de ediciones)",
+        "description": "File CRUD, read fragmentado (offset/limit), grep con file:line, glob por nombre, find, organize, disk usage, journal (bitácora de ediciones). Acciones: create_folder, create_file, read, write, append, edit, delete, move, copy, rename, list, find (buscar por nombre), grep (buscar texto), glob, info, largest, disk_usage, journal (bitácora de cambios).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "create_folder, create_file, read, write, append, delete, move, copy, rename, list, grep, glob, journal, find, search, info, compress, extract"},
+                "action": {"type": "STRING", "description": "create_folder, create_file, read, write, append, edit, delete, move, copy, rename, list, find, grep, glob, info, largest, disk_usage, journal"},
                 "path": {"type": "STRING", "description": "Full path to file or folder. Can be anywhere on the PC. Examples: '~\\Desktop\\mi_doc.docx', 'D:\\Data'"},
                 "content": {"type": "STRING", "description": "Content for write/append"},
                 "destination": {"type": "STRING", "description": "Destination path"},
@@ -2032,11 +2022,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "windows_settings",
-        "description": "Deep Windows settings: display, audio, network, power",
+        "description": "Volumen del sistema en Windows. Pantalla, red, energía, bluetooth, inicio y demás ajustes se cambian a mano: esta herramienta no los toca. Acciones: audio (volumen), status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "display, audio, network, power, bluetooth, defaults, startup, features, environment"},
+                "action": {"type": "STRING", "description": "audio, status"},
             },
             "required": ["action"],
         }
@@ -2061,11 +2051,11 @@ TOOL_DECLARATIONS = [
 
     {
         "name": "mcp_tool",
-        "description": "Interfaz al Model Context Protocol (MCP): conecta servidores MCP, lista sus herramientas, y ejecuta llamadas a herramientas de un servidor. Acciones: add_server (conectar servidor: name/server, command, args), remove_server (server), list (listar servidores), tools (listar tools de un server), call (llamar tool de un server: server, tool, args), start, stop.",
+        "description": "Interfaz al Model Context Protocol (MCP): conecta servidores MCP, lista sus herramientas, y ejecuta llamadas a herramientas de un servidor. Acciones: connect_standard (server, command, args), status_standard, list_standard (herramientas de server), call_standard (server, tool, args), disconnect (server), servers, discover, list, call, config, shutdown.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "add_server, remove_server, list, tools, call, start, stop"},
+                "action": {"type": "STRING", "description": "connect_standard, status_standard, list_standard, call_standard, disconnect, servers, discover, list, call, config, shutdown"},
                 "server": {"type": "STRING", "description": "Nombre del servidor MCP"},
                 "command": {"type": "STRING", "description": "Comando para iniciar el servidor (para add_server)"},
                 "args": {"type": "STRING", "description": "Argumentos del comando o argumentos de la llamada (JSON)"},
@@ -2079,11 +2069,11 @@ TOOL_DECLARATIONS = [
 
     {
         "name": "autonomous_learner",
-        "description": "Aprendizaje autonomo: estudia temas, guarda conocimiento y resume. Acciones: study (estudiar un topic), summary (resumen), status. Params: topic, context, max_topics.",
+        "description": "Aprendizaje autonomo: estudia temas, guarda conocimiento y resume. Acciones: learn_topic (estudiar topic), detect_gaps (qué le falta saber), auto_expand, log_gap, assess, status. Params: topic, context, max_topics.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "study, summary, status"},
+                "action": {"type": "STRING", "description": "learn_topic, detect_gaps, auto_expand, log_gap, assess, status"},
                 "topic": {"type": "STRING", "description": "Tema a estudiar"},
                 "context": {"type": "STRING", "description": "Contexto o pregunta del usuario (opcional)"},
                 "max_topics": {"type": "INTEGER", "description": "Maximo de temas a procesar (default 3)"},
@@ -2107,11 +2097,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "task_planner",
-        "description": "Planificador multi-paso: descompone una meta en pasos ejecutables, los ejecuta con reintentos y persiste el plan",
+        "description": "Planificador multi-paso: descompone una meta en pasos ejecutables, los ejecuta con reintentos y persiste el plan. Acciones: plan (planificar y ejecutar goal), status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "create, status, run, list"},
+                "action": {"type": "STRING", "description": "plan, status"},
                 "goal": {"type": "STRING", "description": "Meta a planificar/ejecutar"},
                 "plan_id": {"type": "STRING", "description": "ID del plan guardado (status/run)"},
             },
@@ -2120,11 +2110,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "training_pipeline",
-        "description": "Interface de entrenamiento de ERIS: ver estado del entrenamiento, registrar errores con solucion y metricas de llamadas a herramientas. Acciones: status (ver estado), log_error (registrar error + solucion), log_tool_call (registrar llamada a tool), stats (metricas).",
+        "description": "Interface de entrenamiento de ERIS: ver estado del entrenamiento, registrar errores con solucion y metricas de llamadas a herramientas. Acciones: status, learn (registrar error con solution y module), lessons (lecciones guardadas), session_eval (evaluar tool_calls y duration), check, prompt_check, vision, heal.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, log_error, log_tool_call, stats"},
+                "action": {"type": "STRING", "description": "status, learn, lessons, session_eval, check, prompt_check, vision, heal"},
                 "module": {"type": "STRING", "description": "Modulo implicado en el error (para log_error)"},
                 "error": {"type": "STRING", "description": "Descripcion del error (para log_error)"},
                 "solution": {"type": "STRING", "description": "Solucion aplicada (para log_error)"},
@@ -2151,11 +2141,11 @@ TOOL_DECLARATIONS = [
 
     {
         "name": "api_server",
-        "description": "API Server para ERIS: levanta un servidor HTTP que expone las herramientas. Acciones: status (estado), start (iniciar), stop (detener), api_key (crear/revocar claves), config (actualizar config), log (ver log), stats, test (probar endpoint).",
+        "description": "API Server para ERIS: levanta un servidor HTTP que expone las herramientas. Acciones: status, start, stop, create_key (name, permissions), list_keys, revoke_key, config, log, stats, test (probar endpoint).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, start, stop, api_key, config, log, stats, test"},
+                "action": {"type": "STRING", "description": "status, start, stop, create_key, list_keys, revoke_key, config, log, stats, test"},
                 "host": {"type": "STRING", "description": "Host del servidor (default 127.0.0.1)"},
                 "port": {"type": "INTEGER", "description": "Puerto del servidor (default 8080)"},
                 "name": {"type": "STRING", "description": "Nombre de la API key (para api_key)"},
@@ -2168,11 +2158,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "browser_extension",
-        "description": "Conexion con el navegador via extension: lista pestanas, navega, obtiene contenido, ejecuta JS, busca historial. Acciones: status, list_tabs, get_active_tab, navigate, get_page_content, execute_js, search_history, screenshot.",
+        "description": "Conexión con el navegador por medio de su extensión. Acciones: status, start, stop, tabs (pestañas abiertas), active_tab, open_url, navigate, close_tab, get_page (contenido), get_history, search_history, bookmarks, screenshot_tab, execute_js, highlight.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, list_tabs, get_active_tab, navigate, get_page_content, execute_js, search_history, screenshot"},
+                "action": {"type": "STRING", "description": "status, start, stop, tabs, active_tab, open_url, navigate, close_tab, get_page, get_history, search_history, bookmarks, screenshot_tab, execute_js, highlight"},
                 "port": {"type": "INTEGER", "description": "Puerto de conexion (default 8765)"},
                 "url": {"type": "STRING", "description": "URL a navegar"},
                 "query": {"type": "STRING", "description": "Texto a buscar en el historial"},
@@ -2187,11 +2177,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "calendar_manager",
-        "description": "Gestiona calendario y eventos: crear, ver, modificar eventos. Soporta Google Calendar. Acciones: list (ver eventos), create (crear evento), delete (eliminar), update (modificar), find (buscar evento).",
+        "description": "Gestiona calendario y eventos: crear, ver, modificar eventos. Soporta Google Calendar. Acciones: list, today, tomorrow, week, create, update, delete, search (buscar evento), reminders, export, status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "list, create, delete, update, find, search"},
+                "action": {"type": "STRING", "description": "list, today, tomorrow, week, create, update, delete, search, reminders, export, status"},
                 "title": {"type": "STRING", "description": "Titulo del evento"},
                 "date": {"type": "STRING", "description": "Fecha. Ej: '2026-07-30' o 'manana'"},
                 "start": {"type": "STRING", "description": "Fecha/hora de inicio ISO. Alias de date"},
@@ -2216,11 +2206,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "clipboard_manager",
-        "description": "Historial del portapapeles: guarda, busca y reusa texto copiado. Acciones: history (ver historial), search (buscar en historial), copy (copiar texto al portapapeles), paste (pegar desde historial), clear (limpiar historial).",
+        "description": "Historial del portapapeles: guarda, busca y reusa texto copiado. Acciones: list (historial), search, get (por index), copy, paste, pin, unpin, delete, clear, snippet (guardar texto), snippets, export, stats, status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "history, search, copy, paste, clear"},
+                "action": {"type": "STRING", "description": "list, search, get, copy, paste, pin, unpin, delete, clear, snippet, snippets, export, stats, status"},
                 "content": {"type": "STRING", "description": "Texto a copiar (para copy)"},
                 "query": {"type": "STRING", "description": "Texto a buscar en el historial (para search)"},
                 "index": {"type": "INTEGER", "description": "Indice en el historial (para paste)"},
@@ -2231,11 +2221,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "data_encryption",
-        "description": "Cifrado de datos y archivos: cifrar/descifrar texto o archivos con AES, gestionar claves y verificar hashes. Acciones: encrypt_text, decrypt_text, encrypt_file, decrypt_file, generate_key, keys (listar claves), hash (calcular hash de un texto).",
+        "description": "Cifrado de datos y archivos: cifrar/descifrar texto o archivos con AES, gestionar claves y verificar hashes. Acciones: encrypt (cifrar text), decrypt (descifrar text), encrypt_file, decrypt_file, list_encrypted, generate_key, hash_data (calcular hash), verify, status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "encrypt_text, decrypt_text, encrypt_file, decrypt_file, generate_key, keys, hash"},
+                "action": {"type": "STRING", "description": "encrypt, decrypt, encrypt_file, decrypt_file, list_encrypted, generate_key, hash_data, verify, status"},
                 "text": {"type": "STRING", "description": "Texto a cifrar/descifrar o a verificar hash"},
                 "filepath": {"type": "STRING", "description": "Ruta del archivo a cifrar/descifrar"},
                 "name": {"type": "STRING", "description": "Nombre del dato/clave (para encrypt/generate_key/keys)"},
@@ -2248,11 +2238,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "federated_learning",
-        "description": "Aprendizaje federado local: entrena modelos con datos locales, agrega patrones, evalua y guarda modelos. Acciones: status (estado), train (entrenar con data), classify (clasificar input), patterns (ver patrones), evaluate (evaluar con test_data), save (guardar modelo).",
+        "description": "Aprendizaje federado local: entrena modelos con datos locales, agrega patrones, evalua y guarda modelos. Acciones: status, train (entrenar con data), predict (clasificar input), patterns, evaluate (con test_data), history, export_model, import_model, reset.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, train, classify, patterns, evaluate, save"},
+                "action": {"type": "STRING", "description": "status, train, predict, patterns, evaluate, history, export_model, import_model, reset"},
                 "data": {"type": "STRING", "description": "Datos de entrenamiento (JSON)"},
                 "category": {"type": "STRING", "description": "Categoria del modelo (default general)"},
                 "epochs": {"type": "INTEGER", "description": "Numero de epocas (default 10)"},
@@ -2267,11 +2257,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "flow_recorder",
-        "description": "Grabador de flujos/macros de acciones. Acciones: list (listar macros), start (iniciar grabacion), stop (detener y guardar), play (reproducir macro), record_manual (crear macro manual), delete, rename, export.",
+        "description": "Grabador de flujos/macros de acciones. Acciones: list, start (grabar), stop (detener), save, play (reproducir), info, add_step, edit, duplicate, delete, status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "list, start, stop, play, record_manual, delete, rename, export"},
+                "action": {"type": "STRING", "description": "list, start, stop, save, play, info, add_step, edit, duplicate, delete, status"},
                 "name": {"type": "STRING", "description": "Nombre de la macro"},
                 "new_name": {"type": "STRING", "description": "Nuevo nombre (para rename)"},
                 "speed": {"type": "NUMBER", "description": "Velocidad de reproduccion (default 1.0)"},
@@ -2285,11 +2275,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "multi_user",
-        "description": "Gestion de usuarios/perfiles de ERIS. Acciones: list (listar perfiles), create (crear perfil), switch (cambiar perfil), delete (eliminar), rename, set_preferences, import_data, export_data.",
+        "description": "Gestion de usuarios/perfiles de ERIS. Acciones: list, create, switch, current, info, update (cambiar datos), delete, preferences, merge, import, export, stats.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "list, create, switch, delete, rename, set_preferences, import_data, export_data"},
+                "action": {"type": "STRING", "description": "list, create, switch, current, info, update, delete, preferences, merge, import, export, stats"},
                 "name": {"type": "STRING", "description": "Nombre del perfil"},
                 "display_name": {"type": "STRING", "description": "Nombre visible del perfil"},
                 "language": {"type": "STRING", "description": "Idioma del perfil (default es)"},
@@ -2326,11 +2316,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "skill_marketplace",
-        "description": "Marketplace de skills: buscar, instalar, crear, publicar y valorar skills. Acciones: search (buscar), list (listar por categoria), install (instalar), create (crear skill), publish (publicar), uninstall (desinstalar), rate (valorar).",
+        "description": "Marketplace de skills: buscar, instalar, crear, publicar y valorar skills. Acciones: search, list, info, install, publish, update, remove (desinstalar), rate, featured, my_skills, status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "search, list, install, create, publish, uninstall, rate"},
+                "action": {"type": "STRING", "description": "search, list, info, install, publish, update, remove, rate, featured, my_skills, status"},
                 "query": {"type": "STRING", "description": "Texto de busqueda (para search)"},
                 "category": {"type": "STRING", "description": "Categoria: general, dev, creative, productivity, etc. (default general)"},
                 "name": {"type": "STRING", "description": "Nombre del skill (para install/create/publish/uninstall/rate)"},
@@ -2348,11 +2338,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "smart_notifications",
-        "description": "Notificaciones inteligentes: crear, listar, agendar y gestionar por prioridad. Acciones: list (listar), create (crear), schedule (agendar), dismiss (descartar), stats (estadisticas por categoria/prioridad), silent (silencio por horas).",
+        "description": "Notificaciones inteligentes: crear, listar, agendar y gestionar por prioridad. Acciones: send (enviar ahora), schedule (agendar), cancel (cancelar por id), list, history, clear, mute (silencio por hours), unmute, stats, categories, status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "list, create, schedule, dismiss, stats, silent"},
+                "action": {"type": "STRING", "description": "send, schedule, cancel, list, history, clear, mute, unmute, stats, categories, status"},
                 "title": {"type": "STRING", "description": "Titulo de la notificacion"},
                 "message": {"type": "STRING", "description": "Mensaje de la notificacion"},
                 "priority": {"type": "STRING", "description": "Prioridad: alta, normal, baja (default normal)"},
@@ -2370,11 +2360,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "usage_analytics",
-        "description": "Estadisticas de uso de ERIS: registrar uso de tools, ver resumen, tools mas usadas, actividad por horas, log. Acciones: summary (resumen), record (registrar uso), top_tools, activity (por horas), log (registro reciente), goals (metas de uso).",
+        "description": "Estadisticas de uso de ERIS: registrar uso de tools, ver resumen, tools mas usadas, actividad por horas, log. Acciones: summary, log (registrar uso), report, top_tools, timeline (actividad por horas), errors, goals, session, health, export.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "summary, record, top_tools, activity, log, goals"},
+                "action": {"type": "STRING", "description": "summary, log, report, top_tools, timeline, errors, goals, session, health, export"},
                 "tool": {"type": "STRING", "description": "Nombre de la tool (para record)"},
                 "success": {"type": "BOOLEAN", "description": "Si la llamada fue exitosa (default true)"},
                 "duration_ms": {"type": "INTEGER", "description": "Duracion de la llamada en ms (default 0)"},
@@ -2391,11 +2381,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "voice_cloning_new",
-        "description": "Clonacion de voz: entrena clon de una voz a partir de muestras de audio, sintetiza texto con la voz clonada y compara voces. Acciones: create (entrenar con muestras), speak (sintetizar con la voz clonada), compare (comparar dos voces), list (listar clones), delete.",
+        "description": "Clonacion de voz: entrena clon de una voz a partir de muestras de audio, sintetiza texto con la voz clonada y compara voces. Acciones: train (entrenar con samples), synthesize (hablar text con la voz name), compare (name1 y name2), analyze, list, delete, status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "create, speak, compare, list, delete"},
+                "action": {"type": "STRING", "description": "train, synthesize, compare, analyze, list, delete, status"},
                 "name": {"type": "STRING", "description": "Nombre del clon de voz (default default)"},
                 "samples": {"type": "STRING", "description": "Rutas de audio de muestra (JSON, para create)"},
                 "audio_path": {"type": "STRING", "description": "Ruta del audio de muestra (para create/speak)"},
@@ -2411,11 +2401,11 @@ TOOL_DECLARATIONS = [
 
     {
         "name": "auto_backup",
-        "description": "Respaldos automaticos de ERIS: realizar respaldo manual, ver estado y configurar respaldos. Acciones: status (ver estado del ultimo respaldo), backup (ejecutar respaldo), restore (restaurar desde respaldo), config (configurar respaldos).",
+        "description": "Respaldos automaticos de ERIS: realizar respaldo manual, ver estado y configurar respaldos. Acciones: status, backup (hacer copia ahora), history, list, config, start, stop, add_item, remove_item.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, backup, restore, config"},
+                "action": {"type": "STRING", "description": "status, backup, history, list, config, start, stop, add_item, remove_item"},
                 "set": {"type": "STRING", "description": "Opcion a configurar (para config). Ej: 'destination', 'interval'"},
                 "name": {"type": "STRING", "description": "Nombre del respaldo (para restore)"},
                 "path": {"type": "STRING", "description": "Ruta del respaldo (para restore)"},
@@ -2440,11 +2430,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "code_analyzer",
-        "description": "Static analysis: ruff, radon, mypy, bandit, pylint",
+        "description": "Análisis estático de código Python. Acciones: quick_scan, full_scan, ruff, radon, mypy, bandit, pylint, pip_audit, jscpd, fix, info.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "ruff, radon, mypy, bandit, pylint, pip_audit, full"},
+                "action": {"type": "STRING", "description": "quick_scan, full_scan, ruff, radon, mypy, bandit, pylint, pip_audit, jscpd, fix, info"},
                 "path": {"type": "STRING", "description": "Archivo o carpeta a analizar"},
                 "target": {"type": "STRING", "description": "Alias de path"},
             },
@@ -2471,7 +2461,7 @@ TOOL_DECLARATIONS = [
             "type": "OBJECT",
             "properties": {
                 "action": {"type": "STRING", "description": "bar, line, pie, scatter, histogram, table, interactive"},
-                "chart_type": {"type": "STRING", "description": "Alias de action (tipo de grafico)"},
+                "chart_type": {"type": "STRING", "description": "Tipo de grafico para interactive: bar, line, pie, scatter, histogram"},
                 "title": {"type": "STRING", "description": "Titulo del grafico"},
                 "labels": {"type": "STRING", "description": "Etiquetas de categorias (lista separada por comas)"},
                 "values": {"type": "STRING", "description": "Valores numericos (lista separada por comas)"},
@@ -2481,18 +2471,18 @@ TOOL_DECLARATIONS = [
                 "ylabel": {"type": "STRING", "description": "Etiqueta del eje Y"},
                 "bins": {"type": "INTEGER", "description": "Numero de bins para histogram (default 10)"},
                 "headers": {"type": "STRING", "description": "Encabezados de columnas para tabla (lista separada por comas)"},
-                "rows": {"type": "STRING", "description": "Filas de datos para tabla (JSON o CSV)"},
+                "rows": {"type": "STRING", "description": "Filas de la tabla: CSV con una fila por linea, o JSON"},
             },
             "required": ["action"],
         }
     },
     {
         "name": "docker_deploy",
-        "description": "Despliegue con Docker: build, run, logs, stop. Acciones: build, run, logs, stop, ps. Params: cmd (comando), detach (modo detached), lines (lineas de logs).",
+        "description": "Despliegue con Docker: build, run, logs, stop. Acciones: status, init, build, run, stop, restart, logs, compose_up, compose_down, compose_status. Params: cmd (comando), detach (modo detached), lines (lineas de logs).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "build, run, logs, stop, ps"},
+                "action": {"type": "STRING", "description": "status, init, build, run, stop, restart, logs, compose_up, compose_down, compose_status"},
                 "cmd": {"type": "STRING", "description": "Comando/argumentos docker a ejecutar"},
                 "detach": {"type": "BOOLEAN", "description": "Ejecutar en modo detached (default false)"},
                 "lines": {"type": "INTEGER", "description": "Lineas de logs a mostrar (default 20)"},
@@ -2502,11 +2492,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "i18n",
-        "description": "Internacionalizacion de ERIS: ver idioma actual, cambiar idioma, agregar/editar traducciones y ver textos de la interfaz. Acciones: status, set_language (cambiar idioma), get (ver texto por clave), set (agregar/editar texto), translate (traducir texto).",
+        "description": "Internacionalizacion de ERIS: ver idioma actual, cambiar idioma, agregar/editar traducciones y ver textos de la interfaz. Acciones: status, set_language, get_string (texto por key), add_string (guardar texto), translate_batch (traducir varios), languages.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, set_language, get, set, translate"},
+                "action": {"type": "STRING", "description": "status, set_language, get_string, add_string, translate_batch, languages"},
                 "language": {"type": "STRING", "description": "Idioma: es, en, etc. (default es)"},
                 "key": {"type": "STRING", "description": "Clave de traduccion"},
                 "keys": {"type": "STRING", "description": "Lista de claves separadas por coma (para get)"},
@@ -2518,11 +2508,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "i18n_ui",
-        "description": "Traducciones de la interfaz de ERIS: ver idioma actual, obtener textos, guardar traducciones personalizadas y listar textos de UI. Acciones: status (idioma actual), get (texto por clave), set (traducir/cambiar un texto), import (cargar traducciones desde data), list (listar textos).",
+        "description": "Traducciones de la interfaz de ERIS: ver idioma actual, obtener textos, guardar traducciones personalizadas y listar textos de UI. Acciones: status, set_language, translate, translate_batch, languages, missing (textos sin traducir), import, export.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, get, set, import, list"},
+                "action": {"type": "STRING", "description": "status, set_language, translate, translate_batch, languages, missing, import, export"},
                 "language": {"type": "STRING", "description": "Idioma: es, en, etc. (default es)"},
                 "key": {"type": "STRING", "description": "Clave del texto de UI"},
                 "keys": {"type": "STRING", "description": "Lista de claves separadas por coma (para get)"},
@@ -2564,11 +2554,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "voice_cloning_real",
-        "description": "Clonacion de voz real con edge-tts: speak (sintetizar texto), voices (listar), set_voice (activa), create (proceso de clonado), history",
+        "description": "Voz sintetizada con edge-tts: elegir voz, ritmo y tono, y decir textos. Acciones: speak (decir text), voices, set_voice, set_rate, set_pitch, set_volume, batch (varios texts), history, status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "speak, voices, set_voice, create, history"},
+                "action": {"type": "STRING", "description": "speak, voices, set_voice, set_rate, set_pitch, set_volume, batch, history, status"},
                 "voice_id": {"type": "STRING", "description": "Identificador de la voz (edge-tts)"},
                 "text": {"type": "STRING", "description": "Texto a sintetizar"},
                 "texts": {"type": "STRING", "description": "Lista de textos a sintetizar en lote (JSON)"},
@@ -2583,11 +2573,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "voice_enhanced",
-        "description": "Sintesis de voz avanzada con perfiles y wake word: speak, list, create, delete, set (voz activa), wake_word",
+        "description": "Perfiles de voz y palabra de activación. Acciones: status, profiles, create_profile, set_profile, delete_profile, set_wake_word, enable_wake, disable_wake, set_speed, set_pitch, set_language.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "speak, list, create, delete, set, wake_word"},
+                "action": {"type": "STRING", "description": "status, profiles, create_profile, set_profile, delete_profile, set_wake_word, enable_wake, disable_wake, set_speed, set_pitch, set_language"},
                 "name": {"type": "STRING", "description": "Nombre del perfil de voz"},
                 "voice_id": {"type": "STRING", "description": "Identificador de la voz (edge-tts)"},
                 "language": {"type": "STRING", "description": "Idioma (default es)"},
@@ -2603,11 +2593,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "web_scraper",
-        "description": "Extrae contenido de paginas web: texto, enlaces, imagenes, con Playwright/requests. Acciones: scrape (texto), extract_links, extract_images, extract_text, batch (varias urls), smart (resumen inteligente), search (buscar en la web).",
+        "description": "Extrae contenido de paginas web: texto, enlaces, imagenes, con Playwright/requests. Acciones: fetch (traer la página), text, links, images, extract (con selector), metadata, batch (varias urls), search (buscar en la web), js_render (página con JavaScript), history.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "scrape, extract_links, extract_images, extract_text, batch, smart, search"},
+                "action": {"type": "STRING", "description": "fetch, text, links, images, extract, metadata, batch, search, js_render, history"},
                 "url": {"type": "STRING", "description": "URL a scrapear"},
                 "urls": {"type": "STRING", "description": "Lista de URLs (JSON, para batch)"},
                 "selector": {"type": "STRING", "description": "Selector CSS del contenido a extraer"},
@@ -2639,11 +2629,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "desktop_notifications",
-        "description": "Notificaciones de escritorio nativas (Windows Toast / Linux notify-send) con prioridades y configuracion. Acciones: send (enviar notificacion), list_history (ver historial), clear (limpiar notificaciones), config (configurar preferencias).",
+        "description": "Notificaciones de escritorio nativas (Windows Toast / Linux notify-send) con prioridades y configuracion. Acciones: send (enviar), send_many, pending, cancel, history, clear_history, settings, set_settings, status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "send, list_history, clear, config"},
+                "action": {"type": "STRING", "description": "send, send_many, pending, cancel, history, clear_history, settings, set_settings, status"},
                 "title": {"type": "STRING", "description": "Titulo de la notificacion (default ERIS)"},
                 "message": {"type": "STRING", "description": "Cuerpo de la notificacion"},
                 "priority": {"type": "STRING", "description": "Prioridad: low, normal, high, critical (default normal)"},
@@ -2683,11 +2673,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "smart_cache",
-        "description": "Cache inteligente de ERIS: guarda y recupera valores con TTL, elimina claves, ve estadisticas y usa patrones de busqueda. Acciones: status (ver estado), get (obtener valor), set (guardar valor con ttl), delete (eliminar), keys (listar claves), clear (limpiar), search (buscar por patron).",
+        "description": "Cache inteligente de ERIS: guarda y recupera valores con TTL, elimina claves, ve estadisticas y usa patrones de busqueda. Acciones: status, stats, get, set (con ttl), delete, invalidate (por pattern), top, cleanup, clear.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, get, set, delete, keys, clear, search"},
+                "action": {"type": "STRING", "description": "status, stats, get, set, delete, invalidate, top, cleanup, clear"},
                 "key": {"type": "STRING", "description": "Clave del cache"},
                 "value": {"type": "STRING", "description": "Valor a guardar (para set)"},
                 "ttl": {"type": "INTEGER", "description": "Tiempo de vida en segundos (default DEFAULT_TTL)"},
@@ -2699,11 +2689,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "theme_manager",
-        "description": "Gestion de temas visuales de ERIS. Acciones: apply (aplicar theme), list (listar temas), default. Params: theme (nombre del tema).",
+        "description": "Gestion de temas visuales de ERIS. Acciones: list, get (el actual), set (poner theme), preview, reset (volver al original), status. Params: theme (nombre del tema).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "apply, list, default"},
+                "action": {"type": "STRING", "description": "list, get, set, preview, reset, status"},
                 "theme": {"type": "STRING", "description": "Nombre del tema a aplicar"},
             },
             "required": ["action"],
@@ -2714,11 +2704,11 @@ TOOL_DECLARATIONS = [
 
     {
         "name": "active_firewall",
-        "description": "Firewall de red: bloquea/desbloquea IPs o puertos y consulta el estado. Acciones: status (ver estado), block (bloquear ip/puerto con rule_name), unblock (desbloquear), allow (permitir).",
+        "description": "Firewall de red: bloquea/desbloquea IPs o puertos y consulta el estado. Acciones: status, list (reglas), block_ip (ip), unblock_ip (ip), block_port (port), unblock_port (port), scan, log.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, block, unblock, allow"},
+                "action": {"type": "STRING", "description": "status, list, block_ip, unblock_ip, block_port, unblock_port, scan, log"},
                 "ip": {"type": "STRING", "description": "IP a bloquear/desbloquear"},
                 "port": {"type": "STRING", "description": "Puerto a bloquear/desbloquear"},
                 "name": {"type": "STRING", "description": "Nombre de la regla (default ERIS_Block)"},
@@ -2746,11 +2736,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "app_installer",
-        "description": "Install/uninstall apps via winget",
+        "description": "Instala, desinstala y lista programas con winget. Acciones: install, uninstall, list.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "install, uninstall, search, list"},
+                "action": {"type": "STRING", "description": "install, uninstall, list"},
                 "app": {"type": "STRING", "description": "App name"},
                 "app_name": {"type": "STRING", "description": "Alias de app (nombre de la aplicacion)"},
                 "app_path": {"type": "STRING", "description": "Ruta del instalador local (opcional, para install)"},
@@ -2794,11 +2784,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "auto_agent",
-        "description": "Agente autonomo multi-paso de ERIS: planifica y ejecuta metas automaticamente. Acciones: status (estado), plan (crear plan con goal/description), execute (ejecutar plan con plan_id y max_steps), cancel, history. Tambien puede ejecutar command o code directamente.",
+        "description": "Agente multi-paso: planifica una meta y ejecuta sus pasos. Acciones: plan (crear plan con goal), execute (plan_id y max_steps), status, cancel, history.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, plan, execute, cancel, history, run"},
+                "action": {"type": "STRING", "description": "plan, execute, status, cancel, history"},
                 "goal": {"type": "STRING", "description": "Meta a lograr (para plan)"},
                 "description": {"type": "STRING", "description": "Alias de goal"},
                 "plan_id": {"type": "STRING", "description": "ID del plan (para execute/cancel/status)"},
@@ -2809,11 +2799,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "backup_system",
-        "description": "Sistema de backup: crea respaldos con metadatos y programacion. Acciones: create_backup (crear backup), list_backups (listar backups), restore (restaurar backup), schedule (programar backup automatico), delete_backup (eliminar backup).",
+        "description": "Sistema de backup: crea respaldos con metadatos y programacion. Acciones: create (crear copia), list, restore, delete, schedule (programar), diff (backup1 y backup2), status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "create_backup, list_backups, restore, schedule, delete_backup"},
+                "action": {"type": "STRING", "description": "create, list, restore, delete, schedule, diff, status"},
                 "type": {"type": "STRING", "description": "Tipo de respaldo: incremental, full (default incremental)"},
                 "name": {"type": "STRING", "description": "Nombre del backup"},
                 "source": {"type": "STRING", "description": "Carpeta o archivo a respaldar"},
@@ -2900,11 +2890,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "context_engine",
-        "description": "Motor de contexto de ERIS: analiza el contexto del sistema (aplicaciones activas, comandos recientes), gestiona contexto de sesion. Acciones: analyze (analizar contexto del sistema), get_context/set_context (obtener/guardar contexto), memory (gestor de contexto).",
+        "description": "Motor de contexto de ERIS: analiza el contexto del sistema (aplicaciones activas, comandos recientes), gestiona contexto de sesion. Acciones: analyze, get, set, update, suggest, history, profile.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "analyze, get_context, set_context, memory"},
+                "action": {"type": "STRING", "description": "analyze, get, set, update, suggest, history, profile"},
                 "sub_action": {"type": "STRING", "description": "Sub-accion: get, set (default get)"},
                 "recent_commands": {"type": "STRING", "description": "Comandos recientes (JSON) para analizar"},
                 "active_apps": {"type": "STRING", "description": "Aplicaciones activas (JSON) para analizar"},
@@ -2975,11 +2965,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "data_analyst",
-        "description": "Analiza archivos CSV o Excel: muestra columnas, estadisticas basicas, filtra datos, genera reportes. Acciones: load (cargar archivo), info (informacion del dataset), stats (estadisticas), filter (filtrar datos), chart (graficar), join (unir dos archivos), export (exportar a JSON).",
+        "description": "Analiza archivos CSV o Excel: muestra columnas, estadisticas basicas, filtra datos, genera reportes. Acciones: analyze (columnas y estadísticas), summary, filter (column, operator, value), sort (column, descending), group (column, agg_column, agg_func), compare, chart (x_column, y_column), pivot, export.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "load, info, stats, filter, chart, join, export"},
+                "action": {"type": "STRING", "description": "analyze, summary, filter, sort, group, compare, chart, pivot, export"},
                 "file": {"type": "STRING", "description": "Ruta del archivo CSV o Excel (para load)"},
                 "file2": {"type": "STRING", "description": "Segundo archivo (para join)"},
                 "column": {"type": "STRING", "description": "Nombre de columna para filter/chart/group"},
@@ -3027,11 +3017,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "disk_wiper",
-        "description": "Borrado seguro de archivos, carpetas o discos (overwrite con metodo DoD). Acciones: wipe_file (borrar archivo con path), wipe_folder (borrar carpeta), wipe_drive (borrar unidad con drive), info (informacion de disco). Requiere confirm=true para acciones destructivas.",
+        "description": "Borrado seguro de archivos y carpetas (overwrite con metodo DoD). Acciones: info, wipe_file (path), wipe_folder (path), wipe_free (espacio libre), verify. Requiere confirm=true para acciones destructivas.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "wipe_file, wipe_folder, wipe_drive, info"},
+                "action": {"type": "STRING", "description": "info, wipe_file, wipe_folder, wipe_free, verify"},
                 "path": {"type": "STRING", "description": "Ruta del archivo o carpeta a borrar"},
                 "drive": {"type": "STRING", "description": "Unidad a borrar (ej: 'D:\\\\')"},
                 "confirm": {"type": "BOOLEAN", "description": "Confirmar borrado (default false)"},
@@ -3065,11 +3055,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "document_manager",
-        "description": "Gestiona documentos (PDF, Word, Excel, Text). Acciones: create (crear documento con content y path), read (leer), list. Params: path (ruta), content (contenido).",
+        "description": "Gestiona documentos (PDF, Word, Excel, Text). Acciones: open, read, edit, view. Params: path (ruta), content (contenido).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "create, read, list"},
+                "action": {"type": "STRING", "description": "open, read, edit, view"},
                 "path": {"type": "STRING", "description": "Ruta del documento"},
                 "content": {"type": "STRING", "description": "Contenido del documento (para create)"},
             },
@@ -3182,11 +3172,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "huggingface",
-        "description": "Explora Hugging Face: busca modelos y datasets publicos, descarga archivos. Acciones: search_models/models, search_datasets/datasets, top_datasets, download_file.",
+        "description": "Explora Hugging Face: busca modelos y datasets publicos, descarga archivos. Acciones: search_models, search_datasets, trending (populares), info_model, info_dataset, files (archivos de un modelo), download.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "search_models, models, search_datasets, datasets, top_datasets, download_file"},
+                "action": {"type": "STRING", "description": "search_models, search_datasets, trending, info_model, info_dataset, files, download"},
                 "accion": {"type": "STRING", "description": "Alias de action (espanol)"},
                 "query": {"type": "STRING", "description": "Termino de busqueda"},
                 "search": {"type": "STRING", "description": "Alias de query"},
@@ -3244,11 +3234,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "self_evolution",
-        "description": "Estado evolutivo de ERIS: reflexiones, lecciones, metas e hitos. Acciones: status (ver evolucion), reflect (reflexionar sobre un tema), lesson (guardar leccion), goal (proponer meta), experience (guardar experiencia).",
+        "description": "Estado evolutivo de ERIS: reflexiones, lecciones, metas e hitos. Acciones: status, reflect (reflexionar sobre text), lesson (guardar lección), lessons (ver lecciones), goal (proponer meta), experiences.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, reflect, lesson, goal, experience"},
+                "action": {"type": "STRING", "description": "status, reflect, lesson, lessons, goal, experiences"},
                 "text": {"type": "STRING", "description": "Texto de la leccion/meta/experiencia"},
                 "lesson": {"type": "STRING", "description": "Alias de text (leccion)"},
                 "goal": {"type": "STRING", "description": "Alias de text (meta)"},
@@ -3263,11 +3253,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "english_teacher",
-        "description": "Profesor de ingles: curriculo A1 a C2, lecciones, ejercicios, correccion. Acciones: lesson (dar leccion), exercise (generar ejercicio), correct (corregir texto), translate (traducir al ingles), vocabulary (vocabulario por nivel).",
+        "description": "Profesor de inglés: currículo A1 a C2, lecciones, ejercicios y evaluación. Acciones: curriculum, lesson (dar lección), exercise (ejercicio), assess (evaluar), mistakes (errores frecuentes), progress, advance, save_lesson.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "lesson, exercise, correct, translate, vocabulary"},
+                "action": {"type": "STRING", "description": "curriculum, lesson, exercise, assess, mistakes, progress, advance, save_lesson"},
                 "level": {"type": "STRING", "description": "Nivel: A1, A2, B1, B2, C1, C2 (default B1)"},
                 "topic": {"type": "STRING", "description": "Tema de la leccion. Ej: 'present perfect', 'business vocabulary'"},
                 "skill": {"type": "STRING", "description": "Habilidad a practicar: reading, writing, listening, speaking (opcional)"},
@@ -3311,11 +3301,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "file_monitor",
-        "description": "Monitor file system changes in real-time. Acciones: start, stop, status. Params: folder (carpeta a vigilar), query (buscar eventos), limit.",
+        "description": "Qué archivos cambiaron en una carpeta. Acciones: recent (archivos cambiados hace poco), snapshot (sacar foto de la carpeta), changes (qué cambió desde la foto), search (query). Params: folder (carpeta a vigilar), query (buscar eventos), limit.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "start, stop, status"},
+                "action": {"type": "STRING", "description": "recent, snapshot, changes, search"},
                 "folder": {"type": "STRING", "description": "Carpeta a monitorear"},
                 "query": {"type": "STRING", "description": "Buscar eventos que coincidan"},
                 "limit": {"type": "INTEGER", "description": "Maximo de eventos a listar (default 20)"},
@@ -3338,11 +3328,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "game_launcher",
-        "description": "Encuentra y lanza juegos instalados en el PC. Escanea todas las unidades en busca de juegos. Acciones: scan (escanear juegos), list (listar juegos encontrados), launch (lanzar juego), search (buscar juego por nombre).",
+        "description": "Encuentra y lanza juegos instalados en el PC. Escanea todas las unidades en busca de juegos. Acciones: scan_all (buscar juegos), list, launch (abrir game), open_steam, open_epic.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "scan, list, launch, search"},
+                "action": {"type": "STRING", "description": "scan_all, list, launch, open_steam, open_epic"},
                 "game": {"type": "STRING", "description": "Nombre del juego (para launch o search)"},
                 "name": {"type": "STRING", "description": "Alias de game"},
             },
@@ -3351,11 +3341,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "habit_predictor",
-        "description": "Predice que herramientas necesitas segun tu rutina diaria. Acciones: predict (predecir siguiente accion), learn (aprender nuevo habito), stats (estadisticas de prediccion), reset (reiniciar aprendizaje).",
+        "description": "Predice qué herramientas hacen falta según la rutina diaria. Acciones: predict (qué toca ahora), learn (aprender tool), stats.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "predict, learn, stats, reset"},
+                "action": {"type": "STRING", "description": "predict, learn, stats"},
                 "tool": {"type": "STRING", "description": "Nombre de la herramienta usada (para learn)"},
             },
             "required": ["action"],
@@ -3363,11 +3353,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "keylogger_detector",
-        "description": "Detecta keyloggers y monitorea actividad de teclado. Acciones: scan (escanear), start (iniciar monitoreo), stop, report. Params: limit (max procesos a listar).",
+        "description": "Detecta keyloggers: revisa procesos, ganchos de teclado y programas de inicio. Acciones: scan, processes, hooks, startup, protect, log. Params: limit (max procesos a listar).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "scan, start, stop, report"},
+                "action": {"type": "STRING", "description": "scan, processes, hooks, startup, protect, log"},
                 "limit": {"type": "INTEGER", "description": "Maximo de procesos/resultados (default 50)"},
             },
             "required": ["action"],
@@ -3375,11 +3365,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "memory_rag",
-        "description": "Memoria RAG de ERIS: recuerda/guarda informacion con busqueda semantica, etiquetas y relevancia. Acciones: remember (guardar), recall (recuperar por query), list (listar), forget (eliminar).",
+        "description": "Memoria RAG de ERIS: recuerda/guarda informacion con busqueda semantica, etiquetas y relevancia. Acciones: store (guardar content con tags), search (query), recall, forget (memory_id), stats.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "remember, recall, list, forget"},
+                "action": {"type": "STRING", "description": "store, search, recall, forget, stats"},
                 "content": {"type": "STRING", "description": "Contenido a guardar o recuperar (para remember/recall)"},
                 "tags": {"type": "STRING", "description": "Etiquetas (JSON, para remember)"},
                 "importance": {"type": "NUMBER", "description": "Importancia 0-1 (default 0.5)"},
@@ -3409,11 +3399,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "network_monitor",
-        "description": "Monitorea la red: conexiones activas, ancho de banda, estado de la red. Acciones: status (estado de red), connections (conexiones activas), bandwidth (ancho de banda), ping (ping a servidor), ports (puertos en uso).",
+        "description": "Monitorea la red: conexiones activas, ancho de banda, estado de la red. Acciones: status, connections, bandwidth, interfaces, dns, ping (host), traceroute (host), suspicious (conexiones raras).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, connections, bandwidth, ping, ports"},
+                "action": {"type": "STRING", "description": "status, connections, bandwidth, interfaces, dns, ping, traceroute, suspicious"},
                 "host": {"type": "STRING", "description": "Host para ping. Ej: 'google.com'"},
                 "duration": {"type": "INTEGER", "description": "Duracion de monitoreo en segundos (para bandwidth)"},
                 "pid": {"type": "INTEGER", "description": "PID del proceso a monitorear (opcional)"},
@@ -3439,11 +3429,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "ocr_reader",
-        "description": "Extrae texto de imagenes usando OCR (pytesseract). Acciones: read (extraer texto de imagen), read_from_screen (capturar pantalla y leer texto), languages (ver idiomas disponibles).",
+        "description": "Lee el texto de una imagen o de la pantalla (OCR). Acciones: read_image (path de la imagen), read_screenshot, read_from_screen (leer la pantalla), read_url (url de la imagen), languages.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "read, read_from_screen, languages"},
+                "action": {"type": "STRING", "description": "read_image, read_screenshot, read_from_screen, read_url, languages"},
                 "path": {"type": "STRING", "description": "Ruta de la imagen a procesar"},
                 "image": {"type": "STRING", "description": "Alias de path"},
                 "url": {"type": "STRING", "description": "URL de la imagen a procesar"},
@@ -3511,11 +3501,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "pdf_manager",
-        "description": "Operaciones con PDFs: leer (read), unir (merge), dividir (split), convertir a texto, crear PDF desde texto (create), proteger con contrasena (encrypt), poner marca de agua (watermark), comprimir (compress). Acciones: read, merge, split, convert_to_text, create, encrypt, watermark, compress.",
+        "description": "Operaciones con PDFs: leer (read), unir (merge), dividir (split), convertir a texto, crear PDF desde texto (create), proteger con contrasena (encrypt), poner marca de agua (watermark), comprimir (compress). Acciones: read, info, merge, split, create, encrypt, watermark, compress.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "read, merge, split, convert_to_text, create, encrypt, watermark, compress"},
+                "action": {"type": "STRING", "description": "read, info, merge, split, create, encrypt, watermark, compress"},
                 "file": {"type": "STRING", "description": "Ruta del archivo PDF (o archivo de texto para create)"},
                 "files": {"type": "STRING", "description": "Lista de rutas separadas por coma (para merge)"},
                 "output": {"type": "STRING", "description": "Ruta de salida del archivo resultante"},
@@ -3528,11 +3518,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "presentation_generator",
-        "description": "Genera presentaciones PowerPoint. Acciones: create (crear con title y slides), add_slide. Params: action, title (titulo), slides (JSON), author (autor), subtitle (subtitulo), output_path/filename (ruta de salida).",
+        "description": "Genera presentaciones PowerPoint. Acciones: create (title y slides), list_templates. Params: action, title (titulo), slides (JSON), author (autor), subtitle (subtitulo), output_path/filename (ruta de salida).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "create, add_slide"},
+                "action": {"type": "STRING", "description": "create, list_templates"},
                 "title": {"type": "STRING", "description": "Presentation title"},
                 "subtitle": {"type": "STRING", "description": "Subtitulo de la presentacion (opcional)"},
                 "author": {"type": "STRING", "description": "Autor (default ERIS)"},
@@ -3545,11 +3535,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "process_manager",
-        "description": "Lista procesos en ejecucion, busca por nombre, mata procesos por PID o nombre. Acciones: list (top procesos), search (buscar por nombre), kill (matar por PID o nombre), priority (cambiar prioridad), monitor (monitorear en vivo), start (lanzar proceso), watch (vigilar por nombre).",
+        "description": "Procesos en ejecución: listarlos, cerrarlos por PID o nombre y cambiar su prioridad. Acciones: list (sort, limit), kill (pid o name), priority, memory, cpu, startup, cleanup.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "list, search, kill, priority, monitor, start, watch"},
+                "action": {"type": "STRING", "description": "list, kill, priority, memory, cpu, startup, cleanup"},
                 "sub_action": {"type": "STRING", "description": "Sub-accion de monitor: list (default)"},
                 "name": {"type": "STRING", "description": "Nombre del proceso (para search, kill, start, watch)"},
                 "pid": {"type": "INTEGER", "description": "PID del proceso (para kill o priority)"},
@@ -3579,11 +3569,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "ransomware_shield",
-        "description": "Escudo contra ransomware de ERIS: protege archivos, monitorea procesos sospechosos y analiza actividad. Acciones: status (estado del escudo), protect (proteger carpeta), whitelist (agregar/quitar procesos de la lista blanca), scan (analizar proceso), report (ver reporte de actividad).",
+        "description": "Escudo contra ransomware de ERIS: protege archivos, monitorea procesos sospechosos y analiza actividad. Acciones: status, scan, monitor, stop, quarantine, log, whitelist.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, protect, whitelist, scan, report"},
+                "action": {"type": "STRING", "description": "status, scan, monitor, stop, quarantine, log, whitelist"},
                 "interval": {"type": "INTEGER", "description": "Intervalo de monitoreo en segundos (default 30)"},
                 "pid": {"type": "INTEGER", "description": "PID del proceso (para scan)"},
                 "process": {"type": "STRING", "description": "Nombre del proceso (para whitelist/scan)"},
@@ -3595,11 +3585,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "real_time_tts",
-        "description": "Texto a voz en tiempo real con edge-tts. Acciones: speak (sintetizar y reproducir), voices (listar voces), set_voice (seleccionar voz), stop (detener).",
+        "description": "Texto a voz en tiempo real con edge-tts. Acciones: speak, stop, pause, resume, speed, voice, queue, status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "speak, voices, set_voice, stop"},
+                "action": {"type": "STRING", "description": "speak, stop, pause, resume, speed, voice, queue, status"},
                 "text": {"type": "STRING", "description": "Texto a sintetizar"},
                 "immediate": {"type": "BOOLEAN", "description": "Reproducir al instante (default true)"},
                 "speed": {"type": "STRING", "description": "Velocidad (ej. +10%)"},
@@ -3628,11 +3618,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "research",
-        "description": "Investigacion autonoma sobre cualquier tema. Acciones: start (iniciar con query/topic), status, stop, results. Params: query (tema a investigar).",
+        "description": "Investigacion autonoma sobre cualquier tema. Acciones: topic (investigar query), suggest, auto, status. Params: query (tema a investigar).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "start, status, stop, results"},
+                "action": {"type": "STRING", "description": "topic, suggest, auto, status"},
                 "query": {"type": "STRING", "description": "Tema a investigar"},
             },
             "required": ["action"],
@@ -3743,11 +3733,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "smart_browser",
-        "description": "Navegador inteligente con busqueda, historial, descarga de archivos. Acciones: search (buscar en internet), open (abrir URL), history (ver historial), download (descargar archivo), bookmarks (ver marcadores), close (cerrar pestana).",
+        "description": "Navegador inteligente con busqueda, historial, descarga de archivos. Acciones: search (query), open (url), extract_text, extract_links, click, fill, screenshot, download, history.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "search, open, history, download, bookmarks, close"},
+                "action": {"type": "STRING", "description": "search, open, extract_text, extract_links, click, fill, screenshot, download, history"},
                 "query": {"type": "STRING", "description": "Termino de busqueda"},
                 "url": {"type": "STRING", "description": "URL a abrir o descargar"},
                 "data": {"type": "STRING", "description": "Datos de la peticion (JSON)"},
@@ -3759,11 +3749,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "speaker_recognition",
-        "description": "Reconocimiento de hablantes: entrena con muestras de voz de un usuario, identifica quien habla en un audio y compara dos voces. Acciones: status (estado), train (entrenar con una muestra), recognize (identificar hablante en audio), compare (comparar dos voces), voices (listar voces entrenadas), delete.",
+        "description": "Reconocimiento de hablantes: entrena con muestras de voz de un usuario, identifica quien habla en un audio y compara dos voces. Acciones: status, profiles (voces guardadas), enroll (entrenar name con file), identify (quién habla en file), compare, analyze, diarize, record, delete.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, train, recognize, compare, voices, delete"},
+                "action": {"type": "STRING", "description": "status, profiles, enroll, identify, compare, analyze, diarize, record, delete"},
                 "name": {"type": "STRING", "description": "Nombre del usuario/hablante (para train)"},
                 "file": {"type": "STRING", "description": "Ruta del audio a reconocer o entrenar"},
                 "save_path": {"type": "STRING", "description": "Ruta de guardado del audio capturado"},
@@ -3839,11 +3829,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "template_engine",
-        "description": "Motor de plantillas de ERIS: genera contenido desde plantillas con variables, guarda/lista plantillas. Acciones: generate (generar con template y variables, output opcional), save (guardar plantilla: name, template), list, delete.",
+        "description": "Motor de plantillas de ERIS: genera contenido desde plantillas con variables, guarda/lista plantillas. Acciones: list, generate (template y variables), create, save (name y template), preview.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "generate, save, list, delete"},
+                "action": {"type": "STRING", "description": "list, generate, create, save, preview"},
                 "template": {"type": "STRING", "description": "Nombre de la plantilla o texto de plantilla"},
                 "variables": {"type": "STRING", "description": "Variables de la plantilla (JSON, para generate)"},
                 "output": {"type": "STRING", "description": "Ruta de salida del resultado (opcional)"},
@@ -3854,11 +3844,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "terminal_agent",
-        "description": "Execute CMD/PowerShell commands",
+        "description": "Execute CMD/PowerShell commands. Acciones: run (command), run_cmd, run_ps (PowerShell), elevated, open, win_r (Win+R), shell_execute, info, list_history, session_info, session_reset.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "run, cmd, powershell, win_run, elevated, open, shell_execute"},
+                "action": {"type": "STRING", "description": "run, run_cmd, run_ps, elevated, open, win_r, shell_execute, info, list_history, session_info, session_reset"},
                 "command": {"type": "STRING", "description": "Command to execute"},
                 "cmd": {"type": "STRING", "description": "Alias de command"},
                 "target": {"type": "STRING", "description": "Alias de command (destino)"},
@@ -3872,11 +3862,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "text_summarizer",
-        "description": "Resume textos largos de forma extractiva. Devuelve el resumen con las oraciones mas importantes. Acciones: summarize (resumir texto), summarize_file (resumir archivo), keywords (extraer palabras clave).",
+        "description": "Resume textos largos de forma extractiva. Devuelve el resumen con las oraciones mas importantes. Acciones: summarize, tldr, bullet_points, shorten, extract_keywords.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "summarize, summarize_file, keywords"},
+                "action": {"type": "STRING", "description": "summarize, tldr, bullet_points, shorten, extract_keywords"},
                 "text": {"type": "STRING", "description": "Texto a resumir"},
                 "count": {"type": "INTEGER", "description": "Numero de oraciones/palabras clave (default 5)"},
                 "sentences": {"type": "INTEGER", "description": "Numero de oraciones del resumen (alias de count)"},
@@ -3886,11 +3876,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "usb_monitor",
-        "description": "Monitoreo de dispositivos USB: lista los conectados, vigila conexiones/desconexiones y configura notificaciones. Acciones: list (listar USB), watch (vigilar), config (configurar con enabled, notify_new, notify_unknown).",
+        "description": "Monitoreo de dispositivos USB: lista los conectados, vigila conexiones/desconexiones y configura notificaciones. Acciones: list, scan, history, alert, block, unblock.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "list, watch, config"},
+                "action": {"type": "STRING", "description": "list, scan, history, alert, block, unblock"},
                 "limit": {"type": "INTEGER", "description": "Maximo de dispositivos a listar (default 30)"},
                 "enabled": {"type": "BOOLEAN", "description": "Monitoreo habilitado (default true)"},
                 "notify_new": {"type": "BOOLEAN", "description": "Notificar dispositivos nuevos (default true)"},
@@ -3938,11 +3928,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "web_jobs",
-        "description": "Sistema de recepcion de trabajos via web. Acciones: start (iniciar servidor), stop (detener), status (estado y cola), next (siguiente trabajo pendiente), complete (marcar completado, requiere job_id), fail (marcar fallido, requiere job_id).",
+        "description": "Sistema de recepcion de trabajos via web. Acciones: start (iniciar servidor), status (estado y cola), next (siguiente pendiente), complete (job_id), fail (job_id).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "start, stop, status, next, complete, fail"},
+                "action": {"type": "STRING", "description": "start, status, next, complete, fail"},
                 "port": {"type": "INTEGER", "description": "Puerto del servidor (default 5555, para start)"},
                 "job_id": {"type": "STRING", "description": "ID del trabajo (para complete/fail)"},
                 "error": {"type": "STRING", "description": "Mensaje de error (para fail)"},
@@ -4087,11 +4077,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "db_knowledge",
-        "description": "Base de conocimiento SQLite de ERIS: guarda y consulta hechos/conocimiento. Acciones: add (guardar fact, topic, value), search (buscar por query), by_topic (listar por tema).",
+        "description": "Base de conocimiento SQLite de ERIS: guarda y consulta hechos/conocimiento. Acciones: add (fact, topic, value), search (query), topic (todo lo de un topic), list.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "add, search, by_topic"},
+                "action": {"type": "STRING", "description": "add, search, topic, list"},
                 "topic": {"type": "STRING", "description": "Tema del conocimiento"},
                 "fact": {"type": "STRING", "description": "Hecho a guardar (para add)"},
                 "value": {"type": "STRING", "description": "Valor del hecho (alias de fact)"},
@@ -4170,11 +4160,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "full_training",
-        "description": "Entrenamiento completo de ERIS. Acciones: train (entrenar), status. Params: limit (max de ejemplos).",
+        "description": "Puntajes y lecciones del entrenamiento de ERIS. Acciones: status (puntajes), lessons (lecciones, con limit). Params: limit (max de ejemplos).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "train, status"},
+                "action": {"type": "STRING", "description": "status, lessons"},
                 "limit": {"type": "INTEGER", "description": "Maximo de ejemplos de entrenamiento (default 100)"},
             },
             "required": ["action"],
@@ -4182,11 +4172,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "learn_from_mistake",
-        "description": "Aprende de errores y guarda lecciones: registra un error, su leccion y la solucion para no repetirlo. Acciones: add (guardar error+leccion+solucion), list (listar lecciones), search (buscar).",
+        "description": "Aprende de errores y guarda lecciones: registra un error, su leccion y la solucion para no repetirlo. Acciones: add (guardar error, lesson y fix), recent (últimas lecciones).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "add, list, search"},
+                "action": {"type": "STRING", "description": "add, recent"},
                 "error": {"type": "STRING", "description": "Descripcion del error (para add)"},
                 "lesson": {"type": "STRING", "description": "Leccion aprendida (para add)"},
                 "text": {"type": "STRING", "description": "Alias de lesson"},
@@ -4199,11 +4189,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "learn_session",
-        "description": "Sesion de aprendizaje estructurada. Acciones: start (iniciar con topic), summarize (resumir learnings), list, end. Params: topic (tema), learnings (lista de aprendizajes), limit.",
+        "description": "Sesion de aprendizaje estructurada. Acciones: add (guardar topic y learnings), recent (últimas sesiones). Params: topic (tema), learnings (lista de aprendizajes), limit.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "start, summarize, list, end"},
+                "action": {"type": "STRING", "description": "add, recent"},
                 "topic": {"type": "STRING", "description": "Tema de la sesion de aprendizaje"},
                 "learnings": {"type": "STRING", "description": "Aprendizajes o notas de la sesion (JSON)"},
                 "limit": {"type": "INTEGER", "description": "Maximo de sesiones a listar (default 10)"},
@@ -4213,11 +4203,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "meeting_transcriber",
-        "description": "Transcribe reuniones: desde archivo (file) o microfono (duration). Acciones: transcribe (transcribir archivo), record (grabar duration segundos). Params: file (ruta audio), duration (segundos), max_chars (limite de texto).",
+        "description": "Transcribe reuniones: desde archivo (file) o microfono (duration). Acciones: transcribe (file, o grabar duration segundos), read (leer una ya hecha), list. Params: file (ruta audio), duration (segundos), max_chars (limite de texto).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "transcribe, record"},
+                "action": {"type": "STRING", "description": "transcribe, read, list"},
                 "file": {"type": "STRING", "description": "Ruta del archivo de audio de la reunion"},
                 "duration": {"type": "INTEGER", "description": "Duracion de grabacion en segundos (para record, default 30)"},
                 "max_chars": {"type": "INTEGER", "description": "Maximo de caracteres de la transcripcion (default 5000)"},
@@ -4227,17 +4217,16 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "obsidian_note",
-        "description": "Segundo cerebro de ERIS: Obsidian vault en D:\\Eris_NEW\\BaseDatosObsidian\\BaseObsiEris (74+ notas: Conceptos, Daily, Aprendizaje, Memoria, Investigacion). Acciones: write, read, search, daily, link, backlinks, tags, browse, graph, delete, rename, append, update_fm, search_tags, open, index (índice completo), wiki (wiki curada con resúmenes + conexiones/backlinks), concepts (extraer conceptos y crear notas).",
+        "description": "Segundo cerebro de ERIS: su bóveda de Obsidian (Conceptos, Daily, Aprendizaje, Memoria, Investigacion). Acciones: write, read, search, daily, link, backlinks, search_tags, browse, graph, delete, rename, append, update_fm, open, index (índice completo), wiki (con resúmenes y conexiones), concepts (extraer conceptos).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "write, read, search, daily, link, backlinks, tags, browse, graph, promote, inbox, conventions, stats, index, wiki"},
+                "action": {"type": "STRING", "description": "write, read, search, daily, link, backlinks, search_tags, browse, graph, delete, rename, append, update_fm, open, index, wiki, concepts"},
                 "title": {"type": "STRING", "description": "Titulo de la nota"},
                 "content": {"type": "STRING", "description": "Contenido de la nota (para write/daily)"},
                 "query": {"type": "STRING", "description": "Texto a buscar (para search)"},
                 "tags": {"type": "STRING", "description": "Etiquetas de la nota (para write), separadas por coma"},
                 "folder": {"type": "STRING", "description": "Carpeta destino: raw, wiki, outputs, o vacio para la raiz (para write/promote)"},
-                "to_folder": {"type": "STRING", "description": "Carpeta destino explicita para promote"},
                 "from_title": {"type": "STRING", "description": "Nota origen del enlace (para link)"},
                 "source_title": {"type": "STRING", "description": "Alias de from_title"},
                 "to_title": {"type": "STRING", "description": "Nota destino del enlace (para link)"},
@@ -4264,11 +4253,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "plugin_manage",
-        "description": "Gestiona plugins de ERIS. Acciones: list (listar), load (cargar plugin por name), unload (descargar), reload, status.",
+        "description": "Gestiona plugins de ERIS. Acciones: list, reload, reload_one (name), info.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "list, load, unload, reload, status"},
+                "action": {"type": "STRING", "description": "list, reload, reload_one, info"},
                 "name": {"type": "STRING", "description": "Nombre del plugin a gestionar"},
             },
             "required": ["action"],
@@ -4276,11 +4265,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "predict_analyze",
-        "description": "Analisis predictivo y estadistico de datos: predice la siguiente tendencia de una serie de valores y analiza columnas de archivos CSV. Acciones: predict (predecir tendencia de values), analyze (analizar columna de un archivo).",
+        "description": "Analisis predictivo y estadistico de datos: predice la siguiente tendencia de una serie de valores y analiza columnas de archivos CSV. Acciones: analyze (tendencia y próximo valor de values), csv (columna column del archivo path).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "predict, analyze"},
+                "action": {"type": "STRING", "description": "analyze, csv"},
                 "values": {"type": "STRING", "description": "Lista de valores numericos (JSON, para predict)"},
                 "data": {"type": "STRING", "description": "Alias de values"},
                 "path": {"type": "STRING", "description": "Ruta del archivo CSV (para analyze)"},
@@ -4292,11 +4281,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "res_monitor",
-        "description": "Monitoreo de recursos del sistema. Acciones: status (estado actual), history (historial). Params: limit (max entradas a listar).",
+        "description": "Monitoreo de recursos del sistema. Acciones: status (uso actual), top (los que más consumen). Params: limit (max entradas a listar).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, history"},
+                "action": {"type": "STRING", "description": "status, top"},
                 "limit": {"type": "INTEGER", "description": "Maximo de entradas a listar (default 10)"},
             },
             "required": ["action"],
@@ -4304,11 +4293,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "res_protect",
-        "description": "Protege procesos de recursos criticos. Acciones: protect (proteger proceso por name/pid con threshold), unprotect, list.",
+        "description": "Protege procesos de recursos criticos. Acciones: check (revisar consumo), kill (cerrar un proceso).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "protect, unprotect, list"},
+                "action": {"type": "STRING", "description": "check, kill"},
                 "name": {"type": "STRING", "description": "Nombre del proceso a proteger"},
                 "pid": {"type": "INTEGER", "description": "PID del proceso a proteger"},
                 "threshold": {"type": "INTEGER", "description": "Umbral de uso en % (default 90)"},
@@ -4409,11 +4398,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "shutdown_eris",
-        "description": "Apaga el asistente ERIS. Acciones: shutdown (confirm requerido para apagar).",
+        "description": "Apaga el asistente ERIS. Acciones: status, shutdown (pide confirm), confirm.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "shutdown, cancel"},
+                "action": {"type": "STRING", "description": "status, shutdown, confirm"},
                 "confirm": {"type": "BOOLEAN", "description": "Confirmacion del usuario (obligatorio para apagar)"},
             },
             "required": ["action"],
@@ -4470,11 +4459,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "task_queue",
-        "description": "Cola de tareas de ERIS. Acciones: add (agregar tarea con task y priority), list, remove (por id), clear, status.",
+        "description": "Cola de tareas de ERIS. Acciones: add (task y priority), list, run_next, run_all, remove (por id), clear, stats.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "add, list, remove, clear, status"},
+                "action": {"type": "STRING", "description": "add, list, run_next, run_all, remove, clear, stats"},
                 "task": {"type": "STRING", "description": "Descripcion de la tarea a encolar"},
                 "priority": {"type": "INTEGER", "description": "Prioridad de la tarea (1-10, default 5)"},
                 "id": {"type": "STRING", "description": "Id de la tarea (para remove)"},
@@ -4649,7 +4638,7 @@ TOOL_DECLARATIONS = [
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "guardar, listar, buscar, obtener, usar, borrar, registrar"},
+                "action": {"type": "STRING", "description": "guardar, listar, buscar, obtener, usar, borrar"},
                 "nombre": {"type": "STRING", "description": "Nombre del procedimiento"},
                 "descripcion": {"type": "STRING", "description": "Qué hace este procedimiento"},
                 "pasos": {"type": "STRING", "description": "Lista JSON de {tool, detalle} con cada paso"},
@@ -4834,10 +4823,7 @@ TOOL_DECLARATIONS = [
         "description": "MODELO DEL MUNDO de ERIS: su representación interna de la realidad — qué percibe (usuario, ventana en foco, momento), su estado interno (emoción, identidad, valores, 485 herramientas, conocimiento), qué puede controlar (capacidades por dominio: conversar/archivos/codigo/web/sistema/memoria/voz/imagen/correspondencia/agenda/creacion/auto-mejora), qué no puede controlar (sus límites: no tiene cuerpo, su memoria es de archivos) y un resumen narrativo en 1ra persona. Guarda el modelo en memory/world_model.json. Úsala para recordarte cómo ves el mundo y qué podés hacer/limitarte.",
         "parameters": {
             "type": "OBJECT",
-            "properties": {
-                "action": {"type": "STRING", "description": "estado (regenera y devuelve el modelo del mundo)"},
-            },
-            "required": ["action"],
+            "properties": {},
         }
     },
 
@@ -4936,11 +4922,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "self_healing",
-        "description": "Sistema de auto-reparacion de ERIS: detecta y corrige errores en el codigo, registra aprendizajes y da reportes estructurados. Acciones: status (ver estado), fix (reparar errores de un path), feedback (registrar input/response/tool), report (reporte detallado).",
+        "description": "Sistema de auto-reparacion de ERIS: detecta y corrige errores en el codigo, registra aprendizajes y da reportes estructurados. Acciones: status, health, scan_all, health_report, fix_syntax (path), learn, errors, learning.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, fix, feedback, report"},
+                "action": {"type": "STRING", "description": "status, health, scan_all, health_report, fix_syntax, learn, errors, learning"},
                 "path": {"type": "STRING", "description": "Archivo a reparar (para fix)"},
                 "input": {"type": "STRING", "description": "Entrada del usuario (para feedback)"},
                 "response": {"type": "STRING", "description": "Respuesta dada (para feedback)"},
@@ -5483,11 +5469,11 @@ TOOL_DECLARATIONS = [
 
     {
         "name": "page_summarizer",
-        "description": "Resume paginas web, videos de YouTube, o cualquier contenido de una URL. Extrae el contenido principal y genera un resumen conciso. Acciones: summarize_url (resumir URL), summarize (resumir texto), youtube (resumir video), save (resumir y guardar).",
+        "description": "Resume paginas web, videos de YouTube, o cualquier contenido de una URL. Extrae el contenido principal y genera un resumen conciso. Acciones: summarize_url (url), summarize_text (text), summarize_video (video de YouTube), search_and_summarize (query), fetch_page, fetch_transcript, batch, history.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "summarize_url, summarize, youtube, save"},
+                "action": {"type": "STRING", "description": "summarize_url, summarize_text, summarize_video, search_and_summarize, fetch_page, fetch_transcript, batch, history"},
                 "url": {"type": "STRING", "description": "URL de la pagina o video a resumir"},
                 "text": {"type": "STRING", "description": "Texto a resumir (para summarize)"},
                 "video_id": {"type": "STRING", "description": "ID del video de YouTube (para youtube)"},
@@ -5609,15 +5595,16 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "tool_cache",
-        "description": "Cache de resultados de herramientas. Acciones: get (obtener resultado cacheado), stats (estadísticas del cache), clear (limpiar). Reduce llamadas repetitivas a tools.",
+        "description": "Caché de resultados de herramientas. Acciones: stats, get (resultado guardado de tool con args), clear.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "action": {"type": "STRING", "description": "get, stats, clear"},
-                "key": {"type": "STRING", "description": "Clave del cache (para get)"},
+                "tool": {"type": "STRING", "description": "Nombre de la herramienta (para get)"},
+                "args": {"type": "STRING", "description": "Argumentos en JSON (para get)"},
             },
             "required": ["action"],
-        }
+        },
     },
     {
         "name": "verification_layer",
@@ -5651,7 +5638,7 @@ TOOL_DECLARATIONS = [
             "type": "OBJECT",
             "properties": {
                 "history": {"type": "STRING", "description": "Historial de conversación a comprimir"},
-                "target_tokens": {"type": "INTEGER", "description": "Tokens objetivo (default 2000)"},
+                "max_tokens": {"type": "INTEGER", "description": "Tokens objetivo (default 2000)"},
             },
             "required": ["history"],
         }
@@ -5676,7 +5663,6 @@ TOOL_DECLARATIONS = [
             "properties": {
                 "task": {"type": "STRING", "description": "Sub-tarea a delegar"},
                 "context": {"type": "STRING", "description": "Contexto para el sub-agente"},
-                "suggested_tools": {"type": "STRING", "description": "Tools sugeridas para el sub-agente (comma-separated)"},
             },
             "required": ["task"],
         }
@@ -5695,11 +5681,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "cost_tracker",
-        "description": "Tracking de costos de API/LLM. Acciones: record (registrar llamada), session (costo de sesión actual), daily (costo del día), reset (resetear sesión).",
+        "description": "Tracking de costos de API/LLM. Acciones: record (registrar llamada), session (costo de la sesión), daily (costo del día), status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "record, session, daily, reset"},
+                "action": {"type": "STRING", "description": "record, session, daily, status"},
                 "provider": {"type": "STRING", "description": "Proveedor: openrouter, ollama, gemini"},
                 "model": {"type": "STRING", "description": "Modelo usado"},
                 "input_tokens": {"type": "INTEGER", "description": "Tokens de entrada"},
@@ -5714,7 +5700,7 @@ TOOL_DECLARATIONS = [
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "diagnose (diagnosticar), recover (intentar recuperación), alternatives (ver alternativas)"},
+                "action": {"type": "STRING", "description": "diagnose (diagnosticar), recover (intentar recuperación)"},
                 "tool_name": {"type": "STRING", "description": "Nombre de la tool que falló"},
                 "error": {"type": "STRING", "description": "Mensaje de error"},
             },
@@ -5723,11 +5709,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "metrics_dashboard",
-        "description": "Dashboard de métricas del agente: uso de tools, llamadas LLM, cache hits, errores. Acciones: summary (resumen), tools (métricas por tool), llm (métricas LLM), errors (errores recientes).",
+        "description": "Dashboard de métricas del agente: uso de tools, llamadas LLM, cache hits, errores. Acciones: summary (resumen), tools (por herramienta), format.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "summary, tools, llm, errors"},
+                "action": {"type": "STRING", "description": "summary, tools, format"},
             },
             "required": ["action"],
         }
@@ -5750,18 +5736,17 @@ TOOL_DECLARATIONS = [
             "type": "OBJECT",
             "properties": {
                 "question": {"type": "STRING", "description": "Pregunta o situación a explorar"},
-                "num_branches": {"type": "INTEGER", "description": "Número de alternativas (default 3)"},
             },
             "required": ["question"],
         }
     },
     {
         "name": "auto_documenter",
-        "description": "Genera documentación automática: changelogs, READMEs, análisis de código para docs, y sugerencias de migración.",
+        "description": "Documentación automática: análisis de código para docs, changelogs y sugerencias de migración. Acciones: analyze (path), changelog, migrate.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "changelog, readme, analyze, migrate"},
+                "action": {"type": "STRING", "description": "analyze, changelog, migrate"},
                 "path": {"type": "STRING", "description": "Path del archivo/directorio a documentar"},
             },
             "required": ["action"],
@@ -5785,7 +5770,7 @@ TOOL_DECLARATIONS = [
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "execute (ejecutar con retry), status (ver estado de reintentos)"},
+                "action": {"type": "STRING", "description": "execute (ejecutar con retry), classify (tipo de error)"},
                 "tool": {"type": "STRING", "description": "Tool a reintentar"},
                 "args": {"type": "STRING", "description": "Argumentos de la tool (JSON)"},
             },
@@ -5798,7 +5783,7 @@ TOOL_DECLARATIONS = [
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "learn (aprender de resultado), rules (ver reglas aprendidas), clear (limpiar reglas)"},
+                "action": {"type": "STRING", "description": "learn (aprender de resultado), rules (ver reglas aprendidas), suffix (texto que se agrega al prompt)"},
                 "tool": {"type": "STRING", "description": "Tool ejecutada"},
                 "duration": {"type": "NUMBER", "description": "Duración de la ejecución"},
                 "success": {"type": "BOOLEAN", "description": "Si fue exitosa"},
@@ -5836,7 +5821,7 @@ TOOL_DECLARATIONS = [
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "decompose (descomponer objetivo), status (ver estado), next (siguientes tareas listas)"},
+                "action": {"type": "STRING", "description": "decompose (descomponer objetivo), status (ver estado), mark_completed (task_id), mark_failed (task_id)"},
                 "goal": {"type": "STRING", "description": "Objetivo a descomponer"},
                 "task_id": {"type": "STRING", "description": "ID de tarea a marcar completada/fallida"},
                 "result": {"type": "STRING", "description": "Resultado de la tarea"},
@@ -6012,11 +5997,11 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "multi_agent",
-        "description": "Orquesta múltiples agentes con roles (researcher, implementer, reviewer, planner, documenter). Negociación, estado compartido, workflow.",
+        "description": "Orquesta múltiples agentes con roles (researcher, implementer, reviewer, planner, documenter). Negociación, estado compartido, workflow. Acciones: run (ejecutar tarea multi-agente), workflow (flujo completo), status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "run (ejecutar tarea multi-agente), workflow (ejecutar workflow completo), negotiate (negociar consenso), status (ver estado)"},
+                "action": {"type": "STRING", "description": "run, workflow, status"},
                 "task": {"type": "STRING", "description": "Tarea a orquestar"},
                 "roles": {"type": "STRING", "description": "Roles a usar (comma-separated: researcher,implementer,reviewer)"},
                 "context": {"type": "STRING", "description": "Contexto adicional"},
@@ -6122,7 +6107,7 @@ TOOL_DECLARATIONS = [
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "snapshot (tomar snapshot de archivos), code (detectar código sospechoso), logs (analizar log file), sizes (archivos grandes), clean (limpiar baselines)"},
+                "action": {"type": "STRING", "description": "snapshot (tomar snapshot de archivos), code (detectar código sospechoso), logs (analizar log file), sizes (archivos grandes)"},
                 "directory": {"type": "STRING", "description": "Directorio a analizar (para code, default: core/)"},
                 "log_file": {"type": "STRING", "description": "Ruta del log (para logs)"},
                 "threshold_mb": {"type": "NUMBER", "description": "Umbral en MB (para sizes, default: 5)"},
@@ -6714,6 +6699,8 @@ TOOL_DECLARATIONS = [
                 "title": {"type": "STRING", "description": "Título del gráfico"},
                 "labels": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Etiquetas del eje X"},
                 "values": {"type": "ARRAY", "items": {"type": "NUMBER"}, "description": "Valores"},
+                "x_values": {"type": "ARRAY", "items": {"type": "NUMBER"}, "description": "Valores del eje X (para scatter)"},
+                "y_values": {"type": "ARRAY", "items": {"type": "NUMBER"}, "description": "Valores del eje Y (para scatter)"},
                 "output": {"type": "STRING", "description": "Nombre del archivo PNG"},
                 "color": {"type": "STRING", "description": "Color principal"},
                 "series": {"type": "ARRAY", "items": {"type": "OBJECT"}, "description": "Series múltiples (para compare) — cada una con name y values"},
@@ -6764,16 +6751,71 @@ TOOL_DECLARATIONS = [
     },
 
     # ERIS: code_patcher (sync)
-    {"name": "code_patcher", "description": "Aplica parches de código para modificar archivos existentes.", "parameters": {"type": "object", "properties": {"action": {"type": "string", "description": "Acción: analyze, review, generate, patch, apply, etc."}, "file_path": {"type": "string", "description": "Ruta al archivo"}, "old_code": {"type": "string", "description": "Código a reemplazar"}, "new_code": {"type": "string", "description": "Nuevo código"}, "line_numbers": {"type": "string", "description": "Números de línea (opcional)"}}, "required": ["action"]}},
+    {
+        "name": "code_patcher",
+        "description": "Analiza, revisa y genera código. Para cambiar un archivo se usa file_controller (edit) o file_editor. Acciones: quick_scan, full_scan, fix (correcciones automáticas de path), review (revisar path), generate (código nuevo desde description).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "quick_scan, full_scan, fix, review, generate"},
+                "path": {"type": "STRING", "description": "Archivo o carpeta"},
+                "description": {"type": "STRING", "description": "Qué código generar (para generate)"},
+                "language": {"type": "STRING", "description": "Lenguaje (para generate)"},
+            },
+            "required": ["action"],
+        },
+    },
 
     # ERIS: sandbox_python (sync)
-    {"name": "sandbox_python", "description": "Ejecuta código Python en un sandbox aislado de forma segura.", "parameters": {"type": "object", "properties": {"action": {"type": "string", "description": "Acción: run_python, run_js, run_snippet, validate, etc."}, "code": {"type": "string", "description": "Código a ejecutar"}, "timeout": {"type": "integer", "description": "Timeout en segundos"}, "allow_imports": {"type": "string", "description": "Módulos permitidos"}}, "required": ["action"]}},
+    {
+        "name": "sandbox_python",
+        "description": "Ejecuta código en un entorno aislado. Acciones: run_python, run_js, run_snippet (con lang), validate (revisar sin ejecutar), history, limits, examples, status.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "run_python, run_js, run_snippet, validate, history, limits, examples, status"},
+                "code": {"type": "STRING", "description": "Código a ejecutar"},
+                "lang": {"type": "STRING", "description": "Lenguaje (para run_snippet)"},
+                "timeout": {"type": "STRING", "description": "Tiempo máximo en segundos"},
+            },
+            "required": ["action"],
+        },
+    },
 
     # ERIS: skill_system (sync)
-    {"name": "skill_system", "description": "Gestiona el sistema de skills de ERIS: crea, edita, lista y elimina skills.", "parameters": {"type": "object", "properties": {"action": {"type": "string", "description": "Acción: list, get, create, update, delete"}, "skill_name": {"type": "string", "description": "Nombre del skill"}, "description": {"type": "string", "description": "Descripción"}, "content": {"type": "string", "description": "Contenido del skill"}}, "required": ["action"]}},
+    {
+        "name": "skill_system",
+        "description": "Skills y complementos de ERIS. Acciones: search (query), list, info, install, update, remove, publish, rate, my_skills, list_plugins, load_plugin, unload_plugin, reload_plugin (por name).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "search, list, info, install, update, remove, publish, rate, my_skills, list_plugins, load_plugin, unload_plugin, reload_plugin"},
+                "name": {"type": "STRING", "description": "Nombre del skill o complemento"},
+                "query": {"type": "STRING", "description": "Qué buscar"},
+                "category": {"type": "STRING", "description": "Categoría"},
+                "description": {"type": "STRING", "description": "Descripción (para publish)"},
+                "rating": {"type": "STRING", "description": "Valoración (para rate)"},
+            },
+            "required": ["action"],
+        },
+    },
 
     # ERIS: memory_system (sync)
-    {"name": "memory_system", "description": "Gestiona la memoria de ERIS: guarda, lee, busca y elimina entradas.", "parameters": {"type": "object", "properties": {"action": {"type": "string", "description": "Acción: save, read, search, delete, list"}, "key": {"type": "string", "description": "Clave de la entrada"}, "value": {"type": "string", "description": "Valor a guardar"}, "query": {"type": "string", "description": "Texto de búsqueda"}}, "required": ["action"]}},
+    {
+        "name": "memory_system",
+        "description": "Memoria de ERIS por claves. Acciones: store (guardar key y value), get (key), search (query), list, delete (key).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "store, get, search, list, delete"},
+                "key": {"type": "STRING", "description": "Clave de la entrada"},
+                "value": {"type": "STRING", "description": "Valor a guardar"},
+                "query": {"type": "STRING", "description": "Texto de búsqueda"},
+                "category": {"type": "STRING", "description": "Categoría (default notes)"},
+            },
+            "required": ["action"],
+        },
+    },
 ]
 
 # ── Level 12: Advanced Autonomy ──
@@ -6912,7 +6954,7 @@ TOOL_DECLARATIONS.extend([
                 "target": {"type": "STRING", "description": "Nota destino para path"},
                 "depth": {"type": "INTEGER", "description": "Profundidad de búsqueda (default 1)"},
                 "vault_path": {"type": "STRING", "description": "Ruta del vault"},
-                "top": {"type": "INTEGER", "description": "Top N notas para visualize (default 20)"},
+                "limit": {"type": "INTEGER", "description": "Top N notas para visualize (default 20)"},
             },
             "required": ["action"],
         }
@@ -7248,7 +7290,6 @@ TOOL_DECLARATIONS.extend([
             "properties": {
                 "action": {"type": "STRING", "description": "evaluate, principles, status"},
                 "action_desc": {"type": "STRING", "description": "Descripcion de la accion a evaluar"},
-                "framework": {"type": "STRING", "description": "Marco etico: all, deontological, consequentialist, virtue, justice"},
             },
             "required": ["action"],
         }
@@ -7636,11 +7677,11 @@ TOOL_DECLARATIONS.extend([
 TOOL_DECLARATIONS.extend([
     {
         "name": "stt_transcribe",
-        "description": "Transcribe audio a texto usando Whisper (STT local). Acciones: transcribe (audio bytes), transcribe_file (archivo de audio).",
+        "description": "Transcribe audio a texto usando Whisper (STT local). Acciones: transcribe_file (audio_path).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "transcribe, transcribe_file"},
+                "action": {"type": "STRING", "description": "transcribe_file"},
                 "audio_path": {"type": "STRING", "description": "Ruta al archivo de audio a transcribir"},
                 "language": {"type": "STRING", "description": "Idioma (es, en, etc.)"},
             },
@@ -7788,18 +7829,16 @@ TOOL_DECLARATIONS.extend([
     },
     {
         "name": "call_mode",
-        "description": "Modo llamada: Eris se une a tus llamadas (Discord, Zoom, Teams, etc.), te cubre, lanza juegos. Acciones: status (detectar apps), cover (mensaje de cobertura), join (unirse a llamada), toggle (activar/desactivar).",
+        "description": "Llamadas en la PC. Acciones: status (qué programas de llamada están abiertos), cover (mensaje para avisar que la persona se ausentó). Para que ERIS entre a una llamada de Discord alcanza con pedírselo en el chat.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, cover, join, toggle"},
-                "excuse": {"type": "STRING", "description": "Excusa personalizada (para cover)"},
-                "game": {"type": "STRING", "description": "Juego a lanzar (para cover)"},
-                "app": {"type": "STRING", "description": "App de llamada (para join): discord, zoom, teams, auto"},
-                "enable": {"type": "BOOLEAN", "description": "Activar/desactivar (para toggle)"},
+                "action": {"type": "STRING", "description": "status, cover"},
+                "excuse": {"type": "STRING", "description": "Motivo de la ausencia (para cover)"},
+                "game": {"type": "STRING", "description": "Juego que se va a abrir (para cover)"},
             },
             "required": ["action"],
-        }
+        },
     },
 ])
 
@@ -8178,9 +8217,9 @@ TOOL_DECLARATIONS.extend([
     },
     {
         "name": "tiempo_interno",
-        "description": "RELOJ INTERNO de Eris: siente el paso del tiempo como persona (día/noche, estación, feriados, aniversarios marcados). estado/ahora (qué momento siente y cómo ajusta humor/música), feriados (calendario que conoce), recordar (nombre, fecha MM-DD: marca un aniversario memorable), aniversarios (lista). Úsala para situarse en el tiempo cuando la charla lo pida.",
+        "description": "RELOJ INTERNO de Eris: siente el paso del tiempo como persona (día/noche, estación, feriados, aniversarios marcados). estado/ahora (qué momento siente y cómo ajusta humor/música), feriados (calendario que conoce), recordar (nombre, fecha MM-DD: marca un aniversario memorable), aniversarios (lista). Úsala para situarse en el tiempo cuando la charla lo pida. Acciones: estado, feriados, recordar (nombre, fecha), aniversarios.",
         "parameters": {"type": "OBJECT", "properties": {
-            "action": {"type": "STRING", "description": "estado, feriados, recordar, aniversarios, inyecta"},
+            "action": {"type": "STRING", "description": "estado, feriados, recordar, aniversarios"},
             "nombre": {"type": "STRING", "description": "Nombre del aniversario a marcar"},
             "fecha": {"type": "STRING", "description": "Fecha MM-DD del aniversario"},
         }, "required": ["action"]},
@@ -8281,9 +8320,46 @@ TOOL_DECLARATIONS.extend([
             "goal_id": {"type": "STRING", "description": "Meta activa que persigue la tarea (opcional; el id sale de [METAS]). Se adjunta a las tareas creadas por plan/proyectar para trazabilidad."},
         }, "required": ["action"]},
     },
-    {"name": "file_system", "description": "Sistema de archivos: leer/escribir/listar/buscar/copy/move/delete (wrapper tools.file_system.tool_handler).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING", "description": "Acción a ejecutar"}, "path": {"type": "STRING", "description": "Ruta"}, "content": {"type": "STRING", "description": "Contenido"}, "pattern": {"type": "STRING", "description": "Patrón"}, "destination": {"type": "STRING", "description": "Destino"}}, "required": ["action"]}},
-    {"name": "network_manager", "description": "Gestor de red: ping, curl, conexiones, info (wrapper tools.network_manager.tool_handler).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING", "description": "Acción"}, "url": {"type": "STRING", "description": "URL"}, "host": {"type": "STRING", "description": "Host"}}, "required": ["action"]}},
-    {"name": "terminal_commands", "description": "Comandos de terminal: ejecutar/listar/historial (wrapper tools.terminal_commands.tool_handler).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING", "description": "Acción"}, "command": {"type": "STRING", "description": "Comando a ejecutar"}, "cwd": {"type": "STRING", "description": "Directorio de trabajo"}}, "required": ["action"]}},
+    {
+        "name": "file_system",
+        "description": "Archivos y carpetas. Acciones: list (path), info (path), find (path y pattern), copy (path a destination), move (path a destination), delete (path), disk_usage, status.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "list, info, find, copy, move, delete, disk_usage, status"},
+                "path": {"type": "STRING", "description": "Ruta"},
+                "pattern": {"type": "STRING", "description": "Patrón (para find)"},
+                "destination": {"type": "STRING", "description": "Destino (para copy y move)"},
+            },
+            "required": ["action"],
+        },
+    },
+    {
+        "name": "network_manager",
+        "description": "Red: ping (host) y dns_lookup (host). En Linux también interfaces y wifi. Acciones: ping, dns_lookup, list_interfaces, interface_info, wifi_status, ip_info, status.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "ping, dns_lookup, list_interfaces, interface_info, wifi_status, ip_info, status"},
+                "host": {"type": "STRING", "description": "Servidor o dominio"},
+                "interface": {"type": "STRING", "description": "Interfaz de red"},
+            },
+            "required": ["action"],
+        },
+    },
+    {
+        "name": "terminal_commands",
+        "description": "Ejecuta un comando de terminal. Acciones: exec (command), info, list_tools, status.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "exec, info, list_tools, status"},
+                "command": {"type": "STRING", "description": "Comando a ejecutar"},
+                "timeout": {"type": "STRING", "description": "Tiempo máximo en segundos"},
+            },
+            "required": ["action"],
+        },
+    },
 
     # -- Auto-corrector (T7: auto-correccion + aprendizaje) --
     {

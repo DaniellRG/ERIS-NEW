@@ -571,7 +571,7 @@ _TOOLS = {
     "desktop_companion":     ("core.tool_wrappers", "desktop_companion"),
     "screen_companion":      ("core.tool_wrappers", "screen_companion"),
     "live_reactions":       ("core.tool_wrappers", "live_reactions"),
-    "call_mode":            ("actions.call_mode", "call_mode_status"),
+    "call_mode":            ("actions.call_mode", "call_mode"),
     "stt_transcribe":       ("core.tool_wrappers", "stt_transcribe"),
     "browser_navigate":      ("core.tool_wrappers", "browser_navigate"),
     "browser_search":        ("core.tool_wrappers", "browser_search"),

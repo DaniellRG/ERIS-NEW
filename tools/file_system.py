@@ -37,18 +37,24 @@ def tool_handler(params=None):
         else:
             return f"Path: {path} | Exists: False"
     elif action == "copy":
-        src = params.get("src", "")
-        dst = params.get("dst", "")
+        src, dst = params.get("src") or params.get("path"), params.get("dst") or params.get("destination")
+        if not src or not dst:
+            return "Error: hacen falta path (origen) y destination (destino)."
         shutil.copy2(src, dst)
         return f"Copied: {src} → {dst}"
     elif action == "move":
-        src = params.get("src", "")
-        dst = params.get("dst", "")
+        src, dst = params.get("src") or params.get("path"), params.get("dst") or params.get("destination")
+        if not src or not dst:
+            return "Error: hacen falta path (origen) y destination (destino)."
         shutil.move(str(src), str(dst))
         return f"Moved: {src} → {dst}"
     elif action == "delete":
         path = params.get("path", "")
+        if not path:
+            return "Error: hace falta path (qué borrar)."
         p = Path(path)
+        if not p.exists():
+            return f"Error: no existe {path}"
         if p.is_file():
             p.unlink()
         elif p.is_dir():

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """network_manager wrapper — gestión de red para Linux Arch"""
-import subprocess
+import os
 import socket
+import subprocess
 from pathlib import Path
 
 TOOL_NAME = "network_manager"
@@ -11,6 +12,15 @@ ACTIONS_AVAILABLE = ["list_interfaces", "interface_info", "ping",
 
 def tool_handler(params=None):
     """Handler para network_manager."""
+    try:
+        return _run(params)
+    except FileNotFoundError as e:
+        return f"Error: este sistema no tiene el programa {e.filename or e}. Para ver la red se usa network_monitor."
+    except subprocess.TimeoutExpired:
+        return "Error: la red no respondió a tiempo."
+
+
+def _run(params=None):
     if params is None:
         params = {}
 
@@ -28,10 +38,13 @@ def tool_handler(params=None):
         return result.stdout[:500] if result.stdout else f"No info for {iface}"
     elif action == "ping":
         host = params.get("host", "8.8.8.8")
-        result = subprocess.run(["ping", "-c", "4", host], capture_output=True, text=True, timeout=10)
+        if str(host).startswith("-"):
+            return "Error: host inválido."
+        count = "-n" if os.name == "nt" else "-c"
+        result = subprocess.run(["ping", count, "4", host], capture_output=True, text=True, timeout=20)
         return result.stdout[-500:] if result.stdout else "Ping failed"
     elif action == "dns_lookup":
-        hostname = params.get("hostname", "google.com")
+        hostname = params.get("hostname") or params.get("host") or "google.com"
         try:
             ip = socket.gethostbyname(hostname)
             return f"{hostname} → {ip}"
