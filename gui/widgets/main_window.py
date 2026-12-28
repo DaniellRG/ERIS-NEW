@@ -109,8 +109,9 @@ class MainWindow(QMainWindow):
         except Exception as _mc_e:
             print(f"[ERIS] Music card: {_mc_e}")
         try:  # everything she knows about her owner (core/owner_facts.py)
-            from gui.widgets import memories_window
+            from gui.widgets import games_window, memories_window
             memories_window.install()
+            games_window.install()
         except Exception as _mw_e:
             print(f"[ERIS] Memories window: {_mw_e}")
         self.show()
@@ -574,6 +575,8 @@ class MainWindow(QMainWindow):
         settings_a.triggered.connect(self._open_settings)
         memories_a = menu.addAction("Lo que sabe de vos")
         memories_a.triggered.connect(self._open_memories)
+        games_a = menu.addAction("Jugar con Eris")
+        games_a.triggered.connect(self._open_games)
         update_a = menu.addAction("Buscar actualizaciones")
         update_a.triggered.connect(self._check_updates)
         upload_a = menu.addAction("Subir mis cambios")
@@ -629,6 +632,10 @@ class MainWindow(QMainWindow):
         self._upload_card = UploadCard(preview)
         self._upload_card.place()
         self._upload_card.show()
+
+    def _open_games(self):
+        from gui.widgets import games_window
+        games_window.show()
 
     def _open_memories(self):
         from gui.widgets import memories_window

@@ -163,6 +163,11 @@ def _game() -> str:
     return game_buddy.note()
 
 
+def _mini_games() -> str:
+    from core import mini_games
+    return mini_games.note()
+
+
 def _study() -> str:
     from core import study
     return study.note()
@@ -183,7 +188,7 @@ def build(user_text: str, memory: ReplyMemory, recall: bool = False) -> str:
     parts = []
     makers = (mood_line, (lambda: _about_them(user_text)) if recall else (lambda: ""), (lambda: _recall(user_text)) if recall else (lambda: ""),
               _body if recall else (lambda: ""), _focus if recall else (lambda: ""),
-              _study if recall else (lambda: ""), _music if recall else (lambda: ""), _game if recall else (lambda: ""), _his_words if recall else (lambda: ""),
+              _study if recall else (lambda: ""), _music if recall else (lambda: ""), _game if recall else (lambda: ""), _mini_games if recall else (lambda: ""), _his_words if recall else (lambda: ""),
               memory.note, _by_voice)
     for make in makers:
         try:

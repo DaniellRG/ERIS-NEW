@@ -155,6 +155,7 @@ _TOOLS = {
     "focus_mode":            ("actions.focus_mode", "focus_mode"),
     "ai_notice":             ("actions.ai_notice", "ai_notice"),
     "owner_facts":           ("actions.owner_facts", "owner_facts"),
+    "mini_games":            ("actions.mini_games", "mini_games"),
     "study_mode":            ("actions.study_mode", "study_mode"),
     "screen_mark":           ("core.screen_mark", "screen_mark"),
     "screen_clip":           ("actions.screen_clip", "screen_clip"),

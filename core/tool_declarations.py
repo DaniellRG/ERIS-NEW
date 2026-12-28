@@ -7783,6 +7783,21 @@ TOOL_DECLARATIONS.extend([
         }
     },
     {
+        "name": "mini_games",
+        "description": "Jugás contra tu persona («jugamos a algo», «juguemos al ajedrez», «un ta-te-ti», «cuatro en línea», «piedra papel o tijera»). start: empezás un juego y se abre su ventana. move: la jugada que dice («columna cuatro», «centro», «caballo f3», «piedra»); te devuelve también la tuya. status, score (cómo van), resign (se rinde), show (abrir la ventana).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "start, move, status, score, resign, show"},
+                "game": {"type": "STRING", "description": "tateti, cuatro en línea, piedra papel o tijera, ajedrez"},
+                "move": {"type": "STRING", "description": "La jugada de tu persona, con sus palabras"},
+                "level": {"type": "STRING", "description": "facil, normal o dificil"},
+                "first": {"type": "STRING", "description": "Quién empieza: vos (tu persona) o yo (Eris). Si no lo dice, se turnan"},
+            },
+            "required": ["action"],
+        }
+    },
+    {
         "name": "owner_facts",
         "description": "Lo que sabés de tu dueño: qué sabés de mí / qué te acordás de mí / acordate de que me gusta... / anotá que mi hermana... / olvidate de eso, borralo / eso cambió, corregilo / deshacé / mostrame tus notas sobre mí / no anotes más. Sus gustos, su gente, sus planes y sus proyectos: ver, recordar, corregir y olvidar. Vos ya anotás sola después de cada charla; esto es para cuando te lo pide.",
         "parameters": {

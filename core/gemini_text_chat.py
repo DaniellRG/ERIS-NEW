@@ -336,6 +336,12 @@ def _in_short(decl: dict, about: int = 0) -> dict:
     return short
 
 
+def _in_course() -> list:
+    """Tools a short phrase ("columna cuatro") needs because of what is going on now."""
+    from core import mini_games
+    return ["mini_games"] if mini_games.note() else []
+
+
 def _select_tools_for_intent(user_text: str, max_tools: int = 80) -> list:
     """Selecciona dinámicamente las tools más relevantes para el intent del usuario.
 
@@ -354,7 +360,7 @@ def _select_tools_for_intent(user_text: str, max_tools: int = 80) -> list:
 
     # Construir lista de names prioritarios: core + mejor rankeadas + dominios
     ranked = _rank_tools(user_text)
-    priority_names: list[str] = list(_CORE_TOOLS)
+    priority_names: list[str] = [*_CORE_TOOLS, *_in_course()]
     for decl in ranked[:_RANKED_FIRST]:
         if decl["name"] not in priority_names:
             priority_names.append(decl["name"])
@@ -363,7 +369,7 @@ def _select_tools_for_intent(user_text: str, max_tools: int = 80) -> list:
             if name not in priority_names:
                 priority_names.append(name)
 
-    whole = {*_CORE_TOOLS, *(d["name"] for d in ranked[:_RANKED_FIRST])}
+    whole = {*_CORE_TOOLS, *_in_course(), *(d["name"] for d in ranked[:_RANKED_FIRST])}
     whole.update(name for domain in named_domains for name in _TOOL_DOMAIN_MAP.get(domain, []))
 
     # Mapear names → declaraciones completas

@@ -234,6 +234,18 @@ class StartupMixin:
         except Exception as _gb_e:
             print(f"[ERIS] Game reactions init: {_gb_e}")
 
+        # What she says in the games window (core.mini_games)
+        try:
+            from core import mini_games
+
+            def _in_a_game(line, _self=self):
+                busy = getattr(_self, "_turn_busy", False) or getattr(_self, "_is_speaking", False)
+                if not busy and not getattr(_self.ui, "muted", False):
+                    _self._announce(line)
+            mini_games.set_speaker(_in_a_game)
+        except Exception as _mg_e:
+            print(f"[ERIS] Mini games init: {_mg_e}")
+
         # Idle voice: free the cloned voice's memory after a while without speaking.
         try:
             from core.voice_idle import VoiceIdleWatcher
