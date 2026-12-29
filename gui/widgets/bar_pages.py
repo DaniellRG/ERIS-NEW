@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
     QAbstractButton, QApplication, QFileIconProvider, QGridLayout, QHBoxLayout, QPlainTextEdit, QVBoxLayout, QWidget,
 )
 
-from core import bar_jobs, bar_keep, bar_pc, lyrics
+from core import bar_jobs, bar_keep, bar_pc, lyrics, screen_text
 from gui.widgets import bar_parts as parts
 from gui.widgets.bar_parts import (
     CARD, DIM, EDGE, FAINT, GROOVE, HOVER, INK, RAISED, SOFT, TEXT, Card, IconButton, Line, MusicCard, Scroll, Sized, WordButton,
@@ -905,6 +905,8 @@ class ClipboardPage(Sized, QWidget):
             button.clicked.connect(lambda _=False, k=kind: self._show_kind(k))
             self._filters.append(button)
             x += wide + 2
+        self.grab_text = IconButton("scan", "Copiar el texto de una parte de la pantalla (Ctrl+Alt+T)", self)
+        self.grab_text.setVisible(screen_text.available())
         self.line = Line("Buscar", self)
         self.line.textChanged.connect(lambda _: self.fresh())
         self._clear = WordButton("Vaciar", self, plain=True)
@@ -915,6 +917,7 @@ class ClipboardPage(Sized, QWidget):
     def resizeEvent(self, _event):  # noqa: N802
         self._clear.setGeometry(self.width() - 50, 0, 48, 28)
         self.line.setGeometry(self.width() - 192, 0, 132, 28)
+        self.grab_text.setGeometry(self.width() - 252, -1, 30, 30)
         self.tiles.setGeometry(0, 38, self.width(), 140)
 
     def _show_kind(self, kind: str) -> None:

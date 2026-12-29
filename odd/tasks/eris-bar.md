@@ -65,7 +65,8 @@ Plan of 2026-12-29, accepted by the owner ("si dale arranca con la etapa 1"); st
 - [ ] T31 [S20] the real camera and a real game tried by the owner
 - [x] T27 [S21] three sizes (`bar_parts.Sized`), pages and their order in Settings, the menu and `eris_bar` (`size`, `pages`, `hide_page`, `add_page`, `move_page`), `tests/test_bar_sizes.py`; inline
 - [ ] T32 [S21] the sizes and the pages seen by the owner on the screen
-- [ ] T28 [S22] - [ ] T29 [S23] - [ ] T30 [S24]: not begun
+- [x] T28 [S22] inline: `core/screen_text.py`, `gui/widgets/text_grab.py`, `ocr_tool` `mark`; tests `tests/test_screen_text.py`, `tests/test_text_grab.py`, `tests/test_ocr_tool.py`
+- [ ] T29 [S23] - [ ] T30 [S24]: not begun
 
 ## Log
 
@@ -91,3 +92,4 @@ Plan of 2026-12-29, accepted by the owner ("si dale arranca con la etapa 1"); st
 - L19 2026-12-29, stage 2 written. Tried whole with a made-up camera (page, photo, video, closing while it records, leaving, killing ERIS): it goes off every time. That trial found two options pressed in a row overwriting each other in `data/camera.json`; they are saved one after the other now. The real camera was never turned on.
 - L20 2026-12-29, GitHub's tests of `013ad7fe` failed on one test: `tests/test_bar_jobs.py` left a turn open and the next file saw it. The program was right; the test cleans up now.
 - L21 2026-12-29, "si dale arranca con la etapa 3". Stage 2 was delivered before it: `3f5d0497` pushed and running, GitHub's tests passed on Windows and Linux. The normal size was compared picture by picture with the bar before the change (123 pictures, three looks): the same, but for one notice that had already gone. Letters are drawn without hinting when the bar is not in its normal size: their gaps came out uneven. Risk: none (new settings; the ones that were there keep their meaning).
+- L22 2026-12-29, "si dale arranca con la etapa 4". Stage 3 was delivered before it: `b63b4fd1` pushed and running. Findings: Windows read Spanish with its English reader (the first of the list), so study mode and the text of videos read it badly too, and lost every accent (PowerShell wrote with the old letters of the console); now they start with the language of the PC and keep them; and `ocr_tool` needed programs that only Linux has, so on Windows it always failed: it reads with Windows now. Read for real with a made-up picture; the marking was drawn and tested out of sight, not tried on the owner's screen because the PC was in use. Risk: none (the order of the languages is asked for by S22; Linux keeps its reader).

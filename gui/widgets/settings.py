@@ -45,7 +45,7 @@ MODELS = (("Gemini Flash", "gemini-flash-latest"), ("Gemini Flash Lite", "gemini
 # Her switches: what is saved, and how it is when nobody touched it.
 SWITCHES = {"bar_captions": True, "wake_word_mode": True, "voice_owner_only": True, "cascade_barge_in": True, "proactive_voice_enabled": True,
             "small_talk_enabled": True, "game_mode_enabled": True, "game_reactions_enabled": False, "music_card_enabled": True, "camera_local_only": False,
-            "ai_notice_enabled": True, "quick_menu_enabled": True, "clip_hotkey_enabled": True, "quiet_hotkey_enabled": True, "mic_hotkey_enabled": True,
+            "ai_notice_enabled": True, "quick_menu_enabled": True, "clip_hotkey_enabled": True, "quiet_hotkey_enabled": True, "mic_hotkey_enabled": True, "text_hotkey_enabled": True,
             "body_mind_enabled": True, "ollama_enabled": False, "ollama_autostart": False, "owner_notes_enabled": True,
             "learning_log_enabled": True, "ai_watch_enabled": True, "start_with_windows": True, "gpu_acceleration": True,
             "sync_enabled": True}
@@ -393,6 +393,7 @@ class SettingsDialog(QDialog):
         keys.row("Ctrl + Alt + R", "Graba la pantalla (o un juego, si es lo que elegiste en la barra), y para de grabar.", self._switch("clip_hotkey_enabled"))
         keys.row("Ctrl + Alt + P", "Que no te hable si no le hablás.", self._switch("quiet_hotkey_enabled"))
         keys.row("Ctrl + Alt + S", "Silencia tu micrófono para todos, y lo activa.", self._switch("mic_hotkey_enabled"))
+        keys.row("Ctrl + Alt + T", "Copia el texto de una parte de la pantalla, aunque sea una imagen o un video.", self._switch("text_hotkey_enabled"))
         keys.put(label("Los atajos cambian cuando Eris se reinicia.", "hint"), (18, 10, 18, 12))
         return Page(alone, plays, sees, keys)
 

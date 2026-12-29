@@ -52,3 +52,10 @@ def test_sums(text, total):
 @pytest.mark.parametrize("text", ["", "7", "9**9**9", "1/0", "2+", "__import__('os')", "hola 2+2", "(1", "-4", "7//2", "1.2.3+1"])
 def test_what_is_not_a_sum(text):
     assert bar_find.reckon(text) == ""
+
+
+def test_the_text_of_the_screen_is_offered_only_where_it_can_be_read(monkeypatch):
+    monkeypatch.setattr(bar_find.screen_text, "WINDOWS", True)
+    assert ("do", "text") in [(o.kind, o.what) for o in bar_find.find("copiar texto")]
+    monkeypatch.setattr(bar_find.screen_text, "WINDOWS", False)
+    assert "text" not in [o.what for o in bar_find.find("copiar texto")]

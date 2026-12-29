@@ -221,6 +221,7 @@ def clock(seconds: float) -> str:
 # ── icons: line drawings on a 24 px grid ─────────────────────────────────────
 
 _LINES = {
+    "scan": '<path d="M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5M8 9.5h8M8 14.5h5"/>',
     "up": '<path d="M6 14.5l6-6 6 6"/>', "down": '<path d="M6 9.5l6 6 6-6"/>',
     "home": '<path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>',
     "timer": '<circle cx="12" cy="13.5" r="7"/><path d="M12 13.5V9.8M9.8 3.5h4.4"/>',

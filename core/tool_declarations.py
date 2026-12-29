@@ -8114,9 +8114,9 @@ TOOL_DECLARATIONS.extend([
     },
     {
         "name": "ocr_tool",
-        "description": "OCR offline con tesseract (sin API): extrae texto de archivos de imagen, PDFs o de la pantalla actual (captura grim). Idiomas spa+eng. Perfecta para leer pantallas/aplicaciones cuando la vision no alcanza.",
+        "description": "Copiar y leer el texto de la pantalla o de una imagen, en esta PC y sin internet. mark: «copiame el texto de la pantalla», «quiero copiar el texto de esta imagen», «copiar el texto de un video»: abre la marca, tu persona elige la parte con el mouse y el texto queda copiado en el portapapeles (solo Windows; a vos no te llega). Para leerlo vos: screen (toda la pantalla), region (x, y, w, h) o file (path de una imagen). pdf solo en Linux; en Windows, study_mode.",
         "parameters": {"type": "OBJECT", "properties": {
-            "action": {"type": "STRING", "description": "file, screen, region, pdf, langs"},
+            "action": {"type": "STRING", "description": "mark, file, screen, region, pdf, langs"},
             "path": {"type": "STRING", "description": "Archivo de imagen/PDF (file/pdf)"},
             "file": {"type": "STRING", "description": "Alias de path"},
             "lang": {"type": "STRING", "description": "auto (default), spa, eng"},

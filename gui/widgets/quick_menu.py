@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import os
 
-from PyQt6.QtCore import QEvent, QRectF, Qt
+from PyQt6.QtCore import QEvent, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import (
     QApplication,
@@ -26,7 +26,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from core import hotkeys
+from core import hotkeys, screen_text
 
 HOTKEY_ID = 0xE216
 HOTKEY_MODS = hotkeys.MOD_ALT | hotkeys.MOD_NOREPEAT
@@ -40,9 +40,12 @@ HUSH = "Callate"
 MARK = "Marcar algo"
 CLEAR = "Borrar marcas"
 OPEN = "Abrir ERIS"
+TEXT = "Copiar texto"
 QUIET = "Tranquila: no me hables si no te hablo"
 TALK = "Ya podés hablarme cuando quieras"
 PLACEHOLDER = "Pedile algo a ERIS y apretá Enter..."
+
+GONE_MS = 200  # the menu has left the screen: it must not be in the picture of the text
 
 _DEFAULTS = {
     "send": lambda text: None,
@@ -54,6 +57,7 @@ _DEFAULTS = {
     "clear_marks": lambda: None,
     "show_main": lambda: None,
     "toggle_quiet": lambda: None,
+    "grab_text": lambda: None,
     "is_quiet": lambda: False,
     "order": lambda name: None,           # her windows, the updates, start again, quit (MainWindow.order)
     "switched": lambda key, on: None,     # one of her switches was changed from the bar
@@ -150,15 +154,17 @@ class QuickMenu(QWidget):
             (MARK, self._mark),
             (CLEAR, lambda: self._run("clear_marks")),
             (OPEN, lambda: self._run("show_main", restore=False)),
-            (TALK if _ask("is_quiet") else QUIET, lambda: self._run("toggle_quiet")),
         )
+        if screen_text.available():
+            buttons += ((TEXT, self._grab_text),)
+        buttons += ((TALK if _ask("is_quiet") else QUIET, lambda: self._run("toggle_quiet")),)
         for i, (label, fn) in enumerate(buttons):
             b = QPushButton(label)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             b.setStyleSheet(_BUTTON)
             b.clicked.connect(fn)
-            grid.addWidget(b, i // 3, i % 3, 1, 3 if i == 6 else 1)  # the long one has a row of its own
+            grid.addWidget(b, i // 3, i % 3, 1, 3 - i % 3 if i == len(buttons) - 1 else 1)  # the long one takes what is left of its row
         box.addLayout(grid)
         self.adjustSize()
         self._place()
@@ -211,6 +217,10 @@ class QuickMenu(QWidget):
     def _run(self, name, restore: bool = True):
         self.dismiss(restore=restore)
         _ask(name)
+
+    def _grab_text(self):
+        self.dismiss()
+        QTimer.singleShot(GONE_MS, lambda: _ask("grab_text"))
 
     def _send(self):
         text = self._line.text().strip()

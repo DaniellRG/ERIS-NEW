@@ -36,6 +36,7 @@ class Host:
             "show_main": lambda: self.calls.append(("main",)),
             "toggle_quiet": lambda: self.calls.append(("quiet",)),
             "is_quiet": lambda: self.quiet,
+            "grab_text": lambda: self.calls.append(("text", qm.current())),
         }
 
 
@@ -120,6 +121,25 @@ def test_the_quiet_button_says_what_it_will_do(host):
     host.quiet = True
     qm.toggle()
     _button(_menu(), qm.TALK)
+
+
+def test_the_text_button_waits_until_the_menu_is_gone(host, monkeypatch):
+    monkeypatch.setattr(qm.screen_text, "WINDOWS", True)
+    qm.toggle()
+    _button(_menu(), qm.TEXT).click()
+    assert host.calls == [] and qm.current() is None  # it would be in the picture
+    for _ in range(300):
+        if host.calls:
+            break
+        QTest.qWait(10)
+    assert host.calls == [("text", None)]
+
+
+def test_the_text_button_is_only_where_it_works(host, monkeypatch):
+    monkeypatch.setattr(qm.screen_text, "WINDOWS", False)
+    qm.toggle()
+    assert qm.TEXT not in {b.text() for b in _menu().findChildren(QPushButton)}
+    _button(_menu(), qm.QUIET)
 
 
 def test_hush_clear_and_open(host):

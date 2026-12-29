@@ -363,6 +363,7 @@ class ErisBar(Sized, QWidget):
         self.clips = ClipboardPage(self._pages["clipboard"])
         self.clips.setGeometry(0, 0, INNER, 178)
         self.clips.copied.connect(self._copy_again)
+        self.clips.grab_text.clicked.connect(lambda: self._tile("text"))
         self.clips.link.connect(lambda link: QDesktopServices.openUrl(QUrl(link if "://" in link else f"https://{link}")))
 
     def _build_work(self, page) -> None:
@@ -678,6 +679,10 @@ class ErisBar(Sized, QWidget):
             return
         if name == "mic":
             self._toggle_mic()
+            return
+        if name == "text":  # the bar must be closed in the picture where he marks
+            self.close_up()
+            QTimer.singleShot(self._lasts(320), lambda: self._press("grab_text"))
             return
         if name in ("capture", "desktop", "lock"):  # it would be in the picture, or in the way
             self.close_up()

@@ -47,7 +47,7 @@ def asked(monkeypatch):
     monkeypatch.setattr(quick_menu, "_actions", {
         **quick_menu._DEFAULTS, "send": lambda text: said.append(("send", text)), "is_muted": lambda: host["muted"],
         "toggle_mute": lambda: host.update(muted=not host["muted"]), "stop_speaking": lambda: said.append(("hush",)),
-        "toggle_clip": lambda: said.append(("clip",))})
+        "toggle_clip": lambda: said.append(("clip",)), "grab_text": lambda: said.append(("text",))})
     return said
 
 
@@ -690,8 +690,37 @@ def test_every_offer_that_does_something_is_known(bar, asked):
         assert drawing in bar_parts._LINES
         if (kind, what) != ("do", "check"):  # it tries every part of hers for real
             bar._pick(bar_find.Offer(kind, what, words))
+    settle(bar, lambda: ("text",) in asked)
     done = [order[1] for order in bar.desk.orders if order[0] == "press"]
-    assert done == ["capture", "desktop", "files", "lock"] and ("clip",) in asked
+    assert done == ["capture", "desktop", "files", "lock"] and ("clip",) in asked and ("text",) in asked
+
+
+def test_the_text_of_the_screen_is_marked_once_the_bar_is_closed(bar, asked, monkeypatch):
+    quick_menu._actions["grab_text"] = lambda: asked.append(("text", bar.opened))
+    monkeypatch.setattr(bar_pages.screen_text, "WINDOWS", True)
+    bar.open_up()
+    bar.turn_to("clipboard")
+    assert not bar.clips.grab_text.isHidden()
+    bar.clips.grab_text.click()
+    assert not bar.opened and asked == []
+    settle(bar, lambda: asked)
+    assert asked == [("text", False)]
+
+
+def test_there_is_no_text_button_without_windows(bar, monkeypatch):
+    monkeypatch.setattr(bar_pages.screen_text, "WINDOWS", False)
+    found = bar_pages.ClipboardPage()
+    assert found.grab_text.isHidden()
+    found.deleteLater()
+
+
+def test_the_buttons_over_what_was_copied_do_not_touch(bar):
+    bar.open_up()
+    bar.turn_to("clipboard")
+    page = bar.clips
+    row = [page.grab_text, page.line, page._clear]
+    for one, next_ in zip(row, row[1:]):
+        assert one.geometry().right() < next_.geometry().left()
 
 
 # ── the wheel, the keys and the names ──

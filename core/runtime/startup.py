@@ -454,7 +454,7 @@ class StartupMixin:
         try:
             from core import screen_clip
             from core import focus_mode
-            from gui.widgets import quick_menu, screen_marks
+            from gui.widgets import quick_menu, screen_marks, text_grab
 
             def _hush(_self=self):
                 if getattr(_self, "_cascade_voice_obj", None) is not None:
@@ -474,8 +474,10 @@ class StartupMixin:
                 is_quiet=lambda: focus_mode.hushed() is not None,
                 order=self.ui._win.order,
                 switched=self._switched,
+                grab_text=text_grab.start,
             )
             quick_menu.start_hotkey(self.ui._marshal)
+            text_grab.start_hotkey(self.ui._marshal)
         except Exception as _qm_e:
             print(f"[ERIS] Quick menu init: {_qm_e}")
 

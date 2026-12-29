@@ -64,6 +64,7 @@ Write-Output $result.Text
 """
 
 WIN_OCR_BATCH = """
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 Add-Type -AssemblyName System.Drawing
 
@@ -97,7 +98,7 @@ $buffer = [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExt
 $softwareBitmap = [Windows.Graphics.Imaging.SoftwareBitmap]::CreateCopyFromBuffer(
     $buffer, [Windows.Graphics.Imaging.BitmapPixelFormat]::Bgra8, $bmp.Width, $bmp.Height)
 
-$langs = [Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages
+$langs = [Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages | Sort-Object { $_.LanguageTag -notlike "$((Get-UICulture).TwoLetterISOLanguageName)*" }
 $ocrEngine = $null
 foreach ($lang in $langs) {
     $ocrEngine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($lang)

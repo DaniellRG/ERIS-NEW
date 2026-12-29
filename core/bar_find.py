@@ -11,6 +11,8 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
+from core import screen_text
+
 MOST = 7           # offers at once, next to "ask her"
 _WORDS_MAX = 4     # a longer text is something to tell her, not a name
 _LEAD = {"abre", "abri", "abrir", "abrime", "abreme", "anda", "ir", "ve", "entra", "a", "al", "el", "la", "los", "las",
@@ -40,6 +42,7 @@ _KNOWN = (
     ("page", "camera", "Cámara", "camera", "foto video selfie filmar verme webcam grabarme juego gameplay"),
     ("page", "eris", "Eris", "bars", "estado"),
     ("do", "capture", "Captura de pantalla", "camera", "recorte foto"),
+    ("do", "text", "Copiar texto de la pantalla", "scan", "leer imagen video ocr"),
     ("do", "clip", "Grabar la pantalla", "clip", "grabacion video parar"),
     ("do", "desktop", "Mostrar el escritorio", "screen", "minimizar todo"),
     ("do", "files", "Explorador de archivos", "folder", "carpetas"),
@@ -104,6 +107,8 @@ def find(text: str, apps=(), files=()) -> list:
             near.append((fit, 0, at, Offer("app", app["id"], app["name"], "Programa")))
     near = sorted(near, key=lambda n: n[:3])[:4]
     for at, (kind, what, name, drawing, others) in enumerate(_KNOWN):
+        if what == "text" and not screen_text.available():
+            continue
         fit = _fits(words, name, others)
         if fit is not None:
             near.append((fit, 1, at, Offer(kind, what, name, _HINTS[kind], drawing)))
