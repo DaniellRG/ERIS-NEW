@@ -1,11 +1,13 @@
-"""Modern settings dialog (S5 of odd/tasks/eris-ui-memory.md)."""
+"""Settings, dressed like her bar (S5 of odd/tasks/eris-ui-memory.md, S9 of odd/tasks/eris-bar.md)."""
+import json
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QApplication, QGroupBox, QLabel
+from PyQt6.QtCore import QPointF, Qt
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication, QLabel, QLineEdit
 
 
 @pytest.fixture(scope="module")
@@ -15,12 +17,42 @@ def app():
 
 
 @pytest.fixture
-def dlg(app):
-    from ui import SettingsDialog
-    d = SettingsDialog()
-    yield d
-    d.deleteLater()
+def opened(app, monkeypatch, tmp_path):
+    """Open Settings over a file of this test: ``opened(tts_backend="edge")``."""
+    from core import bar_desk, eris_autostart, eris_body, logging_setup, ollama_autostart
+    from gui.styles import C
+    from gui.widgets import bar_parts
+    from gui.widgets.settings import SettingsDialog
+    path = tmp_path / "api_keys.json"
+    monkeypatch.setattr(logging_setup, "API_CONFIG_PATH", path)
+    monkeypatch.setattr(ollama_autostart, "apply_autostart", lambda on: None)
+    monkeypatch.setattr(eris_autostart, "apply", lambda on: None)
+    monkeypatch.setattr(eris_body, "installed", lambda: True)
+    monkeypatch.setattr(bar_desk, "config", lambda: json.loads(path.read_text("utf-8")))
+    theme, made = C.get_theme(), []
 
+    def open_it(**saved):
+        path.write_text(json.dumps(saved), encoding="utf-8")
+        made.append(SettingsDialog())
+        made[-1].path = path
+        return made[-1]
+    yield open_it
+    for dialog in made:
+        dialog.deleteLater()
+    bar_parts.wear("black")
+    C.set_theme(theme)
+
+
+@pytest.fixture
+def dlg(opened):
+    return opened()
+
+
+def kept(dialog) -> dict:
+    return json.loads(dialog.path.read_text("utf-8"))
+
+
+# ── the window ──
 
 def test_live_dialog_is_the_gui_widgets_one(app):
     import ui
@@ -39,30 +71,14 @@ def test_dialog_fits_the_screen_it_opens_on(dlg):
     assert dlg.height() <= avail.height()
 
 
-def test_surfaces_use_the_neutral_black_palette_not_the_gold_theme(dlg):
-    from gui.styles import C
-    root = dlg.findChild(type(dlg._content_stack), "settingsRoot")
-    css = root.styleSheet()
-    assert "#0b0b0f" in css
-    assert C.BG2 not in css
-
-
 def test_footer_buttons_are_spanish(dlg):
     assert dlg._save_btn.text() == "Guardar cambios"
     assert dlg._cancel_btn.text() == "Cancelar"
 
 
 def test_sidebar_lists_every_section_in_spanish(dlg):
-    names = [b.text() for b in dlg._side_btns]
-    assert names == ["Claves de API", "Voz y audio", "Apariencia", "General",
-                     "Fábrica", "Mundo", "Sistema"]
-
-
-def test_group_titles_have_no_leading_emoji(dlg):
-    titles = [g.title() for g in dlg.findChildren(QGroupBox)]
-    assert titles
-    for t in titles:
-        assert t[:1].isalnum(), t
+    assert [b.text() for b in dlg._side_btns] == [
+        "Apariencia", "Voz", "Oído", "Comportamiento", "Cerebro", "Servicios", "Memoria", "Esta PC", "Sistema"]
 
 
 def test_switching_section_updates_view_and_subtitle(dlg):
@@ -70,7 +86,7 @@ def test_switching_section_updates_view_and_subtitle(dlg):
     assert dlg._section_widgets[1].isVisibleTo(dlg)
     assert not dlg._section_widgets[0].isVisibleTo(dlg)
     assert dlg._side_btns[1].isChecked()
-    assert dlg._subtitle_label.text() == dlg.SECTIONS[1][2]
+    assert dlg._name_label.text() == "Voz" and dlg._subtitle_label.text() == dlg.SECTIONS[1][2]
 
 
 def test_status_messages_drop_the_old_diamond_markers(dlg):
@@ -79,6 +95,140 @@ def test_status_messages_drop_the_old_diamond_markers(dlg):
     assert isinstance(dlg._status_bar, QLabel)
 
 
-def test_api_key_fields_still_mask_their_value(dlg):
-    from PyQt6.QtWidgets import QLineEdit
-    assert dlg._api_key.entry.echoMode() == QLineEdit.EchoMode.Password
+def test_keys_are_masked_until_the_eye_is_pressed(dlg):
+    for field in (dlg._api_key, dlg._groq_key, dlg._openrouter_key, dlg._cerebras_key, dlg._weather_key, dlg._spotify_secret):
+        assert field.entry.echoMode() == QLineEdit.EchoMode.Password
+    dlg._api_key.findChild(type(dlg._close_btn)).click()
+    assert dlg._api_key.entry.echoMode() == QLineEdit.EchoMode.Normal
+
+
+# ── the look of the bar ──
+
+@pytest.mark.parametrize("look", ["black", "glass", "light"])
+def test_it_wears_the_look_of_the_bar(opened, look):
+    from gui.widgets import bar_parts
+    from gui.widgets.form_parts import P
+    dialog = opened(bar_style=look)
+    assert bar_parts.worn == look and dialog._bar_style.value() == look
+    assert P.TEXT in dialog.styleSheet()
+
+
+def test_trying_colours_and_leaving_puts_the_old_ones_back(opened):
+    from gui.styles import C
+    from gui.widgets import bar_parts
+    before = C.get_theme()
+    dialog = opened(bar_style="black")
+    dialog._bar_style.buttons["light"].click()
+    dialog._themes.buttons["cyan" if before != "cyan" else "red"].click()
+    assert bar_parts.worn == "light" and C.get_theme() != before
+    dialog.reject()
+    assert bar_parts.worn == "black" and C.get_theme() == before
+    assert kept(dialog) == {"bar_style": "black"}
+
+
+def test_picking_the_bar_hides_what_floats_and_leaving_it_brings_an_orb_back(opened):
+    dialog = opened(central_visual="orb", floating_visual="orb")
+    assert not dialog._floating_row.isHidden()
+    dialog._central_visual.buttons["bar"].click()
+    assert dialog._floating_visual.value() == "bar" and dialog._floating_row.isHidden()
+    dialog._central_visual.buttons["face"].click()
+    assert dialog._floating_visual.value() == "orb" and not dialog._floating_row.isHidden()
+
+
+# ── what is saved ──
+
+def test_every_switch_starts_as_saved_or_as_usual_and_is_kept(opened):
+    from gui.widgets.settings import SWITCHES
+    key = "voice_owner_only"
+    dialog = opened(**{key: not SWITCHES[key]})
+    assert set(dialog._switches) == set(SWITCHES)
+    assert {k: s.isChecked() for k, s in dialog._switches.items()} == {**SWITCHES, key: not SWITCHES[key]}
+    for made in dialog._switches.values():
+        made.click()
+    dialog._save_impl()
+    found = kept(dialog)
+    assert {k: found[k] for k in SWITCHES} == {**{k: not v for k, v in SWITCHES.items()}, key: SWITCHES[key]}
+
+
+def test_pressing_the_words_of_a_row_turns_its_switch(opened):
+    dialog = opened()
+    dialog._switch_section(3)
+    made = dialog._switches["game_mode_enabled"]
+    row, was = made.parentWidget(), made.isChecked()
+    QTest.mouseClick(row, Qt.MouseButton.LeftButton, pos=QPointF(8, row.height() / 2).toPoint())
+    assert made.isChecked() is not was
+
+
+def test_what_the_window_does_not_show_is_kept_as_it_was(opened):
+    old = {"thinking_sound": False, "tmdb_api_key": "t", "camera_enabled": True, "discord_bot_token": "d", "glow_intensity": 7}
+    dialog = opened(**old)
+    dialog._save_impl()
+    found = kept(dialog)
+    assert {key: found[key] for key in old} == old
+
+
+def test_a_change_made_elsewhere_meanwhile_is_not_undone(opened):
+    dialog = opened(wake_word_mode=True, bar_style="black", timezone="UTC")
+    dialog.path.write_text(json.dumps({"wake_word_mode": False, "bar_style": "black", "timezone": "UTC"}), encoding="utf-8")
+    dialog._switches["voice_owner_only"].click()
+    dialog._save_impl()
+    found = kept(dialog)
+    assert found["wake_word_mode"] is False and found["voice_owner_only"] is False
+
+
+def test_nothing_is_written_when_the_settings_cannot_be_read(opened):
+    dialog = opened(gemini_api_key="g")
+    dialog.path.write_text("{ half", encoding="utf-8")
+    dialog._cfg = {}
+    dialog._save()
+    assert dialog.path.read_text("utf-8") == "{ half" and "No pude guardar" in dialog._status_bar.text()
+
+
+def test_an_edge_voice_of_another_time_is_not_changed_by_looking(opened):
+    dialog = opened(tts_backend="qwen_clone", tts_voice="default")
+    dialog._save_impl()
+    assert kept(dialog)["tts_voice"] == "default"
+
+
+def test_the_microphone_is_found_by_its_name_when_its_number_moved(opened, monkeypatch):
+    from core import audio_config
+    monkeypatch.setattr(audio_config, "audio_device_options",
+                        lambda kind: [("3", "[3] Otro (48000Hz)"), ("9", "[9] El mío (48000Hz)")])
+    monkeypatch.setattr(audio_config, "get_device_name", lambda n: {3: "Otro", 9: "El mío"}[n])
+    dialog = opened(mic_device=3, mic_device_name="El mío")
+    assert dialog._mic_cb.currentText() == "El mío"
+    assert dialog.values()["mic_device"] == 9
+
+
+# ── only what the chosen voice needs ──
+
+@pytest.mark.parametrize("engine,panel", [("elevenlabs", True), ("qwen_clone", False), ("gemini", False), ("edge", False)])
+def test_the_page_of_the_voice_shows_only_its_engine(opened, engine, panel):
+    dialog = opened(tts_backend=engine)
+    dialog._switch_section(1)
+    assert dialog._eleven.isVisibleTo(dialog) is panel
+    assert dialog._voice.isVisibleTo(dialog) is (engine == "edge")
+    assert dialog._eris_voice.isVisibleTo(dialog) is (engine == "gemini")
+    assert dialog._idle.isVisibleTo(dialog) is (engine == "qwen_clone")
+
+
+# ── what the main window does ──
+
+def test_its_buttons_ask_the_main_window(opened):
+    from PyQt6.QtWidgets import QPushButton
+    dialog, asked = opened(), []
+    dialog.asked.connect(asked.append)
+    for made in dialog._section_widgets[8].findChildren(QPushButton):
+        if made is not dialog._check_btn:
+            made.click()
+    assert asked == ["updates", "upload", "restart", "quit"]
+
+
+def test_the_whole_check_is_written_in_the_window(opened, monkeypatch):
+    from core import self_check
+    monkeypatch.setattr(self_check, "run", lambda: ["r"])
+    monkeypatch.setattr(self_check, "report", lambda found: f"todo bien {found}")
+    monkeypatch.setattr("gui.widgets.settings.SettingsDialog._aside", lambda self, name, make: self._fill(name, make()))
+    dialog = opened()
+    dialog._check_btn.click()
+    assert dialog._checked.text() == "todo bien ['r']" and not dialog._checked_box.isHidden() and dialog._check_btn.isEnabled()

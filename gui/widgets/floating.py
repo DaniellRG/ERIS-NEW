@@ -16,7 +16,7 @@ from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QRegion
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from gui.styles import C
-from gui.widgets.orb import ParticleOrb, WebGLOrb
+from gui.widgets.orb import NoOrb, ParticleOrb, WebGLOrb
 
 
 class FloatingOrb(QWidget):
@@ -38,7 +38,8 @@ class FloatingOrb(QWidget):
     _R_OUT = 1.92       # and end here when fully open (sphere.html R_OUT)
     _LEAVE_MS = 1200    # fold this long after the mouse leaves
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, asleep: bool = False):
+        """``asleep``: the sphere itself is made the first time the orb is shown."""
         super().__init__(parent)
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -76,7 +77,12 @@ class FloatingOrb(QWidget):
         self._leave_timer.setSingleShot(True)
         self._leave_timer.setInterval(self._LEAVE_MS)
         self._leave_timer.timeout.connect(self._on_leave_timeout)
-        self._orb = self._make_orb()
+        self._put_orb(NoOrb(self) if asleep else self._make_orb())
+        self._update_mask()
+
+    def _put_orb(self, orb):
+        self._orb = orb
+        side = self.width()
         self._orb.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._orb.setMinimumSize(0, 0)
         if self._page_petals():
@@ -84,7 +90,14 @@ class FloatingOrb(QWidget):
         else:
             offset = (side - self._ORB) // 2
             self._orb.setGeometry(offset, offset, self._ORB, self._ORB)
-        self._update_mask()
+
+    def _wake(self):
+        """The first time it is seen: the sphere takes the place that was kept for it."""
+        kept = self._orb
+        self._put_orb(self._make_orb())
+        self._orb.set_state(kept._state)
+        self._orb.show()
+        kept.deleteLater()
 
     def _make_orb(self):
         """ERIS's usual particle sphere; the painted orb if Chromium fails."""
@@ -306,6 +319,8 @@ class FloatingOrb(QWidget):
     # ── show / hide ───────────────────────────────────────────────────────
     def show_float(self):
         self._visible = True
+        if isinstance(self._orb, NoOrb):
+            self._wake()
         if not self._placed:
             screen = QApplication.primaryScreen().availableGeometry()
             self.move(screen.right() - self.width() - 20, screen.top() + screen.height() // 3)

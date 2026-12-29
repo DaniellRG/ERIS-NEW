@@ -55,6 +55,8 @@ _DEFAULTS = {
     "show_main": lambda: None,
     "toggle_quiet": lambda: None,
     "is_quiet": lambda: False,
+    "order": lambda name: None,           # her windows, the updates, start again, quit (MainWindow.order)
+    "switched": lambda key, on: None,     # one of her switches was changed from the bar
 }
 _actions = dict(_DEFAULTS)
 _menu = None

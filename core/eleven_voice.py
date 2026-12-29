@@ -68,11 +68,11 @@ _STATUS = {401: "key", 402: "credits", 403: "permission", 404: "voice", 408: "bu
 _LASTING = ("key", "permission", "credits", "voice", "plan", "blocked", "model")
 
 _WORDS = {
-    "key": "ElevenLabs no reconoce la clave guardada. Pegá una nueva en Configuración, Voz y audio.",
+    "key": "ElevenLabs no reconoce la clave guardada. Pegá una nueva en Configuración, Voz.",
     "permission": "La clave de ElevenLabs no tiene permiso para hablar. En su página, editá la clave y "
                   "dale acceso a «Texto a voz».",
     "credits": "Se terminaron los créditos de ElevenLabs.",
-    "voice": "ElevenLabs no encuentra la voz elegida. Elegila de nuevo en Configuración, Voz y audio.",
+    "voice": "ElevenLabs no encuentra la voz elegida. Elegila de nuevo en Configuración, Voz.",
     "plan": "Tu plan de ElevenLabs no deja usar esa voz desde un programa. Con las que creaste vos sí se puede.",
     "blocked": "ElevenLabs bloqueó el uso gratis desde esta conexión, algo que pasa con una VPN o con más de "
                "una cuenta. Probá sin VPN o con un plan pago.",
@@ -80,7 +80,7 @@ _WORDS = {
     "network": "No pude llegar a ElevenLabs. Puede ser internet.",
     "busy": "ElevenLabs está con mucho trabajo ahora. Probá de nuevo en un rato.",
     "sound": "ElevenLabs no devolvió ningún sonido.",
-    "setup": "Falta la clave o la voz de ElevenLabs. Se ponen en Configuración, Voz y audio.",
+    "setup": "Falta la clave o la voz de ElevenLabs. Se ponen en Configuración, Voz.",
     "voices_hidden": "La clave de ElevenLabs no deja ver tus voces. En su página, editá la clave y dale "
                      "permiso de lectura a «Voces».",
     "credits_hidden": "La clave de ElevenLabs no deja ver los créditos. En su página, editá la clave y dale "

@@ -14,6 +14,9 @@ Branch: `feature/eris-architecture-consolidation` · Delivery: ask-on-risk, push
 - S6. "colocarle mas herraminetas", "falta el calendario tambien": pages for music, calendar, files, clipboard, focus, controls, applications and chat, next to the start one.
 - S7. "vamos a pulirlo mas que vea mejor": three looks (black, glass, light), one drawing style, short notices, a height for each page.
 - S8. "en esa barrita tan pequeña se pueda hacer todo o casi todo y Eris pueda hacer todo": what the bar holds is hers too, through the tool `eris_bar`.
+- S9. "vamos a mejorar la interfaz de la configuracion que sea acorde a como es la barra tenga el diseño moderno bien trabajado": Settings wears the look and the colour of the bar, in sections with plain words; what no code reads any more is not offered, and its saved values stay.
+- S10. "ya esa ventana como inicia Eris ya no la quiero ahora se va abrir directamente y se colocara la barra": who sees her as the bar gets no other window, at the start or later. The orb, the face, the body and the 3D model keep theirs (S4).
+- S11. "la barra es donde se va controlar todo de Eris": a page of her own in the bar, with how she is, her switches and everything the window and the tray offered.
 
 ## Tasks
 
@@ -21,11 +24,15 @@ Branch: `feature/eris-architecture-consolidation` · Delivery: ask-on-risk, push
 - [x] T2 [S3] `core/bar_desk.py`, `music_watch.tracks`, tasks through `safe_json` — inline
 - [x] T3 [S1, S2, S3] `gui/widgets/bar_parts.py`, `gui/widgets/eris_bar.py` — inline
 - [x] T4 [S4] Settings, main window, Alt+Q, start — inline
-- [ ] T5 [S1, S5] seen on the owner's screen with ERIS running: waits for the owner's yes to restart
+- [x] T5 [S1, S5] seen on the owner's screen with ERIS running ("me gusta como quedo")
 - [x] T6 [S6] `core/bar_pc.py`, `core/bar_keep.py`, `core/lyrics.py`, facts per page in `core/bar_desk.py` — inline
 - [x] T7 [S6, S7] `gui/widgets/bar_pages.py`, `gui/widgets/eris_bar.py`, `gui/widgets/bar_parts.py` — inline
 - [x] T8 [S8] tool `eris_bar`, its gate, turn note and tests — inline
-- [ ] T9 [S6, S7] second round seen on the owner's screen: waits for the owner's yes to restart
+- [ ] T9 [S6, S7] second round: pushed (`f8f20264`) and ERIS restarted with it on 2026-12-28; waits for what the owner says
+- [x] T10 [S9] `gui/widgets/form_parts.py`, `gui/widgets/settings.py`, `gui/widgets/eleven_panel.py`; the windows of memories, bond and games wear the same — inline
+- [x] T11 [S10] `bar_desk.alone`, `gui/widgets/main_window.py`, `gui/widgets/eris_ui.py`, `NoOrb` — inline
+- [x] T12 [S11] `gui/widgets/bar_self.py`, `bar_desk.herself` and `set_switch`, tool `eris_bar` `settings` — inline
+- [ ] T13 [S9, S10, S11] seen on the owner's screen with ERIS running
 
 ## Log
 
@@ -33,3 +40,6 @@ Branch: `feature/eris-architecture-consolidation` · Delivery: ask-on-risk, push
 - L2 2026-12-28, owner, verbatim: "ojo mero no me vayas a quitar el orbe, la cara ni el cuerpo eso lo voy a conservar lo que vas a agregar una nueva sesion de como se va ver Eris para las personas que quieren algo simpre pero moderno y minimalistico".
 - L3 2026-12-28, owner, verbatim: "me gusta como quedo se ve bien es lo que buscaba gracias, vamos a pulirlo mas que vea mejor, mejorarlo mas, colocarle mas herraminetas falta el calendario tambien te estoy dando Idea para que lo puedas implementar osea mi Idea que en esa barrita tan pequeña se pueda hacer todo o casi todo y Eris pueda hacer todo esa barrita tendra mil cosas sera algo utili la barra sera util en cosas etc" (with pictures of similar programs: ideas only, no code or drawings copied).
 - L4 2026-12-28, evidence: whole suite 4718 passed, 1 skipped, 1 failed (`test_post_without_token_is_rejected`, a dropped connection under load; twice green alone); 571 tools in sync; every page drawn off screen in the three looks; under 2% of one core open or closed.
+- L5 2026-12-28, owner, verbatim: "vamos a mejorar la interfaz de la configuracion [picture of the old Settings] que sea acorde a como es la barra tenga el diseño moderno bien trabajado ahora tambien otra cosa que te quiero pedir, es que ya no se va a necesitar esto [picture of the main window with only the sound bars] ya esa ventana como inicia Eris ya no la quiero ahora se va abrir directamente y se colocara la barra, ya la barra es donde se va controlar todo de Eris todo las cosas Ella hay podra hacer todo si me entiendes".
+- L6 2026-12-28, found on the way: the Edge voice chosen in Settings was never used (always Elena); 'minimize' and 'show' asked by voice came from another thread and did nothing; `save_api_keys` over an unreadable file would have lost every key.
+- L7 2026-12-28, measured off screen: as the bar her windows are made in 0.3 s instead of 2.7 s and take about 325 MB less (no web view is opened).

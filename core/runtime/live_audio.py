@@ -216,7 +216,9 @@ class LiveAudioMixin:
                                 # Show window from tray
                                 try:
                                     def _show():
-                                        self.ui.show_and_activate()
+                                        from core import bar_desk
+                                        if not bar_desk.alone():  # the bar is always in sight
+                                            self.ui.show_and_activate()
                                         tray = self.ui.tray_icon
                                         if tray is not None:
                                             tray.showMessage("ERIS", "Estoy aqui. Dime.", tray.icon(), 3000)

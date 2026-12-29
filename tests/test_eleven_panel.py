@@ -96,7 +96,7 @@ def test_connecting_finds_the_voice_named_like_her(settings, service):
     dialog._eleven._connect_btn.click()
     assert service["asked"] == [KEY]
     assert dialog._eleven._voice.currentData() == HERS.id
-    assert dialog._tts.currentText() == "elevenlabs"
+    assert dialog._tts.value() == "elevenlabs"
     assert "«Eris»" in words(dialog) and "9.120 de 10.000" in words(dialog)
     assert dialog._status_bar.text() == "Conectada: encontré la voz «Eris»."  # the line below is short
     assert dialog._eleven._connect_btn.isEnabled()
@@ -164,12 +164,12 @@ def test_several_voices_and_none_named_like_her(settings, service):
     dialog._eleven._key.setText(KEY)
     dialog._save_btn.click()
     assert "elegí" in words(dialog).lower() and "elevenlabs_api_key" not in settings.kept()
-    assert dialog._tts.currentText() == "qwen_clone"
+    assert dialog._tts.value() == "qwen_clone"
     assert dialog._current_section == 1  # where the list is
     combo = dialog._eleven._voice
     combo.setCurrentIndex(combo.findText("Luna"))
     combo.activated.emit(combo.currentIndex())
-    assert dialog._tts.currentText() == "elevenlabs"
+    assert dialog._tts.value() == "elevenlabs"
     dialog._save_btn.click()
     assert settings.kept()["elevenlabs_voice_name"] == "Luna"
 
@@ -204,7 +204,7 @@ def test_an_account_without_voices(settings, service):
     dialog = settings()
     dialog._eleven._key.setText(KEY)
     dialog._eleven._connect_btn.click()
-    assert "voces" in words(dialog) and dialog._tts.currentText() == "qwen_clone"
+    assert "voces" in words(dialog) and dialog._tts.value() == "qwen_clone"
 
 
 def test_trying_says_a_phrase_with_what_is_chosen_now(settings, service):
@@ -213,7 +213,7 @@ def test_trying_says_a_phrase_with_what_is_chosen_now(settings, service):
     assert service["tried"] == [] and "conect" in words(dialog).lower()
     dialog._eleven._key.setText(KEY)
     dialog._eleven._connect_btn.click()
-    dialog._tts.setCurrentText("elevenlabs")
+    dialog._tts.choose("elevenlabs")
     dialog._voice_test_btn.click()  # the general button does the same
     (text, account), = service["tried"]
     assert account == ev.Account(KEY, HERS.id, ev.DEFAULT_MODEL)
@@ -242,8 +242,8 @@ def test_settings_tell_why_the_voice_is_not_speaking(settings, monkeypatch):
 
 def test_the_page_of_the_keys_says_where_this_one_goes(settings):
     dialog = settings()
-    said = " ".join(label.text() for label in dialog._section_widgets[0].findChildren(QLabel))
-    assert "ElevenLabs" in said and "Voz y audio" in said
+    said = " ".join(label.text() for label in dialog._section_widgets[4].findChildren(QLabel))
+    assert "ElevenLabs" in said and "se pone en Voz" in said
 
 
 # ── the voice test button (S9) ───────────────────────────────────────────────
@@ -251,7 +251,7 @@ def test_the_page_of_the_keys_says_where_this_one_goes(settings):
 def press_test(dialog, monkeypatch, engine):
     import threading
     monkeypatch.setattr(threading.Thread, "start", lambda self: self.run())
-    dialog._tts.setCurrentText(engine)
+    dialog._tts.choose(engine)
     dialog._voice_test_btn.click()
     return dialog._status_bar.text()
 

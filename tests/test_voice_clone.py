@@ -235,9 +235,9 @@ def test_controller_knows_the_backend():
 
 
 def test_settings_menus_offer_the_cloned_voice():
-    # A settings save writes the combo's text: a missing item would reset tts_backend.
-    source = (ROOT / "gui/widgets/settings.py").read_text(encoding="utf-8")
-    assert '"qwen_clone"' in source.split("self._tts.addItems(", 1)[1].split(")", 1)[0]
+    # A settings save writes the chosen engine: a missing one could not be chosen.
+    from gui.widgets.settings import ENGINES
+    assert {value for _, value in ENGINES} == {"elevenlabs", "qwen_clone", "gemini", "edge"}
 
 
 def test_ensure_server_does_not_relaunch_a_server_that_is_still_loading(monkeypatch, tmp_path):

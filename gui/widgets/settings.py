@@ -1,231 +1,541 @@
-# -*- coding: utf-8 -*-
-"""
-gui/widgets/settings.py — Diálogo de configuración de ERIS (ERIS NEXUS).
+"""Eris's Settings: a window dressed like her bar (black, glass or light).
 
-Extraído de ui.py durante el refactor T4.
-Contiene:
-  - SettingsDialog: matriz de configuración (API keys, voz, apariencia, general,
-    fábrica, mundo, sistema) con persistencia en config/api_keys.json.
-
-Importaciones pesadas (core.audio_config, pyttsx3, etc.) se hacen de
-forma lazy dentro de los métodos que las necesitan.
+A column with the sections at the left and, at the right, cards with rows: what each thing does and
+its control (``gui/widgets/form_parts.py``). Nothing is kept until «Guardar cambios», which writes
+``config/api_keys.json`` and emits ``saved``; what is not on this window stays as it was in that file.
+The colours are seen at once and go back when the window is cancelled. Every option here does
+something: one that no code reads has no place in it.
 """
 from __future__ import annotations
 
+import html
 import json
 import os
+import re
 import threading
-from datetime import datetime
-from pathlib import Path
 
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QPainter, QPixmap
-from PyQt6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QGroupBox, QHBoxLayout,
-    QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QVBoxLayout,
-    QWidget,
+from PyQt6.QtCore import QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QPainter, QPen
+from PyQt6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
+
+from gui.styles import C, THEME_LIST, _user_cfg_dir
+from gui.widgets import bar_parts as parts
+from gui.widgets.bar_parts import IconButton, SoundBars, WordButton
+from gui.widgets.form_parts import (
+    Choices, Entry, Group, LookCard, NavPill, P, Page, Pick, Swatch, Switch, button, label, panel, sheet,
 )
-
-from gui.styles import C, THEMES, THEME_LIST, _base_dir, _user_cfg_dir
-from gui.widgets.sidebar import _SidebarBtn, _NeonField
 
 _IS_WIN = os.name == "nt"
 _ICON_FONT = "'Segoe Fluent Icons', 'Segoe MDL2 Assets'" if _IS_WIN else "'Segoe UI'"
+dialog_sheet = sheet  # the other windows of hers ask for it here
+
+SIZE = (930, 670)
+VISUALS = (("bar", "Barra"), ("orb", "Orbe"), ("face", "Cara"), ("body", "Cuerpo"))
+FLOATING = (("Orbe", "orb"), ("Cuerpo", "body"), ("Modelo 3D", "vrm"), ("Barra", "bar"))
+STYLES = (("black", "Negro"), ("glass", "Cristal"), ("light", "Claro"))
+THEME_WORDS = {"gold": "Dorado", "cyan": "Celeste", "green": "Verde", "red": "Rojo", "purple": "Violeta", "white": "Blanco"}
+ENGINES = (("ElevenLabs, con tu cuenta", "elevenlabs"), ("Voz clonada, en esta PC", "qwen_clone"), ("Gemini", "gemini"),
+           ("Edge, sencilla y gratis", "edge"))
+EDGE_VOICES = (("Elena, de Argentina", "es-AR-ElenaNeural"), ("Tomás, de Argentina", "es-AR-TomasNeural"),
+               ("Elvira, de España", "es-ES-ElviraNeural"), ("Álvaro, de España", "es-ES-AlvaroNeural"),
+               ("Dalia, de México", "es-MX-DaliaNeural"), ("Jorge, de México", "es-MX-JorgeNeural"))
+MODELS = (("Gemini Flash", "gemini-flash-latest"), ("Gemini Flash Lite", "gemini-3.1-flash-lite"),
+          ("Gemini Pro", "gemini-pro-latest"), ("Ollama, en esta PC", "ollama"))
+# Her switches: what is saved, and how it is when nobody touched it.
+SWITCHES = {"wake_word_mode": True, "voice_owner_only": True, "cascade_barge_in": True, "proactive_voice_enabled": True,
+            "small_talk_enabled": True, "game_mode_enabled": True, "game_reactions_enabled": False, "music_card_enabled": True,
+            "ai_notice_enabled": True, "quick_menu_enabled": True, "clip_hotkey_enabled": True, "quiet_hotkey_enabled": True,
+            "body_mind_enabled": True, "ollama_enabled": False, "ollama_autostart": False, "owner_notes_enabled": True,
+            "learning_log_enabled": True, "ai_watch_enabled": True, "start_with_windows": True, "gpu_acceleration": True,
+            "sync_enabled": True}
 
 
-class _SettingsPalette:
-    """Neutral black palette shared with the main window title bar.
-
-    Surfaces and text are fixed; only the accent (PRI, PRI_DIM, GLOW...)
-    follows the active theme, so the theme still tints focus and buttons.
-    """
-    BG = "#000000"
-    BG2 = "#0b0b0f"
-    BG3 = "#111116"
-    SURFACE = "#0e0e12"
-    SURFACE2 = "#16161c"
-    BORDER = "#22222b"
-    TEXT = "#e4e4e7"
-    TEXT_DIM = "#a1a1aa"
-    TEXT_BRIGHT = "#fafafa"
-    PRI_LIGHT = "#f4f4f5"
-    SUCCESS = "#4ade80"
-    WARNING = "#fbbf24"
-    ERROR = "#f87171"
-
-    def __getattr__(self, name):
-        return getattr(C, name)
-
-
-P = _SettingsPalette()
-
-
-class _NavButton(QPushButton):
-    """Sidebar entry: icon + label, rounded highlight, accent bar when active."""
-
-    def __init__(self, glyph: str, text: str, parent=None):
-        super().__init__(text, parent)
-        self._glyph = glyph
-        self._active = False
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedHeight(38)
-        self.setCheckable(True)
-
-    def set_active(self, active: bool):
-        self._active = active
-        self.setChecked(active)
-        self.update()
-
-    def paintEvent(self, e):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = self.rect().adjusted(8, 2, -8, -2)
-        if self._active or self.underMouse():
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor("#1d1d24" if self._active else "#141419"))
-            p.drawRoundedRect(r, 8, 8)
-        if self._active:
-            p.setBrush(QColor(P.PRI))
-            p.drawRoundedRect(r.left(), r.top() + 9, 3, r.height() - 18, 1.5, 1.5)
-        color = QColor(P.TEXT_BRIGHT if self._active else P.TEXT_DIM)
-        p.setPen(color)
-        icon_font = QFont(_ICON_FONT.split(",")[0].strip("' "), 11)
-        p.setFont(icon_font)
-        p.drawText(r.adjusted(14, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, self._glyph)
-        p.setFont(QFont("Segoe UI", 10, QFont.Weight.DemiBold if self._active else QFont.Weight.Normal))
-        p.drawText(r.adjusted(42, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, self.text())
-
-
-class _Field(_NeonField):
-    """Labelled input with a rounded, bordered box (replaces the neon underline)."""
-
-    def __init__(self, label: str, placeholder: str = "", password: bool = False, default: str = ""):
-        super().__init__(label, placeholder, password, default)
-        lbl = self.findChild(QLabel)
-        if lbl is not None:
-            lbl.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 11px; font-weight: 600;")
-        self.layout().setSpacing(6)
-        self.entry.setStyleSheet("")  # styled by the dialog sheet (incl. focus)
+def looks_offered() -> list:
+    """The ways to see her this PC can show: her body only where it is installed."""
+    from core import eris_body
+    return [name for name, _ in VISUALS if name != "body" or eris_body.installed()]
 
 
 class _StatusLabel(QLabel):
-    """Footer status line; drops the decorative diamonds older messages carry."""
+    """The line of the foot; drops the diamonds older messages carry."""
 
-    def setText(self, text: str):
+    def setText(self, text: str):  # noqa: N802 (Qt name)
         super().setText(str(text).replace("◆", "").strip())
 
 
-_CHEVRON = (_base_dir() / "assets" / "ui" / "chevron_down.svg").as_posix()
-
-
-def dialog_sheet() -> str:
-    """The controls of ERIS's black dialogs (Settings, what she knows about her owner)."""
-    return f"""
-    QDialog {{ background: transparent; }}
-    QWidget {{ font-family: 'Segoe UI', sans-serif; }}
-    QLabel {{ background: transparent; }}
-    QScrollArea {{ background: transparent; border: none; }}
-    QScrollArea > QWidget > QWidget {{ background: transparent; }}
-    QScrollBar:vertical {{ width: 8px; background: transparent; margin: 4px 2px; }}
-    QScrollBar::handle:vertical {{ background: #27272a; border-radius: 3px; min-height: 30px; }}
-    QScrollBar::handle:vertical:hover {{ background: #3f3f46; }}
-    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
-    QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
-    QComboBox {{
-        background: {P.BG3}; color: {P.TEXT}; border: 1px solid #27272a;
-        border-radius: 8px; padding: 6px 28px 6px 10px; font-size: 12px; min-width: 140px;
-    }}
-    QComboBox:hover {{ border-color: #3f3f46; }}
-    QComboBox:focus {{ border-color: {P.PRI}; }}
-    QComboBox::drop-down {{ border: none; width: 24px; }}
-    QComboBox::down-arrow {{ image: url({_CHEVRON}); width: 12px; height: 12px; margin-right: 8px; }}
-    QComboBox QAbstractItemView {{
-        background: {P.BG3}; color: {P.TEXT}; border: 1px solid #27272a;
-        selection-background-color: #27272a; selection-color: {P.TEXT_BRIGHT};
-        outline: none; padding: 4px;
-    }}
-    QCheckBox {{ color: {P.TEXT}; font-size: 12px; spacing: 10px; background: transparent; }}
-    QCheckBox::indicator {{
-        width: 16px; height: 16px; border-radius: 4px;
-        border: 1px solid #3f3f46; background: {P.BG3};
-    }}
-    QCheckBox::indicator:hover {{ border-color: #52525b; }}
-    QCheckBox::indicator:checked {{ background: {P.PRI}; border-color: {P.PRI}; }}
-    QGroupBox {{
-        background: {P.SURFACE2}; border: 1px solid #1f1f27;
-        border-radius: 12px; margin-top: 26px; padding: 16px 16px 14px 16px;
-        font-size: 11px; color: {P.TEXT_DIM}; font-weight: 700; letter-spacing: 1px;
-    }}
-    QGroupBox::title {{
-        subcontrol-origin: margin; subcontrol-position: top left; left: 4px; padding: 0 0 8px 0;
-    }}
-    QLineEdit {{
-        background: {P.BG3}; color: {P.PRI_LIGHT}; border: 1px solid #27272a;
-        border-radius: 8px; padding: 7px 10px; font-size: 12px;
-        selection-background-color: #3f3f46; selection-color: #ffffff;
-    }}
-    QLineEdit:hover {{ border-color: #3f3f46; }}
-    QLineEdit:focus {{ border-color: {P.PRI}; }}
-    QTextEdit, QPlainTextEdit, QListWidget {{
-        background: {P.BG3}; color: {P.TEXT}; border: 1px solid #27272a; border-radius: 8px;
-    }}
-    QToolTip {{ background: #18181b; color: #f4f4f5; border: 1px solid #27272a; padding: 4px 8px; }}
-    """
-
-
-def _strip_leading_symbols(title: str) -> str:
-    i = 0
-    while i < len(title) and not title[i].isalnum():
-        i += 1
-    return title[i:]
-
-
-def central_visual_combo(saved: str) -> QComboBox:
-    """What the main window shows: her orb, her face, (on a PC that has it) her body, or only her sound bars."""
-    from core import eris_body
-    combo = QComboBox()
-    combo.addItem("Orbe (partículas)", "orb")
-    combo.addItem("Cara de ERIS", "face")
-    if eris_body.installed():
-        combo.addItem("Cuerpo de ERIS", "body")
-    combo.addItem("Barra de ERIS", "bar")
-    combo.setCurrentIndex(max(0, combo.findData(saved)))
-    return combo
-
-
 class SettingsDialog(QDialog):
-    """Public API: diálogo de configuración. Emite `saved(dict)` al aceptar."""
     saved = pyqtSignal(dict)
+    asked = pyqtSignal(str)                 # something the main window does: updates, upload, restart, bond...
     _voice_test_finished = pyqtSignal(str)
+    _filled = pyqtSignal(str, str)          # a text that was made in a thread: which one, and its words
+
+    # drawing, name, what is in it
+    SECTIONS = [
+        ("palette", "Apariencia", "Cómo la ves y de qué color es."),
+        ("bars", "Voz", "Con qué voz habla."),
+        ("mic", "Oído", "Por dónde te escucha y a quién le responde."),
+        ("chat", "Comportamiento", "Qué hace por su cuenta."),
+        ("chip", "Cerebro", "Con qué piensa: las claves se guardan solo en esta PC."),
+        ("cloud", "Servicios", "Lo que usa de afuera."),
+        ("book", "Memoria", "Lo que sabe de vos y lo que aprende."),
+        ("screen", "Esta PC", "Cómo arranca y cómo se mantiene al día."),
+        ("pulse", "Sistema", "Cómo está, y sus herramientas."),
+    ]
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("ERIS — Configuración")
+        from core import bar_desk
+        self.setWindowTitle("Configuración de Eris")
         self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
-        self._drag_pos = None
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self._cfg = self._load_config()
+        self._theme_before, self._look_before = C.get_theme(), bar_desk.style()
+        parts.wear(self._look_before)
+        self._drag_pos = None
         self._current_section = 0
+        self._switches: dict = {}
+        self._loaded: set = set()
+        self._voice_test_finished.connect(self._on_voice_test_finished)
+        self._filled.connect(self._fill)
         self._build_ui()
         self._apply_styles()
-        for gb in self.findChildren(QGroupBox):
-            gb.setTitle(_strip_leading_symbols(gb.title()))
         self._fit_to_screen()
         self._switch_section(0)
-        self._voice_test_finished.connect(self._on_voice_test_finished)
+        self._shown = self.values()  # as it opened: what he does not touch never undoes a change made elsewhere
 
-    def _bar_everywhere(self, _index: int = 0) -> None:
-        """Who picks the bar wants only the bar: the floating Eris follows (he can still change it)."""
-        if self._central_visual.currentData() == "bar":
-            self._floating_visual.setCurrentIndex(self._floating_visual.findData("bar"))
+    # ── the window ──────────────────────────────────────────────────────────
+
+    def _build_ui(self):
+        side = QVBoxLayout()
+        side.setContentsMargins(14, 16, 6, 16)
+        side.setSpacing(3)
+        head = QHBoxLayout()
+        head.setContentsMargins(8, 0, 0, 14)
+        head.setSpacing(10)
+        self._bars = SoundBars(count=7, thick=3, gap=3)
+        self._bars.setFixedSize(40, 26)
+        self._title_label = label("Configuración", "heading")
+        head.addWidget(self._bars)
+        head.addWidget(self._title_label, 1)
+        side.addLayout(head)
+        self._side_btns = []
+        for at, (drawing, name, _) in enumerate(self.SECTIONS):
+            pill = NavPill(drawing, name)
+            pill.setFixedWidth(186)
+            pill.clicked.connect(lambda _=False, i=at: self._switch_section(i))
+            side.addWidget(pill)
+            self._side_btns.append(pill)
+        side.addStretch()
+
+        top = QHBoxLayout()
+        top.setContentsMargins(32, 20, 16, 12)
+        names = QVBoxLayout()
+        names.setSpacing(1)
+        self._name_label, self._subtitle_label = label("", "title"), label("", "hint")
+        names.addWidget(self._name_label)
+        names.addWidget(self._subtitle_label)
+        self._close_btn = IconButton("cross", "Cerrar (Esc)", None, 32, 17)
+        self._close_btn.clicked.connect(self.reject)
+        top.addLayout(names, 1)
+        top.addWidget(self._close_btn, 0, Qt.AlignmentFlag.AlignTop)
+
+        self._content_stack = QStackedWidget()
+        self._section_widgets = [self._looks(), self._voices(), self._ears(), self._ways(), self._mind(), self._services(),
+                                 self._memory(), self._this_pc(), self._system()]
+        for page in self._section_widgets:
+            self._content_stack.addWidget(page)
+
+        foot = QHBoxLayout()
+        foot.setContentsMargins(32, 12, 22, 18)
+        foot.setSpacing(8)
+        self._status_bar = _StatusLabel("")
+        self._status_bar.setProperty("role", "hint")
+        self._cancel_btn, self._save_btn = button("Cancelar"), button("Guardar cambios", "strong")
+        self._cancel_btn.clicked.connect(self.reject)
+        self._save_btn.clicked.connect(self._save)
+        foot.addWidget(self._status_bar, 1)
+        foot.addWidget(self._cancel_btn)
+        foot.addWidget(self._save_btn)
+
+        right = QVBoxLayout()
+        right.setSpacing(0)
+        right.addLayout(top)
+        right.addWidget(self._content_stack, 1)
+        right.addLayout(foot)
+        whole = QHBoxLayout(self)
+        whole.setContentsMargins(1, 1, 1, 1)
+        whole.setSpacing(0)
+        whole.addLayout(side)
+        whole.addLayout(right, 1)
+
+    def _apply_styles(self):
+        self.setStyleSheet(sheet())
+        for piece in self.findChildren(QWidget):
+            piece.update()
+        self.update()
+
+    def paintEvent(self, _event):  # noqa: N802 (Qt name)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(parts.EDGE, 1))
+        p.setBrush(panel())
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 24, 24)
+        p.end()
+
+    def _fit_to_screen(self):
+        """As big as it was drawn, never bigger than the screen it opens on."""
+        parent = self.parentWidget()
+        screen = (parent.screen() if parent is not None else None) or self.screen() or QApplication.primaryScreen()
+        area = screen.availableGeometry()
+        wide, tall = min(SIZE[0], area.width() - 24), min(SIZE[1], area.height() - 24)
+        self.resize(wide, tall)
+        self.move(area.x() + (area.width() - wide) // 2, area.y() + (area.height() - tall) // 2)
+
+    def mousePressEvent(self, e):  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton:  # wherever nothing takes the press, the window is moved
+            self._drag_pos = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
+
+    def mouseMoveEvent(self, e):  # noqa: N802
+        if self._drag_pos is not None and e.buttons() & Qt.MouseButton.LeftButton:
+            self.move(e.globalPosition().toPoint() - self._drag_pos)
+
+    def mouseReleaseEvent(self, _e):  # noqa: N802
+        self._drag_pos = None
+
+    def set_state(self, state: str) -> None:
+        self._bars.set_state(state)
+
+    def _load_config(self) -> dict:
+        from core.logging_setup import API_CONFIG_PATH
+        for path in (API_CONFIG_PATH, _user_cfg_dir() / "config" / "api_keys.json"):
+            try:
+                if path.exists():
+                    return json.loads(path.read_text("utf-8"))
+            except Exception:
+                pass
+        return {}
+
+    def _switch_section(self, idx: int):
+        self._current_section = idx
+        for i, pill in enumerate(self._side_btns):
+            pill.setChecked(i == idx)
+        self._content_stack.setCurrentIndex(idx)
+        self._name_label.setText(self.SECTIONS[idx][1])
+        self._subtitle_label.setText(self.SECTIONS[idx][2])
+        if self.SECTIONS[idx][1] in ("Memoria", "Sistema"):
+            self._look_inside(self.SECTIONS[idx][1])
+
+    def _switch(self, key: str) -> Switch:
+        made = self._switches[key] = Switch(bool(self._cfg.get(key, SWITCHES[key])))
+        return made
+
+    # ── the sections ────────────────────────────────────────────────────────
+
+    def _looks(self) -> Page:
+        self._central_visual = Choices(gap=12)
+        words, offered = dict(VISUALS), looks_offered()
+        for name in offered:
+            self._central_visual.add(name, LookCard(name, words[name]))
+        saved = self._cfg.get("central_visual", "orb")
+        self._central_visual.choose(saved if saved in offered else "orb")
+        self._floating_visual = Pick(FLOATING, self._cfg.get("floating_visual", "orb"))
+        self._bar_style = Choices()
+        for name, says in STYLES:
+            self._bar_style.add(name, self._pill(says))
+        self._bar_style.choose(self._look_before)
+        self._themes = Choices(gap=4)
+        for name in THEME_LIST:
+            self._themes.add(name, Swatch(name, THEME_WORDS.get(name, name)))
+        self._themes.choose(self._theme_before)
+
+        seen = Group("Así se ve Eris")
+        seen.put(self._central_visual)
+        self._floating_row = seen.row("Cuando la ventana está cerrada", "Lo que queda flotando en la pantalla.", self._floating_visual)
+        dressed = Group("Colores")
+        dressed.row("Aspecto", "El de la barra y el de esta ventana.", self._bar_style)
+        dressed.row("Color de Eris", "El de su voz y el de lo que está encendido.", self._themes)
+        self._central_visual.chosen.connect(self._see_her_as)
+        self._bar_style.chosen.connect(self._select_look)
+        self._themes.chosen.connect(self._select_theme)
+        self._floating_row.setVisible(self._central_visual.value() != "bar")
+        return Page(seen, dressed)
+
+    @staticmethod
+    def _pill(words: str) -> WordButton:
+        made = WordButton(words)
+        made.setFixedSize(made.sizeHint())
+        return made
+
+    def _see_her_as(self, look: str) -> None:
+        """Who picks the bar wants only the bar; who leaves it gets a floating Eris again."""
+        if look == "bar":
+            self._floating_visual.choose("bar")
+        elif self._floating_visual.value() == "bar":
+            self._floating_visual.choose("body" if look == "body" else "orb")
+        self._floating_row.setVisible(look != "bar")
+
+    def _select_look(self, name: str) -> None:
+        parts.wear(name)
+        self._apply_styles()
+
+    def _select_theme(self, name: str) -> None:
+        C.set_theme(name)
+        self._themes.choose(name)
+        self._apply_styles()
+
+    def _voices(self) -> Page:
+        from core.audio_config import ERIS_VOICES
+        from gui.widgets.eleven_panel import ElevenPanel
+        self._tts = Pick(ENGINES, self._cfg.get("tts_backend", "gemini"))
+        saved = str(self._cfg.get("tts_voice") or "")
+        self._voice = Pick(EDGE_VOICES, saved if "Neural" in saved else EDGE_VOICES[0][1])
+        self._eris_voice = Pick([(f"{name} ({kind})", name) for name, (kind, _) in ERIS_VOICES.items()],
+                                self._cfg.get("eris_voice", "Aoede"))
+        self._voice_mode = Pick((("En la nube, con Gemini", "cloud"), ("En esta PC", "local")), self._cfg.get("voice_mode", "cloud"))
+        self._idle = Pick([("Nunca", 0)] + [(f"{n} minutos", n) for n in (10, 20, 40, 60)],
+                          self._cfg.get("voice_clone_idle_minutes", 20))
+        self._voice_test_btn = button("Probar")
+        self._voice_test_btn.clicked.connect(self._test_voice)
+
+        speaks = Group()
+        speaks.row("Voz", "Si no puede usarla, habla con Edge y te lo dice.", self._tts)
+        self._edge_row = speaks.row("Voz de Edge", "También es la de repuesto.", self._voice)
+        self._gemini_row = speaks.row("Voz de Gemini", "", self._eris_voice)
+        self._idle_row = speaks.row("Soltar la voz clonada si no habla",
+                                    "Libera unos 7 GB de la placa de video; vuelve sola en medio minuto.", self._idle)
+        if self._cfg.get("voice_pipeline") != "cascade":
+            speaks.row("Conversación por voz", "", self._voice_mode)
+        self._try_row = speaks.row("Escucharla", "Dice una frase con la voz elegida, esté guardada o no.", self._voice_test_btn)
+        self._eleven = ElevenPanel(self._cfg)
+        self._eleven.connected.connect(lambda: self._tts.choose("elevenlabs"))
+        self._eleven.said.connect(self._status_bar_says)
+        self._tts.currentIndexChanged.connect(self._engine_changed)
+        self._engine_changed()
+        return Page(speaks, self._eleven)
+
+    def _status_bar_says(self, text: str) -> None:
+        if hasattr(self, "_status_bar"):  # the panel speaks while the window is being made
+            self._status_bar.setText(text)
+
+    def _engine_changed(self, _index: int = 0) -> None:
+        engine = self._tts.value()
+        self._edge_row.setVisible(engine == "edge")
+        self._gemini_row.setVisible(engine == "gemini")
+        self._idle_row.setVisible(engine == "qwen_clone")
+        self._try_row.setVisible(engine in ("qwen_clone", "edge"))  # ElevenLabs has its own button, and Gemini only talks
+        self._eleven.setVisible(engine == "elevenlabs")
+
+    def _ears(self) -> Page:
+        self._mic_cb, self._spk_cb = Pick(wide=300), Pick(wide=300)
+        self._detect_btn = button("Detectar")
+        self._detect_btn.clicked.connect(self._detect_audio_devices)
+        devices = Group("Micrófono y parlantes")
+        devices.row("Te escucha por", "", self._mic_cb)
+        devices.row("Habla por", "", self._spk_cb)
+        self._audio_row = devices.row("Buscarlos", "Prueba cuáles andan ahora y los deja elegidos.", self._detect_btn)
+        self._populate_audio_combos()
+        talks = Group("Cuándo te responde")
+        self._wake_mode_cb = self._switch("wake_word_mode")
+        talks.row("Solo si la nombrás", "Empezás con «Eris» y después seguís hablando normal.", self._wake_mode_cb)
+        talks.row("Solo a tu voz", "Ignora la tele y a otras personas. Necesita que hayas grabado tu voz.", self._switch("voice_owner_only"))
+        talks.row("Podés interrumpirla", "Si le hablás encima, se calla y te escucha.", self._switch("cascade_barge_in"))
+        return Page(devices, talks)
+
+    def _ways(self) -> Page:
+        from core import eris_body
+        minutes = self._cfg.get("small_talk_minutes", 20)
+        self._talk_minutes = Pick([(f"{n} minutos", n) for n in (10, 20, 30, 45, 60, 120)], minutes)
+        alone = Group("Por su cuenta")
+        alone.row("Puede hablar sin que le preguntes", "Saludos, comentarios y cosas que nota.", self._switch("proactive_voice_enabled"))
+        alone.row("Saca charla cuando hay silencio", "", self._switch("small_talk_enabled"))
+        alone.row("Después de", "Sin que nadie diga nada, y con vos en la PC.", self._talk_minutes)
+        alone.row("Avisa cuando otra IA termina", "Claude Code y Codex, cuando acaban un trabajo largo o te esperan.",
+                  self._switch("ai_notice_enabled"))
+        if eris_body.installed():
+            alone.row("Su cuerpo se mueve solo", "Gestos y poses que elige ella.", self._switch("body_mind_enabled"))
+        plays = Group("Juegos y música")
+        plays.row("Modo juego", "Con un juego en pantalla completa, su voz clonada deja libre la placa de video.",
+                  self._switch("game_mode_enabled"))
+        plays.row("Comenta tus partidas", "Cada tanto manda imágenes de la pantalla a Google para ver qué pasa.",
+                  self._switch("game_reactions_enabled"))
+        plays.row("Tarjeta de lo que suena", "Con la barra no aparece: la música ya está en ella.", self._switch("music_card_enabled"))
+        keys = Group("Atajos del teclado")
+        keys.row("Alt + Q", "Abre a Eris para escribirle.", self._switch("quick_menu_enabled"))
+        keys.row("Ctrl + Alt + R", "Graba la pantalla, y para de grabar.", self._switch("clip_hotkey_enabled"))
+        keys.row("Ctrl + Alt + P", "Que no te hable si no le hablás.", self._switch("quiet_hotkey_enabled"))
+        keys.put(label("Los atajos cambian cuando Eris se reinicia.", "hint"), (18, 10, 18, 12))
+        return Page(alone, plays, keys)
+
+    def _mind(self) -> Page:
+        cfg = self._cfg
+        self._model_conv = Pick(MODELS, cfg.get("model_for_conversation", "gemini-3.1-flash-lite"))
+        self._api_key = Entry(cfg.get("gemini_api_key", ""), "Pegá la clave", secret=True)
+        self._groq_key = Entry(cfg.get("groq_api_key", ""), "Pegá la clave", secret=True)
+        self._openrouter_key = Entry(cfg.get("openrouter_api_key", ""), "Pegá la clave", secret=True)
+        self._cerebras_key = Entry(cfg.get("cerebras_api_key", ""), "Pegá la clave", secret=True)
+        self._ollama_url = Entry(cfg.get("ollama_base_url", "http://localhost:11434"))
+        self._ollama_model = Entry(cfg.get("ollama_model", "qwen3:8b"))
+        self._ollama_vision = Entry(cfg.get("ollama_vision_model", "minicpm-v"))
+        main = Group("El principal")
+        main.row("Conversa con", "", self._model_conv)
+        main.row("Clave de Gemini", "Se crea en aistudio.google.com/apikey", self._api_key)
+        spare = Group("De repuesto")
+        spare.row("OpenRouter", "openrouter.ai/keys", self._openrouter_key)
+        spare.row("Groq", "console.groq.com/keys", self._groq_key)
+        spare.row("Cerebras", "cloud.cerebras.ai", self._cerebras_key)
+        to_voice = button("Ir a Voz")
+        to_voice.clicked.connect(lambda: self._switch_section(1))
+        spare.row("ElevenLabs", "No piensa, habla: su clave se pone en Voz.", to_voice)
+        local = Group("En esta PC, con Ollama")
+        local.row("Usar Ollama", "Responde sin internet, más despacio.", self._switch("ollama_enabled"))
+        if "ollama_autostart" not in cfg:
+            try:
+                from core.ollama_autostart import is_autostart_enabled
+                cfg = {**cfg, "ollama_autostart": is_autostart_enabled()}
+            except Exception:
+                pass
+        auto = self._switch("ollama_autostart")
+        auto.setChecked(bool(cfg.get("ollama_autostart", False)))
+        local.row("Abrir Ollama con Windows", "", auto)
+        local.row("Modelo para conversar", "", self._ollama_model)
+        local.row("Modelo para ver imágenes", "", self._ollama_vision)
+        local.row("Dirección", "", self._ollama_url)
+        return Page(main, spare, local)
+
+    def _services(self) -> Page:
+        cfg = self._cfg
+        self._city = Entry(cfg.get("openweather_city") or "", "La de tu conexión")
+        self._weather_key = Entry(cfg.get("openweather_api_key", ""), "Pegá la clave", secret=True)
+        self._spotify_id = Entry(cfg.get("spotify_client_id", ""), "Client ID")
+        self._spotify_secret = Entry(cfg.get("spotify_client_secret", ""), "Client Secret", secret=True)
+        weather = Group("Clima")
+        weather.row("Tu ciudad", "", self._city)
+        weather.row("Clave de OpenWeather", "Opcional: sin ella usa wttr.in.", self._weather_key)
+        music = Group("Spotify")
+        music.row("Client ID", "developer.spotify.com/dashboard", self._spotify_id)
+        music.row("Client Secret", "", self._spotify_secret)
+        chats = Group("Chats")
+        for name, key, script in (("Telegram", "telegram_bot_token", "telegram_pair.py"), ("Discord", "discord_bot_token", "discord_setup.py")):
+            on = bool(cfg.get(key))
+            chats.row(name, "" if on else f"Se conecta una sola vez con scripts/{script}.", label("Con su bot" if on else "Sin conectar", "value"))
+        return Page(weather, music, chats)
+
+    def _memory(self) -> Page:
+        self._memories_btn, bond = button("Ver y corregir"), button("Abrir")
+        self._memories_btn.clicked.connect(self._open_memories)
+        bond.clicked.connect(lambda: self.asked.emit("bond"))
+        you = Group("De vos")
+        you.row("Lo que sabe de vos", "Verlo, corregirlo o borrarlo.", self._memories_btn)
+        you.row("Eris y vos", "El tiempo que llevan juntos.", bond)
+        you.row("Anotar lo que le contás", "Lee sus charlas con vos y guarda lo importante.", self._switch("owner_notes_enabled"))
+        learns = Group("Lo que aprende")
+        learns.row("Registro de sus respuestas", "Para saber cuáles te sirvieron. Queda en esta PC.", self._switch("learning_log_enabled"))
+        learns.row("Aprender de otras IA", "De noche lee lo que hicieron Claude Code y Codex, sin claves ni datos personales. "
+                   "Algunas sesiones las resume con la nube.", self._switch("ai_watch_enabled"))
+        self._creations, self._world = label("Un momento…", "value", wrap=True), label("Un momento…", "value", wrap=True)
+        made, world = Group("Lo que creó"), Group("Su memoria por dentro")
+        for text, group in ((self._creations, made), (self._world, world)):
+            text.setTextFormat(Qt.TextFormat.RichText)
+            text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            group.put(text)
+        return Page(you, learns, made, world)
+
+    def _this_pc(self) -> Page:
+        self._eris_autostart = self._switch("start_with_windows")
+        self._gpu_accel = self._switch("gpu_acceleration")
+        self._tz = Entry(self._cfg.get("timezone", "America/Argentina/Buenos_Aires"), "America/Argentina/Buenos_Aires")
+        starts = Group("Al encender")
+        starts.row("Abrirse con Windows" if _IS_WIN else "Abrirse con la PC", "Queda a mano sin que la abras.", self._eris_autostart)
+        starts.row("Usar la placa de video para dibujarla", "Cambia cuando Eris se reinicia.", self._gpu_accel)
+        day = Group("Al día")
+        day.row("Buscar actualizaciones", "Mira si hay cambios nuevos y te avisa; no instala nada sin preguntarte.", self._switch("sync_enabled"))
+        day.row("Zona horaria", "", self._tz)
+        return Page(starts, day)
+
+    def _system(self) -> Page:
+        try:
+            from core.version import ERIS_STAGE, ERIS_VERSION
+            version = f"{ERIS_VERSION}, {ERIS_STAGE}"
+        except Exception:
+            version = "Sin dato"
+        self._feeling, self._load = label("", "value"), label("", "value")
+        about = Group("Eris")
+        about.row("Versión", "", label(version, "value"))
+        about.row("Cómo se siente", "", self._feeling)
+        about.row("Esta PC ahora", "", self._load)
+        self._check_btn = button("Probar")
+        self._check_btn.clicked.connect(self._check_everything)
+        self._checked = label("", "value", wrap=True)
+        tools = Group("Herramientas")
+        tools.row("Probar todo", "El micrófono, la voz, el cerebro, internet y lo demás, de verdad. Tarda unos segundos.", self._check_btn)
+        self._checked_box = tools.put(self._checked)
+        self._checked_box.hide()
+        for title, hint, words, name, role in (
+                ("Actualizaciones", "Ver si hay una versión nueva.", "Buscar", "updates", "quiet"),
+                ("Tus cambios", "Subir a GitHub lo que cambió en esta PC.", "Subir", "upload", "quiet"),
+                ("Reiniciar Eris", "Se cierra y vuelve sola.", "Reiniciar", "restart", "quiet"),
+                ("Apagar Eris", "Hasta que la vuelvas a abrir.", "Apagar", "quit", "danger")):
+            made = button(words, role)
+            made.clicked.connect(lambda _=False, n=name: self.asked.emit(n))
+            tools.row(title, hint, made)
+        return Page(about, tools)
+
+    # ── what takes a moment ─────────────────────────────────────────────────
+
+    def _aside(self, name: str, make) -> None:
+        """Make a text in a thread; ``_fill`` puts it in its place."""
+        def run():
+            try:
+                text = make()
+            except Exception as exc:
+                text = f"No pude verlo ({type(exc).__name__})."
+            try:
+                self._filled.emit(name, text)
+            except RuntimeError:  # the window was closed meanwhile
+                pass
+        threading.Thread(target=run, name=f"eris-settings-{name}", daemon=True).start()
+
+    def _look_inside(self, section: str) -> None:
+        if section in self._loaded:
+            return
+        self._loaded.add(section)
+        if section == "Memoria":
+            self._aside("creations", creations)
+            self._aside("world", world)
+        else:
+            self._aside("feeling", feeling)
+            self._aside("load", load)
+
+    def _fill(self, name: str, text: str) -> None:
+        if name == "check":
+            self._checked.setText(text)
+            self._checked_box.show()
+            self._check_btn.setEnabled(True)
+            self._status_bar.setText("")
+            return
+        {"creations": self._creations, "world": self._world, "feeling": self._feeling, "load": self._load}[name].setText(text)
+
+    def _check_everything(self) -> None:
+        def look():
+            from core import self_check
+            return self_check.report(self_check.run())
+        self._check_btn.setEnabled(False)
+        self._status_bar.setText("Probando cada parte…")
+        self._aside("check", look)
+
+    def _open_memories(self):
+        from gui.widgets.memories_window import MemoriesWindow
+        MemoriesWindow(self).exec()
+
+    # ── sound ───────────────────────────────────────────────────────────────
 
     def _on_voice_test_finished(self, message: str):
         self._status_bar.setText(message)
         self._voice_test_btn.setEnabled(True)
 
     def _test_voice(self):
-        """Say a phrase out loud with the engine chosen in the list, saved or not."""
-        backend = self._tts.currentText().strip().lower()
-        voice = self._voice.currentData() or self._voice.currentText()
+        """Say a phrase out loud with the voice chosen in the list, saved or not."""
+        backend, voice = self._tts.value(), self._voice.value()
         if backend == "elevenlabs":
             self._eleven.try_voice()
             return
@@ -243,9 +553,9 @@ class SettingsDialog(QDialog):
                     pcm = b"".join(voice_clone_client.stream_cloned(text))
                 else:
                     import asyncio
+
                     from core.tts_engine import synthesize
-                    pcm = asyncio.run(asyncio.wait_for(synthesize(text, backend=backend, voice=str(voice)),
-                                                       timeout=25.0))
+                    pcm = asyncio.run(asyncio.wait_for(synthesize(text, backend=backend, voice=str(voice)), timeout=25.0))
                 if not pcm or len(pcm) < 100:
                     raise RuntimeError("la voz elegida no generó sonido. Puede ser internet.")
                 voice_clone_client.play_sample(pcm)
@@ -261,1193 +571,200 @@ class SettingsDialog(QDialog):
 
         threading.Thread(target=worker, name="eris-voice-test", daemon=True).start()
 
-    # ── UI Sections ─────────────────────────────────────────────────────────
-    # (glyph, sidebar label, subtitle). Glyphs are Segoe Fluent/MDL2 codepoints.
-    SECTIONS = [
-        ("\uE8D7" if _IS_WIN else "*", "Claves de API", "Google Gemini · Groq · OpenRouter · Cerebras · Ollama · TMDB · OpenWeather"),
-        ("\uE720" if _IS_WIN else "*", "Voz y audio", "Motor de voz · Modelo · Micrófono y parlantes · Estilo"),
-        ("\uE790" if _IS_WIN else "*", "Apariencia", "Tema · Colores · Orbe · Ventana flotante"),
-        ("\uE713" if _IS_WIN else "*", "General", "Idioma · Zona horaria · Rutas · Cámara · Región"),
-        ("\uE7B8" if _IS_WIN else "*", "Fábrica", "Tus creaciones · Librerías · Tools · Skills · Procedimientos · Auto-fábrica"),
-        ("\uE774" if _IS_WIN else "*", "Mundo", "Modelo del mundo · RAG Memoria Total · A/B prompts · Auto-mejora · Sesiones"),
-        ("\uE9D9" if _IS_WIN else "*", "Sistema", "Estado · Versión · Auto-reparación · Estado emocional"),
-    ]
-
-    def _build_ui(self):
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        outer = QWidget()
-        outer.setObjectName("settingsRoot")
-        outer.setStyleSheet(f"""
-            #settingsRoot {{
-                background: {P.BG2}; border: 1px solid #1c1c24; border-radius: 12px;
-            }}
-            #settingsHeader, #settingsFooter {{ background: transparent; }}
-            #settingsHeader {{ border-bottom: 1px solid #1c1c24; }}
-            #settingsFooter {{ border-top: 1px solid #1c1c24; }}
-            #settingsSide {{ background: transparent; border-right: 1px solid #1c1c24; }}
-        """)
-        main_layout = QHBoxLayout(self)
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.addWidget(outer)
-
-        outer_layout = QVBoxLayout(outer)
-        outer_layout.setContentsMargins(0, 0, 0, 0)
-        outer_layout.setSpacing(0)
-
-        # ── Header (also the drag handle of this frameless dialog) ──
-        header = QWidget()
-        header.setObjectName("settingsHeader")
-        header.setFixedHeight(64)
-        self._header = header
-        hl = QHBoxLayout(header)
-        hl.setContentsMargins(20, 0, 12, 0)
-        titles = QVBoxLayout()
-        titles.setSpacing(2)
-        self._title_label = QLabel("Configuración")
-        self._title_label.setStyleSheet(
-            f"color: {P.TEXT_BRIGHT}; font-size: 16px; font-weight: 700; background: transparent;")
-        self._subtitle_label = QLabel("")
-        self._subtitle_label.setStyleSheet(
-            f"color: {P.TEXT_DIM}; font-size: 11px; background: transparent;")
-        titles.addWidget(self._title_label)
-        titles.addWidget(self._subtitle_label)
-        hl.addLayout(titles)
-        hl.addStretch()
-        close_btn = QPushButton("\uE8BB" if _IS_WIN else "✕")
-        close_btn.setFixedSize(36, 32)
-        close_btn.setToolTip("Cerrar (Esc)")
-        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        close_btn.setStyleSheet(f"""
-            QPushButton {{ background: transparent; color: {P.TEXT_DIM}; border: none;
-            border-radius: 8px; font-family: {_ICON_FONT}; font-size: 11px; }}
-            QPushButton:hover {{ background: #c42b1c; color: #ffffff; }}
-        """)
-        close_btn.clicked.connect(self.reject)
-        hl.addWidget(close_btn)
-        outer_layout.addWidget(header)
-
-        # ── Body: Sidebar + Content ──
-        body = QWidget()
-        body.setStyleSheet("background: transparent;")
-        body_layout = QHBoxLayout(body)
-        body_layout.setContentsMargins(0, 0, 0, 0)
-        body_layout.setSpacing(0)
-
-        side = QWidget()
-        side.setObjectName("settingsSide")
-        side.setFixedWidth(184)
-        self._side_layout = QVBoxLayout(side)
-        self._side_layout.setContentsMargins(0, 12, 0, 12)
-        self._side_layout.setSpacing(2)
-
-        self._side_btns = []
-        for i, (icon, name, desc) in enumerate(self.SECTIONS):
-            btn = _NavButton(icon, name)
-            btn.clicked.connect(lambda checked, idx=i: self._switch_section(idx))
-            self._side_layout.addWidget(btn)
-            self._side_btns.append(btn)
-        self._side_layout.addStretch()
-        body_layout.addWidget(side)
-
-        self._content_stack = QWidget()
-        self._content_layout = QVBoxLayout(self._content_stack)
-        self._content_layout.setContentsMargins(0, 0, 0, 0)
-
-        self._section_widgets = [
-            self._build_api_section(),
-            self._build_voice_section(),
-            self._build_appearance_section(),
-            self._build_general_section(),
-            self._build_fabrica_section(),
-            self._build_mundo_section(),
-            self._build_system_section(),
-        ]
-        for sw in self._section_widgets:
-            sw.setVisible(False)
-            self._content_layout.addWidget(sw)
-
-        body_layout.addWidget(self._content_stack, 1)
-        outer_layout.addWidget(body, 1)
-
-        # ── Footer ──
-        footer = QWidget()
-        footer.setObjectName("settingsFooter")
-        footer.setFixedHeight(60)
-        fl = QHBoxLayout(footer)
-        fl.setContentsMargins(20, 0, 16, 0)
-        fl.setSpacing(8)
-
-        self._status_bar = _StatusLabel("")
-        self._status_bar.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 11px; background: transparent;")
-        fl.addWidget(self._status_bar, 1)
-
-        self._cancel_btn = QPushButton("Cancelar")
-        self._cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._cancel_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: transparent; color: {P.TEXT}; border: 1px solid #27272a;
-                border-radius: 8px; padding: 8px 18px; font-size: 12px; font-weight: 600;
-            }}
-            QPushButton:hover {{ background: #18181b; border-color: #3f3f46; }}
-        """)
-        self._cancel_btn.clicked.connect(self.reject)
-
-        self._save_btn = QPushButton("Guardar cambios")
-        self._save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._save_btn.setDefault(True)
-        self._save_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: #f4f4f5; color: #09090b; border: none;
-                border-radius: 8px; padding: 8px 20px; font-size: 12px; font-weight: 700;
-            }}
-            QPushButton:hover {{ background: #ffffff; }}
-            QPushButton:pressed {{ background: #d4d4d8; }}
-        """)
-        self._save_btn.clicked.connect(self._save)
-
-        fl.addWidget(self._cancel_btn)
-        fl.addWidget(self._save_btn)
-        outer_layout.addWidget(footer)
-
-    def _fit_to_screen(self):
-        """Size to 880x620 but never larger than the screen it opens on."""
-        parent = self.parentWidget()
-        screen = (parent.screen() if parent is not None else None) or self.screen() \
-            or QApplication.primaryScreen()
-        avail = screen.availableGeometry()
-        w = min(880, avail.width() - 24)
-        h = min(620, avail.height() - 24)
-        self.setMinimumSize(min(560, w), min(420, h))
-        self.resize(w, h)
-        self.move(avail.x() + (avail.width() - w) // 2, avail.y() + (avail.height() - h) // 2)
-
-    def mousePressEvent(self, e):
-        if e.button() == Qt.MouseButton.LeftButton and self._header.geometry().contains(
-                self._header.parentWidget().mapFrom(self, e.position().toPoint())):
-            self._drag_pos = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
-            e.accept()
-            return
-        super().mousePressEvent(e)
-
-    def mouseMoveEvent(self, e):
-        if self._drag_pos is not None and e.buttons() & Qt.MouseButton.LeftButton:
-            self.move(e.globalPosition().toPoint() - self._drag_pos)
-            e.accept()
-            return
-        super().mouseMoveEvent(e)
-
-    def mouseReleaseEvent(self, e):
-        self._drag_pos = None
-        super().mouseReleaseEvent(e)
-
-    def _apply_styles(self):
-        self.setStyleSheet(dialog_sheet())
-
-    def _load_config(self) -> dict:
-        from core.logging_setup import API_CONFIG_PATH
-        if API_CONFIG_PATH.exists():
-            try:
-                return json.loads(API_CONFIG_PATH.read_text("utf-8"))
-            except Exception:
-                pass
-        user_path = _user_cfg_dir() / "config" / "api_keys.json"
-        if user_path.exists():
-            try:
-                return json.loads(user_path.read_text("utf-8"))
-            except Exception:
-                pass
-        return {}
-
-    def _switch_section(self, idx: int):
-        self._current_section = idx
-        for i, btn in enumerate(self._side_btns):
-            btn.set_active(i == idx)
-        for i, w in enumerate(self._section_widgets):
-            w.setVisible(i == idx)
-        self._subtitle_label.setText(self.SECTIONS[idx][2])
-
-    # ── Section: API Keys ───────────────────────────────────────────────────
-    def _build_api_section(self):
-        w = QWidget()
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-        form_w = QWidget()
-        form = QVBoxLayout(form_w)
-        form.setContentsMargins(24, 16, 24, 16)
-        form.setSpacing(4)
-
-        # Gemini
-        gb = QGroupBox("🔮  GOOGLE GEMINI")
-        gb_layout = QVBoxLayout(gb)
-        gb_layout.setSpacing(6)
-        self._api_key = _Field("API KEY", "Enter your Gemini API key...", password=True, default=self._cfg.get("gemini_api_key", ""))
-        gb_layout.addWidget(self._api_key)
-
-        hl = QHBoxLayout()
-        lbl_conv = QLabel("Conversation Model:")
-        lbl_conv.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
-        hl.addWidget(lbl_conv)
-        self._model_conv = QComboBox()
-        self._model_conv.addItems(["gemini-flash-latest", "gemini-3.1-flash-lite", "gemini-pro-latest", "ollama"])
-        self._model_conv.setCurrentText(self._cfg.get("model_for_conversation", "gemini-3.1-flash-lite"))
-        hl.addWidget(self._model_conv)
-        hl.addStretch()
-        gb_layout.addLayout(hl)
-        form.addWidget(gb)
-
-        # Backup providers: Groq, OpenRouter, Cerebras
-        gb_backup = QGroupBox("⚡  BACKUP PROVIDERS")
-        gb_backup_layout = QVBoxLayout(gb_backup)
-        gb_backup_layout.setSpacing(6)
-        self._groq_key = _Field("GROQ API KEY", "gsk_... (https://console.groq.com/keys)", password=True, default=self._cfg.get("groq_api_key", ""))
-        gb_backup_layout.addWidget(self._groq_key)
-        self._openrouter_key = _Field("OPENROUTER API KEY", "sk-or-... (https://openrouter.ai/keys)", password=True, default=self._cfg.get("openrouter_api_key", ""))
-        gb_backup_layout.addWidget(self._openrouter_key)
-        self._cerebras_key = _Field("CEREBRAS API KEY", "API key (https://cloud.cerebras.ai)", password=True, default=self._cfg.get("cerebras_api_key", ""))
-        gb_backup_layout.addWidget(self._cerebras_key)
-        eleven_hint = QLabel("La clave de ElevenLabs va en «Voz y audio», junto con la voz.")
-        eleven_hint.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 11px; font-weight: 400; letter-spacing: 0px;")
-        gb_backup_layout.addWidget(eleven_hint)
-        form.addWidget(gb_backup)
-
-        # Ollama
-        gb2 = QGroupBox("🦙  OLLAMA (LOCAL)")
-        gb2_layout = QVBoxLayout(gb2)
-        gb2_layout.setSpacing(6)
-        self._ollama_enabled = QCheckBox("Enable Ollama (local inference)")
-        self._ollama_enabled.setChecked(self._cfg.get("ollama_enabled", False))
-        gb2_layout.addWidget(self._ollama_enabled)
-        self._ollama_autostart = QCheckBox("\U0001F501  Auto-start Ollama on Windows boot (cerebro local de respaldo)")
-        try:
-            from core.ollama_autostart import is_autostart_enabled
-            _auto_default = self._cfg.get("ollama_autostart", is_autostart_enabled())
-        except Exception:
-            _auto_default = self._cfg.get("ollama_autostart", False)
-        self._ollama_autostart.setChecked(bool(_auto_default))
-        gb2_layout.addWidget(self._ollama_autostart)
-        self._eris_autostart = QCheckBox("\U0001F680  Iniciar ERIS con Windows (minimizada en la bandeja)")
-        self._eris_autostart.setChecked(bool(self._cfg.get("start_with_windows", True)))
-        gb2_layout.addWidget(self._eris_autostart)
-        self._ollama_url = _Field("BASE URL", "http://localhost:11434", default=self._cfg.get("ollama_base_url", "http://localhost:11434"))
-        gb2_layout.addWidget(self._ollama_url)
-        self._ollama_model = _Field("MODEL", "llama3.2", default=self._cfg.get("ollama_model", "llama3.2"))
-        gb2_layout.addWidget(self._ollama_model)
-        self._ollama_vision = _Field("VISION MODEL", "minicpm-v", default=self._cfg.get("ollama_vision_model", "minicpm-v"))
-        gb2_layout.addWidget(self._ollama_vision)
-        form.addWidget(gb2)
-
-        # Spotify
-        gb3 = QGroupBox("🎵  SPOTIFY")
-        gb3_layout = QVBoxLayout(gb3)
-        gb3_layout.setSpacing(6)
-        self._spotify_id = _Field("CLIENT ID", "Spotify Client ID", default=self._cfg.get("spotify_client_id", ""))
-        gb3_layout.addWidget(self._spotify_id)
-        self._spotify_secret = _Field("CLIENT SECRET", "Spotify Client Secret", password=True, default=self._cfg.get("spotify_client_secret", ""))
-        gb3_layout.addWidget(self._spotify_secret)
-        form.addWidget(gb3)
-
-        # TMDB & OpenWeather
-        gb4 = QGroupBox("🌐  ADDITIONAL SERVICES")
-        gb4_layout = QVBoxLayout(gb4)
-        gb4_layout.setSpacing(6)
-        self._tmdb_key = _Field("TMDB API KEY", "The Movie Database API key", password=True, default=self._cfg.get("tmdb_api_key", ""))
-        gb4_layout.addWidget(self._tmdb_key)
-        self._weather_key = _Field("OPENWEATHER API KEY", "OpenWeatherMap API key", password=True, default=self._cfg.get("openweather_api_key", ""))
-        gb4_layout.addWidget(self._weather_key)
-        form.addWidget(gb4)
-
-        form.addStretch()
-        scroll.setWidget(form_w)
-        layout = QVBoxLayout(w)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(scroll)
-        return w
-
-    # ── Section: Voice & Audio ──────────────────────────────────────────────
-    def _build_voice_section(self):
-        w = QWidget()
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-        form_w = QWidget()
-        form = QVBoxLayout(form_w)
-        form.setContentsMargins(24, 16, 24, 16)
-        form.setSpacing(4)
-
-        from gui.widgets.eleven_panel import ElevenPanel
-        self._eleven = ElevenPanel(self._cfg)
-        self._eleven.connected.connect(lambda: self._tts.setCurrentText("elevenlabs"))
-        self._eleven.said.connect(lambda text: self._status_bar.setText(text))
-        form.addWidget(self._eleven)
-
-        gb = QGroupBox("🗣  TEXT-TO-SPEECH")
-        gb_layout = QVBoxLayout(gb)
-        gb_layout.setSpacing(6)
-
-        hl = QHBoxLayout()
-        lbl_eng = QLabel("Engine:")
-        lbl_eng.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
-        hl.addWidget(lbl_eng)
-        self._tts = QComboBox()
-        self._tts.addItems(["gemini", "qwen_clone", "elevenlabs", "edge"])
-        self._tts.setCurrentText(self._cfg.get("tts_backend", "gemini"))
-        hl.addWidget(self._tts)
-        hl.addStretch()
-        gb_layout.addLayout(hl)
-
-        hl0 = QHBoxLayout()
-        lbl_vm = QLabel("Voice Mode:")
-        lbl_vm.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
-        hl0.addWidget(lbl_vm)
-        self._voice_mode = QComboBox()
-        self._voice_mode.addItems(["cloud (Gemini Live)", "local (TTS Engine)"])
-        _vm = self._cfg.get("voice_mode", "cloud")
-        self._voice_mode.setCurrentIndex(0 if _vm == "cloud" else 1)
-        hl0.addWidget(self._voice_mode)
-        hl0.addStretch()
-        gb_layout.addLayout(hl0)
-
-        # Update voices when engine changes
-        self._tts.currentTextChanged.connect(self._on_engine_changed)
-
-        hl2 = QHBoxLayout()
-        lbl_voice = QLabel("Voice Model:")
-        lbl_voice.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
-        hl2.addWidget(lbl_voice)
-        self._voice = QComboBox()
-        self._populate_voices_for_engine(self._tts.currentText())
-        hl2.addWidget(self._voice)
-        hl2.addStretch()
-        gb_layout.addLayout(hl2)
-
-        # TTS test button
-        self._voice_test_btn = QPushButton("▶  TEST VOICE")
-        self._voice_test_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._voice_test_btn.setStyleSheet(f"""
-            QPushButton {{ background: {P.SUCCESS}; color: {P.BG}; border: none;
-            border-radius: 4px; padding: 6px 14px; font-size: 9px; font-weight: bold; }}
-            QPushButton:hover {{ background: {P.SUCCESS}; opacity: 0.8; }}
-        """)
-        self._voice_test_btn.clicked.connect(self._test_voice)
-        gb_layout.addWidget(self._voice_test_btn)
-        form.addWidget(gb)
-
-        gb2 = QGroupBox("🎧  AUDIO DEVICES — ENTRADA Y SALIDA")
-        gb2_layout = QVBoxLayout(gb2)
-        gb2_layout.setSpacing(6)
-
-        self._audio_status = QLabel("◆  Presiona 'DETECTAR' para ver y elegir tus dispositivos  ◆")
-        self._audio_status.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 9px;")
-        self._audio_status.setWordWrap(True)
-        gb2_layout.addWidget(self._audio_status)
-
-        hl_mic = QHBoxLayout()
-        lbl_mic = QLabel("🎤  MICRÓFONO (entrada de voz):")
-        lbl_mic.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
-        hl_mic.addWidget(lbl_mic)
-        self._mic_cb = QComboBox()
-        self._mic_cb.setStyleSheet(f"QComboBox {{ background: {P.BG3}; color: {P.PRI_LIGHT}; "
-                                   f"border: 1px solid {P.BORDER}; border-radius: 4px; padding: 4px 6px; }}")
-        hl_mic.addWidget(self._mic_cb, 1)
-        gb2_layout.addLayout(hl_mic)
-
-        hl_spk = QHBoxLayout()
-        lbl_spk = QLabel("🔊  AUDÍFONOS/ALTAVOCES (salida):")
-        lbl_spk.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
-        hl_spk.addWidget(lbl_spk)
-        self._spk_cb = QComboBox()
-        self._spk_cb.setStyleSheet(f"QComboBox {{ background: {P.BG3}; color: {P.PRI_LIGHT}; "
-                                   f"border: 1px solid {P.BORDER}; border-radius: 4px; padding: 4px 6px; }}")
-        hl_spk.addWidget(self._spk_cb, 1)
-        gb2_layout.addLayout(hl_spk)
-
-        detect_btn = QPushButton("⟳  DETECTAR DISPOSITIVOS AUTOMÁTICAMENTE")
-        detect_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        detect_btn.setStyleSheet(f"""
-            QPushButton {{ background: transparent; color: {P.PRI}; border: 1px solid {P.BORDER};
-            border-radius: 4px; padding: 6px 14px; font-size: 9px; }}
-            QPushButton:hover {{ background: rgba(245,158,11,0.1); }}
-        """)
-        detect_btn.clicked.connect(self._detect_audio_devices)
-        gb2_layout.addWidget(detect_btn)
-
-        self._populate_audio_combos()
-        form.addWidget(gb2)
-
-        gb3 = QGroupBox("🎭  ERIS VOICE STYLE")
-        gb3_layout = QVBoxLayout(gb3)
-        gb3_layout.setSpacing(6)
-        hl5 = QHBoxLayout()
-        lbl_pv = QLabel("Personality Voice:")
-        lbl_pv.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
-        hl5.addWidget(lbl_pv)
-        self._eris_voice = QComboBox()
-        from core.audio_config import ERIS_VOICES as _av
-        for _vk, (_vg, _vd) in _av.items():
-            self._eris_voice.addItem(f"{_vk} ({_vg})", _vk)
-        self._eris_voice.setCurrentIndex(
-            max(0, self._eris_voice.findData(self._cfg.get("eris_voice", "Aoede")))
-        )
-        hl5.addWidget(self._eris_voice)
-        hl5.addStretch()
-        gb3_layout.addLayout(hl5)
-
-        self._thinking_sound = QCheckBox("🔊  Play thinking sound while processing")
-        self._thinking_sound.setChecked(self._cfg.get("thinking_sound", True))
-        gb3_layout.addWidget(self._thinking_sound)
-
-        self._wake_sound = QCheckBox("🔊  Play wake-up sound on activation")
-        self._wake_sound.setChecked(self._cfg.get("wake_sound", True))
-        gb3_layout.addWidget(self._wake_sound)
-
-        self._wake_mode_cb = QCheckBox("🎯  Activación por nombre: responder solo cuando digas \"Eris, ...\"")
-        self._wake_mode_cb.setChecked(self._cfg.get("wake_word_mode", True))
-        gb3_layout.addWidget(self._wake_mode_cb)
-        form.addWidget(gb3)
-
-        form.addStretch()
-        scroll.setWidget(form_w)
-        layout = QVBoxLayout(w)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(scroll)
-        return w
-
     def _populate_audio_combos(self):
-        """Llena los combos de micro y altavoz con los dispositivos detectados."""
         from core.audio_config import audio_device_options
-        cur_mic = str(self._cfg.get("mic_device", ""))
-        cur_spk = str(self._cfg.get("speaker_device", self._cfg.get("spk_device", "")))
-
-        self._mic_cb.blockSignals(True)
-        self._mic_cb.clear()
-        self._mic_cb.addItem("🔄  AUTO — detectar el mejor micrófono", "")
-        for idx, label in audio_device_options("input"):
-            self._mic_cb.addItem(label, idx)
-        i = self._mic_cb.findData(cur_mic)
-        self._mic_cb.setCurrentIndex(i if i >= 0 else 0)
-        self._mic_cb.blockSignals(False)
-
-        self._spk_cb.blockSignals(True)
-        self._spk_cb.clear()
-        self._spk_cb.addItem("🔄  AUTO — detectar el mejor altavoz", "")
-        for idx, label in audio_device_options("output"):
-            self._spk_cb.addItem(label, idx)
-        i = self._spk_cb.findData(cur_spk)
-        self._spk_cb.setCurrentIndex(i if i >= 0 else 0)
-        self._spk_cb.blockSignals(False)
-
-    def _populate_voices_for_engine(self, engine: str):
-        """Populate voice combo based on selected TTS engine."""
-        self._voice.blockSignals(True)
-        self._voice.clear()
-        current_voice = self._cfg.get("tts_voice", "")
-        if engine == "edge":
-            voices = [
-                ("es-AR-TomasNeural", "ES-AR Tomas (Masc)"),
-                ("es-AR-ElenaNeural", "ES-AR Elena (Fem)"),
-                ("es-ES-ElviraNeural", "ES-ES Elvira (Fem)"),
-                ("es-ES-AlvaroNeural", "ES-ES Alvaro (Masc)"),
-                ("es-MX-DaliaNeural", "ES-MX Dalia (Fem)"),
-                ("es-MX-JorgeNeural", "ES-MX Jorge (Masc)"),
-            ]
-            for v_id, v_label in voices:
-                self._voice.addItem(v_label, v_id)
-        else:
-            self._voice.addItem("Default", "default")
-        # Restore selection
-        idx = self._voice.findData(current_voice)
-        if idx >= 0:
-            self._voice.setCurrentIndex(idx)
-        self._voice.blockSignals(False)
-
-    def _on_engine_changed(self, engine: str):
-        """Update voice list when engine dropdown changes."""
-        self._populate_voices_for_engine(engine)
+        for combo, kind, key in ((self._mic_cb, "input", "mic_device"), (self._spk_cb, "output", "speaker_device")):
+            combo.clear()
+            combo.addItem("El mejor que encuentre", "")
+            for idx, words in audio_device_options(kind):
+                combo.addItem(re.sub(r"^\W*\[\d+\]\s*|\s*\(\d+Hz\)$", "", words), idx)
+            name, at = str(self._cfg.get(f"{key}_name") or ""), combo.findData(str(self._cfg.get(key)))
+            if name and combo.itemText(at) != name:  # the numbers move when something is plugged in: the name is the one he chose
+                named = combo.findText(name)
+                at = named if named >= 0 else at
+            combo.setCurrentIndex(max(0, at))
 
     def _detect_audio_devices(self):
-        """Detecta el micro y el altavoz en uso y los selecciona en los combos."""
+        """Find the microphone and the speaker that work now, and leave them chosen."""
         try:
-            from core.audio_config import resolve_mic, resolve_speaker, get_device_name
-            self._status_bar.setText("◆  DETECTANDO dispositivos de audio...  ◆")
-            self._audio_status.setText("◆  Probando micros y altavoces...  ◆")
-            m = resolve_mic()
-            s = resolve_speaker()
+            from core.audio_config import get_device_name, resolve_mic, resolve_speaker
+            self._status_bar.setText("Probando micrófonos y parlantes…")
+            mic, speaker = resolve_mic(), resolve_speaker()
             self._populate_audio_combos()
-            i = self._mic_cb.findData(str(m) if m is not None else "")
-            self._mic_cb.setCurrentIndex(i if i >= 0 else 0)
-            i = self._spk_cb.findData(str(s) if s is not None else "")
-            self._spk_cb.setCurrentIndex(i if i >= 0 else 0)
-            _mic_name = get_device_name(m) or "(default de Windows)"
-            _spk_name = get_device_name(s) or "(default de Windows)"
-            self._audio_status.setText(
-                f"✔  DETECTADO — Entrada: [{m}] {_mic_name}   ·   Salida: [{s}] {_spk_name}"
-            )
-            self._status_bar.setText("◆  DISPOSITIVOS detectados — pulsa COMMIT para guardar  ◆")
+            for combo, found in ((self._mic_cb, mic), (self._spk_cb, speaker)):
+                combo.setCurrentIndex(max(0, combo.findData("" if found is None else str(found))))
+            usual = "el de Windows"
+            self._audio_row.say(f"Micrófono: {get_device_name(mic) or usual}. Parlante: {get_device_name(speaker) or usual}.")
+            self._status_bar.setText("Listo: tocá «Guardar cambios» para usarlos.")
         except Exception as e:
-            self._audio_status.setText(f"⚠  Error detectando audio: {e}")
-            self._status_bar.setText("◆  ERROR detectando audio  ◆")
+            self._status_bar.setText("No pude probar los dispositivos.")
             print(f"[Settings] Audio detect error: {e}")
 
-    # ── Section: Appearance ─────────────────────────────────────────────────
-    def _build_appearance_section(self):
-        w = QWidget()
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-        form_w = QWidget()
-        form = QVBoxLayout(form_w)
-        form.setContentsMargins(24, 16, 24, 16)
-        form.setSpacing(4)
+    # ── save ────────────────────────────────────────────────────────────────
 
-        gb = QGroupBox("🎨  THEME SELECTOR")
-        gb_layout = QVBoxLayout(gb)
-        gb_layout.setSpacing(12)
-        hl = QHBoxLayout()
-        hl.setSpacing(10)
+    def reject(self):
+        """Closed without saving: the colours that were only being looked at go back."""
+        parts.wear(self._look_before)
+        if C.get_theme() != self._theme_before:
+            C.set_theme(self._theme_before)
+        super().reject()
 
-        self._theme_btns = {}
-        for tname in THEME_LIST:
-            theme = THEMES[tname]
-            btn = QPushButton()
-            btn.setFixedSize(64, 64)
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setToolTip(tname.upper())
-            btn.setStyleSheet(f"""
-                QPushButton {{
-                    background: qlineargradient(x1:0,y1:0,x2:1,y2:1,
-                        stop:0 {theme['BG2']}, stop:1 {theme['SURFACE']});
-                    border: 2px solid {theme['PRI']};
-                    border-radius: 10px;
-                }}
-                QPushButton:hover {{
-                    border: 2px solid {theme['PRI_LIGHT']};
-                }}
-            """)
-            # Color dot
-            color_dot = QWidget(btn)
-            color_dot.setFixedSize(20, 20)
-            color_dot.setStyleSheet(f"""
-                background: qradialgradient(cx:0.4,cy:0.4,rx:0.5,ry:0.5,
-                    stop:0 {theme['PRI_LIGHT']}, stop:1 {theme['PRI']});
-                border-radius: 10px;
-            """)
-            color_dot.move(22, 12)
-            name_lbl = QLabel(tname.upper(), btn)
-            name_lbl.setStyleSheet(f"color: {theme['TEXT_DIM']}; font-size: 8px; font-weight: bold; letter-spacing: 1px;")
-            name_lbl.move(8, 40)
-            name_lbl.resize(48, 16)
-            name_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-            tname_copy = tname
-            btn.clicked.connect(lambda checked, tn=tname_copy: self._select_theme(tn))
-            hl.addWidget(btn)
-            self._theme_btns[tname] = btn
-
-        hl.addStretch()
-        gb_layout.addLayout(hl)
-
-        # Current theme indicator
-        theme_info = QWidget()
-        theme_info.setStyleSheet(f"background: {P.BG3}; border-radius: 8px;")
-        ti_layout = QHBoxLayout(theme_info)
-        ti_layout.setContentsMargins(12, 8, 12, 8)
-        self._current_theme_lbl = QLabel(f"Active: {C.get_theme().upper()}")
-        self._current_theme_lbl.setStyleSheet(f"color: {P.PRI}; font-size: 11px; font-weight: bold; letter-spacing: 1px;")
-        ti_layout.addWidget(self._current_theme_lbl)
-        ti_layout.addStretch()
-
-        self._theme_preview = QWidget()
-        self._theme_preview.setFixedSize(80, 16)
-        self._theme_preview.setStyleSheet(f"background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 {C.PRI}, stop:0.5 {C.PRI_LIGHT}, stop:1 {C.GLOW}); border-radius: 8px;")
-        ti_layout.addWidget(self._theme_preview)
-
-        gb_layout.addWidget(theme_info)
-        form.addWidget(gb)
-
-        gb2 = QGroupBox("🔲  INTERFACE STYLE")
-        gb2_layout = QVBoxLayout(gb2)
-        gb2_layout.setSpacing(6)
-
-        self._glass_opacity = _Field("GLASS OPACITY", "100-255", default=str(self._cfg.get("glass_opacity", 180)))
-        gb2_layout.addWidget(self._glass_opacity)
-
-        self._glow_intensity = _Field("GLOW INTENSITY", "0.0 - 1.0", default=str(self._cfg.get("glow_intensity", 0.5)))
-        gb2_layout.addWidget(self._glow_intensity)
-
-        hl_orb = QHBoxLayout()
-        lbl_orb = QLabel("Orb Renderer:")
-        lbl_orb.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
-        hl_orb.addWidget(lbl_orb)
-        self._orb_renderer = QComboBox()
-        self._orb_renderer.addItems(["WebGL (3D)", "Particles (2D)"])
-        self._orb_renderer.setCurrentText("WebGL (3D)" if self._cfg.get("webgl_orb", True) else "Particles (2D)")
-        hl_orb.addWidget(self._orb_renderer)
-        hl_orb.addStretch()
-        gb2_layout.addLayout(hl_orb)
-
-        hl_visual = QHBoxLayout()
-        lbl_visual = QLabel("Eris muestra:")
-        lbl_visual.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
-        hl_visual.addWidget(lbl_visual)
-        self._central_visual = central_visual_combo(self._cfg.get("central_visual", "orb"))
-        hl_visual.addWidget(self._central_visual)
-        hl_visual.addStretch()
-        gb2_layout.addLayout(hl_visual)
-
-        hl_float = QHBoxLayout()
-        lbl_float = QLabel("Flotante:")
-        lbl_float.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
-        hl_float.addWidget(lbl_float)
-        self._floating_visual = QComboBox()
-        for label, value in (("Orbe (partículas)", "orb"), ("Cuerpo de ERIS", "body"),
-                             ("Modelo 3D (VRM)", "vrm"), ("Barra de ERIS", "bar")):
-            self._floating_visual.addItem(label, value)
-        self._floating_visual.setCurrentIndex(
-            max(0, self._floating_visual.findData(self._cfg.get("floating_visual", "orb"))))
-        hl_float.addWidget(self._floating_visual)
-        self._central_visual.activated.connect(self._bar_everywhere)
-        hl_float.addStretch()
-        gb2_layout.addLayout(hl_float)
-
-        form.addWidget(gb2)
-
-        form.addStretch()
-        scroll.setWidget(form_w)
-        layout = QVBoxLayout(w)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(scroll)
-        return w
-
-    def _select_theme(self, name: str):
-        C.set_theme(name)
-        self._current_theme_lbl.setText(f"Active: {name.upper()}")
-        self._current_theme_lbl.setStyleSheet(f"color: {P.PRI}; font-size: 11px; font-weight: bold; letter-spacing: 1px;")
-        self._theme_preview.setStyleSheet(f"background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 {C.PRI}, stop:0.5 {C.PRI_LIGHT}, stop:1 {C.GLOW}); border-radius: 8px;")
-        self._status_bar.setText(f"◆  THEME: {name.upper()} loaded  ◆")
-        self._apply_styles()
-        for btn in self._theme_btns.values():
-            t = btn.toolTip().lower()
-            th = THEMES[t]
-            btn.setStyleSheet(f"""
-                QPushButton {{
-                    background: qlineargradient(x1:0,y1:0,x2:1,y2:1,
-                        stop:0 {th['BG2']}, stop:1 {th['SURFACE']});
-                    border: 2px solid {P.PRI if t == name else th['PRI']};
-                    border-radius: 10px;
-                }}
-                QPushButton:hover {{
-                    border: 2px solid {th['PRI_LIGHT']};
-                }}
-            """)
-
-    # ── Section: General ────────────────────────────────────────────────────
-    def _build_general_section(self):
-        w = QWidget()
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-        form_w = QWidget()
-        form = QVBoxLayout(form_w)
-        form.setContentsMargins(24, 16, 24, 16)
-        form.setSpacing(4)
-
-        gb = QGroupBox("🌍  LANGUAGE & REGION")
-        gb_layout = QVBoxLayout(gb)
-        gb_layout.setSpacing(6)
-        hl = QHBoxLayout()
-        lbl_lang = QLabel("Language:")
-        lbl_lang.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px;")
-        hl.addWidget(lbl_lang)
-        self._lang = QComboBox()
-        self._lang.addItems(["es-ES", "en-US", "pt-BR", "fr-FR", "de-DE", "it-IT", "ja-JP"])
-        self._lang.setCurrentText(self._cfg.get("language", "es-ES"))
-        hl.addWidget(self._lang)
-        hl.addStretch()
-        gb_layout.addLayout(hl)
-        self._tz = _Field("TIMEZONE (IANA)", "America/Argentina/Buenos_Aires", default=self._cfg.get("timezone", "America/Argentina/Buenos_Aires"))
-        gb_layout.addWidget(self._tz)
-        form.addWidget(gb)
-
-        gb_mem = QGroupBox("🧠  LO QUE SABE DE VOS")
-        mem_row = QHBoxLayout(gb_mem)
-        mem_says = QLabel("Lo que fue anotando de tus charlas: verlo, corregirlo o borrarlo.")
-        mem_says.setWordWrap(True)
-        mem_says.setStyleSheet(f"color: {P.TEXT}; font-size: 12px; font-weight: 400; letter-spacing: 0;")
-        self._memories_btn = QPushButton("Ver y corregir")
-        self._memories_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._memories_btn.setAutoDefault(False)
-        self._memories_btn.setStyleSheet(f"background: {P.BG3}; color: {P.TEXT}; border: 1px solid #27272a; border-radius: 8px; padding: 7px 16px; font-size: 12px;")
-        self._memories_btn.clicked.connect(self._open_memories)
-        mem_row.addWidget(mem_says, 1)
-        mem_row.addWidget(self._memories_btn)
-        form.addWidget(gb_mem)
-
-        gb2 = QGroupBox("🖥  SYSTEM PATHS")
-        gb2_layout = QVBoxLayout(gb2)
-        gb2_layout.setSpacing(6)
-        self._chrome_profile = _Field("CHROME USER PROFILE", "Default", default=self._cfg.get("chrome_google_profile", "Default"))
-        gb2_layout.addWidget(self._chrome_profile)
-        self._chrome_path = _Field("CHROME EXECUTABLE PATH", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", default=self._cfg.get("chrome_exe_path", ""))
-        gb2_layout.addWidget(self._chrome_path)
-        form.addWidget(gb2)
-
-        gb3 = QGroupBox("📷  HARDWARE")
-        gb3_layout = QVBoxLayout(gb3)
-        gb3_layout.setSpacing(6)
-        self._cam_toggle = QCheckBox()
-        _cam_icon = QLabel()
-        _cam_icon_path = "/usr/share/icons/AdwaitaLegacy/22x22/legacy/camera-web.png"
-        if os.path.exists(_cam_icon_path):
-            _cam_icon.setPixmap(QPixmap(_cam_icon_path).scaled(22, 22, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
-        else:
-            _cam_icon.setText("📷")
-            _cam_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            _cam_icon.setStyleSheet("font-size: 18px;")
-        _cam_label = QLabel("Activar cámara (vision)")
-        _cam_label.setStyleSheet("color: #ccc; font-size: 13px;")
-        _cam_row = QHBoxLayout()
-        _cam_row.setSpacing(8)
-        _cam_row.addWidget(_cam_icon, 0, Qt.AlignmentFlag.AlignCenter)
-        _cam_row.addWidget(_cam_label, 0, Qt.AlignmentFlag.AlignLeft)
-        _cam_row.addStretch()
-        _cam_row.addWidget(self._cam_toggle, 0, Qt.AlignmentFlag.AlignRight)
-        gb3_layout.addLayout(_cam_row)
-        self._cam_toggle.setChecked(self._cfg.get("camera_enabled", True))
-        self._gpu_accel = QCheckBox("GPU Acceleration (requires restart)")
-        self._gpu_accel.setChecked(self._cfg.get("gpu_acceleration", True))
-        gb3_layout.addWidget(self._gpu_accel)
-        form.addWidget(gb3)
-
-        form.addStretch()
-        scroll.setWidget(form_w)
-        layout = QVBoxLayout(w)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(scroll)
-        return w
-
-    def _open_memories(self):
-        from gui.widgets.memories_window import MemoriesWindow
-        MemoriesWindow(self).exec()
-
-    # ── Section: Fábrica (tus creaciones) ───────────────────────────────────
-    def _build_fabrica_section(self):
-        w = QWidget()
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-        form_w = QWidget()
-        form = QVBoxLayout(form_w)
-        form.setContentsMargins(24, 16, 24, 16)
-        form.setSpacing(10)
-
-        gb = QGroupBox("🏭  TUS CREACIONES (FÁBRICA)")
-        gb_layout = QVBoxLayout(gb)
-        gb_layout.setSpacing(8)
-
-        refresh = QPushButton("⟳  REFRESCAR")
-        refresh.setCursor(Qt.CursorShape.PointingHandCursor)
-        refresh.setStyleSheet(f"background: {P.BG3}; color: {P.TEXT}; border: none; "
-                              f"border-radius: 8px; padding: 6px 12px;")
-        gb_layout.addWidget(refresh, 0, Qt.AlignmentFlag.AlignRight)
-
-        self._fabrica_list = QLabel("Cargando tus creaciones…")
-        self._fabrica_list.setWordWrap(True)
-        self._fabrica_list.setStyleSheet(f"background: {P.BG3}; color: {P.TEXT}; "
-                                         f"border-radius: 8px; padding: 12px;")
-        self._fabrica_list.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        gb_layout.addWidget(self._fabrica_list)
-
-        def _refresh_fabrica():
-            try:
-                from core.eris_fabrica import listar, _load_state
-                items = _load_state().get("items", [])
-                from core.procedimientos import listar_procedimientos
-                procs = listar_procedimientos()
-                from core.auto_fabrica import estado
-                af = estado()
-            except Exception as e:
-                self._fabrica_list.setText(f"No pude cargar tus creaciones: {e}")
-                return
-            if not items and not procs:
-                self._fabrica_list.setText(
-                    "Todavía no creaste nada propia. Pedime que cree algo con la fábrica "
-                    "(ej.: 'creá una librería para...') o esperá a que la auto-fábrica detecte tus patrones.")
-                return
-            lines = [f"<b style='color:{P.PRI}'>Librerías y herramientas ({len(items)})</b>"]
-            for it in items[:40]:
-                icon = {"libreria": "📚", "tool": "🛠", "skill": "🎓"}.get(it.get("type"), "📦")
-                lines.append(f"&nbsp;&nbsp;{icon} <b>{it['name']}</b> <span style='color:#888'>({it.get('type')})</span>"
-                             f" — {it.get('purpose') or it.get('description') or it.get('created','')[:10]}")
-            if procs:
-                lines.append(f"<br><b style='color:{P.PRI}'>Procedimientos aprendidos ({len(procs)})</b>")
-                for p in procs[:20]:
-                    lines.append(f"&nbsp;&nbsp;🧠 <b>{p['nombre']}</b> — {p['descripcion']} "
-                                 f"<span style='color:#888'>({p['pasos']} pasos, usado {p['veces_usado']}x)</span>")
-            lines.append(f"<br><b style='color:{P.PRI}'>Auto-fábrica</b>: {af.get('totales', 0)} tool(s) creadas sola"
-                         f" — hoy {af.get('creadas_hoy', 0)}/{af.get('tope_diario', 2)}, "
-                         f"umbral {af.get('umbral_repeticiones', 3)} repeticiones.")
-            self._fabrica_list.setText("<br>".join(lines))
-
-        refresh.clicked.connect(_refresh_fabrica)
-        _refresh_fabrica()
-        form.addWidget(gb)
-
-        form_w.setStyleSheet(f"QWidget {{ background: transparent; }}")
-        form.addStretch()
-        scroll.setWidget(form_w)
-        layout = QVBoxLayout(w)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(scroll)
-        return w
-
-    # ── Section: MUNDO ──────────────────────────────────────────────────────
-    def _build_mundo_section(self):
-        w = QWidget()
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-        form_w = QWidget()
-        form = QVBoxLayout(form_w)
-        form.setContentsMargins(24, 16, 24, 16)
-        form.setSpacing(10)
-
-        gb = QGroupBox("🌍  TU MUNDO Y TU MEMORIA")
-        gb_layout = QVBoxLayout(gb)
-        gb_layout.setSpacing(8)
-
-        refresh = QPushButton("⟳  REFRESCAR")
-        refresh.setCursor(Qt.CursorShape.PointingHandCursor)
-        refresh.setStyleSheet(f"background: {P.BG3}; color: {P.TEXT}; border: none; "
-                              f"border-radius: 8px; padding: 6px 12px;")
-        gb_layout.addWidget(refresh, 0, Qt.AlignmentFlag.AlignRight)
-
-        self._mundo_list = QLabel("Cargando tu mundo…")
-        self._mundo_list.setWordWrap(True)
-        self._mundo_list.setStyleSheet(f"background: {P.BG3}; color: {P.TEXT}; "
-                                       f"border-radius: 8px; padding: 12px;")
-        self._mundo_list.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        gb_layout.addWidget(self._mundo_list)
-
-        def _refresh_mundo():
-            datos = {}
-            try:
-                from core.world_model import get_world_model
-                import json as _json
-                try:
-                    wm = _json.loads(get_world_model() or "{}")
-                except Exception:
-                    wm = {}
-                datos["world"] = wm
-                from core.rag_engine import rag_engine
-                datos["rag"] = rag_engine({"action": "status"})
-                datos["rag_stats"] = rag_engine({"action": "stats"})
-                from core.ab_automated import ab_automated
-                datos["ab"] = ab_automated({"action": "status"})
-                from core.self_improvement import get_self_improvement
-                datos["auto"] = get_self_improvement().get_improvement_report()[:1200]
-                from core.session_summaries import _load_index
-                datos["sesiones"] = _load_index()
-            except Exception as e:
-                self._mundo_list.setText(f"No pude cargar tu mundo: {e}")
-                return
-            lines = []
-            wm = datos.get("world") or {}
-            narrativa = wm.get("resumen_narrativo") or wm.get("narrativa") or "Sin narrativa aún."
-            lines.append(f"<b style='color:{P.PRI}'>🧠 Modelo del mundo</b><br>"
-                         f"&nbsp;&nbsp;{narrativa[:220]}")
-            caps = wm.get("dominios_de_capacidad") or []
-            limite = wm.get("limites") or []
-            if caps:
-                lines.append(f"&nbsp;&nbsp;<span style='color:#888'>Dominios: {len(caps)} · Límites: {len(limite) if isinstance(limite,list) else limite}</span>")
-            lines.append(f"<br><b style='color:{P.PRI}'>🗂 RAG Memoria Total</b><br>"
-                         f"&nbsp;&nbsp;{datos.get('rag','—')}<br>{datos.get('rag_stats','')}")
-            lines.append(f"<br><b style='color:{P.PRI}'>🧪 A/B automático de prompts</b><br>"
-                         f"&nbsp;&nbsp;{datos.get('ab','—').replace(chr(10),'<br>&nbsp;&nbsp;')}")
-            lines.append(f"<br><b style='color:{P.PRI}'>🔁 Auto-mejora</b><br>"
-                         f"&nbsp;&nbsp;{datos.get('auto','—').replace(chr(10),'<br>&nbsp;&nbsp;')}")
-            ind = datos.get("sesiones")
-            n_ses = len(ind) if isinstance(ind, (list, dict)) else 0
-            lines.append(f"<br><b style='color:{P.PRI}'>💬 Sesiones guardadas</b>: {n_ses}")
-            self._mundo_list.setText("<br>".join(lines))
-
-        refresh.clicked.connect(_refresh_mundo)
-        _refresh_mundo()
-        form.addWidget(gb)
-
-        form_w.setStyleSheet(f"QWidget {{ background: transparent; }}")
-        form.addStretch()
-        scroll.setWidget(form_w)
-        layout = QVBoxLayout(w)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(scroll)
-        return w
-
-    # ── Section: System ─────────────────────────────────────────────────────
-    def _build_system_section(self):
-        w = QWidget()
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-        form_w = QWidget()
-        form = QVBoxLayout(form_w)
-        form.setContentsMargins(24, 16, 24, 16)
-        form.setSpacing(4)
-
-        gb = QGroupBox("⬡  ERIS NEXUS")
-        gb_layout = QVBoxLayout(gb)
-        gb_layout.setSpacing(8)
-
-        # System stats grid
-        stats = QWidget()
-        stats.setStyleSheet(f"background: {P.BG3}; border-radius: 8px;")
-        stats_layout = QVBoxLayout(stats)
-        stats_layout.setContentsMargins(16, 12, 16, 12)
-        stats_layout.setSpacing(6)
-
-        try:
-            from core.version import ERIS_VERSION, ERIS_STAGE
-            ver_lbl = QLabel(f"ERIS v{ERIS_VERSION}  —  {ERIS_STAGE}")
-        except Exception:
-            ver_lbl = QLabel(f"ERIS v4.0.0  —  Constellation Prime")
-        ver_lbl.setStyleSheet(f"color: {P.PRI}; font-size: 16px; font-weight: bold; letter-spacing: 2px;")
-        stats_layout.addWidget(ver_lbl)
-
-        try:
-            import psutil
-            cpu = psutil.cpu_percent(interval=0)
-            ram = psutil.virtual_memory()
-            disk = psutil.disk_usage("/")
-            stats_text = (
-                f"CPU: {cpu}%  |  RAM: {ram.percent}% ({ram.used//(1024**3)}GB/{ram.total//(1024**3)}GB)"
-                f"  |  DISK: {disk.percent}% ({disk.used//(1024**3)}GB/{disk.total//(1024**3)}GB)"
-            )
-        except Exception:
-            stats_text = "System stats unavailable"
-
-        sys_lbl = QLabel(stats_text)
-        sys_lbl.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px; font-family: 'Consolas', monospace;")
-        stats_layout.addWidget(sys_lbl)
-
-        # Uptime
-        uptime_lbl = QLabel(f"Session: {datetime.now().strftime('%Y-%m-%d %H:%M')}")
-        uptime_lbl.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 9px;")
-        stats_layout.addWidget(uptime_lbl)
-
-        gb_layout.addWidget(stats)
-        form.addWidget(gb)
-
-        gb2 = QGroupBox("🛠  MAINTENANCE")
-        gb2_layout = QVBoxLayout(gb2)
-        gb2_layout.setSpacing(6)
-
-        self_heal_btn = QPushButton("⚡  RUN SELF-HEAL SCAN")
-        self_heal_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self_heal_btn.setStyleSheet(f"""
-            QPushButton {{ background: transparent; color: {P.TEXT}; border: 1px solid #27272a;
-            border-radius: 8px; padding: 8px 16px; font-size: 11px; letter-spacing: 1px; }}
-            QPushButton:hover {{ background: #18181b; border-color: #3f3f46; }}
-            QPushButton:hover {{ background: rgba(245,158,11,0.1); }}
-        """)
-        self_heal_btn.clicked.connect(lambda: self._status_bar.setText("◆  SELF-HEAL: Scanning system...  ◆"))
-        gb2_layout.addWidget(self_heal_btn)
-
-        clear_btn = QPushButton("🗑  CLEAR TEMP CACHE")
-        clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        clear_btn.setStyleSheet(f"""
-            QPushButton {{ background: transparent; color: {P.TEXT}; border: 1px solid #27272a;
-            border-radius: 8px; padding: 8px 16px; font-size: 11px; letter-spacing: 1px; }}
-            QPushButton:hover {{ background: #18181b; border-color: #3f3f46; }}
-            QPushButton:hover {{ background: rgba(245,158,11,0.1); }}
-        """)
-        clear_btn.clicked.connect(lambda: self._status_bar.setText("◆  CACHE cleared  ◆"))
-        gb2_layout.addWidget(clear_btn)
-
-        reset_btn = QPushButton("⚠  FACTORY RESET")
-        reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        reset_btn.setStyleSheet(f"""
-            QPushButton {{ background: transparent; color: {P.ERROR}; border: 1px solid {P.ERROR};
-            border-radius: 6px; padding: 8px 16px; font-size: 10px; letter-spacing: 1px; }}
-            QPushButton:hover {{ background: rgba(255,51,85,0.1); }}
-        """)
-        reset_btn.clicked.connect(lambda: self._status_bar.setText("◆  FACTORY RESET requires confirmation  ◆"))
-        gb2_layout.addWidget(reset_btn)
-
-        form.addWidget(gb2)
-
-        # Emotional state summary
-        gb3 = QGroupBox("💖  EMOTIONAL STATE")
-        gb3_layout = QVBoxLayout(gb3)
-        gb3_layout.setSpacing(6)
-        emo_text = QLabel("Relationship:  —  |  Mood:  —  |  Interactions:  —")
-        emo_text.setStyleSheet(f"color: {P.TEXT_DIM}; font-size: 10px; font-family: 'Consolas', monospace;")
-        gb3_layout.addWidget(emo_text)
-
-        # Try to load emotional state
-        try:
-            emo_path = _base_dir() / "memory" / "emotional_growth.json"
-            if emo_path.exists():
-                emo_data = json.loads(emo_path.read_text("utf-8"))
-                stage = emo_data.get("relationship_stage", "?")
-                interactions = emo_data.get("total_interactions", 0)
-                baselines = emo_data.get("emotional_baselines", {})
-                mood = "Positive" if baselines.get("happiness", 0.5) > 0.5 else "Neutral"
-                emo_text.setText(f"Relationship: {stage.upper()}  |  Mood: {mood}  |  Interactions: {interactions}")
-        except Exception:
-            pass
-
-        # Sentimiento dominante del núcleo emocional sentiente
-        try:
-            from core.emotional_core import get_sentience
-            _s = get_sentience()
-            if _s.get("emotion") != "tranquilidad":
-                emo_text.setText(
-                    f"{emo_text.text()}\nSabés que estoy {_s['label']} ({_s['intensity']:.0%}) — {_s['cause']}")
-        except Exception:
-            pass
-
-        form.addWidget(gb3)
-
-        form.addStretch()
-        scroll.setWidget(form_w)
-        layout = QVBoxLayout(w)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(scroll)
-        return w
-
-    # ── Save ────────────────────────────────────────────────────────────────
     def _save(self):
-        """Guarda la configuración. Todo error se muestra y se loguea (antes
-        una excepción al recolectar campos quedaba MUDO: botón sin efecto)."""
         if self._eleven.unseen():
-            self._switch_section(1)  # «Voz y audio»: a voice may have to be chosen there
+            self._switch_section(1)  # a voice may have to be chosen there
             self._eleven.connect_account(then=self._save)
             return
-        self._status_bar.setText("◆  COMMITTING configuration...  ◆")
+        self._status_bar.setText("Guardando…")
         try:
             self._save_impl()
         except Exception as e:
             import traceback
             traceback.print_exc()
-            self._status_bar.setText(f"◆  ERROR GUARDANDO: {e}  ◆")
-            print(f"[Settings] Error saving: {e}")
-            try:
-                from PyQt6.QtWidgets import QMessageBox
-                QMessageBox.warning(self, "Error al guardar",
-                                    f"No se pudo guardar la configuración:\n{e}")
-            except Exception:
-                pass
+            self._status_bar.setText(f"No pude guardar: {e}")
 
     def _now_saved(self) -> dict:
         """The settings of this moment: what she changed while this was open stays changed."""
         return {**self._cfg, **self._load_config()}
 
-    def _save_impl(self):
-        self._status_bar.setText("◆  COMMITTING configuration...  ◆")
+    def values(self) -> dict:
+        """What is on the window."""
+        from core.audio_config import get_device_name
 
-        def _safe_int(val, default=None):
+        def device(combo) -> tuple:
             try:
-                return int(val) if val.strip() else default
-            except (ValueError, AttributeError):
-                return default
+                number = int(combo.currentData())
+            except (TypeError, ValueError):
+                return None, ""
+            return number, get_device_name(number)
 
-        def _safe_float(val, default=None):
-            try:
-                return float(val) if val.strip() else default
-            except (ValueError, AttributeError):
-                return default
-
-        def _combo_idx(cb):
-            data = cb.currentData()
-            try:
-                return int(data) if data not in (None, "") else None
-            except (ValueError, TypeError):
-                return None
-
-        def _combo_dev_name(cb):
-            data = cb.currentData()
-            if data in (None, ""):
-                return ""
-            from core.audio_config import get_device_name
-            return get_device_name(int(data))
-
-        cfg = self._now_saved()
-        cfg.update({
-            "gemini_api_key": self._api_key.entry.text(),
-            "model_for_conversation": self._model_conv.currentText(),
-            "model_for_agents": self._cfg.get("model_for_agents", "gemini"),
-            "model_for_search": self._cfg.get("model_for_search", "gemini"),
-            "groq_api_key": self._groq_key.entry.text(),
-            "openrouter_api_key": self._openrouter_key.entry.text(),
-            "cerebras_api_key": self._cerebras_key.entry.text(),
-            "ollama_enabled": self._ollama_enabled.isChecked(),
-            "ollama_autostart": self._ollama_autostart.isChecked(),
-            "start_with_windows": self._eris_autostart.isChecked(),
-            "ollama_base_url": self._ollama_url.entry.text(),
-            "ollama_model": self._ollama_model.entry.text(),
-            "ollama_vision_model": self._ollama_vision.entry.text(),
-            "spotify_client_id": self._spotify_id.entry.text(),
-            "spotify_client_secret": self._spotify_secret.entry.text(),
-            "spotify_redirect_uri": self._cfg.get("spotify_redirect_uri", "http://127.0.0.1:8888/callback"),
-            "tmdb_api_key": self._tmdb_key.entry.text(),
-            "openweather_api_key": self._weather_key.entry.text(),
-            "tts_backend": self._tts.currentText(),
-            "voice_mode": "cloud" if self._voice_mode.currentIndex() == 0 else "local",
-            "tts_voice": self._voice.currentData() or self._voice.currentText(),
-            "mic_device": _combo_idx(self._mic_cb),
-            "mic_device_name": _combo_dev_name(self._mic_cb),
-            "speaker_device": _combo_idx(self._spk_cb),
-            "speaker_device_name": _combo_dev_name(self._spk_cb),
-            "spk_device": _combo_idx(self._spk_cb),
-            "eris_voice": self._eris_voice.currentData(),
+        mic, mic_name = device(self._mic_cb)
+        speaker, speaker_name = device(self._spk_cb)
+        found = {key: made.isChecked() for key, made in self._switches.items()}
+        if self._cfg.get("voice_pipeline") != "cascade":
+            found["voice_mode"] = self._voice_mode.value()
+        if self._tts.value() == "edge" or "Neural" in str(self._cfg.get("tts_voice") or ""):
+            found["tts_voice"] = self._voice.value()
+        found.update({
+            "central_visual": self._central_visual.value() or "orb",
+            "floating_visual": self._floating_visual.value() or "orb",
+            "bar_style": self._bar_style.value(),
             "eris_theme": C.get_theme(),
-            "thinking_sound": self._thinking_sound.isChecked(),
-            "wake_sound": self._wake_sound.isChecked(),
-            "wake_word_mode": self._wake_mode_cb.isChecked(),
-            "language": self._lang.currentText(),
-            "timezone": self._tz.entry.text(),
-            "chrome_google_profile": self._chrome_profile.entry.text(),
-            "chrome_exe_path": self._chrome_path.entry.text(),
-            "camera_enabled": self._cam_toggle.isChecked(),
-            "gpu_acceleration": self._gpu_accel.isChecked(),
-            "glass_opacity": _safe_int(self._glass_opacity.entry.text(), 180),
-            "glow_intensity": _safe_float(self._glow_intensity.entry.text(), 0.5),
-            "webgl_orb": self._orb_renderer.currentText() == "WebGL (3D)",
-            "central_visual": self._central_visual.currentData() or "orb",
-            "floating_visual": self._floating_visual.currentData() or "orb",
+            "tts_backend": self._tts.value(),
+            "eris_voice": self._eris_voice.value(),
+            "voice_clone_idle_minutes": self._idle.value(),
+            "mic_device": mic, "mic_device_name": mic_name,
+            "speaker_device": speaker, "speaker_device_name": speaker_name, "spk_device": speaker,
+            "small_talk_minutes": self._talk_minutes.value(),
+            "gemini_api_key": self._api_key.text(),
+            "model_for_conversation": self._model_conv.value(),
+            "groq_api_key": self._groq_key.text(),
+            "openrouter_api_key": self._openrouter_key.text(),
+            "cerebras_api_key": self._cerebras_key.text(),
+            "ollama_base_url": self._ollama_url.text(),
+            "ollama_model": self._ollama_model.text(),
+            "ollama_vision_model": self._ollama_vision.text(),
+            "openweather_city": self._city.text(),
+            "openweather_api_key": self._weather_key.text(),
+            "spotify_client_id": self._spotify_id.text(),
+            "spotify_client_secret": self._spotify_secret.text(),
+            "timezone": self._tz.text(),
             **self._eleven.values(),
-            "os_system": self._cfg.get("os_system", "windows"),
         })
-        # Si se eligió un micro concreto, guardar su tasa nativa (Linux/ALSA:
-        # muchos mics solo abren a su tasa; sin esto el stream abriría a 16k).
-        try:
-            _mic_sel = _combo_idx(self._mic_cb)
-            if _mic_sel is not None:
+        return found
+
+    def _chosen(self, now: dict) -> dict:
+        """What to keep of the window, next to the settings of ``now``: she and the bar may have changed some meanwhile."""
+        return {key: value for key, value in self.values().items()
+                if value != self._shown.get(key) or now.get(key) == self._cfg.get(key)}
+
+    def _save_impl(self):
+        from core.logging_setup import API_CONFIG_PATH
+        now = self._now_saved()
+        if not now and API_CONFIG_PATH.exists() and API_CONFIG_PATH.stat().st_size > 4:
+            raise OSError("no pude leer la configuración guardada; no la toqué")
+        cfg = {"model_for_agents": "gemini", "model_for_search": "gemini", "os_system": "windows",
+               "spotify_redirect_uri": "http://127.0.0.1:8888/callback", **now, **self._chosen(now)}
+        if cfg.get("mic_device") is not None:  # on Linux many microphones open only at their own rate
+            try:
                 from core.audio_config import _mic_rate_for
-                _r = _mic_rate_for(_mic_sel)
-                cfg["mic_device_rate"] = _r if _r else None
-        except Exception:
-            pass
+                cfg["mic_device_rate"] = _mic_rate_for(cfg["mic_device"]) or None
+            except Exception:
+                pass
+        API_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        API_CONFIG_PATH.write_text(json.dumps(cfg, indent=4), encoding="utf-8")
         try:
-            from core.logging_setup import API_CONFIG_PATH
-            path = API_CONFIG_PATH
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(cfg, indent=4), encoding="utf-8")
-            # Aplicar autostart de Ollama segun el toggle (crear/quitar lanzador en Startup)
-            try:
-                from core.ollama_autostart import apply_autostart
-                apply_autostart(bool(cfg.get("ollama_autostart", False)))
-            except Exception as _e:
-                print(f"[Settings] ollama autostart apply skipped: {_e}")
-            try:
-                from core import eris_autostart
-                eris_autostart.apply(bool(cfg.get("start_with_windows", True)))
-            except Exception as _e:
-                print(f"[Settings] ERIS autostart apply skipped: {_e}")
-            self._status_bar.setText("◆  CONFIGURATION COMMITTED  ◆")
-            print(f"[Settings] COMMITTED: {len(cfg)} claves | tts={cfg.get('tts_backend')} model={cfg.get('model_for_conversation')} mic={cfg.get('mic_device')} rate={cfg.get('mic_device_rate')}")
-            self.saved.emit(cfg)
-            QTimer.singleShot(300, self.accept)
+            from core.ollama_autostart import apply_autostart
+            apply_autostart(bool(cfg.get("ollama_autostart", False)))
         except Exception as e:
-            self._status_bar.setText(f"◆  ERROR: {e}  ◆")
-            print(f"[Settings] Error saving: {e}")
+            print(f"[Settings] ollama autostart apply skipped: {e}")
+        try:
+            from core import eris_autostart
+            eris_autostart.apply(bool(cfg.get("start_with_windows", True)))
+        except Exception as e:
+            print(f"[Settings] ERIS autostart apply skipped: {e}")
+        self._theme_before, self._look_before = C.get_theme(), parts.worn  # from now on, these are hers
+        self._status_bar.setText("Guardado.")
+        print(f"[Settings] Saved: {len(cfg)} keys, tts={cfg.get('tts_backend')} model={cfg.get('model_for_conversation')} "
+              f"mic={cfg.get('mic_device')}")
+        self.saved.emit(cfg)
+        QTimer.singleShot(300, self.accept)
+
+
+# ── the texts that take a moment (in a thread) ───────────────────────────────
+
+def _rich(title: str, lines: list) -> str:
+    return f"<p style='margin:0 0 10px 0'><b style='color:{P.TEXT}'>{html.escape(title)}</b><br>" + "<br>".join(lines) + "</p>"
+
+
+def _plain(text) -> str:
+    return html.escape(str(text or "").strip()).replace("\n", "<br>")
+
+
+def creations() -> str:
+    from core.auto_fabrica import estado
+    from core.eris_fabrica import _load_state
+    from core.procedimientos import listar_procedimientos
+    items, ways, alone = _load_state().get("items", []), listar_procedimientos(), estado()
+    if not items and not ways:
+        return "Todavía nada. Pedile algo como «creá una librería para…» y aparece acá."
+    blocks = []
+    if items:
+        blocks.append(_rich(f"Librerías y herramientas ({len(items)})", [
+            f"{_plain(i['name'])}: {_plain(i.get('purpose') or i.get('description') or i.get('type'))}" for i in items[:40]]))
+    if ways:
+        blocks.append(_rich(f"Formas de hacer algo que aprendió ({len(ways)})", [
+            f"{_plain(w['nombre'])}: {_plain(w['descripcion'])} ({w['pasos']} pasos, usada {w['veces_usado']} veces)" for w in ways[:20]]))
+    blocks.append(_rich("Hechas sola", [f"{alone.get('totales', 0)} en total, {alone.get('creadas_hoy', 0)} hoy."]))
+    return "".join(blocks)
+
+
+def world() -> str:
+    from core.ab_automated import ab_automated
+    from core.rag_engine import rag_engine
+    from core.self_improvement import get_self_improvement
+    from core.session_summaries import _load_index
+    from core.world_model import get_world_model
+    try:
+        model = json.loads(get_world_model() or "{}")
+    except ValueError:
+        model = {}
+    talks = _load_index()
+    return "".join((
+        _rich("Cómo ve el mundo", [_plain((model.get("resumen_narrativo") or model.get("narrativa") or "Todavía no lo escribió.")[:300])]),
+        _rich("Notas que puede recordar", [_plain(rag_engine({"action": "status"})), _plain(rag_engine({"action": "stats"}))]),
+        _rich("Pruebas de sus instrucciones", [_plain(ab_automated({"action": "status"}))]),
+        _rich("Lo que mejoró de sí misma", [_plain(get_self_improvement().get_improvement_report()[:1200])]),
+        _rich("Charlas resumidas", [str(len(talks) if isinstance(talks, (list, dict)) else 0)])))
+
+
+def feeling() -> str:
+    from core.emotional_core import get_sentience
+    now = get_sentience()
+    return f"{str(now.get('label') or now['emotion']).capitalize()}, {now['intensity']:.0%}"
+
+
+def load() -> str:
+    import psutil
+    memory, disk = psutil.virtual_memory(), psutil.disk_usage(os.path.abspath(os.sep))
+    return (f"Procesador {psutil.cpu_percent(interval=0.3):.0f} %, memoria {memory.percent:.0f} % de {memory.total / 1024 ** 3:.0f} GB, "
+            f"disco {disk.percent:.0f} %")

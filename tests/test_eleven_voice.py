@@ -282,10 +282,10 @@ def test_a_cause_that_lasts_rests_the_service_and_is_told_once(monkeypatch, told
 
 
 def test_the_words_say_what_to_do():
-    assert "clave" in ev.words("key") and "Voz y audio" in ev.words("key")
+    assert "clave" in ev.words("key") and "Configuración, Voz" in ev.words("key")
     assert "Texto a voz" in ev.words("permission")
     assert "crédito" in ev.words("credits")
-    assert "Voz y audio" in ev.words("voice")
+    assert "Configuración, Voz" in ev.words("voice")
     assert "plan" in ev.words("plan")
     assert "VPN" in ev.words("blocked")
     for why in ("key", "permission", "credits", "voice", "plan", "blocked", "network", "busy", "model", "sound",

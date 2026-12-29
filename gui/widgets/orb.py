@@ -155,6 +155,25 @@ class WebGLOrb(QWidget):
         super().resizeEvent(e)
 
 
+class NoOrb(QWidget):
+    """Holds the place of an orb nobody sees yet: the real one opens a browser inside ERIS, which takes
+    time and memory. It answers like the orb and remembers her state for the one that comes after it."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._state, self.wheel_callback = "IDLE", None
+
+    def set_state(self, state: str):
+        if state in WebGLOrb.states:
+            self._state = state
+
+    def set_audio_level(self, level: float): pass
+    def set_paused(self, paused: bool): pass
+    def set_wheel(self, open_: bool, hover: str | None = None): pass
+    def set_emotional_color(self, hex_color: str, strength: float = 0.5, emotion: str = ""): pass
+    def sync_theme(self): pass
+
+
 # ── Particle System (fallback / legacy) ─────────────────────────────────────────
 class Particle:
     def __init__(self, x, y):

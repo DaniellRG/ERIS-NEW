@@ -10,7 +10,6 @@ from __future__ import annotations
 from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication,
-    QCheckBox,
     QComboBox,
     QDialog,
     QFrame,
@@ -25,6 +24,7 @@ from PyQt6.QtWidgets import (
 
 from core import owner_facts, owner_notes
 from core.program_ui import fold
+from gui.widgets.form_parts import Switch
 from gui.widgets.settings import _ICON_FONT, _IS_WIN, P, dialog_sheet
 
 _PENCIL, _TRASH, _DONE, _CLOSE = ("\uE70F", "\uE74D", "\uE73E", "\uE8BB") if _IS_WIN else ("✎", "🗑", "✓", "✕")
@@ -34,21 +34,21 @@ _BY_HAND = [kind for kind in owner_facts.KINDS if kind not in ("momento", "pregu
 def _sheet() -> str:
     """One sheet for the whole window, by the names of its parts."""
     return dialog_sheet() + f"""
-        #memories {{ background: {P.BG2}; border: 1px solid #1c1c24; border-radius: 12px; }}
+        #memories {{ background: {P.BG2}; border: 1px solid {P.EDGE}; border-radius: 12px; }}
         #title {{ color: {P.TEXT_BRIGHT}; font-size: 16px; font-weight: 700; }}
         #small, #when {{ color: {P.TEXT_DIM}; font-size: 11px; }}
         #group {{ color: {P.TEXT_DIM}; font-size: 11px; font-weight: 700; padding: 10px 2px 0 2px; }}
         #empty {{ color: {P.TEXT_DIM}; font-size: 13px; padding: 40px; }}
-        #fact {{ background: {P.SURFACE2}; border: 1px solid #1f1f27; border-radius: 10px; }}
-        #fact:hover {{ border-color: #33333d; }}
+        #fact {{ background: {P.SURFACE2}; border: 1px solid {P.SURFACE2}; border-radius: 10px; }}
+        #fact:hover {{ border-color: {P.EDGE}; }}
         #words {{ color: {P.TEXT_BRIGHT}; font-size: 13px; }}
         #icon, #trash, #close {{ background: transparent; color: {P.TEXT_DIM}; border: none; border-radius: 7px; font-family: {_ICON_FONT}; font-size: 13px; }}
-        #icon:hover, #icon:focus {{ background: #27272a; color: #ffffff; }}
-        #trash:hover, #trash:focus {{ background: #7f1d1d; color: #ffffff; }}
+        #icon:hover, #icon:focus {{ background: {P.BG3}; color: {P.TEXT}; }}
+        #trash:hover, #trash:focus {{ background: {P.ERROR}; color: {P.BG}; }}
         #close:hover, #close:focus {{ background: #c42b1c; color: #ffffff; }}
-        #button, #danger {{ background: transparent; color: {P.TEXT}; border: 1px solid #27272a; border-radius: 8px; padding: 6px 14px; font-size: 12px; font-weight: 600; }}
-        #danger {{ color: {P.ERROR}; border-color: #7f1d1d; }}
-        #button:hover, #danger:hover {{ background: #18181b; border-color: #3f3f46; }}
+        #button, #danger {{ background: transparent; color: {P.TEXT}; border: 1px solid {P.EDGE}; border-radius: 8px; padding: 6px 14px; font-size: 12px; font-weight: 600; }}
+        #danger {{ color: {P.ERROR}; border-color: {P.ERROR}; }}
+        #button:hover, #danger:hover {{ background: {P.HOVER}; border-color: {P.EDGE}; }}
     """
 
 
@@ -252,14 +252,16 @@ class MemoriesWindow(QDialog):
             told.addWidget(button)
         box.addLayout(told)
 
-        self.alone = QCheckBox("Anotar sola lo importante después de cada charla")
-        self.alone.setChecked(owner_notes.enabled())
+        self.alone, words = Switch(owner_notes.enabled()), "Anotar sola lo importante después de cada charla"
+        self.alone.setAccessibleName(words)
         self.alone.clicked.connect(lambda on: owner_notes.turn(on))
         self.all = _button("Olvidar todo…")
         self.all.clicked.connect(lambda: self._say("¿Olvido todo lo que sé de vos, menos tu nombre? No se puede deshacer.", sure=True))
         foot = QHBoxLayout()
         foot.setContentsMargins(0, 0, 8, 0)
-        foot.addWidget(self.alone, 1)
+        foot.setSpacing(10)
+        foot.addWidget(self.alone)
+        foot.addWidget(_label("small", words), 1)
         foot.addWidget(self.all)
         box.addLayout(foot)
 

@@ -31,6 +31,11 @@ def get_voice() -> str:
     return get_config().get("tts_voice", "")
 
 
+def _edge_voice(voice: str | None) -> str:
+    """The Edge voice asked for, else the one chosen in Settings; "" (Elena) when neither is one of Edge's."""
+    return next((name for name in (voice, get_voice()) if name and "Neural" in str(name)), "")
+
+
 def _rate_from_config() -> str:
     """Convert tts_speed (0.5-2.0) to an Edge TTS rate string ("+0%")."""
     try:
@@ -88,8 +93,6 @@ async def synthesize(text: str, backend: str | None = None, voice: str = "",
     """
     if backend is None:
         backend = get_backend()
-    if voice is None:
-        voice = get_voice()
 
     from core import voice_clone_client
     if backend in voice_clone_client.HER_VOICES:
@@ -97,11 +100,10 @@ async def synthesize(text: str, backend: str | None = None, voice: str = "",
         if pcm:
             return pcm
         print("[TTS] Her own voice is unavailable; using edge fallback")
-        voice = ""
     elif backend == "edge":
         if rate is None:
             rate = _rate_from_config()
-        mp3 = await _synthesize_edge(text, voice, emotion=emotion,
+        mp3 = await _synthesize_edge(text, _edge_voice(voice), emotion=emotion,
                                      rate=rate, pitch=pitch, volume=volume)
         return mp3_to_pcm_int16(mp3)
 
@@ -109,7 +111,7 @@ async def synthesize(text: str, backend: str | None = None, voice: str = "",
         print(f"[TTS] Unsupported backend '{backend}'; using edge fallback")
     if rate is None:
         rate = _rate_from_config()
-    mp3 = await _synthesize_edge(text, voice, emotion=emotion,
+    mp3 = await _synthesize_edge(text, _edge_voice(voice), emotion=emotion,
                                  rate=rate, pitch=pitch, volume=volume)
     return mp3_to_pcm_int16(mp3)
 

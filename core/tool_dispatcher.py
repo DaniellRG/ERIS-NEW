@@ -1091,8 +1091,8 @@ class ToolDispatcher:
 
         if action_ui == "minimize":
             try:
-                if hasattr(self.ui, "_win") and hasattr(self.ui._win, "showMinimized"):
-                    QTimer.singleShot(0, self.ui._win.showMinimized)
+                if hasattr(self.ui, "_win") and hasattr(self.ui._win, "put_away"):
+                    self.ui._marshal(self.ui._win.put_away)
                 elif hasattr(self.ui, "root") and hasattr(self.ui.root, "iconify"):
                     self.ui.root.after(0, self.ui.root.iconify)
                 return "Interfaz de usuario minimizada."
@@ -1101,9 +1101,8 @@ class ToolDispatcher:
 
         elif action_ui == "restore":
             try:
-                if hasattr(self.ui, "_win") and hasattr(self.ui._win, "showNormal"):
-                    QTimer.singleShot(0, self.ui._win.showNormal)
-                    QTimer.singleShot(0, self.ui._win.activateWindow)
+                if hasattr(self.ui, "_win") and hasattr(self.ui._win, "show_main"):
+                    self.ui._marshal(self.ui._win.show_main)
                 elif hasattr(self.ui, "root") and hasattr(self.ui.root, "deiconify"):
                     def _restore():
                         self.ui.root.deiconify()
@@ -1122,15 +1121,15 @@ class ToolDispatcher:
             if widget_name == "main_window" or not widget_name:
                 if action_ui == "show":
                     try:
-                        if hasattr(self.ui, "_win") and hasattr(self.ui._win, "showNormal"):
-                            QTimer.singleShot(0, self.ui._win.showNormal)
-                            QTimer.singleShot(0, self.ui._win.activateWindow)
+                        if hasattr(self.ui, "_win") and hasattr(self.ui._win, "show_main"):
+                            self.ui._marshal(self.ui._win.show_main)
                         return "Interfaz de usuario restaurada."
                     except Exception as e:
                         return f"Error al restaurar: {e}"
                 else:
-                    self.ui.write_log("__hide__")
-                    return "Todos los widgets ocultados."
+                    if hasattr(self.ui, "_win") and hasattr(self.ui._win, "put_away"):
+                        self.ui._marshal(self.ui._win.put_away)
+                    return "Interfaz de usuario minimizada."
             else:
                 cmd = "__widget_show__" if action_ui in ("show", "toggle") else "__widget_close__"
                 self.ui.write_log(f"{cmd}:{widget_name}")

@@ -34,6 +34,9 @@ def eris_ui_control(parameters: dict = None, player=None) -> str:
 
     if action == "focus":
         try:
+            if hasattr(ui, "show_and_activate"):
+                ui.show_and_activate()
+                return "ERIS traída al frente."
             if hasattr(ui, "showNormal") and hasattr(ui, "raise_") and hasattr(ui, "activateWindow"):
                 ui.showNormal()
                 ui.raise_()

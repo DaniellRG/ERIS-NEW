@@ -21,8 +21,13 @@ WEATHER_FOR, WEATHER_AGAIN = 1800.0, 300.0  # how long a weather is good, and th
 _DAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 
 
-PAGES = ("home", "music", "calendar", "files", "clipboard", "timer", "controls", "apps", "chat")
+PAGES = ("home", "music", "calendar", "files", "clipboard", "timer", "controls", "apps", "chat", "eris")
 STYLES = ("black", "glass", "light")
+SWITCHES = {"wake_word_mode": True, "voice_owner_only": True, "cascade_barge_in": True, "proactive_voice_enabled": True}
+_VOICES = {"elevenlabs": "ElevenLabs", "qwen_clone": "Clonada, en esta PC", "gemini": "Gemini", "edge": "Edge"}
+_BRAINS = {"gemini-flash-latest": "Gemini Flash", "gemini-3.1-flash-lite": "Gemini Flash Lite", "gemini-pro-latest": "Gemini Pro",
+           "ollama": "Ollama, en esta PC"}
+_saving = threading.Lock()  # two switches pressed in a row are saved one after the other
 
 
 def config() -> dict:
@@ -38,6 +43,12 @@ def chosen() -> bool:
     return config().get("floating_visual") == "bar"
 
 
+def alone() -> bool:
+    """She is only the bar: the big window is not opened, and everything of hers is reached from the bar."""
+    cfg = config()
+    return cfg.get("floating_visual") == cfg.get("central_visual") == "bar"
+
+
 def note() -> str:
     """For the owner's own chats, while they see her as the bar."""
     if not chosen():
@@ -45,7 +56,7 @@ def note() -> str:
     files = [f["name"] for f in bar_keep.files()]
     return ("[SOS UNA BARRA] Te ve como una barra flotante arriba de la pantalla, sin cara ni cuerpo: tus barritas de sonido se mueven "
             "cuando hablás. Al abrirla tiene música con letra, calendario, archivos a mano, portapapeles, concentración con tareas y notas, "
-            "controles de la PC, aplicaciones y esta charla. La manejás vos también con eris_bar; no lo cuentes si no viene al caso."
+            "controles de la PC, aplicaciones, esta charla y tus propios controles. La manejás vos también con eris_bar; no lo cuentes si no viene al caso."
             + (f" Archivos a mano: {', '.join(files[:8])}." if files else ""))
 
 
@@ -56,11 +67,41 @@ def style() -> str:
 
 
 def wear(name: str) -> None:
-    from memory.config_manager import load_api_keys, save_api_keys
     if name in STYLES:
+        _save("bar_style", name)
+
+
+def _save(key: str, value) -> None:
+    from memory.config_manager import CONFIG_FILE, load_api_keys, save_api_keys
+    with _saving:
         kept = load_api_keys()
-        kept["bar_style"] = name
+        if not kept and CONFIG_FILE.exists():  # busy or damaged: writing now would lose every key
+            raise OSError("the settings cannot be read right now")
+        kept[key] = value
         save_api_keys(kept)
+
+
+# ── herself ──────────────────────────────────────────────────────────────────
+
+def herself() -> dict:
+    """How she is, with what she speaks and thinks, and the switches that change how she behaves."""
+    cfg = config()
+    voice, model = str(cfg.get("tts_backend") or "edge"), str(cfg.get("model_for_conversation") or "gemini-flash-latest")
+    named = str(cfg.get("elevenlabs_voice_name") or "") if voice == "elevenlabs" else ""
+    return {"feeling": Desk._safe(_feeling, ""), "voice": named or _VOICES.get(voice, voice), "brain": _BRAINS.get(model, model),
+            "switches": {key: bool(cfg.get(key, usual)) for key, usual in SWITCHES.items()}}
+
+
+def _feeling() -> str:
+    from core.emotional_core import get_sentience
+    now = get_sentience()
+    return str(now.get("label") or now["emotion"]).capitalize()
+
+
+def set_switch(key: str, on: bool) -> None:
+    """Keep one of her switches; who reads the settings at each turn follows at once."""
+    if key in SWITCHES:
+        _save(key, bool(on))
 
 
 # ── music ────────────────────────────────────────────────────────────────────
@@ -305,6 +346,8 @@ class Desk:
             return {"agenda": lambda: bar_keep.agenda(*self.month) if self.month else []}
         if page == "controls":
             return {"volume": bar_pc.volume, "programs": bar_pc.programs, "light": self._brightness, "load": bar_pc.load}
+        if page == "eris":
+            return {"herself": herself}
         if page == "apps":
             return {"apps": bar_pc.apps, "pictures": self._app_pictures}
         return {}

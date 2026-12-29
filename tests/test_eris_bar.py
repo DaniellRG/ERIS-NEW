@@ -517,13 +517,11 @@ def test_settings_offers_the_bar_and_the_floating_one_follows(app):
     dialog = SettingsDialog()
     central, floating = dialog._central_visual, dialog._floating_visual
     assert {floating.itemData(i) for i in range(floating.count())} == {"orb", "body", "vrm", "bar"}
-    floating.setCurrentIndex(floating.findData("orb"))
-    central.setCurrentIndex(central.findData("face"))
-    central.activated.emit(central.currentIndex())
-    assert floating.currentData() == "orb"
-    central.setCurrentIndex(central.findData("bar"))
-    central.activated.emit(central.currentIndex())
-    assert floating.currentData() == "bar"
+    floating.choose("orb")
+    central.buttons["face"].click()
+    assert floating.value() == "orb"
+    central.buttons["bar"].click()
+    assert floating.value() == "bar"
     dialog.deleteLater()
 
 
@@ -553,5 +551,5 @@ def test_the_main_window_stays_in_the_tray_only_when_eris_is_just_the_bar(monkey
     from types import SimpleNamespace
 
     from gui.widgets.main_window import MainWindow
-    monkeypatch.setattr(bar_desk, "config", lambda: {"floating_visual": floating})
-    assert MainWindow.only_bar(SimpleNamespace(_visual_mode=central)) is only
+    monkeypatch.setattr(bar_desk, "config", lambda: {"floating_visual": floating, "central_visual": central})
+    assert MainWindow.only_bar(SimpleNamespace()) is only

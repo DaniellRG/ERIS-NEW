@@ -10,100 +10,64 @@ import threading
 from collections.abc import Callable
 
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import (
-    QComboBox,
-    QGroupBox,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QPushButton,
-    QVBoxLayout,
-)
+from PyQt6.QtWidgets import QHBoxLayout, QWidget
 
 from core import eleven_voice as eleven
-from gui.widgets.settings import P
+from gui.widgets.form_parts import Entry, Group, P, Pick, button, label
 
 HER_NAME = "Eris"
 PHRASE = "Hola. Así sueno con esta voz. ¿Te gusta?"  # without her name: the microphone would take it for a call
 QUALITY = (("Expresiva (recomendada)", eleven.TURBO), ("La más expresiva (gasta el doble)", eleven.BEST),
            ("Sencilla y rápida", eleven.LIGHT))
-_WHERE = ("La clave se crea en elevenlabs.io, en «MCP y API» → «Claves de API», y se muestra una sola vez. "
-          "Dale acceso a «Texto a voz» y permiso de lectura a «Voces» y «Usuario». Queda guardada solo en esta PC.")
+_WHERE = ("Se crea en elevenlabs.io, en «MCP y API», «Claves de API», y se muestra una sola vez. "
+          "Dale acceso a «Texto a voz» y permiso de lectura a «Voces» y «Usuario».")
 
 
 def _aside(fn: Callable[[], None]) -> None:
     threading.Thread(target=fn, daemon=True, name="eris-eleven-settings").start()
 
 
-def _button(text: str) -> QPushButton:
-    button = QPushButton(text)
-    button.setCursor(Qt.CursorShape.PointingHandCursor)
-    button.setAutoDefault(False)
-    button.setStyleSheet(f"""
-        QPushButton {{ background: transparent; color: {P.TEXT}; border: 1px solid #27272a; border-radius: 8px;
-                       padding: 7px 16px; font-size: 12px; font-weight: 600; }}
-        QPushButton:hover, QPushButton:focus {{ background: #1d1d24; border-color: #3f3f46; }}
-        QPushButton:disabled {{ color: #52525b; }}
-    """)
-    return button
+def _beside(first: QWidget, second: QWidget) -> QWidget:
+    """Two controls in the same row."""
+    both = QWidget()
+    row = QHBoxLayout(both)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(8)
+    row.addWidget(first)
+    row.addWidget(second)
+    return both
 
 
-def _label(text: str, color: str = P.TEXT_DIM) -> QLabel:
-    label = QLabel(text)
-    label.setTextFormat(Qt.TextFormat.PlainText)
-    label.setStyleSheet(f"color: {color}; font-size: 11px; font-weight: 400; letter-spacing: 0px;")
-    return label
-
-
-class ElevenPanel(QGroupBox):
+class ElevenPanel(Group):
     connected = pyqtSignal()                # a voice of the account is chosen
     said = pyqtSignal(str)                  # the first sentence of a message, for the window's own line
     _answered = pyqtSignal(object, object)  # from the thread that asks to this one
 
     def __init__(self, cfg: dict, parent=None):
-        super().__init__("VOZ DE ELEVENLABS", parent)
+        super().__init__("Voz de ElevenLabs", parent)
         account = eleven.account_of(cfg)
         self._looked_at = account.key       # the last key whose voices were asked and answered
         self._asked = account.key
-        self._key = QLineEdit(account.key)
-        self._key.setEchoMode(QLineEdit.EchoMode.Password)
-        self._key.setPlaceholderText("Pegá acá la clave de tu cuenta de ElevenLabs")
+        field = Entry(account.key, "Pegá la clave", secret=True)
+        self._key = field.entry
         self._key.setAccessibleName("Clave de ElevenLabs")
         self._key.textEdited.connect(self._key_changed)
-        self._connect_btn = _button("Conectar")
+        self._connect_btn, self._try_btn = button("Conectar"), button("Probar")
         self._connect_btn.clicked.connect(lambda: self.connect_account())
-        self._voice = QComboBox()
+        self._try_btn.clicked.connect(lambda: self.try_voice())
+        self._voice = Pick()
         self._voice.setAccessibleName("Voz de ElevenLabs")
         if account.voice:
             self._voice.addItem(str(cfg.get("elevenlabs_voice_name") or "La elegida"), account.voice)
         self._voice.activated.connect(lambda _: self._voice.currentData() and self.connected.emit())
-        self._quality = QComboBox()
+        self._quality = Pick(QUALITY, account.model)
         self._quality.setAccessibleName("Calidad de la voz")
-        for name, model in QUALITY:
-            self._quality.addItem(name, model)
-        self._quality.setCurrentIndex(self._quality.findData(account.model))
-        self._try_btn = _button("▶  Probar")
-        self._try_btn.clicked.connect(lambda: self.try_voice())
-        self._status = _label("")
-        where = _label(_WHERE)
-        for label in (self._status, where):
-            label.setWordWrap(True)
+        self._status = label("", "hint", wrap=True)
 
-        first, second = QHBoxLayout(), QHBoxLayout()
-        first.addWidget(self._key, 1)
-        first.addWidget(self._connect_btn)
-        second.addWidget(_label("Voz"))
-        second.addWidget(self._voice, 1)
-        second.addSpacing(8)
-        second.addWidget(_label("Calidad"))
-        second.addWidget(self._quality, 1)
-        second.addWidget(self._try_btn)
-        layout = QVBoxLayout(self)
-        layout.setSpacing(10)
-        layout.addLayout(first)
-        layout.addLayout(second)
-        layout.addWidget(self._status)
-        layout.addWidget(where)
+        self.row("Clave", _WHERE, _beside(field, self._connect_btn))
+        self.row("Cuál es la suya", "", _beside(self._voice, self._try_btn))
+        self.row("Calidad", "", self._quality)
+        self.put(self._status)
         self._answered.connect(self._finish)
         self._first_words(cfg, account)
 
@@ -194,8 +158,8 @@ class ElevenPanel(QGroupBox):
         if then:
             then()
 
-    def _say(self, text: str, color: str = P.TEXT_DIM) -> None:
-        self._status.setStyleSheet(f"color: {color}; font-size: 12px; font-weight: 400; letter-spacing: 0px;")
+    def _say(self, text: str, color: str = "") -> None:
+        self._status.setStyleSheet(f"color: {color or P.TEXT_DIM};")
         self._status.setText(text)
         self.said.emit(text.split(". ")[0].rstrip(".") + ("" if text.endswith("…") else "."))
 

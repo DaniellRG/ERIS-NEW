@@ -105,7 +105,7 @@ def test_the_face_is_centered(app):
     assert abs((min(xs) + max(xs)) / 2 - 100) <= 4
 
 
-# ── orb, face or body: "Eris muestra" ──
+# ── orb, face or body: "Así se ve Eris" ──
 
 def _shown(window):
     return [name for name in ("_orb", "_face", "_body_view", "_sound_bars") if getattr(window, name).isVisible()]
@@ -144,11 +144,15 @@ def test_the_saved_choice_is_there_when_eris_opens(app, monkeypatch):
 @pytest.mark.parametrize("saved", ["orb", "face", "body"])
 def test_settings_offers_every_look_and_keeps_the_saved_one(app, monkeypatch, saved):
     from core import eris_body
-    from gui.widgets.settings import central_visual_combo
+    from gui.widgets.settings import SettingsDialog, looks_offered
     monkeypatch.setattr(eris_body, "installed", lambda: True)
-    combo = central_visual_combo(saved)
-    assert [combo.itemData(i) for i in range(combo.count())] == ["orb", "face", "body", "bar"]
-    assert "Cuerpo" in combo.itemText(2) and combo.currentData() == saved
+    monkeypatch.setattr(SettingsDialog, "_load_config", lambda self: {"central_visual": saved})
+    assert sorted(looks_offered()) == ["bar", "body", "face", "orb"]
+    dialog = SettingsDialog()
+    assert sorted(dialog._central_visual.names()) == ["bar", "body", "face", "orb"] and dialog._central_visual.value() == saved
+    monkeypatch.setattr(eris_body, "installed", lambda: False)
+    assert "body" not in looks_offered()
+    dialog.deleteLater()
 
 
 def test_the_live_copy_keeps_her_proportions_on_the_floor():

@@ -31,6 +31,11 @@ class StartupMixin:
         self.ui.write_log("[TRANQUILA] " + text)
         self._tray_message(text)
 
+    def _switched(self, key: str, on: bool) -> None:
+        """A switch of hers was pressed in the bar: the ones kept in memory follow without a new session."""
+        if key == "wake_word_mode":
+            self._wake_mode = on
+
     def _tray_message(self, text: str) -> None:
         """A Windows notice from her tray icon: seen even when she is muted."""
         try:
@@ -451,6 +456,8 @@ class StartupMixin:
                 show_main=self.ui._win.show_main,
                 toggle_quiet=self._toggle_quiet,
                 is_quiet=lambda: focus_mode.hushed() is not None,
+                order=self.ui._win.order,
+                switched=self._switched,
             )
             quick_menu.start_hotkey(self.ui._marshal)
         except Exception as _qm_e:

@@ -51,10 +51,15 @@ class ErisUI:
         # Puente al hilo principal (creado aquí, en el main thread)
         self._bridge = _MarshalBridge()
 
+        from core import bar_desk
+        from gui.widgets import bar_parts
+        bar_parts.wear(bar_desk.style())  # every window of hers takes its colours from there
+        alone = bar_desk.alone()  # only the bar: no splash, no window, and no orb until another look is chosen
         pixmap = QPixmap(400, 300)
         pixmap.fill(QColor(C.BG))
         self._splash = QSplashScreen(pixmap)
-        self._splash.show()
+        if not alone:
+            self._splash.show()
         try:
             from core.version import ERIS_VERSION, ERIS_STAGE
             _ver = ERIS_VERSION
@@ -65,8 +70,7 @@ class ErisUI:
         self._splash.showMessage(f"ERIS v{_ver} — {_stage}", Qt.AlignmentFlag.AlignCenter, QColor(C.PRI))
         self._app.processEvents()
 
-        self._float_orb = FloatingOrb()
-        self._vrm_avatar = VrmAvatar() if self._vrm_ok else None
+        self._float_orb = FloatingOrb(asleep=alone)
         self._last_vol = 0.0
         if server_mode:
             # Headless: use null window stub so ErisLive/Eris motor works without GUI
@@ -74,7 +78,7 @@ class ErisUI:
             print("[ERIS-UI] Server mode: MainWindow omitted (headless)")
         else:
             try:
-                self._win = MainWindow(float_orb=self._float_orb, vrm_avatar=self._vrm_avatar)
+                self._win = MainWindow(float_orb=self._float_orb)
             except Exception as _mw_err:
                 self._splash.close()
                 from core.platform import show_messagebox
@@ -87,13 +91,13 @@ class ErisUI:
         self._float_orb.show_main_callback = self._orb_clicked
         if not server_mode:
             self._float_orb.petal_callback = self._win.handle_orb_petal
-        if self._vrm_avatar:
-            self._vrm_avatar.show_main_callback = self._orb_clicked
+            if self._vrm_ok:
+                self._win.make_vrm = self._make_vrm
         self._app.processEvents()
         if not server_mode:
             from core.eris_autostart import start_minimized
             if start_minimized() or self._win.only_bar():
-                # Started with Windows, or Eris is only the bar: this window stays in the tray.
+                # Started with Windows, or Eris is only the bar: this window stays out of sight.
                 self._splash.close()
                 self._win.hide()
             else:
@@ -116,6 +120,11 @@ class ErisUI:
             def protocol(self, *a): pass
         self.root = _RootShim()
         self._ready = False
+
+    def _make_vrm(self):
+        avatar = VrmAvatar()
+        avatar.show_main_callback = self._orb_clicked
+        return avatar
 
     def show_and_activate(self):
         """Bring the main window back (used when the wake word is heard)."""

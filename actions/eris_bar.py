@@ -9,10 +9,10 @@ from core import bar_desk, bar_keep
 _PAGES = {"inicio": "home", "musica": "music", "música": "music", "calendario": "calendar", "agenda": "calendar", "archivos": "files",
           "portapapeles": "clipboard", "concentracion": "timer", "concentración": "timer", "tareas": "timer", "notas": "timer", "focus": "timer",
           "notes": "timer", "controles": "controls", "volumen": "controls", "brillo": "controls", "aplicaciones": "apps", "programas": "apps",
-          "charla": "chat"}
+          "charla": "chat", "vos": "eris", "herself": "eris"}
 _LOOKS = {"negro": "black", "cristal": "glass", "vidrio": "glass", "claro": "light", "blanco": "light"}
 _SAID = {"black": "negro", "glass": "cristal", "light": "claro"}
-_NO_BAR = "La barra no está en pantalla: se elige en Configuración, Apariencia, «Barra de ERIS»."
+_NO_BAR = "La barra no está en pantalla: se elige en Configuración, Apariencia, «Barra»."
 
 
 def _on_the_bar(work) -> bool:
@@ -81,6 +81,16 @@ def _files(action: str, path: str) -> str:
     return "\n".join(f["path"] for f in found) if found else "No hay archivos en la barra."
 
 
+def _settings() -> str:
+    from core.gui_thread import run_on_gui
+    from gui.widgets import quick_menu
+    try:
+        run_on_gui(lambda: quick_menu._ask("order", "settings"))
+    except RuntimeError:
+        return "No pude abrirla: no hay ventanas."
+    return "Abrí tu configuración en la pantalla."
+
+
 def _copied(action: str, text: str) -> str:
     if action == "copy":
         if not text:
@@ -119,6 +129,8 @@ def eris_bar(parameters: dict = None) -> str:
         return f"Abrí la barra en {page}." if _on_the_bar(show) else _NO_BAR
     if action == "close":
         return "Cerré la barra." if _on_the_bar(lambda bar: bar.close_up()) else _NO_BAR
+    if action == "settings":
+        return _settings()
     if action == "look":
         said = str(p.get("look") or "").strip().lower()
         look = _LOOKS.get(said, said)
@@ -140,4 +152,4 @@ def eris_bar(parameters: dict = None) -> str:
         except ValueError:
             return "Falta el día (AAAA-MM-DD)."
         return bar_keep.add_to_day(day, text) or "Falta qué anotar ese día."
-    return ("Acciones: show, close, look, notes, note, remove_note, files, add_file, to_phone, clear_files, copied, copy, agenda, mark_day")
+    return ("Acciones: show, close, settings, look, notes, note, remove_note, files, add_file, to_phone, clear_files, copied, copy, agenda, mark_day")

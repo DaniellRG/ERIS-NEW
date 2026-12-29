@@ -41,7 +41,7 @@ from PyQt6.QtWidgets import (
 from core import focus_mode, voice_meter
 from core.platform import _SHELL32, _WIN32
 from gui.styles import THEMES, C, _base_dir, _load_saved_theme
-from gui.widgets.orb import WebGLOrb, ParticleOrb, _OrbBridge
+from gui.widgets.orb import NoOrb, WebGLOrb, ParticleOrb, _OrbBridge
 from gui.widgets.glass import GlassWidget, SystemWidget, WeatherWidget, TodoWidget, SpotifyWidget, NotesWidget
 from gui.widgets.sidebar import _SidebarBtn, _NeonField
 from gui.widgets.chat import _ChatInput, FileDropZone
@@ -90,6 +90,9 @@ class MainWindow(QMainWindow):
         self._muted = False
         self._float_orb = float_orb
         self._vrm_avatar = vrm_avatar
+        self.make_vrm = None         # how to make her 3D model, the first time it is needed (ErisUI)
+        self._settings_open = None
+        self._theme_worn = C.get_theme()
         self._eris_accum = ""
         self._floating_permiso = FloatingPermiso()
         self._drag_pos = None
@@ -117,7 +120,9 @@ class MainWindow(QMainWindow):
             games_window.install()
         except Exception as _mw_e:
             print(f"[ERIS] Memories window: {_mw_e}")
-        self.show()
+        self._was_alone = self.only_bar()
+        if not self._was_alone:
+            self.show()
         # _try_acrylic deshabilitado: causa transparencia no deseada
 
     def _setup_window(self):
@@ -494,9 +499,9 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._title_bar)
 
         # Orbe WebGL centrado, ocupa el resto de la ventana
-        self._orb = WebGLOrb()
-        self._orb.setStyleSheet("background: #000000;")
-        self._orb.wheel_callback = self.handle_orb_petal  # petals of the big orb
+        kept = getattr(getattr(self, "_orb", None), "_state", "IDLE")  # after a change of colours
+        self._orb = NoOrb()  # the real one comes when it is her look (_apply_central_visual)
+        self._orb.set_state(kept)
         layout.addWidget(self._orb, 1)
 
         # ERIS's face takes the orb's place when chosen in Settings. It must
@@ -559,15 +564,20 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         floating = self._central_visual_cfg("floating_visual", "orb") == "vrm"
-        use_vrm = floating and self._vrm_avatar is not None
-        if use_vrm:
+        if floating and self._vrm() is not None:
             self._vrm_avatar.show_float()
         self.hide()
         self._sync_small_orb()
 
+    def _vrm(self):
+        """Her 3D model, made the first time it is asked for: it opens a browser of its own."""
+        if self._vrm_avatar is None and self.make_vrm is not None:
+            self._vrm_avatar = self.make_vrm()
+        return self._vrm_avatar
+
     def _open_anim_studio(self):
         """Abre el estudio de animación 3D (Ctrl+Alt+A)."""
-        if self._vrm_avatar is None:
+        if self._vrm() is None:
             return
         studio = VrmAnimStudio(self._vrm_avatar, self)
         studio.exec()
@@ -579,7 +589,8 @@ class MainWindow(QMainWindow):
         self._tray.setToolTip("ERIS-AGENT")
         menu = QMenu()
         show_a = menu.addAction("Mostrar ERIS")
-        show_a.triggered.connect(lambda: (self.show(), self.raise_(), self.activateWindow()))
+        show_a.triggered.connect(self.show_main)
+        menu.aboutToShow.connect(lambda: show_a.setText("Abrir la barra" if self.only_bar() else "Mostrar ERIS"))
         settings_a = menu.addAction("Configuración")
         settings_a.triggered.connect(self._open_settings)
         memories_a = menu.addAction("Lo que sabe de vos")
@@ -661,24 +672,47 @@ class MainWindow(QMainWindow):
         memories_window.show()
 
     def _open_settings(self):
-        current_theme = C.get_theme()
-        dlg = SettingsDialog(self)
-        dlg.saved.connect(self._on_config_saved)
-        if dlg.exec():
-            new_theme = C.get_theme()
-            if new_theme != current_theme:
-                self._apply_theme(new_theme)
+        """One window of Settings, next to whatever else is open: the bar and the talk go on meanwhile."""
+        if self._settings_open is None:
+            dialog = self._settings_open = SettingsDialog(self if self.isVisible() else None)
+            dialog.setWindowIcon(self._tray.icon())
+            dialog.saved.connect(self._on_config_saved)
+            dialog.asked.connect(self.order)
+            dialog.finished.connect(self._settings_closed)
+            dialog.set_state(self._orb._state)
+        self._settings_open.show()
+        self._settings_open.raise_()
+        self._settings_open.activateWindow()
+
+    def _settings_closed(self, _result: int = 0):
+        dialog, self._settings_open = self._settings_open, None
+        if dialog is not None:
+            dialog.deleteLater()
+
+    def order(self, name: str) -> None:
+        """What Settings and the bar ask for by its name."""
+        what = {"settings": self._open_settings, "memories": self._open_memories, "bond": self._open_bond, "games": self._open_games,
+                "updates": self._check_updates, "upload": self._prepare_upload, "restart": self._restart_app, "quit": self._quit_app}
+        if name in what:
+            what[name]()
+
+    def _restart_app(self):
+        from core import code_sync
+        if code_sync.restart():
+            self._quit_app()
 
     def _apply_theme(self, theme: str):
+        seen = self.isVisible()  # setting the window up again hides it
         C.set_theme(theme)
         apply_theme_from_ui(THEMES.get(theme, THEMES["gold"]))
         self._setup_window()
         self._setup_ui()
         self._apply_state(self._orb._state)
-        self._orb.set_state(self._orb._state)
+        self._theme_worn = theme
         if hasattr(self, '_term_panel') and self._term_panel:
             self._term_panel.refresh_theme()
-        self.show()
+        if seen:
+            self.show()
 
     def _central_visual_cfg(self, key: str = "central_visual", default: str = "orb") -> str:
         try:
@@ -696,6 +730,8 @@ class MainWindow(QMainWindow):
         from core import eris_body
         if mode not in ("face", "body", "bar") or (mode == "body" and not eris_body.installed()):
             mode = "orb"
+        if mode == "orb" and isinstance(self._orb, NoOrb):
+            self._wake_orb()
         self._orb.setVisible(mode == "orb")
         self._face.setVisible(mode == "face")
         self._body_view.setVisible(mode == "body")
@@ -704,21 +740,40 @@ class MainWindow(QMainWindow):
         if mode == "face":
             self._apply_state(getattr(self._orb, "_state", "IDLE"))
 
+    def _wake_orb(self):
+        """The big orb takes the place that was kept for it."""
+        kept, self._orb = self._orb, WebGLOrb()
+        self._orb.setStyleSheet("background: #000000;")
+        self._orb.wheel_callback = self.handle_orb_petal  # petals of the big orb
+        self.centralWidget().layout().replaceWidget(kept, self._orb)
+        self._orb.set_state(kept._state)
+        kept.deleteLater()
+
     def only_bar(self) -> bool:
-        """He chose the bar in both menus: this window opens only when he asks for it."""
+        """Eris is only the bar: this window never opens, and what used to open it opens the bar."""
         from core import bar_desk
-        return self._visual_mode == "bar" and bar_desk.chosen()
+        return bar_desk.alone()
 
     def _on_config_saved(self, cfg: dict):
+        if C.get_theme() != self._theme_worn:
+            self._apply_theme(C.get_theme())
         self._apply_central_visual(cfg.get("central_visual", "orb"))
         if self.on_config_saved:
             self.on_config_saved(cfg)
+        alone, before = self.only_bar(), self._was_alone
+        self._was_alone = alone
+        if alone:
+            self.hide()
+        elif before:  # first the window: without it the small orb would appear for a moment
+            self.show_main()
         self._sync_small_orb()
+        from gui.widgets import eris_bar
+        if eris_bar.current():
+            eris_bar.current().redress()  # its look and its colour may be others now
 
     def _toggle_mute(self):
         self.toggle_mute_quiet()
-        self.show()
-        self.raise_()
+        self.show_main()
 
     def toggle_mute_quiet(self):
         """Mute or unmute without bringing the main window up (orb petal)."""
@@ -794,15 +849,36 @@ class MainWindow(QMainWindow):
             self._sync_small_orb()
 
     def show_main(self):
+        """Bring her to the front: her bar when she is only that, this window otherwise."""
+        if self.only_bar():
+            from gui.widgets import eris_bar
+            self._sync_small_orb()
+            bar = eris_bar.current()
+            if bar is not None:
+                bar.open_up()
+                bar.stay(6)
+            return
         # Showing the window hides the small orb (see _sync_small_orb).
         if self._vrm_avatar:
             self._vrm_avatar.hide_float()
+        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
         self.show()
         self.raise_()
         self.activateWindow()
 
+    def put_away(self):
+        """Out of the way, as he asked her: the open bar closes, the window is minimized."""
+        if self.only_bar():
+            from gui.widgets import eris_bar
+            if eris_bar.current():
+                eris_bar.current().close_up()
+            return
+        self.showMinimized()
+
     def _apply_state(self, state: str):
         self._orb.set_state(state)
+        if getattr(self, "_settings_open", None) is not None:
+            self._settings_open.set_state(state)
         bar = getattr(self, "_title_bar", None)
         if bar is not None:
             bar.set_status(state)
@@ -1129,6 +1205,8 @@ class _NullWindow:
     def show_expression(self, *a, **kw): pass
     def visual_mode(self): return "orb"
     def show_main(self): pass
+    def put_away(self): pass
+    def order(self, *a): pass
     def show_update_card(self, *a, **kw): pass
     def stream_eris_chunk(self, *a, **kw): pass
     def clear_eris_response(self): pass

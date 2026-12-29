@@ -27,7 +27,7 @@ from gui.widgets.settings import P
 
 PAUSE_S = 0.5                       # so her move is seen as a move
 HERS, HIS = QColor("#ff4fa3"), QColor("#4dd0e1")
-_LIGHT, _DARK, _FIELD, _LINE = QColor("#cbbfd6"), QColor("#7a5f8f"), QColor("#16161d"), QColor("#34343f")
+_LIGHT, _DARK = QColor("#cbbfd6"), QColor("#7a5f8f")
 _HANDS = (("piedra", "✊"), ("papel", "✋"), ("tijera", "✌"))
 _PIECES = " ♟♞♝♜♛♚"
 _SIZE = {"tateti": (3, 3), "cuatro": (7, 6), "piedra": (3, 1), "ajedrez": (8, 8)}
@@ -36,11 +36,20 @@ _SIZE = {"tateti": (3, 3), "cuatro": (7, 6), "piedra": (3, 1), "ajedrez": (8, 8)
 def _sheet_of_games() -> str:
     return _sheet() + f"""
         #talk {{ color: {P.TEXT_BRIGHT}; font-size: 14px; }}
-        #game {{ background: transparent; color: {P.TEXT}; border: 1px solid #27272a; border-radius: 8px; padding: 7px 12px; font-size: 12px; }}
-        #game:hover {{ background: #18181b; }}
-        #game:checked {{ background: #26121d; color: #ffffff; border-color: {HERS.name()}; }}
-        #button:disabled {{ color: #52525b; }}
+        #game {{ background: transparent; color: {P.TEXT}; border: 1px solid {P.EDGE}; border-radius: 8px; padding: 7px 12px; font-size: 12px; }}
+        #game:hover {{ background: {P.HOVER}; }}
+        #game:checked {{ background: {P.HOVER}; color: {P.TEXT}; border-color: {HERS.name()}; }}
+        #button:disabled {{ color: {P.FAINT}; }}
     """
+
+
+def _field() -> QColor:
+    """The colour of a square, in the look the bar wears."""
+    return QColor(P.SURFACE2)
+
+
+def _edge() -> QColor:
+    return QColor(P.BG3)
 
 
 @lru_cache(maxsize=32)
@@ -176,7 +185,7 @@ class Board(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         {"tateti": self._tateti, "cuatro": self._cuatro, "piedra": self._piedra, "ajedrez": self._ajedrez}[table.game](painter, table)
         if self._keys and self.hasFocus():
-            painter.setPen(QPen(QColor("#ffffff"), 2, Qt.PenStyle.DashLine))
+            painter.setPen(QPen(QColor(P.TEXT), 2, Qt.PenStyle.DashLine))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRect(self.where(self.cursor_at).adjusted(3, 3, -3, -3))
         painter.end()
@@ -189,8 +198,8 @@ class Board(QWidget):
         line = table.board.line()
         for spot, side in enumerate(table.board.cells):
             box = self.where(spot).adjusted(5, 5, -5, -5)
-            painter.setPen(QPen(self._colour(side, table) if spot in line else _LINE, 2))
-            painter.setBrush(_FIELD)
+            painter.setPen(QPen(self._colour(side, table) if spot in line else _edge(), 2))
+            painter.setBrush(_field())
             painter.drawRoundedRect(box, 14, 14)
             if side:
                 inside = box.adjusted(34, 34, -34, -34)
@@ -205,15 +214,15 @@ class Board(QWidget):
     def _cuatro(self, painter, table) -> None:
         line = table.board.line()
         frame = self.where((0, 5)).united(self.where((6, 0)))
-        painter.setPen(QPen(_LINE, 2))
-        painter.setBrush(_FIELD)
+        painter.setPen(QPen(_edge(), 2))
+        painter.setBrush(_field())
         painter.drawRoundedRect(frame.adjusted(1, 1, -1, -1), 14, 14)
         for column in range(7):
             for row in range(6):
                 side = table.board.at(column, row)
                 box = self.where((column, row)).adjusted(6, 6, -6, -6)
-                painter.setPen(QPen(QColor("#ffffff"), 4) if (column, row) in line else QPen(_LINE, 1))
-                painter.setBrush(self._colour(side, table) if side else QColor("#0c0c10"))
+                painter.setPen(QPen(QColor(P.TEXT), 4) if (column, row) in line else QPen(_edge(), 1))
+                painter.setBrush(self._colour(side, table) if side else QColor(P.BG))
                 painter.drawEllipse(box)
         if table.last is not None and not line:
             top = self.where((table.last, table.board.high[table.last] - 1)).center()
@@ -225,10 +234,10 @@ class Board(QWidget):
         board = table.board
         for spot, (name, drawing) in enumerate(_HANDS):
             box = self.where(spot).adjusted(6, 6, -6, -6)
-            painter.setPen(QPen(HIS if board.his == name else _LINE, 2))
-            painter.setBrush(_FIELD)
+            painter.setPen(QPen(HIS if board.his == name else _edge(), 2))
+            painter.setBrush(_field())
             painter.drawRoundedRect(box, 14, 14)
-            painter.setPen(QColor("#ffffff"))
+            painter.setPen(QColor(P.TEXT))
             painter.setFont(QFont("Segoe UI Emoji", 38))
             painter.drawText(box.adjusted(0, 0, 0, -26), Qt.AlignmentFlag.AlignCenter, drawing)
             painter.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
@@ -246,7 +255,7 @@ class Board(QWidget):
             painter.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
             painter.drawText(half, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, who)
             painter.setFont(QFont("Segoe UI Emoji", 42))
-            painter.setPen(QColor("#ffffff"))
+            painter.setPen(QColor(P.TEXT))
             painter.drawText(half.adjusted(0, 24, 0, 0), Qt.AlignmentFlag.AlignCenter, drawing[hand])
 
     def _ajedrez(self, painter, table) -> None:

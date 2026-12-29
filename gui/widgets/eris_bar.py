@@ -27,6 +27,7 @@ from gui.widgets import bar_parts, quick_menu
 from gui.widgets.bar_pages import (
     AgendaCard, AppsPage, BigMusic, ClipboardPage, ControlsPage, DayCard, FilesPage, MonthCard, NotesCard, NotesPanel, WordsCard,
 )
+from gui.widgets.bar_self import HerselfPage
 from gui.widgets.bar_parts import (
     CARD, DIM, EDGE, PANEL, TEXT, Card, FocusCard, FocusPanel, IconButton, Line, MusicCard, ReminderCard, SoundBars,
     TalkPanel, TasksCard, TasksPanel, WeatherCard, accent, clock, draw_cover, icon, squared, time_left, write,
@@ -45,6 +46,7 @@ PAGES = {  # name: (its drawing, its words, how tall it is)
     "home": ("home", "Inicio", 184), "music": ("note", "Música", 194), "calendar": ("calendar", "Calendario", 238),
     "files": ("folder", "Archivos", 172), "clipboard": ("copied", "Portapapeles", 178), "timer": ("timer", "Concentración", 190),
     "controls": ("sliders", "Controles", 208), "apps": ("grid", "Aplicaciones", 236), "chat": ("chat", "Charla", 224),
+    "eris": ("bars", "Eris", 208),
 }
 TALLEST = HEAD + FOOT + max(tall for _, _, tall in PAGES.values())
 _ALERT, _LIVE = QColor(255, 99, 88), QColor(255, 159, 10)
@@ -159,6 +161,10 @@ class ErisBar(QWidget):
         self._build_pc()
         self.talk = TalkPanel(self._pages["chat"])
         self.talk.setGeometry(0, 0, INNER, PAGES["chat"][2])
+        self.herself = HerselfPage(self._pages["eris"])
+        self.herself.setGeometry(0, 0, INNER, PAGES["eris"][2])
+        self.herself.pressed.connect(self._of_her)
+        self.herself.changed.connect(self._switch)
         self._build_line()
         for line in self._lines:
             line.installEventFilter(self)
@@ -301,10 +307,14 @@ class ErisBar(QWidget):
         self.update()
 
     def dress(self, look: str) -> None:
-        """Put on another look. Everything inside is made again; the talk, the page and what he was writing stay."""
-        said, page, text = list(self.talk.said), self.page, self.line.text()
+        """Put on another look, and keep it."""
         self._order(bar_desk.wear, look)
-        bar_parts.wear(look)
+        self.redress(look)
+
+    def redress(self, look: str = "") -> None:
+        """Everything inside is made again with the colours of now; the talk, the page and what he was writing stay."""
+        said, page, text = list(self.talk.said), self.page, self.line.text()
+        bar_parts.wear(look or bar_desk.style())
         old = self._inside
         old.hide()
         old.deleteLater()
@@ -346,6 +356,21 @@ class ErisBar(QWidget):
     def _settings(self) -> None:
         self.close_up()
         self._open_settings()
+
+    def _of_her(self, name: str) -> None:
+        """A button of her own page. Her windows open over the PC, so the bar gets out of their way."""
+        if name == "check":
+            self.turn_to("chat")
+            self.tell("pulse", "Probando cada parte de Eris", 6)
+            self.desk.bring("checked", _check)
+            return
+        if not self.pinned:
+            self.close_up()
+        quick_menu._ask("order", name)
+
+    def _switch(self, key: str, on: bool) -> None:
+        self._order(bar_desk.set_switch, key, on)
+        quick_menu._ask("switched", key, on)
 
     def _focus(self, minutes) -> None:
         from core import focus_mode
@@ -471,6 +496,7 @@ class ErisBar(QWidget):
         self.state = state
         self._bars.set_state(state)
         self._voice.set_state(state)
+        self.herself.set_state(state)
         self._switches()
         wanted = TALKING if state in ("SPEAKING", "THINKING") else CLOSED
         if wanted != self._swell.endValue():
@@ -493,6 +519,9 @@ class ErisBar(QWidget):
             return
         if "sent" in facts:
             self.tell("phone", facts["sent"], 5)
+            return
+        if "checked" in facts:
+            self.said(True, facts["checked"])
             return
         self._what_changed(facts)
         self.facts.update(facts)
@@ -523,6 +552,8 @@ class ErisBar(QWidget):
             self.agenda.put(facts["agenda"])
         if "apps" in facts:
             self.apps.put(facts["apps"], facts.get("pictures"))
+        if "herself" in facts:
+            self.herself.put(facts["herself"] or {})
         self.controls.put(facts)
         self._switches()
         if "hidden" in facts:
@@ -908,6 +939,15 @@ def blurred(picture: QPixmap) -> QPixmap:
         picture = picture.scaled(max(2, wide // part), max(2, tall // part), whole, smooth).scaled(wide, tall, whole, smooth)
     picture.setDevicePixelRatio(ratio)
     return picture
+
+
+def _check() -> str:
+    """Every part of hers tried for real, in words."""
+    from core import self_check
+    try:
+        return self_check.report(self_check.run())
+    except Exception as exc:
+        return f"No pude terminar la prueba: {type(exc).__name__}."
 
 
 def put_on_clipboard(ident: int) -> bool:

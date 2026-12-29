@@ -21,13 +21,13 @@ _ROSE = "#fb7185"
 
 def _sheet() -> str:
     return dialog_sheet() + f"""
-        #bond {{ background: {P.BG2}; border: 1px solid #1c1c24; border-radius: 12px; }}
+        #bond {{ background: {P.BG2}; border: 1px solid {P.EDGE}; border-radius: 12px; }}
         #title {{ color: {P.TEXT_BRIGHT}; font-size: 16px; font-weight: 700; }}
         #stage {{ color: {P.TEXT_BRIGHT}; font-size: 20px; font-weight: 700; }}
         #feeling, #year {{ color: {P.TEXT}; font-size: 13px; }}
         #small {{ color: {P.TEXT_DIM}; font-size: 11px; }}
         #group {{ color: {P.TEXT_DIM}; font-size: 11px; font-weight: 700; }}
-        #tile {{ background: {P.SURFACE2}; border: 1px solid #1f1f27; border-radius: 10px; }}
+        #tile {{ background: {P.SURFACE2}; border: 1px solid {P.SURFACE2}; border-radius: 10px; }}
         #number {{ color: {P.TEXT_BRIGHT}; font-size: 22px; font-weight: 700; }}
         #close {{ background: transparent; color: {P.TEXT_DIM}; border: none; border-radius: 7px; font-family: {_ICON_FONT}; font-size: 13px; }}
         #close:hover, #close:focus {{ background: #c42b1c; color: #ffffff; }}
@@ -63,7 +63,7 @@ class Heart(QWidget):
         p.setPen(QPen(QColor(_ROSE), 2))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(shape)
-        p.setPen(QColor("#ffffff"))
+        p.setPen(QColor(P.TEXT_BRIGHT))
         font = p.font()
         font.setPixelSize(22)
         font.setBold(True)

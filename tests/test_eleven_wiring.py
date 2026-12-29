@@ -292,7 +292,7 @@ def test_without_a_key_she_says_where_it_goes(settings):
     settings.update(elevenlabs_api_key="")
     for answer in (voice(action="set_backend", backend="elevenlabs"), voice(action="credits"),
                    voice(action="set_voice", backend="elevenlabs", voice="Eris")):
-        assert "Voz y audio" in answer and _result_status(answer) == "error"
+        assert "Configuración, Voz" in answer and _result_status(answer) == "error"
     assert settings["tts_backend"] == "qwen_clone"
 
 
