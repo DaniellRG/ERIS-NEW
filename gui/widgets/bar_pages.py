@@ -233,14 +233,14 @@ class BigMusic(MusicCard):
         self.muted = False
 
     def resizeEvent(self, _event):  # noqa: N802
-        x = self.LEFT + (self.width() - 16 - self.LEFT) / 2 - 62
-        for name, wide in (("previous", 32), ("play", 36), ("next", 32)):
-            self._buttons[name].move(round(x), 104 + (36 - wide) // 2)
-            x += wide + 12
+        self._lay()
         y = self.height() - 42
         self.mute.move(self.LEFT - 6, y)
         self.volume.setGeometry(self.LEFT + 24, y, self.width() - 48 - self.LEFT - 24, 28)
         self.out.move(self.width() - 44, y)
+
+    def _middle(self) -> tuple:
+        return self.LEFT + (self.width() - 16 - self.LEFT) / 2, 122, 12
 
     def put_volume(self, facts) -> None:
         for piece in (self.mute, self.volume, self.out):
@@ -269,19 +269,10 @@ class BigMusic(MusicCard):
         self.tinted(p, shape)
         side = self.height() - 32
         draw_cover(p, self._cover, QRectF(16, 16, side, side), 14)
-        wide, bar, at = self.width() - self.LEFT - 16, self.bar(), self.position()
+        wide = self.width() - self.LEFT - 16
         write(p, self.track.title, QRectF(self.LEFT, 15, wide, 26), 17, TEXT, True)
         write(p, self.track.artist or self.track.app, QRectF(self.LEFT, 41, wide, 20), 13, DIM)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(GROOVE)
-        p.drawRoundedRect(bar, 2, 2)
-        if self.track.length:
-            long = bar.width() * at / self.track.length
-            p.setBrush(TEXT)
-            p.drawRoundedRect(QRectF(bar.left(), bar.top(), max(4.0, long), 4), 2, 2)
-            p.drawEllipse(QRectF(bar.left() + long - 5, bar.center().y() - 5, 10, 10))
-            write(p, clock(int(at)), QRectF(self.LEFT, 84, 60, 16), 11, DIM)
-            write(p, clock(self.track.length), QRectF(self.width() - 76, 84, 60, 16), 11, DIM, align=_RIGHT)
+        self.draw_line(p, QRectF(self.LEFT, 84, 60, 16), QRectF(self.width() - 76, 84, 60, 16))
 
 
 class WordsCard(Card):

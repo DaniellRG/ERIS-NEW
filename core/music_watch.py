@@ -168,6 +168,12 @@ def press(name: str) -> None:
         _watch.order(name)
 
 
+def refresh() -> None:
+    """Look right now and come back with it known: an order has just been given."""
+    if _watch:
+        _watch.safe_tick()
+
+
 def dismiss() -> None:
     """The cross of the card."""
     if _watch:

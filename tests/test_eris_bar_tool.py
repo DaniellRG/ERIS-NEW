@@ -17,6 +17,7 @@ class Bar:
     def turn_to(self, page): self.did.append(page)
     def dress(self, look): self.did.append(look)
     def stay(self, seconds): pass
+    def put_on(self, edge): self.did.append(edge)
 
 
 @pytest.fixture
@@ -35,9 +36,15 @@ def test_she_opens_the_page_he_names(bar):
     assert bar.did == ["open", "calendar", "open", "home", "light", "close"]
 
 
+def test_she_moves_it_to_an_edge_or_lets_it_float(bar):
+    assert ask({"action": "place", "where": "Izquierda"}) == "La barra quedó pegada a la izquierda."
+    assert ask({"action": "place", "where": "suelta"}) == "La barra quedó suelta."
+    assert "arriba, abajo" in ask({"action": "place", "where": "el techo"}) and bar.did == ["left", "free"]
+
+
 def test_without_the_bar_she_says_where_it_is_chosen(monkeypatch):
     monkeypatch.setattr(tool, "_on_the_bar", lambda work: False)
-    for action in ({"action": "show"}, {"action": "close"}, {"action": "look", "look": "negro"}):
+    for action in ({"action": "show"}, {"action": "close"}, {"action": "look", "look": "negro"}, {"action": "place", "where": "abajo"}):
         assert "Apariencia" in ask(action)
 
 

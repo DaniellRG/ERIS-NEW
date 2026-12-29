@@ -1,14 +1,15 @@
 """Eris as a bar on the edge of the screen (gui/widgets/eris_bar.py)."""
 import os
 import time
+from dataclasses import replace
 from datetime import date, timedelta
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 import pytest
-from PyQt6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
-from PyQt6.QtGui import QDragEnterEvent, QDropEvent
+from PyQt6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRectF, Qt, QUrl
+from PyQt6.QtGui import QDragEnterEvent, QDropEvent, QMouseEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
@@ -34,7 +35,7 @@ class Desk:
     def stop(self): self.running = False
     def look_now(self): pass
     def do(self, work, *args): self.orders.append((work.__name__, *args))
-    do_last = do
+    do_last = answer = do
     def bring(self, name, look): self.orders.append(("bring", name))
     def set_brightness(self, level): pass
 
@@ -755,3 +756,241 @@ def test_quick_turns_of_the_wheel_are_added_up(monkeypatch):
     for work in waiting:
         work()
     assert level == [56] and told == [{"turned": 56}]
+
+
+
+# ── its place: stuck to an edge, or loose ──
+
+VIDEO = Track("Un documental", "Canal", "Firefox", True, 300, 2700, "firefox", "", ("play", "pause", "seek"))
+
+
+def on_screen(bar, box):
+    return box.translated(QPointF(bar.pos()))
+
+
+def drag(bar, *points, leave=True):
+    """Take it by its middle and carry it along those points of the screen."""
+    start = on_screen(bar, bar._row()).center()
+
+    def send(kind, at, button, held):
+        QApplication.sendEvent(bar, QMouseEvent(kind, at - QPointF(bar.pos()), at, button, held, Qt.KeyboardModifier.NoModifier))
+    left, none = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
+    send(QEvent.Type.MouseButtonPress, start, left, left)
+    for at in points:
+        send(QEvent.Type.MouseMove, QPointF(*at), none, left)
+    if leave:
+        send(QEvent.Type.MouseButtonRelease, QPointF(*points[-1]), left, none)
+
+
+@pytest.fixture
+def area(bar):
+    return QRectF(bar._area)
+
+
+@pytest.mark.parametrize("edge", eb.EDGES)
+def test_it_sticks_to_every_edge_and_opens_towards_the_inside(bar, area, edge):
+    bar.put_on(edge)
+    closed = on_screen(bar, bar._closed_box())
+    touches = {"top": closed.top() == area.top(), "bottom": closed.bottom() == area.bottom(), "left": closed.left() == area.left(),
+               "right": closed.right() == area.right(), "free": closed.top() > area.top() + 20}
+    assert touches[edge] and (closed.height() > closed.width()) is (edge in ("left", "right"))
+    for page in ("home", "calendar"):
+        bar.turn_to(page)
+        bar.open_up()
+        settle(bar, lambda: bar._part == 1)
+        opened = on_screen(bar, bar._shape())
+        assert opened.height() == bar._tall and opened.top() >= area.top() and opened.bottom() <= area.bottom()
+        assert opened.contains(closed.center()) and bar._inside.geometry().toRectF().center() == bar._shape().center()
+        assert QRectF(bar.rect()).contains(bar._shape())
+        bar.grab()
+        bar.close_up()
+        settle(bar, lambda: bar._part == 0)
+
+
+@pytest.mark.parametrize("edge", eb.EDGES)
+def test_where_he_left_it_is_where_it_comes_back(bar, edge):
+    bar.put_on(edge)
+    again = eb.ErisBar(desk=Desk())
+    assert again.edge == edge and (again._at - bar._at).manhattanLength() < 1 and again.pos() == bar.pos()
+    again.deleteLater()
+
+
+def test_a_place_kept_before_it_could_be_moved_is_still_the_top(bar):
+    eb.PLACE.write_text('{"screen": "otra", "part": 0.3}', encoding="utf-8")
+    bar._place()
+    assert bar.edge == "top" and bar.y() == bar._area.top()
+    eb.PLACE.write_text('[]', encoding="utf-8")
+    bar._place()
+    assert bar.edge == "top"
+
+
+def test_he_carries_it_away_and_to_every_edge(bar, area):
+    middle = area.center()
+    drag(bar, (middle.x(), 20), (middle.x(), 38))  # along its edge it stays stuck
+    assert bar.edge == "top"
+    drag(bar, (middle.x(), 60), (300, 300))
+    assert bar.edge == "free" and abs(on_screen(bar, bar._row()).center().x() - 300) < 2
+    drag(bar, (100, 300), (8, 320))
+    assert bar.edge == "left" and on_screen(bar, bar._row()).contains(QPointF(8, 320))
+    drag(bar, (300, 400), (area.right() - 5, 420))
+    assert bar.edge == "right"
+    drag(bar, (300, 400), (300, area.bottom() + 20))  # over the taskbar is the bottom too
+    assert bar.edge == "bottom"
+    drag(bar, (300, 300), (300, 6))
+    assert bar.edge == "top" and '"edge": "top"' in eb.PLACE.read_text(encoding="utf-8")
+
+
+def test_round_a_corner_it_stays_on_the_edge_it_slides_along(bar):
+    drag(bar, (100, 10), (20, 30))
+    assert bar.edge == "top"
+
+
+def test_carried_open_it_goes_closed_and_opens_where_he_leaves_it(bar):
+    bar.open_up()
+    settle(bar, lambda: bar._part == 1)
+    drag(bar, (300, 100), (300, 300), leave=False)
+    assert not bar.opened and bar.edge == "free"
+    drag(bar, (300, 302))
+    bar.open_up()
+    settle(bar, lambda: bar._part == 1)
+    drag(bar, (300, 100), (300, 300))
+    assert bar.opened
+
+
+def test_a_press_without_moving_opens_it_wherever_it_is(bar):
+    for edge in ("bottom", "left", "free"):
+        bar.put_on(edge)
+        QTest.mouseClick(bar, Qt.MouseButton.LeftButton, pos=bar._row().center().toPoint())
+        assert bar.opened
+        bar.close_up()
+
+
+@pytest.mark.parametrize("edge", eb.EDGES)
+def test_what_is_said_is_written_next_to_it(bar, area, edge):
+    bar.put_on(edge)
+    bar.tell("bell", "Dentista en media hora")
+    settle(bar, lambda: bar._drop == 1)
+    place = on_screen(bar, bar._bubble() if bar._upright() else bar._closed_box())
+    assert area.contains(place) and bar.mask().contains((place.center() - QPointF(bar.pos())).toPoint())
+    if edge in ("top", "bottom"):
+        row = on_screen(bar, bar._row())
+        assert (row.top() == area.top()) if edge == "top" else (row.bottom() == area.bottom())  # the bar itself does not move
+    bar.grab()
+
+
+def test_another_resolution_puts_it_back_on_its_edge(bar, monkeypatch):
+    bar.put_on("right")
+    smaller = bar._area.adjusted(0, 0, -100, -100)
+    monkeypatch.setattr(eb.ErisBar, "_area_of", staticmethod(lambda screen: smaller))
+    bar._each_moment()
+    assert on_screen(bar, bar._closed_box()).right() == smaller.right() + 1
+
+
+# ── what plays, at hand ──
+
+def there(bar):
+    return [name for name, button in bar._minis.items() if button.isVisibleTo(bar)]
+
+
+@pytest.mark.parametrize("look", ("black", "glass", "light"))
+def test_floating_with_a_video_it_is_a_small_player(bar, look):
+    bar.redress(look)
+    bar.put_on("free")
+    assert there(bar) == [] and bar._height() == eb.LOOSE
+    bar._put(facts(track=VIDEO, listening={"microphone": ["Zoom"], "webcam": []}))
+    settle(bar, lambda: bar._wide == eb.PLAYER)
+    assert there(bar) == ["back", "play", "ahead"] and bar._height() == eb.PLAYER_TALL and not bar._bars.isVisible()
+    bar.grab()
+    bar.set_state("SPEAKING")  # her voice is always seen
+    assert bar._bars.isVisible() and there(bar) == ["back", "play", "ahead"]
+    bar._put(facts(track=SONG, clip=True))
+    assert there(bar) == ["previous", "play", "next"]
+    bar.grab()
+    bar._put(facts())
+    settle(bar, lambda: bar._wide < eb.PLAYER)
+    assert there(bar) == [] and bar._height() == eb.LOOSE
+
+
+@pytest.mark.parametrize("edge", ("top", "bottom", "left", "right"))
+def test_on_an_edge_the_buttons_come_under_the_mouse(bar, edge):
+    bar.put_on(edge)
+    bar._put(facts(track=VIDEO))
+    assert there(bar) == [] and bar._bars.isVisible()
+    bar.enterEvent(None)
+    settle(bar, lambda: bar._wide == bar._swell.endValue())
+    assert there(bar) == ["back", "play", "ahead"] and not bar._bars.isVisible()
+    row = bar._row()
+    assert all(row.contains(QRectF(bar._minis[name].geometry())) for name in there(bar))
+    bar.grab()
+    QTest.mouseClick(bar._minis["play"], Qt.MouseButton.LeftButton)
+    assert bar.desk.orders[-1] == ("press", "pause", "firefox") and not bar.opened
+    bar.leaveEvent(None)
+    assert there(bar) == []
+
+
+def test_a_button_shows_at_once_what_it_was_pressed_for(bar):
+    bar._put(facts(track=VIDEO))
+    bar.open_up()
+    QTest.mouseClick(bar.music._buttons["play"], Qt.MouseButton.LeftButton)
+    assert bar.desk.orders[-1] == ("press", "pause", "firefox")
+    assert bar.music._buttons["play"].name == "play" and bar.song._buttons["play"].name == "play"
+    bar._put(facts(track=VIDEO))  # a look from before the order arrived
+    assert bar.music._buttons["play"].name == "play"
+    bar._put(facts(track=replace(VIDEO, playing=False)))
+    assert bar.music.track.playing is False and bar._hoped is None
+    QTest.mouseClick(bar.music._buttons["play"], Qt.MouseButton.LeftButton)
+    assert bar.desk.orders[-1] == ("press", "play", "firefox") and bar.music._buttons["play"].name == "pause"
+
+
+def test_what_did_not_work_is_said_and_shown_as_it_is(bar):
+    bar._put(facts(track=VIDEO))
+    bar._play_or_pause("pause", "firefox")
+    bar._put({"answered": "Firefox no me dejó pausarlo"})
+    assert bar._notice == ("note", "Firefox no me dejó pausarlo")
+    bar._put(facts(track=VIDEO))
+    assert bar.music.track.playing
+    bar._put({"answered": ""})
+    assert bar._notice[1] == "Firefox no me dejó pausarlo"
+
+
+def test_ten_seconds_back_and_forth_and_never_past_its_ends(bar):
+    bar._put(facts(track=replace(VIDEO, playing=False)))
+    for name, to in (("ahead", 310), ("ahead", 320), ("back", 310)):
+        bar.music._press(name)
+        assert bar.desk.orders[-1] == ("seek", pytest.approx(to, abs=0.5), "firefox")
+    bar._put(facts(track=replace(VIDEO, playing=False, position=4, title="Otro")))
+    bar.music._press("back")
+    assert bar.desk.orders[-1][1] == 0
+
+
+@pytest.mark.parametrize("track, all_, few", [
+    (VIDEO, ("previous", "back", "play", "ahead", "next"), ("back", "play", "ahead")),
+    (SONG, ("previous", "play", "next"), ("previous", "play", "next")),
+    (replace(SONG, length=3600), ("previous", "back", "play", "ahead", "next"), ("previous", "play", "next")),
+    (replace(VIDEO, length=0), ("previous", "play", "next"), ("previous", "play", "next"))])
+def test_the_buttons_are_the_ones_that_do_something(track, all_, few):
+    assert bar_parts.music_buttons(track) == all_ and bar_parts.music_buttons(track, few=True) == few
+
+
+def test_the_line_is_dragged_and_moves_once_when_he_lets_go(bar):
+    bar._put(facts(track=VIDEO))
+    bar.open_up()
+    line, card = bar.song.bar(), bar.song
+    before = len(bar.desk.orders)
+    at = lambda part: QPoint(round(line.left() + line.width() * part), round(line.center().y()))
+    QTest.mousePress(card, Qt.MouseButton.LeftButton, pos=at(0.2))
+    QTest.mouseMove(card, at(0.5))
+    assert card._to == pytest.approx(1350, rel=0.02) and len(bar.desk.orders) == before
+    card.grab()
+    QTest.mouseRelease(card, Qt.MouseButton.LeftButton, pos=at(0.5))
+    assert bar.desk.orders[before:] == [("seek", pytest.approx(1350, rel=0.02), "firefox")] and card.position() == pytest.approx(1350, rel=0.02)
+
+
+def test_what_was_paused_long_ago_leaves_the_closed_bar_but_not_the_page(bar, monkeypatch):
+    bar.put_on("free")
+    bar._put(facts(track=VIDEO))
+    bar._put(facts(track=replace(VIDEO, playing=False)))
+    assert bar._playing_out()
+    bar._played -= eb.PLAYED_FOR + 1
+    bar._put(facts(track=replace(VIDEO, playing=False)))
+    assert not bar._playing_out() and bar.music.track is not None

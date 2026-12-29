@@ -19,6 +19,7 @@ def playing(monkeypatch):
     now = []
     monkeypatch.setattr(music_watch, "tracks", lambda: list(now))
     monkeypatch.setattr(music_watch, "is_music", lambda t: t.kind == "music")
+    monkeypatch.setattr(bd, "_last", "")
     return now
 
 
@@ -27,16 +28,26 @@ def paused(track):
     return replace(track, playing=False)
 
 
-def test_a_song_comes_before_a_video_and_a_paused_song_stays(playing):
+def test_a_song_comes_before_a_video_and_what_he_paused_stays_to_go_on(playing):
     assert bd.track() is None
     playing[:] = [VIDEO, SONG]
     assert bd.track() is SONG
-    playing[:] = [VIDEO, paused(SONG)]
-    assert bd.track() is VIDEO
     playing[:] = [paused(VIDEO), paused(SONG)]
     assert bd.track().title == "Nightcall"
-    playing[:] = [paused(VIDEO)]  # a video he left is not something to show for ever
-    assert bd.track() is None
+    playing[:] = [VIDEO, paused(SONG)]
+    assert bd.track() is VIDEO
+    playing[:] = [paused(SONG), paused(VIDEO)]  # he has just paused the video: the button must be there to go on
+    assert bd.track().title == "Un tutorial"
+
+
+def test_a_button_of_the_bar_answers_with_what_is_true_after_it(playing, monkeypatch):
+    from core import music_watch, now_playing, pc_music
+    did = []
+    monkeypatch.setattr(pc_music, "press", lambda name, source: did.append((name, source)) or "No pude.")
+    monkeypatch.setattr(now_playing, "seek", lambda seconds, source: did.append((seconds, source)) or source == "chrome")
+    monkeypatch.setattr(music_watch, "refresh", lambda: did.append("looked"))
+    assert bd.press("pause", "chrome") == "No pude." and did == [("pause", "chrome"), "looked"]
+    assert bd.seek(90, "chrome") == "" and "no me dejó" in bd.seek(90, "raro") and did[-1] == "looked"
 
 
 def test_the_little_player_stays_away_while_the_bar_shows_the_music(monkeypatch):

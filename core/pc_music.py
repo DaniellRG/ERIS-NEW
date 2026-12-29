@@ -7,6 +7,7 @@ See odd/tasks/eris-pc-music.md.
 from __future__ import annotations
 
 import re
+import threading
 import time
 import unicodedata
 
@@ -15,6 +16,7 @@ from core.now_playing import Track
 
 START_WAIT = 9.0   # a page has this long to load and start
 CHANGE_WAIT = 2.5  # and an order this long to show
+SOON = 1.2         # a button he pressed is tried another way after this long without a change
 _LOOK_EVERY = 0.4
 _EXTRA = re.compile(r"\b(official|oficial|video|audio|lyrics?|letra|hd|hq|4k|mv|ft|feat|visualizer|remaster(ed)?|the|de|la|el|y)\b")
 
@@ -148,6 +150,83 @@ def control(name: str) -> str:
         return f"Suena {named(other)}."
     where, instead = ("a la siguiente", " Poné vos otra que le guste con action=play.") if name == "next" else ("a la anterior", "")
     return f"No pude pasar {where}: sigue {named(now)}.{instead}"
+
+
+# The buttons of a video's own page, by their words (plain, without accents) and their key.
+_PAGE = {
+    "play": re.compile(r"^(reproducir|play)\b.*\(k\)$"), "pause": re.compile(r"^(pausar?|pause)\b.*\(k\)$"),
+    "next": re.compile(r"^(siguiente|next)\b.*\((mayus|shift)\W*n\)$|^(ir al |go to )?(siguiente|next|proximo) video$"),
+    "previous": re.compile(r"^(anterior|previous)\b.*\((mayus|shift)\W*p\)$|^(ir al |go to )?((video )?anterior|previous video)$"),
+}
+_pressing = threading.Lock()
+
+
+def _plain(text: str) -> str:
+    text = "".join(c for c in unicodedata.normalize("NFKD", str(text).lower()) if not unicodedata.combining(c))
+    return " ".join(text.split())
+
+
+def press(name: str, source: str) -> str:
+    """A button he pressed on the bar: play, pause, next or previous for that program. The order is looked at
+    and tried another way when nothing changed; words only when it did not work."""
+    with _pressing:
+        now = _of(source)
+        if now is None:
+            return "Eso ya no está abierto"
+        return _play_or_pause(now, name == "play") if name in ("play", "pause") else _pass(now, name)
+
+
+def _of(source: str) -> Track | None:
+    return next((t for t in now_playing.look() if t.source == source), None)
+
+
+def _play_or_pause(now: Track, wanted: bool) -> str:
+    name = "play" if wanted else "pause"
+
+    def so(track: Track) -> bool:
+        return track.source == now.source and track.playing is wanted
+    if now.playing is wanted:
+        return ""
+    for order in (name, "toggle"):
+        now_playing.command(order, now.source)
+        if _until(so, SOON) or (not wanted and _of(now.source) is None):  # some close it when it stops
+            return ""
+    if _press_page(now, name) and _until(so, SOON):
+        return ""
+    return f"{now.app or 'Ese programa'} no me dejó {'hacer que siga' if wanted else 'pausarlo'}"
+
+
+def _pass(now: Track, name: str) -> str:
+    def other(track: Track) -> bool:
+        return track.source == now.source and (track.title != now.title or track.position < min(now.position - 3, 5))
+    if name in now.can:
+        now_playing.command(name, now.source)
+    elif name == "previous":  # there is no other one before: from the beginning
+        return "" if now_playing.seek(0.0, now.source) else "Ese programa no me dejó volver al principio"
+    elif not _press_page(now, name):
+        return "Para pasar de video, dejá su pestaña a la vista en el navegador" if now_playing.on_a_page(now) else "Ahí no hay otro"
+    there = _until(other, CHANGE_WAIT)
+    if there and there.title != now.title and follows_hers(now):
+        put_on(there)
+    return "" if there or name == "previous" else "No pude pasar al siguiente"  # the first of a list has none before
+
+
+def _press_page(track: Track, name: str) -> bool:
+    """Press the button of the video's own page, only when that page is the one in view in its window."""
+    try:
+        from actions import open_app as apps
+        from core import program_ui as ui
+        title = _plain(track.title)[:40]
+        for hwnd, words in apps._top_windows().items():
+            if title and title in _plain(words) and apps._window_program(hwnd) in ui._BROWSERS:
+                window = ui.Window(hwnd)
+                button = next((c for c in window.settled().controls if _PAGE[name].search(_plain(c.name))), None)
+                if button is not None:
+                    window.press(button)
+                    return True
+    except Exception as e:  # not Windows, or the browser does not let itself be read
+        print(f"[ERIS] [MÚSICA] No pude usar el botón de la página: {type(e).__name__}: {e}")
+    return False
 
 
 _TIME = re.compile(r"([+-]?)\s*(?:(\d+):)?(\d+)(?::(\d+)|\s*(s|seg|segundos?|m|min|minutos?|h|horas?))?")

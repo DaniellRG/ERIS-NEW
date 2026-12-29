@@ -24,7 +24,7 @@ _WEB = re.compile(r"firefox|chrom|msedge|opera|brave|vivaldi|webview|_crx_|^[0-9
 _LINUX_MUSIC = {"spotify", "spotifyd", "ncspot", "rhythmbox", "audacious", "elisa", "strawberry", "clementine", "lollypop",
                 "amberol", "cmus", "mpd", "deezer", "tidal", "tidal-hifi", "gnome-music"}
 _KINDS = {1: "music", 2: "video"}
-_ORDERS = {"play": "try_play_async", "pause": "try_pause_async", "next": "try_skip_next_async",
+_ORDERS = {"play": "try_play_async", "pause": "try_pause_async", "toggle": "try_toggle_play_pause_async", "next": "try_skip_next_async",
            "previous": "try_skip_previous_async", "stop": "try_stop_async"}
 
 
@@ -39,7 +39,7 @@ class Track:
     length: float = 0.0    # 0 when the program does not say it
     source: str = ""       # how the system calls the program
     kind: str = ""         # "music" or "video" when the program says it
-    can: tuple = ("play", "pause", "next", "previous")
+    can: tuple = ("play", "pause", "next", "previous", "seek")
 
 
 def app_name(source: str) -> str:
@@ -47,6 +47,7 @@ def app_name(source: str) -> str:
     name = re.sub(r"\.exe$", "", str(source).rsplit("!", 1)[-1], flags=re.I)
     if re.fullmatch(r"[0-9A-Fa-f]{16}", name):  # Firefox signs with a number of its own
         return "Firefox"
+    name = re.sub(r"\.chromeprofile\..*$", "", name, flags=re.I)  # another profile of the same browser
     return _APPS.get(name.lower(), name)
 
 
@@ -73,6 +74,11 @@ def plays_music(track: Track) -> bool:
     return track.kind == "music" and not _WEB.search(track.source)
 
 
+def on_a_page(track: Track) -> bool:
+    """Is it a tab of a browser?"""
+    return bool(_WEB.search(track.source))
+
+
 def available() -> bool:
     """Can this PC tell what plays?"""
     try:
@@ -83,7 +89,7 @@ def available() -> bool:
 
 
 def command(name: str, source: str = "") -> bool:
-    """play, pause, next, previous or stop, for ``source`` or for what sounds (else what was paused)."""
+    """play, pause, toggle, next, previous or stop, for ``source`` or for what sounds (else what was paused)."""
     if not source:
         tracks = look()
         if not tracks:
@@ -158,7 +164,8 @@ async def _windows_sessions() -> list:
             info = session.get_playback_info()
             playing, line = info.playback_status == Status.PLAYING, session.get_timeline_properties()
             can = ("play", "pause", *(["next"] if info.controls.is_next_enabled else []),
-                   *(["previous"] if info.controls.is_previous_enabled else []))
+                   *(["previous"] if info.controls.is_previous_enabled else []),
+                   *(["seek"] if info.controls.is_playback_position_enabled else []))
             kind = _KINDS.get(int(about.playback_type or 0), "")
         except OSError:  # that program closed meanwhile, or is not ready
             continue
@@ -223,5 +230,5 @@ def _linux_sessions() -> list:
 
 
 def _linux_command(name: str, source: str) -> bool:
-    _playerctl("-p", source, name)
+    _playerctl("-p", source, "play-pause" if name == "toggle" else name)
     return True

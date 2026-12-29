@@ -11,6 +11,8 @@ _PAGES = {"inicio": "home", "musica": "music", "música": "music", "calendario":
           "notes": "timer", "controles": "controls", "volumen": "controls", "brillo": "controls", "aplicaciones": "apps", "programas": "apps",
           "charla": "chat", "vos": "eris", "herself": "eris"}
 _LOOKS = {"negro": "black", "cristal": "glass", "vidrio": "glass", "claro": "light", "blanco": "light"}
+_EDGES = {"arriba": "top", "abajo": "bottom", "izquierda": "left", "derecha": "right", "suelta": "free", "flotando": "free", "flotante": "free"}
+_WHERE = {"top": "pegada arriba", "bottom": "pegada abajo", "left": "pegada a la izquierda", "right": "pegada a la derecha", "free": "suelta"}
 _SAID = {"black": "negro", "glass": "cristal", "light": "claro"}
 _NO_BAR = "La barra no está en pantalla: se elige en Configuración, Apariencia, «Barra»."
 
@@ -137,6 +139,12 @@ def eris_bar(parameters: dict = None) -> str:
         if look not in bar_desk.STYLES:
             return "Los aspectos de la barra son negro, cristal y claro."
         return f"La barra ahora es {_SAID[look]}." if _on_the_bar(lambda bar: bar.dress(look)) else _NO_BAR
+    if action == "place":
+        said = str(p.get("where") or "").strip().lower()
+        edge = _EDGES.get(said, said)
+        if edge not in _WHERE:
+            return "La barra puede ir arriba, abajo, a la izquierda, a la derecha o suelta."
+        return f"La barra quedó {_WHERE[edge]}." if _on_the_bar(lambda bar: bar.put_on(edge)) else _NO_BAR
     if action in ("notes", "note", "remove_note"):
         return _notes(action, text)
     if action in ("files", "add_file", "to_phone", "clear_files"):
@@ -152,4 +160,4 @@ def eris_bar(parameters: dict = None) -> str:
         except ValueError:
             return "Falta el día (AAAA-MM-DD)."
         return bar_keep.add_to_day(day, text) or "Falta qué anotar ese día."
-    return ("Acciones: show, close, settings, look, notes, note, remove_note, files, add_file, to_phone, clear_files, copied, copy, agenda, mark_day")
+    return ("Acciones: show, close, settings, look, place, notes, note, remove_note, files, add_file, to_phone, clear_files, copied, copy, agenda, mark_day")

@@ -134,6 +134,8 @@ _LINES = {
     "send": '<path d="M12 19.5V5M6 11l6-6 6 6"/>',
     "play": '<path d="M8 5.5v13l10.5-6.5z" fill="COLOR"/>',
     "pause": '<rect x="7" y="5.5" width="3.2" height="13" rx="1" fill="COLOR"/><rect x="13.8" y="5.5" width="3.2" height="13" rx="1" fill="COLOR"/>',
+    "back": '<path d="M4.7 9.200A8 8 0 1 1 4 12.500M4.300 4.800v4.700h4.700M9 10.200l1.500-1v6.300"/><rect x="12.800" y="9.200" width="3.400" height="6.300" rx="1.700"/>',
+    "ahead": '<path d="M19.300 9.200A8 8 0 1 0 20 12.500M19.700 4.800v4.700h-4.700M8.400 10.200l1.500-1v6.300"/><rect x="12.200" y="9.200" width="3.400" height="6.300" rx="1.700"/>',
     "next": '<path d="M6 6v12l8.5-6z" fill="COLOR"/><path d="M17.5 6v12"/>',
     "previous": '<path d="M18 6v12l-8.5-6z" fill="COLOR"/><path d="M6.5 6v12"/>',
     "note": '<path d="M9.5 17.5V6l9-2v11.5"/><circle cx="7.2" cy="17.5" r="2.3"/><circle cx="16.2" cy="15.5" r="2.3"/>',
@@ -161,6 +163,7 @@ _LINES = {
     "fog": '<path d="M7.5 12.5a4 4 0 0 1 .2-7 5 5 0 0 1 9.1.2 4 4 0 0 1 .7 6.8M4.5 15.5h15M7 19h10"/>',
 }
 _drawn: dict = {}
+LONG, JUMP = 600.0, 10.0  # what lasts this long is jumped along, by so many seconds
 
 
 def icon(p: QPainter, name: str, box: QRectF, color: QColor, width: float = 1.7) -> None:
@@ -201,6 +204,7 @@ class SoundBars(QWidget):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._count, self._thick, self._gap = count | 1, thick, gap
+        self.upright = False  # one over the other, for a bar at the side of the screen
         self.state = "IDLE"
         self.heights = [0.0] * self._count
         self._timer = QTimer(self)
@@ -266,12 +270,14 @@ class SoundBars(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(self.color())
         middle, pitch = self._count // 2, self._thick + self._gap
+        long, deep = (self.height(), self.width()) if self.upright else (self.width(), self.height())
         for i, height in enumerate(self.heights):
-            x = self.width() / 2 + (i - middle) * pitch - self._thick / 2
-            if x < 0 or x + self._thick > self.width():
+            x = long / 2 + (i - middle) * pitch - self._thick / 2
+            if x < 0 or x + self._thick > long:
                 continue
-            tall = self._thick + height * (self.height() - self._thick)
-            p.drawRoundedRect(QRectF(x, (self.height() - tall) / 2, self._thick, tall), self._thick / 2, self._thick / 2)
+            tall = self._thick + height * (deep - self._thick)
+            bar = QRectF(x, (deep - tall) / 2, self._thick, tall)
+            p.drawRoundedRect(QRectF(bar.y(), bar.x(), tall, self._thick) if self.upright else bar, self._thick / 2, self._thick / 2)
         p.end()
 
 
@@ -323,7 +329,7 @@ class IconButton(QAbstractButton):
         color = INK if disc else (self.hot or accent()) if self.lit else TEXT if over or self.isChecked() else DIM
         if not self.isEnabled():
             color = FAINT
-        side = self._drawing
+        side = self._drawing * (0.84 if self.isDown() else 1.0)  # it gives under the finger
         icon(p, self.name, QRectF((self.width() - side) / 2, (self.height() - side) / 2, side, side), color)
         if self._count:
             spot = QRectF(self.width() - 12.5, 0.5, 12.5, 12.5)
@@ -446,31 +452,43 @@ def draw_cover(p: QPainter, cover: QPixmap, box: QRectF, round_: float) -> None:
     p.restore()
 
 
+def music_buttons(track, few: bool = False) -> tuple:
+    """The buttons of what plays: another song, or ten seconds back and forth in something long."""
+    skips = "next" in track.can
+    jumps = "seek" in track.can and track.length > 0 and (track.length >= LONG or not skips)
+    if few:
+        return ("back", "play", "ahead") if jumps and not skips else ("previous", "play", "next")
+    return ("previous", *(["back"] if jumps else []), "play", *(["ahead"] if jumps else []), "next")
+
+
 class MusicCard(Card):
-    """What plays: cover, title, time and the three buttons."""
+    """What plays: cover, title, a line to move along it, and its buttons."""
 
     order = pyqtSignal(str, str)     # name, program
     moved = pyqtSignal(float, str)   # seconds, program
     wanted = pyqtSignal()            # nothing plays and he pressed the card
     SIDE, PAD = 88, 16
+    BUTTONS = {"previous": "Anterior", "back": "10 segundos atrás", "play": "Reproducir", "ahead": "10 segundos adelante", "next": "Siguiente"}
 
     def __init__(self, parent=None):
         super().__init__(parent, tip="")
+        self._to, self._near = None, False  # where he is dragging the line to, and is the mouse over it
+        self.setMouseTracking(True)
         self.track, self._cover, self._picture, self._seen = None, QPixmap(), None, 0.0
         self._tint = QColor(CARD)
-        self._buttons = {"previous": IconButton("previous", "Anterior", self, 32, 18),
-                         "play": IconButton("play", "Reproducir", self, 36, 18, solid=True),
-                         "next": IconButton("next", "Siguiente", self, 32, 18)}
+        self._buttons = {name: IconButton(name, tip, self, *((40, 21) if name == "play" else (34, 22) if name in ("back", "ahead") else (34, 19)), solid=name == "play")
+                         for name, tip in self.BUTTONS.items()}
         for name, button in self._buttons.items():
             button.clicked.connect(lambda _=False, n=name: self._press(n))
             button.hide()
         self.pressed.connect(self.wanted)
 
     def _press(self, name: str) -> None:
-        if self.track:
-            if name == "play" and self.track.playing:
-                name = "pause"
-            self.order.emit(name, self.track.source)
+        if self.track and name in ("back", "ahead"):
+            to = self.position() + (JUMP if name == "ahead" else -JUMP)
+            self.moved.emit(max(0.0, min(self.track.length - 1, to)), self.track.source)
+        elif self.track:
+            self.order.emit("pause" if name == "play" and self.track.playing else name, self.track.source)
 
     def put(self, track, picture: bytes) -> None:
         self.track, self._seen = track, time.monotonic()
@@ -480,32 +498,94 @@ class MusicCard(Card):
             self._tint = QColor(tiny.pixelColor(0, 0)) if not tiny.isNull() else QColor(CARD)
         self._live = track is None
         self.setCursor(Qt.CursorShape.PointingHandCursor if self._live else Qt.CursorShape.ArrowCursor)
-        for button in self._buttons.values():
-            button.setVisible(track is not None)
         if track:
             self._buttons["play"].look("pause" if track.playing else "play", tip="Pausar" if track.playing else "Reproducir")
+        else:
+            self._to = None
+        self._lay()
         self.update()
 
+    def _middle(self) -> tuple:
+        """Where the row of buttons has its middle, and the room between two of them."""
+        return self.width() / 2, self.height() - 32, 8
+
+    def _lay(self) -> None:
+        there = music_buttons(self.track) if self.track else ()
+        x, y, gap = self._middle()
+        x -= (sum(self._buttons[name].width() for name in there) + gap * (len(there) - 1)) / 2
+        for name, button in self._buttons.items():
+            button.setVisible(name in there)
+        for name in there:
+            self._buttons[name].move(round(x), round(y - self._buttons[name].height() / 2))
+            x += self._buttons[name].width() + gap
+
     def resizeEvent(self, _event):  # noqa: N802
-        x = self.width() / 2 - 58
-        for name, wide in (("previous", 32), ("play", 36), ("next", 32)):
-            self._buttons[name].move(round(x), round(self.height() - 16 - 18 - self._buttons[name].height() / 2 + 2))
-            x += wide + 8
+        self._lay()
 
     def bar(self) -> QRectF:
-        return QRectF(self.PAD + 40, self.height() - 68, self.width() - 2 * self.PAD - 80, 4)
+        side = 48 if self.track and self.track.length >= 3600 else 40
+        return QRectF(self.PAD + side, self.height() - 72, self.width() - 2 * self.PAD - 2 * side, 4)
 
     def position(self) -> float:
         passed = time.monotonic() - self._seen if self.track.playing else 0.0
         return min(self.track.length or 1e9, self.track.position + passed)
 
-    def mouseReleaseEvent(self, event):  # noqa: N802
+    def _on_line(self, at) -> bool:
+        return bool(self.track and self.track.length and "seek" in self.track.can and self.bar().adjusted(-6, -9, 6, 9).contains(at))
+
+    def _drag_line(self, x: float) -> None:
         bar = self.bar()
-        if self.track and self.track.length and bar.adjusted(-4, -8, 4, 8).contains(event.position()):
-            part = (event.position().x() - bar.left()) / bar.width()
-            self.moved.emit(max(0.0, min(1.0, part)) * self.track.length, self.track.source)
+        self._to = max(0.0, min(1.0, (x - bar.left()) / bar.width())) * self.track.length
+        self.update()
+
+    def mousePressEvent(self, event):  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self._on_line(event.position()):
+            self._drag_line(event.position().x())
+        else:
+            super().mousePressEvent(event)  # the bar itself may be carried from here
+
+    def mouseMoveEvent(self, event):  # noqa: N802
+        if self._to is not None and self.track:
+            self._drag_line(event.position().x())
+            return
+        near = self._on_line(event.position())
+        if near != self._near:
+            self._near = near
+            self.setCursor(Qt.CursorShape.PointingHandCursor if near or self._live else Qt.CursorShape.ArrowCursor)
+            self.update()
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):  # noqa: N802
+        self._near = False
+        self.update()
+
+    def mouseReleaseEvent(self, event):  # noqa: N802
+        if self._to is not None and self.track:
+            to, self._to = self._to, None
+            self.moved.emit(to, self.track.source)
+            self.update()
             return
         super().mouseReleaseEvent(event)
+
+    def draw_line(self, p, left: QRectF, right: QRectF) -> None:
+        """How far it is, with both times; under the mouse it grows a knob to drag."""
+        bar, live = self.bar(), self._near or self._to is not None
+        at = self.position() if self._to is None else self._to
+        thick = 6 if live else 4
+        line = QRectF(bar.left(), bar.center().y() - thick / 2, bar.width(), thick)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(GROOVE)
+        p.drawRoundedRect(line, thick / 2, thick / 2)
+        if not self.track.length:
+            return
+        long = line.width() * min(1.0, at / self.track.length)
+        p.setBrush(accent() if live else TEXT)
+        p.drawRoundedRect(QRectF(line.left(), line.top(), max(float(thick), long), thick), thick / 2, thick / 2)
+        if live:
+            p.setBrush(TEXT)
+            p.drawEllipse(QRectF(line.left() + long - 6.5, line.center().y() - 6.5, 13, 13))
+        write(p, clock(math.floor(at)), left, 11, TEXT if self._to is not None else DIM)
+        write(p, clock(self.track.length), right, 11, DIM, align=Qt.AlignmentFlag.AlignRight)
 
     def tinted(self, p, shape) -> None:
         """A little of the cover's own light, so each song looks like itself."""
@@ -528,16 +608,8 @@ class MusicCard(Card):
         x = self.PAD + self.SIDE - 16 + 14
         write(p, self.track.title, QRectF(x, self.PAD + 14, self.width() - x - self.PAD, 22), 15, TEXT, True)
         write(p, self.track.artist or self.track.app, QRectF(x, self.PAD + 36, self.width() - x - self.PAD, 18), 12.5, DIM)
-        bar, at = self.bar(), self.position()
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(GROOVE)
-        p.drawRoundedRect(bar, 2, 2)
-        if self.track.length:
-            p.setBrush(TEXT)
-            p.drawRoundedRect(QRectF(bar.left(), bar.top(), max(4.0, bar.width() * at / self.track.length), bar.height()), 2, 2)
-            left = QRectF(self.PAD, bar.center().y() - 8, 36, 16)
-            write(p, clock(math.floor(at)), left, 11, DIM)
-            write(p, clock(self.track.length), QRectF(self.width() - self.PAD - 36, left.top(), 36, 16), 11, DIM, align=Qt.AlignmentFlag.AlignRight)
+        top = self.bar().center().y() - 8
+        self.draw_line(p, QRectF(self.PAD, top, 42, 16), QRectF(self.width() - self.PAD - 42, top, 42, 16))
 
 
 class WeatherCard(Card):

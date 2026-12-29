@@ -1,4 +1,5 @@
 """Music on the PC that really sounds (core/pc_music.py, eris-pc-music S3-S5)."""
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -312,3 +313,89 @@ def test_the_music_tool_moves_it(pc, monkeypatch):
     _lets_move(pc, monkeypatch)
     assert "1:32" in music_player({"action": "seek", "time": "+30"})
     assert music_player({"action": "seek"}).startswith("Error")
+
+
+
+# ── the buttons of the bar ──
+
+class Tab(Pc):
+    """A browser that may ignore an order; ``obeys`` are the ones it takes."""
+
+    def __init__(self, *obeys, can=("play", "pause", "seek"), playing=True):
+        super().__init__()
+        self.obeys = obeys
+        self.tracks = [Track("Un documental", "Canal", "Firefox", playing, 300, 2700, "F", can=can)]
+
+    def _now(self, **change):
+        self.tracks = [replace(self.tracks[0], **change)]
+
+    def command(self, name, source=""):
+        self.did.append(name)
+        if name in self.obeys:
+            now = self.tracks[0]
+            if name == "next":
+                self._now(title="El que sigue", position=0)
+            else:
+                self._now(playing=not now.playing if name == "toggle" else name == "play")
+        return True
+
+    def seek(self, seconds, source):
+        self.did.append(("seek", seconds))
+        self._now(position=seconds)
+        return True
+
+
+@pytest.fixture
+def tab(pc, monkeypatch):
+    def open_(*obeys, **more):
+        fake = Tab(*obeys, **more)
+        monkeypatch.setattr(now_playing, "look", lambda: list(fake.tracks))
+        monkeypatch.setattr(now_playing, "command", fake.command)
+        monkeypatch.setattr(now_playing, "seek", fake.seek)
+        monkeypatch.setattr(pc_music, "SOON", 0.02)
+        monkeypatch.setattr(pc_music, "_press_page", lambda track, name: fake.pressed.append(name) or f"page {name}" in obeys)
+        return fake
+    return open_
+
+
+def test_a_button_that_works_says_nothing(tab):
+    video = tab("pause", "play")
+    assert pc_music.press("pause", "F") == "" and video.tracks[0].playing is False
+    assert pc_music.press("play", "F") == "" and video.tracks[0].playing is True
+    assert video.did == ["pause", "play"] and not video.pressed
+
+
+def test_an_order_the_program_ignores_is_tried_another_way(tab):
+    video = tab("toggle")
+    assert pc_music.press("pause", "F") == "" and video.did == ["pause", "toggle"] and not video.tracks[0].playing
+    video = tab()
+    said = pc_music.press("pause", "F")
+    assert video.pressed == ["pause"] and "Firefox no me dejó pausarlo" in said
+
+
+def test_what_is_already_so_is_not_ordered_again(tab):
+    video = tab("pause", "toggle", playing=False)
+    assert pc_music.press("pause", "F") == "" and video.did == []
+    assert "ya no está" in pc_music.press("pause", "otro")
+
+
+def test_the_next_video_is_ordered_or_pressed_on_its_page(tab, monkeypatch):
+    monkeypatch.setattr(now_playing, "on_a_page", lambda track: True)
+    video = tab("next", can=("play", "pause", "next", "previous", "seek"))
+    assert pc_music.press("next", "F") == "" and video.did == ["next"]
+    video = tab()
+    said = pc_music.press("next", "F")
+    assert video.pressed == ["next"] and video.did == [] and "pestaña" in said
+
+
+def test_back_begins_a_video_again_when_there_is_no_other(tab):
+    video = tab()
+    assert pc_music.press("previous", "F") == "" and video.did == [("seek", 0.0)] and not video.pressed
+
+
+@pytest.mark.parametrize("name, button", [
+    ("pause", "Pausa (k)"), ("pause", "Pause (k)"), ("play", "Reproducir (k)"), ("next", "Siguiente (MAYÚS+n)"),
+    ("next", "Next (SHIFT+n)"), ("next", "Siguiente vídeo"), ("previous", "Anterior (MAYÚS+p)")])
+def test_the_buttons_of_the_page_are_known_by_their_words(name, button):
+    assert pc_music._PAGE[name].search(pc_music._plain(button))
+    assert not pc_music._PAGE[name].search(pc_music._plain("Reproducir todo"))

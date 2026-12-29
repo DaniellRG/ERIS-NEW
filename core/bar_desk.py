@@ -106,25 +106,36 @@ def set_switch(key: str, on: bool) -> None:
 
 # ── music ────────────────────────────────────────────────────────────────────
 
+_last = ""  # the program that sounded last
+
+
 def track():
-    """What the bar is about: a song first, then anything that sounds, then what was left paused."""
+    """What the bar is about: a song first, then anything that sounds, then what he paused last, to go on with it."""
+    global _last
     from core import music_watch
     tracks = music_watch.tracks()
     songs = [t for t in tracks if music_watch.is_music(t)]
     sounding = [t for t in songs + tracks if t.playing]
-    return next(iter(sounding or songs), None)
+    if sounding:
+        _last = sounding[0].source
+        return sounding[0]
+    left = [t for t in tracks if t.source == _last]
+    return next(iter(left or songs or [t for t in tracks if t.app]), None)
 
 
-def press(name: str, source: str) -> None:
+def press(name: str, source: str) -> str:
+    """A button of what plays; words only when it did not work."""
+    from core import music_watch, pc_music
+    said = pc_music.press(name, source)
+    music_watch.refresh()
+    return said
+
+
+def seek(seconds: float, source: str) -> str:
     from core import music_watch, now_playing
-    now_playing.command(name, source)
-    music_watch.look_now()
-
-
-def seek(seconds: float, source: str) -> None:
-    from core import music_watch, now_playing
-    now_playing.seek(seconds, source)
-    music_watch.look_now()
+    moved = now_playing.seek(seconds, source)
+    music_watch.refresh()
+    return "" if moved else "Ese programa no me dejó moverlo"
 
 
 # ── weather ──────────────────────────────────────────────────────────────────
@@ -324,6 +335,10 @@ class Desk:
         def fetch():
             self._tell({name: look()})
         self.do(fetch)
+
+    def answer(self, work, *args) -> None:
+        """An order whose words matter: "" when it was done, else what to tell him."""
+        self.bring("answered", lambda: work(*args))
 
     def _run(self, stop: threading.Event) -> None:
         while not stop.is_set():

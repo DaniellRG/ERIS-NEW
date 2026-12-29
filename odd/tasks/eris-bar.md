@@ -20,6 +20,8 @@ Branch: `feature/eris-architecture-consolidation` · Delivery: ask-on-risk, push
 - S12. "vamos a seguir puliendo la barra": closed, it writes under it what it heard and what she says, while it is heard; it can be turned off. (What to polish was not said: S12 to S14 are the assumption.)
 - S13. The line to ask her offers programs, pages, buttons, files and sums while he writes; Enter still hands the whole text to her.
 - S14. Details: the name of a page under the mouse, whole names of programs and files, the wheel for the volume and the pages, keys for the pages, a sign that she is thinking in the talk.
+- S15. "aqui poder controlar los videos [...] parece el boton de pausa no sirviera [...] necesito que sea moderno y que se pueda controlar desde hay los videos pasar y reporducir y pausar etc": every button of what plays does it and shows it at once, a paused video stays there to go on, and what the program does not allow is said.
+- S16. "quiero poder desplender la barra de arriba arrastrarlo del maus y tenerlo afuera y quede la barra flotante asi [...] si yo vuelvo a arrastrar la barra flotante nuevamente y lo pegue en el borde queda nuevamente pegado [...] pegarlo a la izquierda de la pantalla o pegarlo a la derecha de la pantalla o pegarlo abajo de la pantalla": carried with the mouse it floats, and near any of the four edges it sticks.
 
 ## Tasks
 
@@ -40,6 +42,9 @@ Branch: `feature/eris-architecture-consolidation` · Delivery: ask-on-risk, push
 - [x] T15 [S13] `core/bar_find.py`, `gui/widgets/bar_search.py`; inline
 - [x] T16 [S14] `gui/widgets/bar_parts.py`, `gui/widgets/bar_pages.py`, `bar_pc.turn_volume`; inline
 - [ ] T17 [S12, S13, S14] seen on the owner's screen with ERIS running
+- [x] T18 [S15] `pc_music.press`, `bar_desk.track`, `music_watch.refresh`, `bar_parts.MusicCard`, `eris_bar._hope`; inline
+- [x] T19 [S16] shape, place and drag in `gui/widgets/eris_bar.py`, `SoundBars.upright`, tool action `place`; inline
+- [ ] T20 [S15, S16] seen on the owner's screen with ERIS running
 
 ## Log
 
@@ -51,3 +56,6 @@ Branch: `feature/eris-architecture-consolidation` · Delivery: ask-on-risk, push
 - L6 2026-12-28, found on the way: the Edge voice chosen in Settings was never used (always Elena); 'minimize' and 'show' asked by voice came from another thread and did nothing; `save_api_keys` over an unreadable file would have lost every key.
 - L7 2026-12-28, measured off screen: as the bar her windows are made in 0.3 s instead of 2.7 s and take about 325 MB less (no web view is opened).
 - L8 2026-12-28, owner, verbatim: "vamos a seguir puliendo la barra". No detail given; chosen by looking at every page: with no other window left, the closed bar did not show what was said, and the line only sent text.
+
+- L9 2026-12-28, owner, verbatim: "vamos a seguir puliendo la barra, otra que quiero mejorar aqui poder controlar los videos [Image #1] parece el boton de pausa no sirviera le di pausa y mira como quedo [Image #2] osea el boton parece de papel no hace nada necesito que sea moderno y que se pueda controlar desde hay los videos pasar y reporducir y pausar etc [Image #3] otra cosa a mejorar o quiero agregar quiero poder desplender la barra de arriba [Image #4] arrastrarlo del maus y tenerlo afuera y quede la barra flotante asi [Image #5] en tonces si yo vuelvo a arrastrar la barra flotante nuevamente y lo pegue en el borde queda nuevamente pegado como esta [Image #6] pero la cosa no queda hay, quiero que lo pueda desplender y pegarlo a la izquierda de la pantalla o pegarlo a la derecha de la pantalla o pegarlo abajo de la pantalla si me entiendes lo que trato de decir" (picture 5 is another program: an idea only).
+- L10 2026-12-28, cause of the button of paper: `bar_desk.track` dropped a video as soon as it was paused ("No suena nada"), the picture of the button waited for two looks (up to 2 s), and next/previous were offered although Firefox said it did not take them.

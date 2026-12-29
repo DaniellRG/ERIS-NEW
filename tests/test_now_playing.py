@@ -32,7 +32,7 @@ def test_nothing_sounds_when_everything_is_paused(system):
 
 @pytest.mark.parametrize("source, name", [
     ("Spotify.exe", "Spotify"), ("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Spotify"), ("MSEdge", "Edge"),
-    ("Chrome", "Chrome"), ("308046B0AF4A39CB", "Firefox"), ("vlc.exe", "VLC"), ("msedgewebview2.exe", ""),
+    ("Chrome", "Chrome"), ("MSEdge.chromeprofile.Default", "Edge"), ("308046B0AF4A39CB", "Firefox"), ("vlc.exe", "VLC"), ("msedgewebview2.exe", ""),
     ("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic", "Reproductor multimedia"), ("AIMP", "AIMP")])
 def test_the_program_has_the_name_he_knows(source, name):
     assert np.app_name(source) == name
@@ -77,7 +77,7 @@ def test_a_browser_calls_everything_music_so_it_never_counts(system, source, kin
 
 def test_what_the_program_lets_do_is_known(system):
     system["sessions"] = [_s("Un video", can=("play", "pause")), _s("Sin decir", "AIMP")]
-    assert [t.can for t in np.look()] == [("play", "pause"), ("play", "pause", "next", "previous")]
+    assert [t.can for t in np.look()] == [("play", "pause"), ("play", "pause", "next", "previous", "seek")]
 
 
 def test_linux_moves_with_playerctl(monkeypatch):
