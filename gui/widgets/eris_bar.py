@@ -9,7 +9,8 @@ chosen in Settings → Apariencia (``floating_visual: "bar"``) next to the orb, 
 
 Dragged away from its edge it floats, and near another one it sticks to it: at the sides it stands up. It
 opens towards the inside of the screen. Loose and with something playing it is a small player, and on an edge
-the same buttons take the place of the sound bars under the mouse.
+the same buttons take the place of the sound bars under the mouse. While something plays the sound bars dance
+with it in the colour of its cover. The right button has where it goes, how it is dressed, silence and Settings.
 
 The keyboard stays with the program in use until a line is pressed (or it is opened with Alt+Q), and
 goes back to it afterwards. ``core/bar_desk.py`` brings what it shows, ``gui/widgets/bar_pages.py``
@@ -26,7 +27,7 @@ from pathlib import Path
 
 from PyQt6.QtCore import QBuffer, QByteArray, QEasingCurve, QEvent, QPoint, QPointF, QRect, QRectF, Qt, QTimer, QUrl, QVariantAnimation, pyqtSignal
 from PyQt6.QtGui import QColor, QCursor, QDesktopServices, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap, QRegion, QTransform
-from PyQt6.QtWidgets import QApplication, QFileDialog, QGraphicsOpacityEffect, QStyle, QWidget
+from PyQt6.QtWidgets import QApplication, QFileDialog, QGraphicsOpacityEffect, QMenu, QStyle, QWidget
 
 from core import bar_desk, bar_find, bar_keep, bar_pc, captions, voice_meter
 from gui.widgets import bar_parts, quick_menu
@@ -37,7 +38,8 @@ from gui.widgets.bar_search import Finds
 from gui.widgets.bar_self import HerselfPage
 from gui.widgets.bar_parts import (
     CARD, DIM, EDGE, GROOVE, PANEL, TEXT, Card, FocusCard, FocusPanel, IconButton, Line, MusicCard, ReminderCard, SoundBars,
-    TalkPanel, TasksCard, TasksPanel, WeatherCard, accent, clock, draw_cover, font, icon, music_buttons, squared, time_left, write,
+    TalkPanel, TasksCard, TasksPanel, WeatherCard, accent, clock, css, draw_cover, font, icon, lively, music_buttons, pass_time,
+    squared, time_left, write, write_running,
 )
 
 PLACE = Path(__file__).resolve().parents[2] / "data" / "eris_bar.json"
@@ -53,6 +55,7 @@ HIS_FOR, STALE = 7.0, 90.0           # seconds what he said stays written, and h
 KNOWN_FOR = 600.0                    # how long the list of programs is good
 GONE_FOR = 0.9                       # seconds the mouse may be away before it closes by itself
 PLAYED_FOR = 600.0                   # what was left paused stays this long on the closed bar
+WONDER = 450                         # ms the mouse rests on it before it says the name of what plays
 HOPE_FOR = 5.0                       # a button shows what it was pressed for until the program says how it ended
 _DRAG = 5
 _NOT_ACTIVE, _EX_STYLE = 0x08000000, -20  # WS_EX_NOACTIVATE, GWL_EXSTYLE
@@ -63,6 +66,8 @@ PAGES = {  # name: (its drawing, its words, how tall it is)
     "eris": ("bars", "Eris", 208),
 }
 EDGES = ("top", "bottom", "left", "right", "free")
+_PLACES = {"top": "Arriba", "bottom": "Abajo", "left": "A la izquierda", "right": "A la derecha", "free": "Suelta"}
+_LOOKS = {"black": "Negro", "glass": "Cristal", "light": "Claro"}
 TALLEST = HEAD + FOOT + max(tall for _, _, tall in PAGES.values())
 _ALERT, _LIVE = QColor(255, 99, 88), QColor(255, 159, 10)
 _TAGS = {"RECORDATORIO": "bell", "AVISO": "bell", "IA": "check", "GPT": "check", "CLIP": "clip", "IMAGEN": "camera", "WEB": "bell",
@@ -132,6 +137,11 @@ class ErisBar(QWidget):
         self._named = ""             # the page under the mouse
         self._known, self._known_at, self._faces = None, -KNOWN_FOR, {}  # his programs and their pictures
         self._rolled = 0             # what the wheel turned and was not used yet
+        self._tint = QColor(TEXT)    # the colour of the cover of what plays
+        self._slip, self._slid = (0.0,) * 4, 1.0  # how far from its new place it began, and how much of the way is done
+        self._to, self._near = None, False        # where he drags the line of the small player to, and is the mouse over it
+        self._named_song, self._ran, self._title = None, 0.0, ""  # its name, told under the mouse; when its title began to run
+        self._menu = None
 
         self._bars = SoundBars(self, count=23)
         self._minis = {name: IconButton(name, tip, self, 28, 20 if name in ("back", "ahead") else 17) for name, tip in MusicCard.BUTTONS.items()}
@@ -152,6 +162,11 @@ class ErisBar(QWidget):
         self._fall = QVariantAnimation(self)
         self._fall.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._fall.valueChanged.connect(self._drop_notice)
+        self._slide = QVariantAnimation(self)
+        self._slide.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._slide.setStartValue(0.0)
+        self._slide.setEndValue(1.0)
+        self._slide.valueChanged.connect(self._slip_by)
         self._shine = QVariantAnimation(self)
         self._shine.setStartValue(0.35)
         self._shine.setEndValue(1.0)
@@ -161,6 +176,14 @@ class ErisBar(QWidget):
         self._told_for = QTimer(self)
         self._told_for.setSingleShot(True)
         self._told_for.timeout.connect(self._next_notice)
+        self._wonder = QTimer(self)
+        self._wonder.setSingleShot(True)
+        self._wonder.setInterval(WONDER)
+        self._wonder.timeout.connect(self._name_song)
+        self._runner = QTimer(self)
+        self._runner.setInterval(33)
+        self._runner.timeout.connect(self._run_title)
+        self.setMouseTracking(True)
         QApplication.clipboard().dataChanged.connect(self._copied)
         self._tick = QTimer(self)
         self._tick.timeout.connect(self._each_moment)
@@ -777,6 +800,7 @@ class ErisBar(QWidget):
         if picture != self._picture:
             ratio = self.devicePixelRatioF()
             self._picture, self._cover, self._big_cover = picture, squared(picture, 24, ratio), squared(picture, 40, ratio)
+            self._tint = lively(self._cover) if picture else accent()
         for card in (self.music, self.song):
             card.put(track, picture)
         for card in (self.focus, self.round):
@@ -805,6 +829,10 @@ class ErisBar(QWidget):
             self.herself.put(facts["herself"] or {})
         self.controls.put(facts)
         self._switches()
+        title = track.title if track else ""
+        if title != self._title:
+            self._title = title
+            self._begin_title()
         if "hidden" in facts:
             hidden = bool(facts["hidden"]) and not self._keyboard  # a game or a film has the whole screen
             if hidden == self.isVisible():
@@ -936,8 +964,9 @@ class ErisBar(QWidget):
     def _arrange(self) -> None:
         """What is inside of the closed bar: her sound bars, or the buttons of what plays."""
         row, track, player = self._row(), self.facts["track"], self._playing_out()
-        closed = self._part < 0.35
+        closed = self._part < 0.35 and self._slid > 0.6
         there = music_buttons(track, few=True) if closed and track and (player or self._over and not self._dragged) else ()
+        self._bars.play(self._tint if track and track.playing else None)
         talks = self.state in ("SPEAKING", "THINKING")
         self._bars.setVisible(closed and (talks if player else not there))
         self._bars.upright = self._upright()
@@ -1022,9 +1051,45 @@ class ErisBar(QWidget):
         return QRectF(frame.left(), top, OPEN_W, self._tall).translated(-QPointF(self.pos()))
 
     def _shape(self) -> QRectF:
-        a, b, part = self._closed_box(), self._open_box(), self._part
+        a, b, part, left = self._closed_box(), self._open_box(), self._part, 1 - self._slid
+        if left:
+            x, y, wide, tall = (more * left for more in self._slip)
+            a = QRectF(a.left() + x, a.top() + y, a.width() + wide, a.height() + tall)
         return QRectF(*(x + (y - x) * part for x, y in zip((a.left(), a.top(), a.width(), a.height()),
                                                           (b.left(), b.top(), b.width(), b.height()))))
+
+    def _slip_from(self, old: QRectF) -> None:
+        """Begin to go from that place of the screen to the new one: it comes out of the edge it is stuck to, never through the air."""
+        self._slide.stop()
+        self._slid = 1.0
+        long = self._lasts(230)
+        if not long:  # an animation of no time, already at its end, tells nothing
+            return
+        old, new, room = old.translated(-QPointF(self.pos())), self._closed_box(), QRectF(self.rect())
+        turned = (old.height() > old.width()) != self._upright()
+        wide, tall = (new.width() * 0.4, new.height()) if turned and not self._upright() else (
+            new.width(), new.height() * 0.4) if turned else (old.width(), old.height())
+        if self._upright():
+            reach = old.right() - new.left() if self.edge == "left" else new.right() - old.left()
+            wide = max(new.width(), min(reach, new.width() * 2.2))
+        elif self.edge != "free":
+            reach = old.bottom() - new.top() if self.edge == "top" else new.bottom() - old.top()
+            tall = max(new.height(), min(reach, new.height() * 2.2))
+        x = _within(old.center().x() - wide / 2, wide, room.left(), room.right())
+        y = _within(old.center().y() - tall / 2, tall, room.top(), room.bottom())
+        x = {"left": new.left(), "right": new.right() - wide}.get(self.edge, x)
+        y = {"top": new.top(), "bottom": new.bottom() - tall}.get(self.edge, y)
+        self._slip = (x - new.left(), y - new.top(), wide - new.width(), tall - new.height())
+        self._slid = 0.0
+        self._slide.setDuration(long)
+        self._slide.start()
+
+    def _slip_by(self, done) -> None:
+        self._slid = float(done)
+        self._arrange()
+        if self._move.state() != QVariantAnimation.State.Running:
+            self._cut()
+        self.update()
 
     def _bubble(self) -> QRectF:
         """Standing at a side there is no room for words in it: they go next to it."""
@@ -1147,10 +1212,106 @@ class ErisBar(QWidget):
     def enterEvent(self, event):  # noqa: N802
         self._over = True
         self._rest()
+        self._begin_title()
+        if not self.opened and self.edge != "free" and self._on_pill():
+            self._wonder.start()
 
     def leaveEvent(self, event):  # noqa: N802
-        self._over = False
+        self._over = self._near = False
+        self._wonder.stop()
+        if self._notice and self._notice == self._named_song:
+            self._told_for.stop()
+            self._next_notice()
+        self._named_song = None
         self._rest()
+
+    def _name_song(self) -> None:
+        """The mouse stays on the closed bar: what is that?"""
+        track = self._on_pill()
+        if track and self._over and not (self.opened or self._dragged or self._notice or self._caption[0]):
+            self._named_song = ("note", " de ".join(part for part in (track.title, track.artist) if part))
+            self.tell_now(*self._named_song, 6)
+
+    def contextMenuEvent(self, event):  # noqa: N802
+        """Its menu needs the keyboard for a moment: that is how Windows closes it when he presses somewhere else."""
+        self._menu, self._held, lent = self.menu(), True, not self._keyboard
+        before = quick_menu._foreground() if lent else None
+
+        def gone():
+            self._held = False
+            if lent:
+                self._can_be_active(False)
+                if self.isActiveWindow():
+                    quick_menu._restore_foreground(before)
+        self._menu.aboutToHide.connect(lambda: QTimer.singleShot(0, gone))
+        if lent:
+            self._can_be_active(True)
+            self.activateWindow()
+        self._menu.popup(event.globalPos())
+
+    def menu(self) -> QMenu:
+        """Where it goes, how it is dressed, silence and Settings."""
+        menu = QMenu(self)
+        solid = QColor(PANEL.red(), PANEL.green(), PANEL.blue())
+        lit = bar_parts.RAISED if bar_parts.RAISED.alpha() == 255 else QColor(70, 72, 82)
+        menu.setStyleSheet(
+            f"QMenu{{background:{css(solid)};color:{css(TEXT)};border:1px solid {css(GROOVE)};padding:6px;font-size:13px;}}"
+            f"QMenu::item{{padding:7px 26px 7px 30px;border-radius:7px;}}QMenu::item:selected{{background:{css(lit)};}}"
+            f"QMenu::separator{{height:1px;background:{css(GROOVE)};margin:5px 8px;}}"
+            f"QMenu::indicator{{width:7px;height:7px;left:12px;border-radius:3px;}}QMenu::indicator:checked{{background:{css(accent())};}}")
+
+        def add(to, words, do, checked=None):
+            action = to.addAction(words)
+            action.setCheckable(checked is not None)
+            action.setChecked(bool(checked))
+            action.triggered.connect(lambda _=False: do())
+        for edge, words in _PLACES.items():
+            add(menu, words, lambda e=edge: self.put_on(e), self.edge == edge)
+        menu.addSeparator()
+        looks = menu.addMenu("Aspecto")
+        looks.setStyleSheet(menu.styleSheet())
+        for look, words in _LOOKS.items():
+            add(looks, words, lambda n=look: self.dress(n), bar_parts.worn == look)
+        menu.addSeparator()
+        add(menu, "Activar la voz de Eris" if quick_menu._ask("is_muted") else "Silenciar a Eris", lambda: self._press("toggle_mute"))
+        add(menu, "Que no me hable si no le hablo", lambda: self._press("toggle_quiet"), quick_menu._ask("is_quiet"))
+        menu.addSeparator()
+        add(menu, "Configuración", self._settings)
+        return menu
+
+    # ── the small player: its line, and a title that does not fit ──
+
+    def _line(self) -> QRectF:
+        row = self._row()
+        return QRectF(row.left() + 60, row.bottom() - 9, row.width() - 86, 2.5)
+
+    def _on_line(self, at) -> bool:
+        track = self.facts["track"]
+        return bool(self._playing_out() and self._part == 0 and track.length and "seek" in track.can
+                    and self._line().adjusted(-5, -6, 5, 7).contains(at))
+
+    def _drag_line(self, x: float) -> None:
+        line = self._line()
+        self._to = max(0.0, min(1.0, (x - line.left()) / line.width()))
+        self.update()
+
+    def _title_room(self) -> QRectF:
+        row = self._row()
+        return QRectF(row.left() + 60, row.top() + 9, row.width() - 60 - 126, 19)
+
+    def _begin_title(self) -> None:
+        """A long title runs once: when it begins to play and when the mouse comes."""
+        track = self._on_pill()
+        if track and self._playing_out() and not self.opened and not self._runner.isActive() and self._lasts(1) and pass_time(
+                track.title, PLAYER - 60 - 126, 13, True):
+            self._ran = time.monotonic()
+            self._runner.start()
+
+    def _run_title(self) -> None:
+        room = self._title_room()
+        if self.opened or not self._playing_out() or time.monotonic() - self._ran > pass_time(self._title, room.width(), 13, True):
+            self._runner.stop()
+        self.update(room.toAlignedRect())
 
     def wheelEvent(self, event):  # noqa: N802
         """Closed it turns the volume of the PC; open, over the tabs, the pages."""
@@ -1167,11 +1328,22 @@ class ErisBar(QWidget):
 
     def mousePressEvent(self, event):  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
+            if self._on_line(event.position()):
+                self._drag_line(event.position().x())
+                return
             at = event.globalPosition()
             self._grip, self._dragged = (at, at - self._at), False
 
     def mouseMoveEvent(self, event):  # noqa: N802
+        if self._to is not None:
+            self._drag_line(event.position().x())
+            return
         if self._grip is None:
+            near = self._on_line(event.position())
+            if near != self._near:
+                self._near = near
+                self.setCursor(Qt.CursorShape.PointingHandCursor if near else Qt.CursorShape.ArrowCursor)
+                self.update()
             return
         at, (taken, away) = event.globalPosition(), self._grip
         if not self._dragged and (at - taken).manhattanLength() > _DRAG:
@@ -1182,6 +1354,12 @@ class ErisBar(QWidget):
             self._carry(at, away)
 
     def mouseReleaseEvent(self, event):  # noqa: N802
+        if self._to is not None:
+            to, self._to, track = self._to, None, self.music.track
+            if track and track.length:
+                self._move_to(min(track.length - 1, to * track.length), track.source)
+            self.update()
+            return
         if self._grip is None:
             return
         self._grip = None
@@ -1198,7 +1376,7 @@ class ErisBar(QWidget):
         if self.opened:
             for card in (self.music, self.song, self.focus, self.round):
                 card.update()
-        elif self._playing_out() and self.music.track and int(self.music.position()) != self._second:
+        elif self._on_pill() and self.music.track and self.music.track.length and int(self.music.position()) != self._second:
             self._second = int(self.music.position())  # its line goes on
             self.update()
         elif self._hour() != self._clock_said:
@@ -1273,6 +1451,7 @@ class ErisBar(QWidget):
         self._put_at(screen, edge, mouse - grip)
 
     def _put_at(self, screen, edge: str, at: QPointF) -> None:
+        old = self._shape().translated(QPointF(self.pos())) if edge != self.edge and self.isVisible() and not self._part else None
         self._on, self._area, before = screen.name(), self._area_of(screen), self.edge
         self.edge = edge
         area = QRectF(self._area)
@@ -1302,6 +1481,8 @@ class ErisBar(QWidget):
         self._inside.setGeometry(self._open_box().toRect())
         if edge != before:
             self._rest()
+            if old is not None:
+                self._slip_from(old)
         self._arrange()
         if self._move.state() != QVariantAnimation.State.Running:
             self._cut()
@@ -1323,7 +1504,7 @@ class ErisBar(QWidget):
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         rest = 15 if self.edge in ("top", "bottom") else 17 if self._upright() else self._thick() / 2
         box = self._shape()
-        shape = outline(box, rest + (26 - rest) * self._part, self.edge)
+        shape = outline(box, min(rest + (26 - rest) * self._part, box.width() / 2, box.height() / 2), self.edge)
         if not self._behind.isNull() and self._part > 0:
             p.setClipPath(shape)
             p.drawPixmap(0, 0, self._behind)
@@ -1338,8 +1519,11 @@ class ErisBar(QWidget):
         p.drawPath(shape)
         p.setClipping(False)
         if self._part < 0.35:
-            p.setOpacity(1 - self._part / 0.35)
+            p.setOpacity((1 - self._part / 0.35) * self._slid ** 2)
+            if self._slid < 1:
+                p.setClipPath(shape)
             self._draw_closed(p)
+            p.setClipping(False)
         if self._part > 0.55:
             p.setOpacity((self._part - 0.55) / 0.45)
             p.translate(self._inside.x() - EAR, self._inside.y())
@@ -1384,7 +1568,10 @@ class ErisBar(QWidget):
         elif self._muted or self.state == "MUTED":
             icon(p, "mic_off", spot.adjusted(2, 2, -2, -2), _ALERT)
         elif self._on_pill():
+            light = p.opacity()
+            p.setOpacity(light * (1 if self.facts["track"].playing else 0.55))  # paused, it waits
             draw_cover(p, self._cover, spot, 6)
+            p.setOpacity(light)
         else:
             write(p, "Eris", QRectF(spot.center().x() - 20, spot.top() - 3, 40, 28), 12.5 if not self._upright() else 13,
                   TEXT if self.state != "IDLE" else DIM, True, Qt.AlignmentFlag.AlignHCenter)
@@ -1400,18 +1587,39 @@ class ErisBar(QWidget):
             p.setBrush(_LIVE)
             p.drawEllipse(at, size, size)
 
+    def _done(self) -> float:
+        """How much of what plays is gone, 0 to 1."""
+        track = self.music.track
+        return self._to if self._to is not None else min(1.0, self.music.position() / track.length) if track and track.length else 0.0
+
+    def _draw_done(self, p: QPainter, line: QRectF) -> None:
+        """A thin line, lying or standing: how far what plays has gone."""
+        lies = line.width() > line.height()
+        done, thin = QRectF(line), min(line.width(), line.height())
+        done.setWidth(max(thin, line.width() * self._done())) if lies else done.setHeight(max(thin, line.height() * self._done()))
+        p.save()
+        p.setPen(Qt.PenStyle.NoPen)
+        for box, color in ((line, GROOVE), (done, self._tint)):
+            p.setBrush(color)
+            p.drawRoundedRect(box, thin / 2, thin / 2)
+        p.restore()
+
     def _draw_lying(self, p: QPainter, row: QRectF) -> None:
         middle = row.center().y() - (1 if self.edge != "free" else 0)
         self._draw_sign(p, QRectF(row.left() + 9 + 3 * (self.edge == "free"), middle - 11, 22, 22))
         right = row.right() - 3 * (self.edge == "free")
         write(p, self._hour(), QRectF(right - 66, middle - 15, 53, 30), 12.5, self._hour_color(), True, Qt.AlignmentFlag.AlignRight)
         self._draw_live(p, QPointF(right - 9 if len(self._hour()) > 5 else right - 59, middle))
+        if self._on_pill() and self.facts["track"].length:
+            self._draw_done(p, QRectF(row.left() + 16, row.bottom() - 3.5 if self.edge == "top" else row.top() + 2, row.width() - 32, 1.5))
 
     def _draw_standing(self, p: QPainter, row: QRectF) -> None:
         self._draw_sign(p, QRectF(row.center().x() - 12, row.top() + 10, 24, 24))
         write(p, self._hour(), QRectF(row.left(), row.bottom() - 30, row.width(), 20), 11.5 if len(self._hour()) < 6 else 9.5,
               self._hour_color(), True, Qt.AlignmentFlag.AlignHCenter)
         self._draw_live(p, QPointF(row.center().x(), row.bottom() - 37))
+        if self._on_pill() and self.facts["track"].length:
+            self._draw_done(p, QRectF(row.right() - 3.5 if self.edge == "left" else row.left() + 2, row.top() + 16, 1.5, row.height() - 32))
 
     def _draw_player(self, p: QPainter, row: QRectF) -> None:
         track, focus = self._on_pill(), self.facts["focus"]
@@ -1429,18 +1637,22 @@ class ErisBar(QWidget):
                 icon(p, "mic_off", cover.adjusted(10, 10, -10, -10), _ALERT)
         left, wide = row.left() + 60, row.width() - 60 - 126
         if self.state not in ("SPEAKING", "THINKING"):  # her sound bars take the place of the words
-            write(p, track.title, QRectF(left, row.top() + 9, wide, 19), 13, TEXT, True)
+            if self._runner.isActive():
+                write_running(p, track.title, self._title_room(), 13, TEXT, True, time.monotonic() - self._ran)
+            else:
+                write(p, track.title, self._title_room(), 13, TEXT, True)
             under = f"Te quedan {self._hour()}" if focus["on"] else track.artist or track.app
+            if track.length and (self._over or self._to is not None):
+                under = f"{clock(self._done() * track.length)} de {clock(track.length)}"
             write(p, under, QRectF(left, row.top() + 27, wide, 16), 11.5, self._hour_color() if focus["on"] else DIM)
         self._draw_live(p, QPointF(row.right() - 10, row.top() + 17), 3)
         if track.length:
-            line = QRectF(left, row.bottom() - 9, row.right() - 26 - left, 2.5)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(GROOVE)
-            p.drawRoundedRect(line, 1.2, 1.2)
-            p.setBrush(accent())
-            done = min(1.0, self.music.position() / track.length) if self.music.track else 0.0
-            p.drawRoundedRect(QRectF(line.left(), line.top(), max(2.5, line.width() * done), line.height()), 1.2, 1.2)
+            line, held = self._line(), self._near or self._to is not None
+            self._draw_done(p, line.adjusted(0, -0.75, 0, 0.75) if held else line)
+            if held:
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(TEXT)
+                p.drawEllipse(QPointF(line.left() + line.width() * self._done(), line.center().y()), 5, 5)
 
     def _draw_said(self, p: QPainter, row: QRectF) -> None:
         """The row of what happened or of what is said, next to the closed bar."""
@@ -1454,6 +1666,7 @@ class ErisBar(QWidget):
             shape.addRoundedRect(place, 18, 18)
             for _ in range(2 if PANEL.alpha() < 255 else 1):
                 p.fillPath(shape, PANEL)
+            p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(EDGE, 1))
             p.drawPath(shape)
             words = place.adjusted(14, 6, -14, -7)

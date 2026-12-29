@@ -22,6 +22,7 @@ Branch: `feature/eris-architecture-consolidation` · Delivery: ask-on-risk, push
 - S14. Details: the name of a page under the mouse, whole names of programs and files, the wheel for the volume and the pages, keys for the pages, a sign that she is thinking in the talk.
 - S15. "aqui poder controlar los videos [...] parece el boton de pausa no sirviera [...] necesito que sea moderno y que se pueda controlar desde hay los videos pasar y reporducir y pausar etc": every button of what plays does it and shows it at once, a paused video stays there to go on, and what the program does not allow is said.
 - S16. "quiero poder desplender la barra de arriba arrastrarlo del maus y tenerlo afuera y quede la barra flotante asi [...] si yo vuelvo a arrastrar la barra flotante nuevamente y lo pegue en el borde queda nuevamente pegado [...] pegarlo a la izquierda de la pantalla o pegarlo a la derecha de la pantalla o pegarlo abajo de la pantalla": carried with the mouse it floats, and near any of the four edges it sticks.
+- S17. "vamos a seguir puliendo la barra" (second time; what to polish was not said, this is the assumption): closed, which is how it is seen all day, it is alive. The bars dance with what plays in the colour of its cover, a line says how far it is, the name comes when the mouse stays, it slides to its new edge instead of jumping, long titles run, the line of the small player is dragged, and the right button has its places, looks, silence and Settings.
 
 ## Tasks
 
@@ -44,7 +45,9 @@ Branch: `feature/eris-architecture-consolidation` · Delivery: ask-on-risk, push
 - [ ] T17 [S12, S13, S14] seen on the owner's screen with ERIS running
 - [x] T18 [S15] `pc_music.press`, `bar_desk.track`, `music_watch.refresh`, `bar_parts.MusicCard`, `eris_bar._hope`; inline
 - [x] T19 [S16] shape, place and drag in `gui/widgets/eris_bar.py`, `SoundBars.upright`, tool action `place`; inline
-- [ ] T20 [S15, S16] seen on the owner's screen with ERIS running
+- [ ] T20 [S15, S16] seen on the owner's screen with ERIS running (2026-12-28: the owner carried it loose and to the bottom, and a paused video stayed; next and the pause of Firefox not seen yet)
+- [x] T21 [S17] `SoundBars.play`/`Beat`/`lively`/`write_running` in `bar_parts.py`, `_slip_from`, `menu`, `_line` in `eris_bar.py`; inline; tests in `tests/test_eris_bar.py`
+- [ ] T22 [S17] seen on the owner's screen with ERIS running
 
 ## Log
 
@@ -59,3 +62,5 @@ Branch: `feature/eris-architecture-consolidation` · Delivery: ask-on-risk, push
 
 - L9 2026-12-28, owner, verbatim: "vamos a seguir puliendo la barra, otra que quiero mejorar aqui poder controlar los videos [Image #1] parece el boton de pausa no sirviera le di pausa y mira como quedo [Image #2] osea el boton parece de papel no hace nada necesito que sea moderno y que se pueda controlar desde hay los videos pasar y reporducir y pausar etc [Image #3] otra cosa a mejorar o quiero agregar quiero poder desplender la barra de arriba [Image #4] arrastrarlo del maus y tenerlo afuera y quede la barra flotante asi [Image #5] en tonces si yo vuelvo a arrastrar la barra flotante nuevamente y lo pegue en el borde queda nuevamente pegado como esta [Image #6] pero la cosa no queda hay, quiero que lo pueda desplender y pegarlo a la izquierda de la pantalla o pegarlo a la derecha de la pantalla o pegarlo abajo de la pantalla si me entiendes lo que trato de decir" (picture 5 is another program: an idea only).
 - L10 2026-12-28, cause of the button of paper: `bar_desk.track` dropped a video as soon as it was paused ("No suena nada"), the picture of the button waited for two looks (up to 2 s), and next/previous were offered although Firefox said it did not take them.
+- L11 2026-12-28, owner, verbatim: "vamos a seguir puliendo la barra".
+- L12 2026-12-28, measured with the window not shown: 1.4 % of a core at rest, 1.9 to 2.3 % dancing; it danced with the real sound of the PC. The pictures showed a black block after a move with Windows' animations off (an animation of no time already at its end sends no value), and a red bubble (a brush left behind): both fixed with a test.

@@ -1,20 +1,22 @@
 """The pieces of Eris's bar: her sound bars, the icons, the buttons and the cards.
 
 The bars are her: quiet dots at rest, white with his voice, a slow wave while she thinks, and
-in the colour of the theme with her own voice (`core/voice_meter.py`). The same widget is in the
+in the colour of the theme with her own voice (`core/voice_meter.py`). In the closed bar they also
+dance with what the PC plays, in the colour of its cover. The same widget is in the
 closed bar, next to the line where he writes, and in the middle of the main window.
 """
 from __future__ import annotations
 
 import math
 import time
+from collections import deque
 
 from PyQt6.QtCore import QByteArray, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
 from PyQt6.QtSvg import QSvgRenderer
 from PyQt6.QtWidgets import QAbstractButton, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
-from core import voice_meter
+from core import bar_pc, voice_meter
 from gui.styles import C
 
 # The colours of the look that is worn. `wear` changes these same objects, so whoever imported them follows.
@@ -75,6 +77,27 @@ def write(p: QPainter, text: str, box: QRectF, px: float, color: QColor, bold: b
     p.setPen(color)
     p.drawText(box, align | Qt.AlignmentFlag.AlignVCenter,
                QFontMetrics(f).elidedText(text, cut, int(box.width()) + 1))
+
+
+PASS, WAIT, GAP = 36.0, 0.9, 44.0  # a long title runs: pixels a second, seconds before it begins, room between its end and its beginning
+
+
+def pass_time(text: str, wide: float, px: float, bold: bool = False) -> float:
+    """Seconds a title needs to run once and be back at its beginning; 0 when it fits."""
+    long = QFontMetrics(font(px, bold)).horizontalAdvance(text)
+    return 0.0 if long <= wide + 1 else WAIT + (long + GAP) / PASS
+
+
+def write_running(p: QPainter, text: str, box: QRectF, px: float, color: QColor, bold: bool, gone: float) -> None:
+    """The same line ``gone`` seconds after it began to run."""
+    long, moved = QFontMetrics(font(px, bold)).horizontalAdvance(text), max(0.0, gone - WAIT) * PASS
+    p.save()
+    p.setClipRect(box, Qt.ClipOperation.IntersectClip)
+    p.setFont(font(px, bold))
+    p.setPen(color)
+    for x in (box.left() - moved, box.left() - moved + long + GAP):
+        p.drawText(QRectF(x, box.top(), long + 4, box.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, text)
+    p.restore()
 
 
 def write_two(p: QPainter, text: str, box: QRectF, px: float, color: QColor) -> None:
@@ -195,6 +218,20 @@ def _his_voice() -> float:
     return source.level() if source else 0.0
 
 
+class Beat:
+    """The sound of the PC as something that dances: what matters is how much it goes up and down, not how loud it is."""
+
+    def __init__(self):
+        self._low = self._high = 0.0
+
+    def feel(self, loud: float) -> float:
+        if loud < 0.003:
+            return 0.0
+        self._high = loud if loud > self._high else self._high - (self._high - loud) * 0.01
+        self._low = loud if loud < self._low or not self._low else self._low + (loud - self._low) * 0.01
+        return 0.16 + 0.76 * (loud - self._low) / max(0.2 * self._high, 0.004, self._high - self._low)
+
+
 class SoundBars(QWidget):
     """Rounded bars around the middle; ``count`` is how many there may be, the width decides how many show."""
 
@@ -207,6 +244,9 @@ class SoundBars(QWidget):
         self.upright = False  # one over the other, for a bar at the side of the screen
         self.state = "IDLE"
         self.heights = [0.0] * self._count
+        self.song = None      # the colour of what plays, to dance with it
+        self._meter, self._beat, self._his = bar_pc.Meter(), Beat(), False
+        self._past = deque([0.0] * (self._count // 2 + 1), maxlen=self._count // 2 + 1)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._look)
 
@@ -215,6 +255,14 @@ class SoundBars(QWidget):
         if self.isVisible():
             self._timer.start(self.LIVELY)
         self.update()
+
+    def play(self, color: QColor | None) -> None:
+        """Dance with the sound of the PC in that colour, or stop."""
+        if color != self.song:
+            self.song = color
+            if color is None:
+                self._past.extend([0.0] * len(self._past))
+            self.update()
 
     def showEvent(self, event):  # noqa: N802 (Qt name)
         super().showEvent(event)
@@ -237,6 +285,9 @@ class SoundBars(QWidget):
         if self.state == "THINKING":
             return [0.10 + 0.34 * max(0.0, math.sin(now * 5 - i * 0.55)) ** 2 for i in range(self._count)]
         heard = 0.0 if self.state in ("SPEAKING", "MUTED", "INITIATING") else _his_voice()
+        self._his = heard > 0.12
+        if self.song is not None and self.state != "SPEAKING" and not self._his:
+            return self._dance(now)
         goals = []
         for i in range(self._count):
             far = abs(i - middle)
@@ -245,6 +296,13 @@ class SoundBars(QWidget):
             uneven = 0.72 + 0.28 * math.sin(i * 2.4 + now * (7 if loud else 0))  # no two bars alike
             goals.append(loud * lean * uneven)
         return goals
+
+    def _dance(self, now: float) -> list:
+        """The newest sound is in the middle, and goes away to both ends."""
+        self._past.appendleft(self._beat.feel(self._meter.level()) if bar_pc.WINDOWS else 0.4 + 0.2 * math.sin(now * 4))
+        middle = self._count // 2
+        return [self._past[abs(i - middle)] * (1 - 0.45 * abs(i - middle) / max(1, middle)) * (0.74 + 0.26 * math.sin(i * 2.4 + now * 5))
+                for i in range(self._count)]
 
     def step(self, now: float) -> bool:
         """Move towards the goals: up at once, down softly. True when something changed."""
@@ -260,6 +318,8 @@ class SoundBars(QWidget):
     def color(self) -> QColor:
         if self.state == "SPEAKING":
             return accent()
+        if self.song is not None and self.state != "THINKING" and not self._his and max(self.heights) > 0.02:
+            return self.song
         if self.state == "LISTENING":
             return TEXT
         return DIM if self.state == "THINKING" or max(self.heights) > 0.05 else FAINT
@@ -438,6 +498,19 @@ def squared(picture: bytes, side: int, ratio: float) -> QPixmap:
     return cut
 
 
+def lively(cover: QPixmap) -> QColor:
+    """The colour that stands out in a cover, as light or as dark as it takes to see it on the bar."""
+    image, best = cover.toImage().scaled(12, 12, transformMode=Qt.TransformationMode.SmoothTransformation), (0.0, None)
+    for at in range(image.width() * image.height()):
+        color = image.pixelColor(at % 12, at // 12)
+        vivid = color.hslSaturationF() * (1 - abs(2 * color.lightnessF() - 1))
+        best = max(best, (vivid, color), key=lambda found: found[0])
+    if best[0] < 0.18:  # black, white or grey
+        return QColor(TEXT)
+    hue, full, light, _ = best[1].getHslF()
+    return QColor.fromHslF(max(0.0, hue), max(0.6, full), 0.40 if worn == "light" else max(0.62, min(0.74, light)))
+
+
 def draw_cover(p: QPainter, cover: QPixmap, box: QRectF, round_: float) -> None:
     shape = QPainterPath()
     shape.addRoundedRect(box, round_, round_)
@@ -447,7 +520,7 @@ def draw_cover(p: QPainter, cover: QPixmap, box: QRectF, round_: float) -> None:
         icon(p, "note", QRectF(box.center().x() - side / 2, box.center().y() - side / 2, side, side), DIM)
         return
     p.save()
-    p.setClipPath(shape)
+    p.setClipPath(shape, Qt.ClipOperation.IntersectClip)
     p.drawPixmap(box, cover, QRectF(cover.rect()))
     p.restore()
 

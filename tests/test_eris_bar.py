@@ -8,8 +8,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 import pytest
-from PyQt6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRectF, Qt, QUrl
-from PyQt6.QtGui import QDragEnterEvent, QDropEvent, QMouseEvent
+from PyQt6.QtCore import QBuffer, QEvent, QMimeData, QPoint, QPointF, QRectF, Qt, QUrl
+from PyQt6.QtGui import QContextMenuEvent, QDragEnterEvent, QDropEvent, QMouseEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
@@ -994,3 +994,199 @@ def test_what_was_paused_long_ago_leaves_the_closed_bar_but_not_the_page(bar, mo
     bar._played -= eb.PLAYED_FOR + 1
     bar._put(facts(track=replace(VIDEO, playing=False)))
     assert not bar._playing_out() and bar.music.track is not None
+
+
+# ── alive while something plays ──
+
+def picture(color):
+    from PyQt6.QtGui import QColor, QImage
+    image, kept = QImage(48, 48, QImage.Format.Format_RGB32), QBuffer()
+    image.fill(QColor(color))
+    image.save(kept, "PNG")
+    return bytes(kept.data())
+
+
+def dance(bars, louds):
+    bars._meter.level = iter(louds).__next__
+    for at in range(len(louds)):
+        bars.step(at * 0.04)
+
+
+def test_what_plays_moves_the_bars_in_the_colour_of_its_cover(bar):
+    bars = bar._bars
+    bar.set_state("LISTENING")
+    bar._put(facts(track=SONG, picture=picture("#1030c0")))
+    dance(bars, [0.5, 0.1] * 20)
+    assert max(bars.heights) > 0.3
+    assert bars.color().blue() > bars.color().red() + 40 and bars.color().lightnessF() > 0.55  # its colour, bright enough to be seen
+    dance(bars, [0.0] * 40)  # it plays, but nothing sounds
+    assert max(bars.heights) == 0
+    bar._put(facts(track=replace(SONG, playing=False)))
+    assert bars.song is None
+
+
+def test_soft_and_flat_music_dances_as_much_as_a_loud_one():
+    for loud in (0.04, 0.9):
+        beat = bar_parts.Beat()
+        for _ in range(200):
+            low, high = beat.feel(loud * 0.7), beat.feel(loud)
+        assert high > 0.8 and low < 0.45 and beat.feel(0.0) == 0
+
+
+def test_her_voice_and_his_go_over_the_music(bar, monkeypatch):
+    bar._put(facts(track=SONG))
+    bar.set_state("SPEAKING")
+    assert bar._bars.color() == bar_parts.accent()
+    bar.set_state("LISTENING")
+    monkeypatch.setattr(bar_parts, "_his_voice", lambda: 0.8)
+    dance(bar._bars, [0.0] * 6)
+    assert max(bar._bars.heights) > 0.4 and bar._bars.color() == bar_parts.TEXT
+
+
+@pytest.mark.parametrize("look", ("black", "glass", "light"))
+@pytest.mark.parametrize("cover", ("#000000", "#ffffff", "#808080", "#0a0a30", "#ffef40"))
+def test_the_colour_of_any_cover_can_be_read(app, look, cover):
+    bar_parts.wear(look)
+    try:
+        found = bar_parts.lively(bar_parts.squared(picture(cover), 24, 1.0))
+        assert found.lightnessF() < 0.5 if look == "light" else found.lightnessF() > 0.55
+    finally:
+        bar_parts.wear("black")
+
+
+@pytest.mark.parametrize("edge", eb.EDGES)
+def test_how_far_it_goes_is_drawn_on_the_closed_bar(bar, edge):
+    bar.put_on(edge)
+    bar._put(facts(track=VIDEO))
+    at = lambda position: (bar._put(facts(track=replace(VIDEO, playing=False, position=position))), bar.grab().toImage())[1]
+    assert at(100) != at(2000)
+
+
+def test_words_next_to_a_standing_bar_are_on_its_own_colour(bar):
+    bar.put_on("left")
+    bar._put(facts(track=SONG, picture=picture("#ff2010")))
+    bar.tell("bell", "Dentista")
+    settle(bar, lambda: bar._drop == 1)
+    place = bar._bubble()
+    assert bar.grab().toImage().pixelColor(round(place.right() - 30), round(place.center().y())) == bar_parts.PANEL
+
+
+def test_the_name_of_what_plays_comes_when_the_mouse_stays(bar):
+    bar._put(facts(track=SONG))
+    bar.enterEvent(None)
+    assert bar._wonder.isActive() and bar._notice is None  # passing by says nothing
+    bar._wonder.timeout.emit()
+    assert bar._notice == ("note", "Nightcall de Kavinsky")
+    bar.leaveEvent(None)
+    assert not bar._wonder.isActive()
+    settle(bar, lambda: bar._drop == 0)
+    assert bar._notice is None
+    bar.tell("bell", "Dentista")
+    bar.enterEvent(None)
+    bar._wonder.timeout.emit()
+    assert bar._notice == ("bell", "Dentista")  # what matters is not covered
+
+
+# ── the small player ──
+
+def on_line(bar, part):
+    line = bar._line()
+    return QPoint(round(line.left() + line.width() * part), round(line.center().y()))
+
+
+def test_the_line_of_the_small_player_is_dragged(bar):
+    bar.put_on("free")
+    bar._put(facts(track=VIDEO))
+    settle(bar, lambda: bar._wide == eb.PLAYER)
+    before, place = len(bar.desk.orders), QPointF(bar._at)
+    QTest.mousePress(bar, Qt.MouseButton.LeftButton, pos=on_line(bar, 0.2))
+    QTest.mouseMove(bar, on_line(bar, 0.5))
+    bar.grab()
+    assert len(bar.desk.orders) == before
+    QTest.mouseRelease(bar, Qt.MouseButton.LeftButton, pos=on_line(bar, 0.5))
+    assert bar.desk.orders[before:] == [("seek", pytest.approx(1350, rel=0.02), "firefox")]
+    assert bar._at == place and not bar.opened and bar._to is None
+
+
+def test_a_line_that_cannot_be_moved_is_only_part_of_the_bar(bar):
+    bar.put_on("free")
+    bar._put(facts(track=replace(VIDEO, can=("play", "pause"))))
+    settle(bar, lambda: bar._wide == eb.PLAYER)
+    QTest.mouseClick(bar, Qt.MouseButton.LeftButton, pos=on_line(bar, 0.5))
+    assert bar.opened
+
+
+def test_a_long_title_runs_once_and_a_short_one_stays(bar, monkeypatch):
+    monkeypatch.setattr(bar, "_lasts", lambda ms: ms)
+    bar.put_on("free")
+    bar._put(facts(track=VIDEO))
+    assert not bar._runner.isActive()
+    bar._put(facts(track=replace(VIDEO, title="Cómo se construye un puente colgante de dos kilómetros sobre el mar")))
+    assert bar._runner.isActive()
+    bar.grab()
+    bar._ran -= 60
+    bar._run_title()
+    assert not bar._runner.isActive()
+    bar.enterEvent(None)  # he wants to read it again
+    assert bar._runner.isActive()
+    monkeypatch.setattr(bar, "_lasts", lambda ms: 0)  # a PC without animations
+    bar._ran -= 60
+    bar._run_title()
+    bar.enterEvent(None)
+    assert not bar._runner.isActive()
+
+
+# ── how it goes from a place to another, and the right button ──
+
+@pytest.mark.parametrize("edge", eb.EDGES)
+@pytest.mark.parametrize("before", eb.EDGES)
+def test_it_slides_into_its_new_place_instead_of_jumping(bar, monkeypatch, before, edge):
+    bar.put_on(before)
+    monkeypatch.setattr(bar, "_lasts", lambda ms: 60_000)
+    bar.put_on(edge)
+    if edge == before:
+        assert bar._slide.state() != bar._slide.State.Running
+        return
+    first, last, room = bar._shape(), bar._closed_box(), QRectF(bar.rect())
+    assert first != last and room.contains(first) and there(bar) == [] and not bar._bars.isVisible()
+    touches = {"top": first.top() == last.top(), "bottom": first.bottom() == last.bottom(), "left": first.left() == last.left(),
+               "right": first.right() == last.right(), "free": True}
+    assert touches[edge]  # it never comes off the edge it is stuck to
+    bar.grab()
+    bar._slip_by(1.0)
+    assert bar._shape() == last and bar._bars.isVisible()
+
+
+def test_without_animations_it_is_at_once_whole_in_its_place(bar):
+    for edge in ("left", "bottom", "free", "right", "top"):
+        bar.put_on(edge)
+        assert bar._shape() == bar._closed_box() and bar._bars.isVisible()
+
+
+def test_the_right_button_puts_it_anywhere_and_changes_its_look(bar, asked):
+    menu = bar.menu()
+    words = {action.text(): action for action in menu.actions()}
+    assert words["Arriba"].isChecked() and not words["Suelta"].isChecked()
+    words["A la izquierda"].trigger()
+    assert bar.edge == "left"
+    looks = {action.text(): action for action in words["Aspecto"].menu().actions()}
+    assert looks["Negro"].isChecked()
+    looks["Claro"].trigger()
+    assert ("wear", "light") in bar.desk.orders and bar_parts.worn == "light"
+    words["Silenciar a Eris"].trigger()
+    assert "Activar la voz de Eris" in [action.text() for action in bar.menu().actions()]
+
+
+def test_while_the_menu_is_open_the_bar_stays(bar, monkeypatch):
+    bar.open_up()
+    settle(bar, lambda: bar._part == 1)
+    monkeypatch.setattr(eb.QCursor, "pos", lambda: QPoint(5, 2000))
+    QApplication.sendEvent(bar, QContextMenuEvent(QContextMenuEvent.Reason.Mouse, QPoint(400, 20), bar.mapToGlobal(QPoint(400, 20))))
+    assert bar._menu.isVisible()
+    bar._each_moment()
+    bar._left_at = 0 if bar._left_at else None
+    bar._each_moment()
+    assert bar.opened
+    bar._menu.close()
+    settle(bar, lambda: not bar._held)
+    assert not bar._held
