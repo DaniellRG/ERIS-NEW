@@ -16,11 +16,11 @@ from PyQt6.QtWidgets import (
     QAbstractButton, QApplication, QFileIconProvider, QGridLayout, QHBoxLayout, QPlainTextEdit, QScrollArea, QVBoxLayout, QWidget,
 )
 
-from core import bar_keep, bar_pc, lyrics
+from core import bar_jobs, bar_keep, bar_pc, lyrics
 from gui.widgets import bar_parts as parts
 from gui.widgets.bar_parts import (
     CARD, DIM, EDGE, FAINT, GROOVE, HOVER, INK, RAISED, SOFT, TEXT, Card, IconButton, Line, MusicCard, WordButton,
-    accent, clock, css, draw_cover, font, icon, scroll_style, write, write_two,
+    accent, css, draw_cover, font, icon, scroll_style, write, write_two,
 )
 
 MONTHS = ("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")
@@ -216,6 +216,87 @@ class NotesPanel(Card):
 
     def draw(self, p, shape):
         write(p, "Notas", QRectF(16, 12, 100, 22), 15, TEXT, True)
+
+
+# ── what is being worked on ──────────────────────────────────────────────────
+
+class JobChip(Card):
+    """One job: who does it, what it is, since when, and a button to stop it."""
+
+    stop = pyqtSignal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.job, self.stopping = {}, False
+        self.button = IconButton("stop", "Parar", self, 30, 19)
+        self.button.clicked.connect(self._stop)
+
+    def _stop(self) -> None:
+        self.stopping = True
+        self.put(self.job)
+        self.stop.emit(self.job["key"])
+
+    def resizeEvent(self, _event):  # noqa: N802
+        self.button.move(self.width() - 37, (self.height() - 30) // 2)
+
+    def put(self, job: dict) -> None:
+        self.job = job
+        self.button.setVisible(job["stop"] and not self.stopping)
+        self.button.say(f"Parar: {job['who']}")
+        self.setToolTip(job["what"][:300])
+        self.update()
+
+    def draw(self, p, shape):
+        right = self.width() - (42 if self.job["stop"] else 14)
+        icon(p, self.job["drawing"], QRectF(13, self.height() / 2 - 9, 18, 18), accent())
+        took = bar_jobs.lasted(self.job["since"])
+        write(p, took, QRectF(right - 70, 5, 70, 17), 11, DIM, align=_RIGHT)
+        write(p, self.job["who"], QRectF(41, 5, right - 41 - (58 if took else 0), 17), 12.5, TEXT, True)
+        write(p, "Parando" if self.stopping else self.job["what"], QRectF(41, 22, right - 41, 16), 11.5, DIM)
+
+
+class JobsRow(QWidget):
+    """The jobs side by side under the cards of the first page, those he can stop first."""
+
+    stop = pyqtSignal(str)
+    MOST, TALL = 3, 44
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.jobs, self.chips = [], []
+
+    def put(self, jobs: list) -> None:
+        if len(jobs) > self.MOST:
+            rest = jobs[self.MOST - 1:]
+            jobs = jobs[:self.MOST - 1] + [{"key": "more", "who": f"Y {len(rest)} más", "what": ", ".join(
+                f"{j['who']}: {j['what'][:60]}" for j in rest), "drawing": "check", "since": None, "stop": False}]
+        same = [(j["key"], j["what"]) for j in jobs] == [(j["key"], j["what"]) for j in self.jobs]
+        self.jobs = jobs
+        if not same:
+            stopping = {chip.job["key"] for chip in self.chips if chip.stopping}
+            for chip in self.chips:
+                chip.hide()
+                chip.deleteLater()
+            self.chips = []
+            for job in jobs:
+                chip = JobChip(self)
+                chip.stopping = job["key"] in stopping
+                chip.stop.connect(self.stop)
+                self.chips.append(chip)
+        for chip, job in zip(self.chips, jobs):
+            chip.put(job)
+            chip.show()
+        self._lay()
+
+    def resizeEvent(self, _event):  # noqa: N802
+        self._lay()
+
+    def _lay(self) -> None:
+        many = len(self.chips)
+        for at, chip in enumerate(self.chips):
+            wide = (self.width() - 10 * (many - 1)) / many
+            left = round(at * (wide + 10))
+            chip.setGeometry(left, 0, round(at * (wide + 10) + wide) - left, self.TALL)
 
 
 # ── music ────────────────────────────────────────────────────────────────────
@@ -1043,15 +1124,29 @@ class Tile(QAbstractButton):
         p.end()
 
 
+def mic_look(mic) -> tuple:
+    """(drawing, lit, words) of the button of the microphone: silenced nobody hears him, Eris neither."""
+    silent = bool(mic and mic["muted"])
+    return ("mic_off", True, "Activar el micrófono: ahora nadie te oye, Eris tampoco") if silent else (
+        "mic", False, "Silenciar el micrófono para todos, también para Eris")
+
+
 class LoadCard(Card):
     """How loaded the PC is, and who has the microphone or the camera."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.load, self.listening = {}, {}
+        self.load, self.listening, self.mic = {}, {}, None
+        self.button = IconButton("mic", "Silenciar el micrófono", self, 28, 17)
+        self.button.hot = QColor(255, 99, 88)
 
-    def put(self, load, listening) -> None:
-        self.load, self.listening = load or {}, listening or {}
+    def resizeEvent(self, _event):  # noqa: N802
+        self.button.move(self.width() - 38, self.height() - 33)
+
+    def put(self, load, listening, mic=None) -> None:
+        self.load, self.listening, self.mic = load or {}, listening or {}, mic
+        self.button.setVisible(mic is not None)
+        self.button.look(*mic_look(mic))
         self.update()
 
     def draw(self, p, shape):
@@ -1073,12 +1168,13 @@ class LoadCard(Card):
             write(p, "" if value is None else f"{value} %", QRectF(x + 41, 12, wide - 42, 17), 12.5, TEXT, True)
             write(p, words, QRectF(x + 41, 28, wide - 42, 16), 10.5, DIM)
         who = [(name, drawing) for drawing, what in (("mic", "microphone"), ("camera", "webcam")) for name in self.listening.get(what, [])]
-        words = "Nadie usa tu micrófono ni tu cámara" if not who else ", ".join(
+        silent = bool(self.mic and self.mic["muted"])
+        words = "Micrófono silenciado, nadie te oye" if silent else "Nadie usa tu micrófono ni tu cámara" if not who else ", ".join(
             f"{name} usa tu {'micrófono' if drawing == 'mic' else 'cámara'}" for name, drawing in who)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(255, 159, 10) if who else FAINT)
+        p.setBrush(QColor(255, 99, 88) if silent else QColor(255, 159, 10) if who else FAINT)
         p.drawEllipse(QRectF(18, 58, 7, 7))
-        write(p, words, QRectF(33, 52, self.width() - 46, 19), 12, TEXT if who else DIM)
+        write(p, words, QRectF(33, 52, self.width() - 46 - 30 * (self.mic is not None), 19), 12, TEXT if who or silent else DIM)
 
 
 class ControlsPage(QWidget):
@@ -1093,6 +1189,7 @@ class ControlsPage(QWidget):
         for name, drawing, words in self.TILES:
             self.tiles[name] = tile = Tile(drawing, words, self)
             tile.clicked.connect(lambda _=False, n=name: self.pressed.emit(n))
+        self.load.button.clicked.connect(lambda: self.pressed.emit("mic"))
 
     def resizeEvent(self, _event):  # noqa: N802
         self.sound.setGeometry(0, 0, 240, self.height())
@@ -1105,7 +1202,7 @@ class ControlsPage(QWidget):
     def put(self, facts: dict) -> None:
         clip = bool(facts.get("clip"))
         self.tiles["clip"].look("stop" if clip else "clip", "Parar" if clip else "Grabar", clip)
-        self.load.put(facts.get("load"), facts.get("listening"))
+        self.load.put(facts.get("load"), facts.get("listening"), facts.get("mic"))
         if "programs" in facts:
             self.sound.put(facts.get("volume"), facts.get("light"))
             self.programs.put(facts["programs"])

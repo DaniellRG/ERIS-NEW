@@ -14,7 +14,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 
-from core import bar_keep, bar_pc
+from core import bar_jobs, bar_keep, bar_pc, mic_mute
 
 EVERY, WATCHING = 2.0, 1.0       # seconds between two looks: closed, and open
 WEATHER_FOR, WEATHER_AGAIN = 1800.0, 300.0  # how long a weather is good, and the wait after a failure
@@ -56,7 +56,7 @@ def note() -> str:
     files = [f["name"] for f in bar_keep.files()]
     return ("[SOS UNA BARRA] Te ve como una barra flotante arriba de la pantalla, sin cara ni cuerpo: tus barritas de sonido se mueven "
             "cuando hablás. Al abrirla tiene música con letra, calendario, archivos a mano, portapapeles, concentración con tareas y notas, "
-            "controles de la PC, aplicaciones, esta charla y tus propios controles. Cerrada, debajo se escribe lo que escuchás y lo que decís. La manejás vos también con eris_bar; no lo cuentes si no viene al caso."
+            "controles de la PC (también silenciarle el micrófono), aplicaciones, esta charla, los trabajos en curso y tus propios controles. Cerrada, debajo se escribe lo que escuchás y lo que decís. La manejás vos también con eris_bar; no lo cuentes si no viene al caso."
             + (f" Archivos a mano: {', '.join(files[:8])}." if files else ""))
 
 
@@ -354,7 +354,7 @@ class Desk:
 
     def facts(self) -> dict:
         found = {"hidden": self._safe(_full_screen, False), "track": self._safe(track), "focus": self._safe(focus, {"on": False, "done": 0}),
-                 "clip": self._safe(_clip, False),
+                 "clip": self._safe(_clip, False), "mic": self._safe(mic_mute.look), "jobs": self._safe(bar_jobs.now, []),
                  "listening": {what: self._safe(lambda what=what: bar_pc.in_use(what), []) for what in ("microphone", "webcam")}}
         found["picture"] = self._safe(lambda: self._cover(found["track"]), b"")
         if self.open:

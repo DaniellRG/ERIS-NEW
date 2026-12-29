@@ -24,6 +24,16 @@ Branch: `feature/eris-architecture-consolidation` · Delivery: ask-on-risk, push
 - S16. "quiero poder desplender la barra de arriba arrastrarlo del maus y tenerlo afuera y quede la barra flotante asi [...] si yo vuelvo a arrastrar la barra flotante nuevamente y lo pegue en el borde queda nuevamente pegado [...] pegarlo a la izquierda de la pantalla o pegarlo a la derecha de la pantalla o pegarlo abajo de la pantalla": carried with the mouse it floats, and near any of the four edges it sticks.
 - S17. "vamos a seguir puliendo la barra" (second time; what to polish was not said, this is the assumption): closed, which is how it is seen all day, it is alive. The bars dance with what plays in the colour of its cover, the name comes when the mouse stays, it slides to its new edge instead of jumping, long titles run, the line of the small player is dragged, and the right button has its places, looks, silence and Settings.
 
+Plan of 2026-12-29, accepted by the owner ("si dale arranca con la etapa 1"); stages in this order, each with its own commit and its own question before restarting or uploading:
+
+- S18 (stage 1). Jobs in progress: a small dot on the closed bar while something works; in Inicio what it does, how long it has been at it and a button to stop it (long requests to Eris, GPT, images, clips; Claude Code and Codex are only shown, never touched).
+- S19 (stage 1). Microphone: a button in Controles and one in the right-button menu; silenced, a red mark stays in sight. Windows silences a microphone for every program or for none (measured, L15), so Eris does not hear either and it is said plainly. When Eris closes, it goes back to how it was.
+- S20 (stage 2). "que ella peuda verme en la camara pueda detectar que hay camara en la pc y pueda verme [...] que uno pueda grabar tambie, hasta se pueda grabar un gameplay, o grabar normal": a camera page (live picture, photo, video, 3 s, mirror, choose, off), Eris looks when asked or while they talk if he turned it on, and three ways to record: normal, gameplay (60 frames, the game, his voice, the camera in a corner if he wants) and camera. The camera never turns itself on and a mark shows while it is on.
+- S21 (stage 3). His own bar: which pages, in what order, three sizes; Inicio and Eris always stay.
+- S22 (stage 4). Copy text from the screen: he marks a part, it is read on this PC and copied; the picture is deleted.
+- S23 (stage 5). Notices of other programs: off until he turns it on, only of the programs he picks, never kept nor sent to any AI, optionally only the name of the program, none while he concentrates.
+- S24 (stage 6). Wi-Fi and Bluetooth in Controles; turning off asks for a second press.
+
 ## Tasks
 
 - [x] T1 [S2] `core/voice_meter.py`, `MicSource.level`, one line in `cascade.py` — inline
@@ -48,6 +58,10 @@ Branch: `feature/eris-architecture-consolidation` · Delivery: ask-on-risk, push
 - [ ] T20 [S15, S16] seen on the owner's screen with ERIS running (2026-12-28: the owner carried it loose and to the bottom, and a paused video stayed; next and the pause of Firefox not seen yet)
 - [x] T21 [S17] `SoundBars.play`/`Beat`/`lively`/`write_running` in `bar_parts.py`, `_slip_from`, `menu`, `_line` in `eris_bar.py`; inline; tests in `tests/test_eris_bar.py`
 - [ ] T22 [S17] seen on the owner's screen with ERIS running
+- [x] T23 [S18] `core/bar_jobs.py`, `turn_guard.running`, a stop for images in `flow_images`/`flow_site`, the row of jobs in Inicio, the dot; inline
+- [x] T24 [S19] `core/mic_mute.py`, Controles, menu, red mark, Ctrl+Alt+M, tool `eris_bar`; inline
+- [ ] T25 [S18, S19] seen on the owner's screen with ERIS running
+- [ ] T26 [S20] - [ ] T27 [S21] - [ ] T28 [S22] - [ ] T29 [S23] - [ ] T30 [S24]: not begun
 
 ## Log
 
@@ -65,3 +79,6 @@ Branch: `feature/eris-architecture-consolidation` · Delivery: ask-on-risk, push
 - L11 2026-12-28, owner, verbatim: "vamos a seguir puliendo la barra".
 - L12 2026-12-28, measured with the window not shown: 1.4 % of a core at rest, 1.9 to 2.3 % dancing; it danced with the real sound of the PC. The pictures showed a black block after a move with Windows' animations off (an animation of no time already at its end sends no value), and a red bubble (a brush left behind): both fixed with a test.
 - L13 2026-12-28, owner, verbatim, about the line of progress on the closed bar: "no me gusto esa barrita quítaselo". Taken out on every edge; the small player keeps the one it had.
+- L14 2026-12-29, owner, verbatim: "ok me interesa todo lo que digiste realiza un plan de tallado de cada cosa como vas ahcer he implementar para que todo salga bien"; then: "aaa otra cosa que ella peuda verme en la camara pueda detectar que hay camara en la pc y pueda verme [Image #1]  que uno pueda grabar tambie, hasta se pueda grabar un gameplay, o grabar normal, o que me pueda ver normal en la camara pero quiero que tenga esa opción agrega esta opcion en plan detallado"; then: "si dale arranca con la etapa 1".
+- L15 2026-12-29, measured with two processes that only read how loud the microphone is: `ISimpleAudioVolume.SetMute` on the capture session of one program silences the whole microphone (its `IAudioEndpointVolume` says muted and the other program gets zeros too), with MME and with WASAPI. There is no "only for Discord" on Windows. Notices of Windows can be read (access `Allowed`), the radios answer, one camera (1920x1080 at 30).
+- L16 2026-12-29, stage 1 written. The microphone drawing now means only the real microphone; Eris's own silence is the sound bars with a line across. Rendered in black, glass and light on every edge: the red mark ran into the buttons of the small player and of the docked bar, so on the player it is a badge in the corner of the cover and on the docked bar the buttons make room. The real microphone was only read, never silenced, in the tests.

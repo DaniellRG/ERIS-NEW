@@ -29,10 +29,11 @@ from PyQt6.QtCore import QBuffer, QByteArray, QEasingCurve, QEvent, QPoint, QPoi
 from PyQt6.QtGui import QColor, QCursor, QDesktopServices, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap, QRegion, QTransform
 from PyQt6.QtWidgets import QApplication, QFileDialog, QGraphicsOpacityEffect, QMenu, QStyle, QWidget
 
-from core import bar_desk, bar_find, bar_keep, bar_pc, captions, voice_meter
+from core import bar_desk, bar_find, bar_jobs, bar_keep, bar_pc, captions, mic_mute, voice_meter
 from gui.widgets import bar_parts, quick_menu
 from gui.widgets.bar_pages import (
-    AgendaCard, AppsPage, BigMusic, ClipboardPage, ControlsPage, DayCard, FilesPage, MonthCard, NotesCard, NotesPanel, WordsCard,
+    AgendaCard, AppsPage, BigMusic, ClipboardPage, ControlsPage, DayCard, FilesPage, JobsRow, MonthCard, NotesCard, NotesPanel,
+    WordsCard, mic_look,
 )
 from gui.widgets.bar_search import Finds
 from gui.widgets.bar_self import HerselfPage
@@ -71,7 +72,7 @@ _LOOKS = {"black": "Negro", "glass": "Cristal", "light": "Claro"}
 TALLEST = HEAD + FOOT + max(tall for _, _, tall in PAGES.values())
 _ALERT, _LIVE = QColor(255, 99, 88), QColor(255, 159, 10)
 _TAGS = {"RECORDATORIO": "bell", "AVISO": "bell", "IA": "check", "GPT": "check", "CLIP": "clip", "IMAGEN": "camera", "WEB": "bell",
-         "CONCENTRACIÓN": "timer"}
+         "CONCENTRACIÓN": "timer", "MICRÓFONO": "mic"}
 
 
 def outline(box: QRectF, corner: float, edge: str = "top", ear: float = EAR) -> QPainterPath:
@@ -111,7 +112,8 @@ class ErisBar(QWidget):
         self.setAcceptDrops(True)
         bar_parts.wear(bar_desk.style())
         self._open_settings = open_settings
-        self.state, self.facts = "IDLE", {"track": None, "focus": {"on": False, "done": 0}, "clip": False, "listening": {}}
+        self.state, self.facts = "IDLE", {"track": None, "focus": {"on": False, "done": 0}, "clip": False, "listening": {},
+                                                  "mic": None, "jobs": []}
         self.opened = self.pinned = self._wanted = self._muted = False
         self._clock_said, self._second = "", 0
         self._previous = None        # the window that had the keyboard before
@@ -211,12 +213,14 @@ class ErisBar(QWidget):
             self._tabs[name] = tab
             self._pages[name] = page = QWidget(self._inside)
             page.setGeometry(16, HEAD, INNER, tall)
-        self._mic = IconButton("mic", "Silenciar a Eris", self._inside)
+        self._ear = IconButton("mic", "Silenciar el micrófono", self._inside)
+        self._mic = IconButton("bars", "Silenciar a Eris", self._inside)
         self._moon = IconButton("moon", "Que no me hable si no le hablo", self._inside)
         self._pin = IconButton("pin", "Dejar abierta", self._inside)
         self._gear = IconButton("gear", "Configuración de Eris", self._inside)
-        for at, button in enumerate((self._mic, self._moon, self._pin, self._gear)):
-            button.move(OPEN_W - 14 - 32 * (4 - at), 12)
+        for at, button in enumerate((self._ear, self._mic, self._moon, self._pin, self._gear)):
+            button.move(OPEN_W - 14 - 32 * (5 - at), 12)
+        self._ear.clicked.connect(self._toggle_mic)
         self._mic.clicked.connect(lambda: self._press("toggle_mute"))
         self._moon.clicked.connect(lambda: self._press("toggle_quiet"))
         self._pin.clicked.connect(self._toggle_pin)
@@ -247,6 +251,10 @@ class ErisBar(QWidget):
         self.music, self.weather, self.reminder = MusicCard(home), WeatherCard(home), ReminderCard(home)
         self.day, self.focus, self.tasks, self.jotted = DayCard(home), FocusCard(home), TasksCard(home), NotesCard(home)
         self.music.setGeometry(0, 0, 296, 184)
+        self.jobs = JobsRow(home)
+        self.jobs.setGeometry(0, 194, INNER, JobsRow.TALL)
+        self.jobs.stop.connect(lambda key: self.desk.bring("stopped", lambda: bar_jobs.stop(key)))
+        home.resize(INNER, 194 + JobsRow.TALL)
         for at, card in enumerate((self.day, self.weather, self.reminder, self.focus, self.tasks, self.jotted)):
             card.setGeometry(306 + at % 3 * 162, at // 3 * 97, 158 if at % 3 == 2 else 152, 87)
         self.music.wanted.connect(lambda: self.begin("Poné "))
@@ -398,15 +406,24 @@ class ErisBar(QWidget):
             self.line.setFocus()
         if page == "clipboard":
             self.clips.fresh()
-        tall = float(HEAD + FOOT + PAGES[page][2])
-        if tall != self._tall and tall != self._stretch.endValue():
+        self._fit()
+        self.desk.look_now()
+        self.update()
+
+    def _fit(self) -> None:
+        """As tall as the page asks for; the first one makes room for the jobs while there are."""
+        tall = float(HEAD + FOOT + PAGES[self.page][2])
+        if self.page == "home" and self.facts["jobs"]:
+            tall += 10 + JobsRow.TALL
+        going = self._stretch.state() == QVariantAnimation.State.Running
+        if tall != (self._stretch.endValue() if going else self._tall):
             self._stretch.stop()
             self._stretch.setDuration(self._lasts(190) if self.opened else 0)
             self._stretch.setStartValue(self._tall)
             self._stretch.setEndValue(tall)
             self._stretch.start()
-        self.desk.look_now()
-        self.update()
+            if not self._stretch.duration():  # one of no time may tell nothing
+                self._grow_page(tall)
 
     def _grow_page(self, tall) -> None:
         self._tall = float(tall)
@@ -451,7 +468,10 @@ class ErisBar(QWidget):
         muted, quiet = bool(quick_menu._ask("is_muted")), bool(quick_menu._ask("is_quiet"))
         self._muted = muted
         self._mic.hot = _ALERT
-        self._mic.look("mic_off" if muted else "mic", muted, "Activar la voz de Eris" if muted else "Silenciar a Eris")
+        self._ear.hot = _ALERT
+        self._ear.setVisible(self.facts["mic"] is not None)
+        self._ear.look(*mic_look(self.facts["mic"]))
+        self._mic.look("bars_off" if muted else "bars", muted, "Activar la voz de Eris" if muted else "Silenciar a Eris")
         self._moon.look(lit=quiet, tip="Que me hable cuando quiera" if quiet else "Que no me hable si no le hablo")
         self._pin.look(lit=self.pinned, tip="Que se cierre sola" if self.pinned else "Dejar abierta")
         self._clip.hot = _ALERT
@@ -459,6 +479,9 @@ class ErisBar(QWidget):
         self._clip.look("stop" if clip else "clip", clip, "Parar la grabación" if clip else "Grabar la pantalla")
         speaking = self.state == "SPEAKING"
         self._send.look("stop" if speaking else "send", tip="Que se calle" if speaking else "Enviar")
+
+    def _toggle_mic(self) -> None:
+        self.desk.bring("mic_now", mic_mute.toggle)
 
     def _toggle_pin(self) -> None:
         self.pinned = not self.pinned
@@ -537,7 +560,7 @@ class ErisBar(QWidget):
             self._of_her(what)
         elif what in ("mute", "quiet"):
             self._press(f"toggle_{what}")
-            self.tell("mic", "Eris está en silencio" if quick_menu._ask(f"is_{'muted' if what == 'mute' else 'quiet'}") else "Eris puede hablar")
+            self.tell("bars" if what == "mute" else "moon", "Eris está en silencio" if quick_menu._ask(f"is_{'muted' if what == 'mute' else 'quiet'}") else "Eris puede hablar")
         elif what == "focus":
             self._focus(25)
             self.turn_to("timer")
@@ -552,6 +575,9 @@ class ErisBar(QWidget):
     def _tile(self, name: str) -> None:
         if name == "clip":
             self._press("toggle_clip")
+            return
+        if name == "mic":
+            self._toggle_mic()
             return
         if name in ("capture", "desktop", "lock"):  # it would be in the picture, or in the way
             self.close_up()
@@ -787,6 +813,13 @@ class ErisBar(QWidget):
             if facts["answered"]:
                 self.tell_now("note", facts["answered"], 4)
             return
+        if "mic_now" in facts:
+            short = {mic_mute.SILENCED: ("mic_off", "Nadie te oye, Eris tampoco"), mic_mute.OPEN: ("mic", "Ya te oyen")}
+            self.tell_now(*short.get(facts["mic_now"], ("mic", facts["mic_now"])), 3.5)
+            return
+        if "stopped" in facts:
+            self.tell_now("stop", facts["stopped"], 4)
+            return
         if "checked" in facts:
             self.said(True, facts["checked"])
             return
@@ -827,6 +860,9 @@ class ErisBar(QWidget):
             self.apps.put(facts["apps"], facts.get("pictures"))
         if "herself" in facts:
             self.herself.put(facts["herself"] or {})
+        self.jobs.put(self.facts["jobs"])
+        if self.page == "home":
+            self._fit()
         self.controls.put(facts)
         self._switches()
         title = track.title if track else ""
@@ -957,6 +993,14 @@ class ErisBar(QWidget):
         track = self.facts["track"]
         return track if track and (track.playing or time.monotonic() - self._played < PLAYED_FOR) else None
 
+    def _listened(self) -> bool:
+        """Another program has his microphone or his camera."""
+        return any(self.facts["listening"].values())
+
+    def _silent(self) -> bool:
+        """His microphone is silenced: nobody hears him."""
+        return bool(self.facts["mic"] and self.facts["mic"]["muted"])
+
     def _playing_out(self) -> bool:
         """Floating with something that plays, it is a small player."""
         return self.edge == "free" and self._on_pill() is not None
@@ -971,12 +1015,12 @@ class ErisBar(QWidget):
         self._bars.setVisible(closed and (talks if player else not there))
         self._bars.upright = self._upright()
         if self._upright():
-            top, bottom = row.top() + 40, row.bottom() - (44 if any(self.facts["listening"].values()) else 36)
+            top, bottom = row.top() + (48 if self.facts["jobs"] else 40), row.bottom() - (50 if self._silent() else 44 if self._listened() else 36)
             self._bars.setGeometry(round(row.center().x() - 10), round(top), 20, round(bottom - top))
         elif player:
             self._bars.setGeometry(round(row.left() + 60), round(row.top() + 14), round(row.width() - 60 - 126), 26)
         else:
-            room = row.width() - 2 * (68 if any(self.facts["listening"].values()) else 54)
+            room = row.width() - 2 * (74 if self._silent() else 68 if self._listened() else 54)
             self._bars.setGeometry(round(row.center().x() - room / 2), round(row.center().y() - 11), round(room), 20)
         sizes = [(36 if name == "play" else 30) if player else 28 for name in there]
         if track:
@@ -984,7 +1028,7 @@ class ErisBar(QWidget):
         for name, button in self._minis.items():
             button.setVisible(name in there)
         long = sum(sizes) + 4 * (len(there) - 1)
-        middle = row.right() - 14 - long / 2 if player else row.center().y() + 2 if self._upright() else row.center().x()
+        middle = row.right() - 14 - long / 2 if player else row.center().y() + 2 if self._upright() else row.center().x() - 8 * self._silent()
         at, across = middle - long / 2, row.center().y() - (4 if player else 1)
         for name, size in zip(there, sizes):
             button = self._minis[name]
@@ -1213,7 +1257,7 @@ class ErisBar(QWidget):
         self._over = True
         self._rest()
         self._begin_title()
-        if not self.opened and self.edge != "free" and self._on_pill():
+        if not self.opened and (self.edge != "free" and self._on_pill() or self.facts["jobs"] and not self._on_pill()):
             self._wonder.start()
 
     def leaveEvent(self, event):  # noqa: N802
@@ -1227,9 +1271,10 @@ class ErisBar(QWidget):
 
     def _name_song(self) -> None:
         """The mouse stays on the closed bar: what is that?"""
-        track = self._on_pill()
-        if track and self._over and not (self.opened or self._dragged or self._notice or self._caption[0]):
-            self._named_song = ("note", " de ".join(part for part in (track.title, track.artist) if part))
+        track, jobs = self._on_pill(), self.facts["jobs"]
+        if (track or jobs) and self._over and not (self.opened or self._dragged or self._notice or self._caption[0]):
+            self._named_song = ("note", " de ".join(part for part in (track.title, track.artist) if part)) if track else (
+                jobs[0]["drawing"], f"{jobs[0]['who']}: {jobs[0]['what']}" if len(jobs) == 1 else f"{len(jobs)} trabajos en curso")
             self.tell_now(*self._named_song, 6)
 
     def contextMenuEvent(self, event):  # noqa: N802
@@ -1273,6 +1318,8 @@ class ErisBar(QWidget):
         for look, words in _LOOKS.items():
             add(looks, words, lambda n=look: self.dress(n), bar_parts.worn == look)
         menu.addSeparator()
+        if self.facts["mic"] is not None:
+            add(menu, "Activar el micrófono" if self._silent() else "Silenciar el micrófono", self._toggle_mic)
         add(menu, "Activar la voz de Eris" if quick_menu._ask("is_muted") else "Silenciar a Eris", lambda: self._press("toggle_mute"))
         add(menu, "Que no me hable si no le hablo", lambda: self._press("toggle_quiet"), quick_menu._ask("is_quiet"))
         menu.addSeparator()
@@ -1566,7 +1613,7 @@ class ErisBar(QWidget):
             p.setBrush(QColor(255, 69, 58))
             p.drawEllipse(spot.center(), 5, 5)
         elif self._muted or self.state == "MUTED":
-            icon(p, "mic_off", spot.adjusted(2, 2, -2, -2), _ALERT)
+            icon(p, "bars_off", spot.adjusted(2, 2, -2, -2), _ALERT)
         elif self._on_pill():
             light = p.opacity()
             p.setOpacity(light * (1 if self.facts["track"].playing else 0.55))  # paused, it waits
@@ -1580,12 +1627,27 @@ class ErisBar(QWidget):
         focus = self.facts["focus"]
         return TEXT if not focus["on"] else accent() if focus["phase"] == "work" else DIM
 
-    def _draw_live(self, p: QPainter, at: QPointF, size: float = 2.6) -> None:
-        """Another program has his microphone or his camera."""
-        if any(self.facts["listening"].values()):
+    def _draw_live(self, p: QPainter, at: QPointF, size: float = 2.6, badge: QPointF | None = None) -> None:
+        """His microphone is silenced (in the corner of the cover, ``badge``, on the small player), or another program has it or his camera."""
+        if self._silent() and badge is not None:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(PANEL)
+            p.drawEllipse(badge, 10, 10)
+            icon(p, "mic_off", QRectF(badge.x() - 7.5, badge.y() - 7.5, 15, 15), _ALERT, 2.2)
+        elif self._silent():
+            icon(p, "mic_off", QRectF(at.x() - 7.5, at.y() - 7.5, 15, 15), _ALERT, 2.2)
+            at, size = at + QPointF(7, -6), 2.0
+        if self.facts["listening"].get("webcam") if self._silent() else self._listened():
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(_LIVE)
             p.drawEllipse(at, size, size)
+
+    def _draw_work(self, p: QPainter, at: QPointF) -> None:
+        """Something is being worked on."""
+        if self.facts["jobs"]:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(accent())
+            p.drawEllipse(at, 2.6, 2.6)
 
     def _done(self) -> float:
         """How much of what plays is gone, 0 to 1."""
@@ -1608,13 +1670,15 @@ class ErisBar(QWidget):
         self._draw_sign(p, QRectF(row.left() + 9 + 3 * (self.edge == "free"), middle - 11, 22, 22))
         right = row.right() - 3 * (self.edge == "free")
         write(p, self._hour(), QRectF(right - 66, middle - 15, 53, 30), 12.5, self._hour_color(), True, Qt.AlignmentFlag.AlignRight)
-        self._draw_live(p, QPointF(right - 9 if len(self._hour()) > 5 else right - 59, middle))
+        self._draw_live(p, QPointF(right - 9 if len(self._hour()) > 5 else right - 59 - 4 * self._silent(), middle))
+        self._draw_work(p, QPointF(row.left() + 46 + 3 * (self.edge == "free"), middle))
 
     def _draw_standing(self, p: QPainter, row: QRectF) -> None:
         self._draw_sign(p, QRectF(row.center().x() - 12, row.top() + 10, 24, 24))
         write(p, self._hour(), QRectF(row.left(), row.bottom() - 30, row.width(), 20), 11.5 if len(self._hour()) < 6 else 9.5,
               self._hour_color(), True, Qt.AlignmentFlag.AlignHCenter)
-        self._draw_live(p, QPointF(row.center().x(), row.bottom() - 37))
+        self._draw_live(p, QPointF(row.center().x(), row.bottom() - 37 - 4 * self._silent()))
+        self._draw_work(p, QPointF(row.center().x(), row.top() + 41))
 
     def _draw_player(self, p: QPainter, row: QRectF) -> None:
         track, focus = self._on_pill(), self.facts["focus"]
@@ -1629,7 +1693,7 @@ class ErisBar(QWidget):
                 p.setBrush(QColor(255, 69, 58))
                 p.drawEllipse(cover.center(), 6, 6)
             else:
-                icon(p, "mic_off", cover.adjusted(10, 10, -10, -10), _ALERT)
+                icon(p, "bars_off", cover.adjusted(10, 10, -10, -10), _ALERT)
         left, wide = row.left() + 60, row.width() - 60 - 126
         if self.state not in ("SPEAKING", "THINKING"):  # her sound bars take the place of the words
             if self._runner.isActive():
@@ -1640,7 +1704,8 @@ class ErisBar(QWidget):
             if track.length and (self._over or self._to is not None):
                 under = f"{clock(self._done() * track.length)} de {clock(track.length)}"
             write(p, under, QRectF(left, row.top() + 27, wide, 16), 11.5, self._hour_color() if focus["on"] else DIM)
-        self._draw_live(p, QPointF(row.right() - 10, row.top() + 17), 3)
+        self._draw_live(p, QPointF(row.right() - 10, row.top() + 17), 3, cover.bottomRight() - QPointF(4, 4))
+        self._draw_work(p, QPointF(row.right() - 10, row.bottom() - 17))
         if track.length:
             line, held = self._line(), self._near or self._to is not None
             self._draw_done(p, line.adjusted(0, -0.75, 0, 0.75) if held else line)
@@ -1767,7 +1832,8 @@ def heard(line: str) -> None:
         return
     tag = re.match(r"\W*\[([A-ZÁÉÍÓÚÑ]+)\]\s*(.+)", line, re.S)
     if tag and tag[1] in _TAGS:
-        bar.tell(_TAGS[tag[1]], tag[2], 6)
+        drawing = "mic_off" if tag[1] == "MICRÓFONO" and "silenciado" in tag[2] else _TAGS[tag[1]]
+        (bar.tell_now if tag[1] == "MICRÓFONO" else bar.tell)(drawing, tag[2], 6)  # he just pressed it
 
 
 def toggle() -> bool:

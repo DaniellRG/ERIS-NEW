@@ -639,7 +639,7 @@ class MainWindow(QMainWindow):
         old = getattr(self, "_update_card", None)
         if old is not None:
             old.close()
-        self._update_card = UpdateCard(info, quit_app=self._quit_app)
+        self._update_card = UpdateCard(info, quit_app=lambda: self._quit_app(coming_back=True))
         self._update_card.place()
         self._update_card.show()
 
@@ -699,7 +699,7 @@ class MainWindow(QMainWindow):
     def _restart_app(self):
         from core import code_sync
         if code_sync.restart():
-            self._quit_app()
+            self._quit_app(coming_back=True)
 
     def _apply_theme(self, theme: str):
         seen = self.isVisible()  # setting the window up again hides it
@@ -1021,7 +1021,11 @@ class MainWindow(QMainWindow):
         self._eris_accum = self._eris_accum + chunk
         self._update_eris_line(self._eris_accum)
 
-    def _quit_app(self):
+    def _quit_app(self, _checked=False, coming_back=False):
+        """Close Eris; ``coming_back`` when she starts again at once."""
+        if not coming_back:  # nobody is left to say that his microphone is silenced
+            from core import mic_mute
+            mic_mute.release()
         try:
             self._save_geometry(force=True)
         except Exception:

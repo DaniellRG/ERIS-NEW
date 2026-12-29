@@ -200,9 +200,9 @@ def test_while_she_speaks_the_send_button_hushes_her(bar, asked):
 def test_the_buttons_say_how_things_are(bar, asked):
     bar.open_up()
     bar._mic.click()
-    assert bar._mic.name == "mic_off" and bar._muted
+    assert bar._mic.name == "bars_off" and bar._muted
     bar._mic.click()
-    assert bar._mic.name == "mic" and not bar._muted
+    assert bar._mic.name == "bars" and not bar._muted
     bar._clip.click()
     assert asked == [("clip",)]
     bar._put(facts(clip=True))
@@ -1203,3 +1203,93 @@ def test_while_the_menu_is_open_the_bar_stays(bar, monkeypatch):
     bar._menu.close()
     settle(bar, lambda: not bar._held)
     assert not bar._held
+
+
+def job(key="image", who="Imagen", what="un gato con sombrero", stop=True):
+    return {"key": key, "who": who, "what": what, "drawing": "image", "since": time.time() - 130, "stop": stop}
+
+
+def test_the_jobs_make_room_on_the_first_page_and_only_there(bar):
+    bar.open_up()
+    plain = eb.HEAD + eb.FOOT + eb.PAGES["home"][2]
+    assert bar._tall == plain
+    bar._put(facts(jobs=[job(), job("ai", "Claude Code", "ERIS", False)]))
+    assert bar._tall == plain + 54 <= eb.TALLEST
+    assert [chip.button.isHidden() for chip in bar.jobs.chips] == [False, True]
+    bar.turn_to("files")
+    assert bar._tall == eb.HEAD + eb.FOOT + eb.PAGES["files"][2]
+    bar.turn_to("home")
+    assert bar._tall == plain + 54
+    bar._put(facts(jobs=[]))
+    assert bar._tall == plain and not bar.jobs.chips
+
+
+def test_a_job_is_stopped_once_from_its_button(bar):
+    bar.open_up()
+    bar._put(facts(jobs=[job()]))
+    chip = bar.jobs.chips[0]
+    QTest.mouseClick(chip.button, Qt.MouseButton.LeftButton)
+    assert ("bring", "stopped") in bar.desk.orders and chip.stopping and chip.button.isHidden()
+    bar._put(facts(jobs=[job()]))  # still ending
+    assert bar.jobs.chips[0].stopping and bar.jobs.chips[0].button.isHidden()
+    bar._put(facts(jobs=[job(), job("clip", "Clip", "Grabando la pantalla")]))
+    assert [c.stopping for c in bar.jobs.chips] == [True, False]
+    bar._put({"stopped": "Paré la imagen."})
+    assert bar._notice[-1] == "Paré la imagen."
+
+
+def test_more_jobs_than_fit_are_told_together(bar):
+    bar.jobs.put([job(str(n), f"Trabajo {n}") for n in range(5)])
+    assert [c.job["who"] for c in bar.jobs.chips] == ["Trabajo 0", "Trabajo 1", "Y 3 más"]
+    assert not bar.jobs.chips[2].job["stop"] and "Trabajo 4" in bar.jobs.chips[2].toolTip()
+    edges = [(c.x(), c.geometry().right()) for c in bar.jobs.chips]
+    assert edges[0][0] == 0 and edges[2][1] == eb.INNER - 1 and all(a[1] < b[0] for a, b in zip(edges, edges[1:]))
+
+
+def test_the_closed_bar_tells_the_job_when_the_mouse_rests_on_it(bar):
+    bar._over = True
+    bar._put(facts(jobs=[job()]))
+    bar._name_song()
+    assert bar._notice[-1] == "Imagen: un gato con sombrero"
+    bar._notice = ()
+    bar._put(facts(jobs=[job(), job("gpt", "GPT", "una página")]))
+    bar._name_song()
+    assert bar._notice[-1] == "2 trabajos en curso"
+
+
+@pytest.mark.parametrize("edge", ["top", "left", "free"])
+def test_a_silenced_microphone_and_a_job_are_seen_on_the_closed_bar(bar, edge):
+    bar.put_on(edge)
+    for song in (None, SONG):
+        bar._put(facts(track=song, mic={"muted": False}, jobs=[]))
+        before = bar.grab().toImage()
+        bar._put(facts(track=song, mic={"muted": True}, jobs=[]))
+        silent = bar.grab().toImage()
+        bar._put(facts(track=song, mic={"muted": False}, jobs=[job()]))
+        assert before != silent and before != bar.grab().toImage()
+
+
+def test_the_shortcut_shows_on_the_bar_which_way_it_went(bar):
+    eb.heard("[MICRÓFONO] " + eb.mic_mute.SILENCED)
+    assert bar._notice == ("mic_off", eb.mic_mute.SILENCED)
+    eb.heard("[MICRÓFONO] " + eb.mic_mute.OPEN)
+    assert bar._notice[0] == "mic"
+
+
+def test_the_microphone_is_silenced_from_the_bar_and_it_says_so(bar):
+    bar.open_up()
+    bar._put(facts(mic=None))
+    assert bar._ear.isHidden() and bar.controls.load.button.isHidden()
+    bar._put(facts(mic={"muted": False}))
+    for button in (bar._ear, bar.controls.load.button):
+        bar.desk.orders.clear()
+        button.click()
+        assert bar.desk.orders == [("bring", "mic_now")]
+    bar._put({"mic_now": eb.mic_mute.SILENCED})
+    assert bar._notice[-2:] == ("mic_off", "Nadie te oye, Eris tampoco")
+    bar._put({"mic_now": eb.mic_mute.OPEN})
+    assert bar._notice[-2:] == ("mic", "Ya te oyen")
+    said = [a.text() for a in bar.menu().actions()]
+    assert "Silenciar el micrófono" in said
+    bar._put(facts(mic={"muted": True}))
+    assert "Activar el micrófono" in [a.text() for a in bar.menu().actions()] and "Activar" in bar._ear.toolTip()

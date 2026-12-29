@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from datetime import date, timedelta
 
-from core import bar_desk, bar_keep
+from core import bar_desk, bar_jobs, bar_keep, mic_mute
 
 _PAGES = {"inicio": "home", "musica": "music", "música": "music", "calendario": "calendar", "agenda": "calendar", "archivos": "files",
           "portapapeles": "clipboard", "concentracion": "timer", "concentración": "timer", "tareas": "timer", "notas": "timer", "focus": "timer",
@@ -14,6 +14,7 @@ _LOOKS = {"negro": "black", "cristal": "glass", "vidrio": "glass", "claro": "lig
 _EDGES = {"arriba": "top", "abajo": "bottom", "izquierda": "left", "derecha": "right", "suelta": "free", "flotando": "free", "flotante": "free"}
 _WHERE = {"top": "pegada arriba", "bottom": "pegada abajo", "left": "pegada a la izquierda", "right": "pegada a la derecha", "free": "suelta"}
 _SAID = {"black": "negro", "glass": "cristal", "light": "claro"}
+_ON_OFF = {"on": True, "activar": True, "activo": True, "off": False, "silenciar": False, "silenciado": False}
 _NO_BAR = "La barra no está en pantalla: se elige en Configuración, Apariencia, «Barra»."
 
 
@@ -93,6 +94,21 @@ def _settings() -> str:
     return "Abrí tu configuración en la pantalla."
 
 
+def _jobs(action: str, which: str) -> str:
+    if action == "jobs":
+        return bar_jobs.said()
+    if which not in ("gpt", "image", "clip"):
+        return "Falta cuál parar (which): gpt, image o clip.\n" + bar_jobs.said()
+    return bar_jobs.stop(which)
+
+
+def _mic(want: str) -> str:
+    if want in _ON_OFF:
+        return mic_mute.silence(not _ON_OFF[want])
+    now = mic_mute.look()
+    return mic_mute.NONE if now is None else mic_mute.SILENCED if now["muted"] else mic_mute.OPEN
+
+
 def _copied(action: str, text: str) -> str:
     if action == "copy":
         if not text:
@@ -151,6 +167,10 @@ def eris_bar(parameters: dict = None) -> str:
         return _files(action, str(p.get("path") or "").strip().strip('"'))
     if action in ("copied", "copy"):
         return _copied(action, text)
+    if action in ("jobs", "stop_job"):
+        return _jobs(action, str(p.get("which") or "").strip().lower())
+    if action == "mic":
+        return _mic(str(p.get("mic") or "").strip().lower())
     if action == "agenda":
         return _agenda(str(p.get("day") or ""))
     if action == "mark_day":
@@ -160,4 +180,4 @@ def eris_bar(parameters: dict = None) -> str:
         except ValueError:
             return "Falta el día (AAAA-MM-DD)."
         return bar_keep.add_to_day(day, text) or "Falta qué anotar ese día."
-    return ("Acciones: show, close, settings, look, place, notes, note, remove_note, files, add_file, to_phone, clear_files, copied, copy, agenda, mark_day")
+    return ("Acciones: show, close, settings, look, place, notes, note, remove_note, files, add_file, to_phone, clear_files, copied, copy, agenda, mark_day, jobs, stop_job, mic")

@@ -106,3 +106,30 @@ def test_she_knows_she_is_the_bar_only_when_she_is(monkeypatch, tmp_path):
     assert "[SOS UNA BARRA]" not in turn_notes.build("hola", turn_notes.ReplyMemory())
     from core.gemini_text_chat import _in_course
     assert "eris_bar" in _in_course()
+
+
+def test_she_tells_what_is_being_worked_on_and_stops_what_he_names(monkeypatch):
+    stopped = []
+    monkeypatch.setattr(tool.bar_jobs, "said", lambda: "Trabajos en curso:\n- Imagen: un gato")
+    monkeypatch.setattr(tool.bar_jobs, "stop", lambda key: stopped.append(key) or "Paré la imagen.")
+    assert "un gato" in ask({"action": "jobs"})
+    assert "Falta cuál" in ask({"action": "stop_job"}) and "un gato" in ask({"action": "stop_job", "which": "eris"}) and not stopped
+    assert ask({"action": "stop_job", "which": "Image"}) == "Paré la imagen." and stopped == ["image"]
+
+
+def test_she_silences_his_microphone_only_when_told_which_way(monkeypatch):
+    done, state = [], {"muted": False}
+    monkeypatch.setattr(tool.mic_mute, "look", lambda: state)
+    monkeypatch.setattr(tool.mic_mute, "silence", lambda on: done.append(on) or ("silenciado" if on else "activado"))
+    assert ask({"action": "mic"}) == tool.mic_mute.OPEN and not done
+    assert ask({"action": "mic", "mic": "off"}) == "silenciado" and ask({"action": "mic", "mic": "ON"}) == "activado"
+    assert done == [True, False]
+    state["muted"] = True
+    assert ask({"action": "mic"}) == tool.mic_mute.SILENCED
+    monkeypatch.setattr(tool.mic_mute, "look", lambda: None)
+    assert ask({"action": "mic"}) == tool.mic_mute.NONE
+
+
+def test_jobs_and_microphone_run_without_asking():
+    for params in ({"action": "jobs"}, {"action": "stop_job", "which": "gpt"}, {"action": "mic", "mic": "off"}):
+        assert PermissionGate().assess_risk("eris_bar", params)[1] == "safe"

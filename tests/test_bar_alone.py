@@ -211,8 +211,20 @@ def test_restart_closes_her_only_when_someone_will_open_her_again(monkeypatch, s
     from gui.widgets.main_window import MainWindow
     monkeypatch.setattr(code_sync, "restart", lambda: starts)
     done = []
-    MainWindow._restart_app(SimpleNamespace(_quit_app=lambda: done.append("quit")))
-    assert done == (["quit"] if starts else [])
+    MainWindow._restart_app(SimpleNamespace(_quit_app=lambda coming_back: done.append(coming_back)))
+    assert done == ([True] if starts else [])
+
+
+@pytest.mark.parametrize("coming_back", [True, False])
+def test_closing_eris_gives_his_microphone_back_but_a_restart_leaves_it_as_it_is(monkeypatch, coming_back):
+    from core import mic_mute
+    from gui.widgets import main_window
+    done = []
+    monkeypatch.setattr(mic_mute, "release", lambda: done.append("released"))
+    monkeypatch.setattr(main_window.QApplication, "quit", lambda: done.append("quit"))
+    window = SimpleNamespace(_save_geometry=lambda force: None, _shutdown_sig=SimpleNamespace(emit=lambda: None))
+    main_window.MainWindow._quit_app(window, coming_back=coming_back)
+    assert done == (["quit"] if coming_back else ["released", "quit"])
 
 
 # ── her own page in the bar ──

@@ -34,6 +34,7 @@ GUIDE = Path(__file__).resolve().parent.parent / "data" / "knowledge" / "google_
 
 _lock = threading.Lock()
 _job: threading.Thread | None = None
+_doing: dict = {}  # what the running job makes and when it began
 _last: dict | None = None
 _saved: str = ""  # where the last preview went when he asked to keep it
 _notifier = None
@@ -253,10 +254,11 @@ def _attempts(produce, request: str, prompt: str, aspect: str) -> dict:
     chosen, last, doubt, unchecked, attempts = None, None, "", False, 0
     while attempts < MAX_ATTEMPTS:
         attempts += 1
+        flow_site._go_on()
         try:
             images = produce(prompt, aspect)
         except FlowError as exc:
-            if exc.kind == "refused" or last is None:
+            if exc.kind in ("refused", "stopped") or last is None:
                 raise
             break  # keep the image she already has (with its doubt)
         if not images:
@@ -279,7 +281,7 @@ def _attempts(produce, request: str, prompt: str, aspect: str) -> dict:
         last, doubt = (wrong if wrong is not None else images[-1]), problem
         if attempts < MAX_ATTEMPTS:
             prompt = revise(request, prompt, problem)
-            time.sleep(WAIT_BETWEEN)
+            flow_site.stopping.wait(WAIT_BETWEEN)
     return {"image": chosen if chosen is not None else last, "doubt": doubt,
             "unchecked": unchecked, "attempts": attempts}
 
@@ -299,17 +301,22 @@ def make(request: str, prompt: str = "", aspect: str = "1:1") -> dict:
         with _session() as site:
             got = _attempts(site.generate, request, prompt, aspect)
     except FlowError as exc:
-        if exc.kind == "refused":
-            return {"status": "refused", "why": exc.message}
+        if exc.kind in ("refused", "stopped"):
+            return {"status": exc.kind, "why": exc.message}
         why = exc.message
     except Exception as exc:
         why = f"Flow falló ({type(exc).__name__})"  # never the raw text: it can hold the browser address
     if got is None or got["image"] is None:
         backend = "pollinations"
-        got = _attempts(_pollinations, request, prompt, aspect)
+        try:
+            got = _attempts(_pollinations, request, prompt, aspect)
+        except FlowError as exc:  # stopped between two tries
+            return {"status": "stopped", "why": exc.message}
         if got["image"] is None:
             return {"status": "failed", "why": why or "ningún servicio hizo la imagen",
                     "attempts": got["attempts"]}
+    if flow_site.stopping.is_set():
+        return {"status": "stopped", "why": "lo paraste"}
     path = _preview(got["image"])  # saved in Pictures only when he says «guardala»
     _open(path)
     return {"status": "done", "path": path, "backend": backend, "attempts": got["attempts"],
@@ -339,16 +346,21 @@ def _run(request, prompt, aspect):
         result = make(request, prompt, aspect)
     except Exception as exc:  # never let the thread die silently
         result = {"status": "failed", "why": str(exc)}
+    finally:
+        flow_site.stopping.clear()
     _last = result
-    _notify(describe(result))
+    if result["status"] != "stopped":  # whoever stopped it already said so
+        _notify(describe(result))
 
 
 def start(request: str, prompt: str = "", aspect: str = "1:1") -> dict:
     """Start one job in the background; status started or busy."""
-    global _job
+    global _job, _doing
     with _lock:
         if _job is not None and _job.is_alive():
             return {"status": "busy"}
+        flow_site.stopping.clear()
+        _doing = {"request": (request or prompt or "").strip(), "began": time.time()}
         _job = threading.Thread(target=_run, args=(request, prompt, aspect),
                                 daemon=True, name="eris-flow-image")
         _job.start()
@@ -357,7 +369,18 @@ def start(request: str, prompt: str = "", aspect: str = "1:1") -> dict:
 
 def status() -> dict:
     job = _job
-    return {"busy": job is not None and job.is_alive(), "last": _last}
+    busy = job is not None and job.is_alive()
+    return {"busy": busy, "last": _last, **(_doing if busy else {})}
+
+
+def cancel(wait: float = 20.0) -> str:
+    """Stop the running image; what Flow already began there is left alone and never shown."""
+    job = _job
+    if job is None or not job.is_alive():
+        return "No estoy haciendo ninguna imagen."
+    flow_site.stopping.set()
+    job.join(timeout=wait)
+    return "Paré la imagen." if not job.is_alive() else "Le pedí a la imagen que pare; todavía está cerrando."
 
 
 def _reset() -> None:

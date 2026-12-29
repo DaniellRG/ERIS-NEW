@@ -61,7 +61,8 @@ def _paused() -> float:
 class TurnWork:
     """The tools of one owner turn, in order."""
 
-    def __init__(self):
+    def __init__(self, request: str = ""):
+        self.request, self.doing = request, ""  # what he asked, and the tool that runs now
         self.tools: list[dict] = []
         self.started = time.monotonic()
         self._paused = _paused()
@@ -104,16 +105,28 @@ def current() -> TurnWork | None:
     return _WORK.get()
 
 
-def begin():
+_RUNNING: list[TurnWork] = []
+
+
+def begin(request: str = ""):
     """Start an owner turn: (work, token). A new turn forgets an old "pará"."""
     from core import work_stop
     work_stop.clear()
-    work = TurnWork()
+    work = TurnWork(request)
+    _RUNNING.append(work)
     return work, _WORK.set(work)
 
 
 def end(token) -> None:
+    work = _WORK.get()
+    if work in _RUNNING:
+        _RUNNING.remove(work)
     _WORK.reset(token)
+
+
+def running() -> list[TurnWork]:
+    """The owner's turns that are being answered now, from any thread."""
+    return list(_RUNNING)
 
 
 # ── cheap signs in the words ──

@@ -265,23 +265,28 @@ class AiNoticeWatcher:
         self._look_at_codex(now)
         self._first = False
 
-    def now_working(self) -> list[str]:
-        """One line per session at work or waiting for him."""
-        now, lines = self._clock(), []
+    def sessions(self) -> list[dict]:
+        """{who, project, why it waits for him or "", seconds at work} per session that has something to do."""
+        now, found = self._clock(), []
         for s in self._claude_sessions():
-            where = f" en {s['project']}" if s["project"] else ""
-            if s["status"] == "waiting":
-                lines.append(f"{CLAUDE}{where}: {s['why']}")
-            elif s["status"] == "busy":
+            if s["status"] in ("waiting", "busy"):
                 since = (self._claude.get(s["id"]) or {}).get("since") or s["changed"]
-                lines.append(self._working_line(CLAUDE, where, now - since))
+                found.append({"who": CLAUDE, "project": s["project"], "why": s["why"] if s["status"] == "waiting" else "",
+                              "seconds": now - since})
         for path, known in list(self._codex.items()):
             try:
                 if known.get("since") and time.time() - path.stat().st_mtime < RECENT_S:
-                    where = f" en {known['project']}" if known["project"] else ""
-                    lines.append(self._working_line(CODEX, where, now - known["since"]))
+                    found.append({"who": CODEX, "project": known["project"], "why": "", "seconds": now - known["since"]})
             except OSError:
                 continue
+        return found
+
+    def now_working(self) -> list[str]:
+        """One line per session at work or waiting for him."""
+        lines = []
+        for s in self.sessions():
+            where = f" en {s['project']}" if s["project"] else ""
+            lines.append(f"{s['who']}{where}: {s['why']}" if s["why"] else self._working_line(s["who"], where, s["seconds"]))
         return lines
 
     @staticmethod
@@ -313,6 +318,11 @@ class AiNoticeWatcher:
 
     def stop(self) -> None:
         self._stop.set()
+
+
+def sessions() -> list[dict]:
+    """The AIs at work now, as her own watcher sees them; nothing while it does not run."""
+    return _active.sessions() if _active is not None else []
 
 
 def now_working() -> list[str]:

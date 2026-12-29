@@ -23,6 +23,7 @@ import re
 import shutil
 import socket
 import subprocess
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -82,6 +83,14 @@ class FlowError(Exception):
         super().__init__(message)
         self.kind = kind
         self.message = message
+
+
+stopping = threading.Event()  # he does not want the image any more (flow_images.cancel)
+
+
+def _go_on() -> None:
+    if stopping.is_set():
+        raise FlowError("stopped", "lo paraste")
 
 
 def classify_error(text: str) -> str:
@@ -702,6 +711,7 @@ class FlowSite:
                 self.page.keyboard.type(" " + prompt, delay=5)
             self.step = "generar"
             submit = self._find("submit", timeout=3000)
+            _go_on()
             if submit is not None:
                 submit.click()
             else:
@@ -710,6 +720,7 @@ class FlowSite:
             new = []
             while time.time() < end:
                 time.sleep(POLL)
+                _go_on()
                 fresh = list((Counter(self._errors()) - old_errors).elements())
                 if fresh:
                     raise FlowError(classify_error(fresh[0]), f"Flow dijo: «{fresh[0][:200]}»")

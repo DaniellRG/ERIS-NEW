@@ -1107,7 +1107,7 @@ class GeminiTextChat:
             learned = await _asyncio.to_thread(turn_guard.hint, user_text)
             note = "\n\n".join(p for p in (note, learned) if p)
         token = _TURN_NOTE.set((id(self), note))
-        work, work_token = turn_guard.begin() if guarded else (None, None)
+        work, work_token = turn_guard.begin(user_text) if guarded else (None, None)
         recent = list(getattr(self, "_recent_turns", None) or ())
         answered = {}
         provider_token = _TURN_PROVIDER.set(answered)
@@ -2129,8 +2129,10 @@ class GeminiTextChat:
 
     async def _execute_tool(self, name: str, args: dict) -> str:
         """Run a tool; the turn keeps what it really answered (core.turn_guard)."""
-        from core import turn_guard
+        from core import turn_guard, work_stop
         work = turn_guard.current()
+        if work is not None and work_stop.requested():  # the turn ends here, whatever the model had planned
+            return "No lo hice: tu dueño pidió parar. No uses más herramientas y decile que paraste."
         hook = getattr(self, "before_long_work", None)
         if work is not None and hook and not work.announced:
             from core.tool_dispatcher import LONG_TOOLS
@@ -2143,7 +2145,12 @@ class GeminiTextChat:
         if work is not None:
             from core import eris_body
             eris_body.tool_started(name)
-        result = await self._run_tool(name, args)
+            work.doing = name
+        try:
+            result = await self._run_tool(name, args)
+        finally:
+            if work is not None:
+                work.doing = ""
         if work is not None:
             work.note(name, args, result)
         return str(result)
