@@ -10,7 +10,7 @@ from __future__ import annotations
 import threading
 import time
 
-from core import now_playing, pc_music
+from core import her_look, now_playing, pc_music
 from core.now_playing import Track
 
 EVERY, RESTING = 1.0, 3.0  # seconds between two looks: while something plays, and while nothing does
@@ -112,7 +112,7 @@ class MusicWatch:
         elif now - self._sounded > PAUSED_FOR:
             return None
         config = {} if self._asked else _config()
-        if config.get("music_card_enabled", True) is False or config.get("floating_visual") == "bar":  # the bar has it
+        if config.get("music_card_enabled", True) is False or her_look.of(config) == "bar":  # the bar has it
             return None
         return None if _full_screen() else fitting[0]
 

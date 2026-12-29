@@ -4138,15 +4138,14 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "eris_ui_control",
-        "description": "Control de la interfaz grafica de ERIS. Acciones: state (cambiar estado), log (escribir en log), focus (traer ventana al frente), show (mostrar/ocultar orbe), terminal (toggle/show/hide/clear el panel terminal).",
+        "description": "Cómo se te ve en la pantalla. Usala cuando te pidan cambiar tu apariencia (ponete la cara, volvé al orbe, sé una barra, mostrame tu cuerpo), esconderte o volver a mostrarte. Acciones: look (cambiar de apariencia, con look; sin look dice cuál tenés), show (mostrarte), hide (esconderte), state (cambiar tu estado visual), log (escribir en tu registro).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "state, log, focus, show, terminal"},
-                "state": {"type": "STRING", "description": "Estado de la UI (IDLE, LISTENING, THINKING, SPEAKING, MUTED)"},
-                "visible": {"type": "BOOLEAN", "description": "Mostrar/ocultar ventana (para action=show)"},
-                "text": {"type": "STRING", "description": "Mensaje/notificacion a mostrar (para action=log)"},
-                "sub_action": {"type": "STRING", "description": "Para action=terminal: toggle, show, hide, clear"},
+                "action": {"type": "STRING", "description": "look, show, hide, state, log"},
+                "look": {"type": "STRING", "description": "Para look: bar (barra), orb (orbe), face (cara de robot), body (cuerpo), vrm (modelo 3D)"},
+                "state": {"type": "STRING", "description": "Para state: IDLE, LISTENING, THINKING, SPEAKING, OFFLINE"},
+                "text": {"type": "STRING", "description": "Para log: lo que se escribe"},
             },
             "required": ["action"],
         }

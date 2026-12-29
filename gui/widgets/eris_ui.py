@@ -9,17 +9,13 @@ from __future__ import annotations
 import sys
 import threading
 import time
-from pathlib import Path
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QColor, QPixmap
-from PyQt6.QtWidgets import QApplication, QSplashScreen
+from PyQt6.QtWidgets import QApplication
 
-from gui.styles import C, _base_dir, _load_saved_theme
+from gui.styles import _base_dir, _load_saved_theme
 from gui.widgets.floating import FloatingOrb
 from gui.widgets.main_window import MainWindow, _MarshalBridge, _NullWindow
 from gui.widgets.vrm import VrmAvatar
-from core.ui_panels import FloatingPermiso
 
 
 class ErisUI:
@@ -51,26 +47,11 @@ class ErisUI:
         # Puente al hilo principal (creado aquí, en el main thread)
         self._bridge = _MarshalBridge()
 
-        from core import bar_desk
+        from core import bar_desk, her_look
         from gui.widgets import bar_parts
         bar_parts.wear(bar_desk.style())  # every window of hers takes its colours from there
-        alone = bar_desk.alone()  # only the bar: no splash, no window, and no orb until another look is chosen
-        pixmap = QPixmap(400, 300)
-        pixmap.fill(QColor(C.BG))
-        self._splash = QSplashScreen(pixmap)
-        if not alone:
-            self._splash.show()
-        try:
-            from core.version import ERIS_VERSION, ERIS_STAGE
-            _ver = ERIS_VERSION
-            _stage = ERIS_STAGE
-        except Exception:
-            _ver = "4.0.0"
-            _stage = "Constellation Prime"
-        self._splash.showMessage(f"ERIS v{_ver} — {_stage}", Qt.AlignmentFlag.AlignCenter, QColor(C.PRI))
-        self._app.processEvents()
-
-        self._float_orb = FloatingOrb(asleep=alone)
+        her_look.settle()
+        self._float_orb = FloatingOrb(asleep=True)  # the sphere opens a browser: only when it is her look
         self._last_vol = 0.0
         if server_mode:
             # Headless: use null window stub so ErisLive/Eris motor works without GUI
@@ -80,7 +61,6 @@ class ErisUI:
             try:
                 self._win = MainWindow(float_orb=self._float_orb)
             except Exception as _mw_err:
-                self._splash.close()
                 from core.platform import show_messagebox
                 show_messagebox(
                     "ERIS — Error de interfaz",
@@ -88,24 +68,14 @@ class ErisUI:
                     "error",
                 )
                 raise
-        self._float_orb.show_main_callback = self._orb_clicked
         if not server_mode:
+            self._float_orb.write_callback = self._win._wheel_chat
+            self._float_orb.menu_callback = self._win.open_menu
             self._float_orb.petal_callback = self._win.handle_orb_petal
             if self._vrm_ok:
                 self._win.make_vrm = self._make_vrm
+            self._win._sync_look()
         self._app.processEvents()
-        if not server_mode:
-            from core.eris_autostart import start_minimized
-            if start_minimized() or self._win.only_bar():
-                # Started with Windows, or Eris is only the bar: this window stays out of sight.
-                self._splash.close()
-                self._win.hide()
-            else:
-                self._splash.finish(self._win)
-                self._win.show()
-                self._win.raise_()
-                self._win.activateWindow()
-            self._win._sync_small_orb()  # the small orb shows only without the window
 
         class _RootShim:
             def mainloop(self):
@@ -123,11 +93,12 @@ class ErisUI:
 
     def _make_vrm(self):
         avatar = VrmAvatar()
-        avatar.show_main_callback = self._orb_clicked
+        avatar.write_callback = self._win._wheel_chat
+        avatar.menu_callback = self._win.open_menu
         return avatar
 
     def show_and_activate(self):
-        """Bring the main window back (used when the wake word is heard)."""
+        """Bring her back to sight (used when the wake word is heard)."""
         self._marshal(self._win.show_main)
 
     @property
@@ -293,11 +264,6 @@ class ErisUI:
     def visual_mode(self) -> str:
         return self._win.visual_mode()
 
-    def _orb_clicked(self):
-        """Clic en el orbe flotante: abre la interfaz completa de ERIS
-        (la ventana principal). Escape (Esc) vuelve al orbe flotante."""
-        self._win.show_main()
-
     def stream_eris_chunk(self, chunk: str):
         self._marshal(self._win.stream_eris_chunk, chunk)
 
@@ -308,9 +274,6 @@ class ErisUI:
     def terminal_panel(self):
         return getattr(self._win, '_term_panel', None)
 
-
-    def toggle_terminal(self):
-        self._marshal(self._win._toggle_terminal)
 
     def log_terminal(self, msg: str, level: str = "info"):
         """Log to terminal panel from any thread."""

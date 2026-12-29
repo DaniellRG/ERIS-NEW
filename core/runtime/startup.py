@@ -60,7 +60,7 @@ class StartupMixin:
                     _self._announce(line)
 
             def linked(online, _self=self):
-                _self.ui._marshal(_self.ui._win._sync_small_orb)
+                _self.ui._marshal(_self.ui._win._sync_look)
 
             if not eris_body.chosen():
                 eris_body.stop()
@@ -191,6 +191,7 @@ class StartupMixin:
         self.ui.on_text_command = self._on_text_command
         self.ui.on_stop_command = self._on_stop_pressed
         self.ui.on_config_saved = self._apply_config
+        self.ui._win.on_look_changed = self._connect_body
         self._turn_done_event: asyncio.Event | None = None
         self._api_1011_tool: str | None = None   # tracks tool name when 1011 hits
         self._reconnect_event: asyncio.Event | None = None

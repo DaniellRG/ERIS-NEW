@@ -1,4 +1,4 @@
-"""ERIS's face lives inside the main window and looks cute (no debug text)."""
+"""How ERIS's face looks, and what reaches it (its window is in test_her_look.py)."""
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -15,47 +15,20 @@ def app():
     return QApplication.instance() or QApplication([])
 
 
-class _FakeOrb:
-    """Stands in for the WebGL orb, which cannot start without a GPU."""
-
-    def __new__(cls, *a, **k):
-        from PyQt6.QtWidgets import QWidget
-
-        class Orb(QWidget):
-            _state = "IDLE"
-            wheel_callback = None
-
-            def set_state(self, state):
-                self._state = state
-
-            def __getattr__(self, name):
-                return lambda *a, **k: None
-
-        return Orb()
-
-
 @pytest.fixture
-def window(app, monkeypatch):
-    from gui.widgets import main_window
-    monkeypatch.setattr(main_window, "WebGLOrb", _FakeOrb)
+def window(app, monkeypatch, tmp_path):
+    """The hidden window, with her face on the desktop."""
+    from core import her_look
+    from gui.widgets import float_place, main_window
+    monkeypatch.setattr(her_look, "now", lambda: "face")
+    monkeypatch.setattr(float_place, "PLACES", tmp_path / "places.json")
     w = main_window.MainWindow()
+    w._sync_look()
     yield w
-    w.hide()
+    w._float_face.hide()
+    w._float_face.deleteLater()
+    w._tray.hide()
     w.deleteLater()
-
-
-def test_the_face_is_part_of_the_main_window(window):
-    assert window._face.isWindow() is False
-    assert window._face.parent() is not None
-
-
-def test_choosing_the_face_shows_it_in_place_of_the_orb(window):
-    window.show()
-    window._apply_central_visual("face")
-    assert window._face.isVisible() and not window._face.isWindow()
-    assert not window._orb.isVisible()
-    window._apply_central_visual("orb")
-    assert window._orb.isVisible() and not window._face.isVisible()
 
 
 def _render(expr, size=200):
@@ -94,10 +67,8 @@ def test_the_face_is_centered(app):
     assert abs((min(lit) + max(lit)) / 2 - 200) <= 8
 
 
-def test_the_window_gives_her_its_states_and_a_fresh_feeling_stays(window, monkeypatch):
-    window._apply_central_visual("face")
-    face = window._face
-    monkeypatch.setattr(face, "isVisible", lambda: True)
+def test_the_window_gives_her_its_states_and_a_fresh_feeling_stays(window):
+    face = window._float_face
     window._apply_state("LISTENING")
     assert face.expr == "listening"
     window._apply_state("SPEAKING")
@@ -142,56 +113,6 @@ def test_a_tool_shows_its_sign_and_a_greeting_its_face(app):
     face_cues.heard("¡Hola Eris!")
     face._tick()
     assert face.expr == "smiling" and face.life.sign.text == "¡HOLA!"
-
-
-# ── orb, face or body: "Así se ve Eris" ──
-
-def _shown(window):
-    return [name for name in ("_orb", "_face", "_body_view", "_sound_bars") if getattr(window, name).isVisible()]
-
-
-def test_only_the_chosen_one_of_the_three_is_shown(window, monkeypatch):
-    from core import eris_body
-    monkeypatch.setattr(eris_body, "installed", lambda: True)
-    window.show()
-    for mode, name in (("body", "_body_view"), ("face", "_face"), ("bar", "_sound_bars"), ("orb", "_orb"), ("body", "_body_view")):
-        window._apply_central_visual(mode)
-        assert _shown(window) == [name] and window.visual_mode() == mode
-
-
-def test_the_body_choice_shows_the_orb_on_a_pc_without_the_body(window, monkeypatch):
-    from core import eris_body
-    monkeypatch.setattr(eris_body, "installed", lambda: False)
-    window.show()
-    window._apply_central_visual("body")
-    assert _shown(window) == ["_orb"]
-
-
-def test_the_saved_choice_is_there_when_eris_opens(app, monkeypatch):
-    from gui.widgets import main_window
-    monkeypatch.setattr(main_window, "WebGLOrb", _FakeOrb)
-    monkeypatch.setattr(main_window.MainWindow, "_central_visual_cfg",
-                        lambda self, key="central_visual", default="orb": "face" if key == "central_visual" else default)
-    w = main_window.MainWindow()
-    try:
-        assert _shown(w) == ["_face"]
-    finally:
-        w.hide()
-        w.deleteLater()
-
-
-@pytest.mark.parametrize("saved", ["orb", "face", "body"])
-def test_settings_offers_every_look_and_keeps_the_saved_one(app, monkeypatch, saved):
-    from core import eris_body
-    from gui.widgets.settings import SettingsDialog, looks_offered
-    monkeypatch.setattr(eris_body, "installed", lambda: True)
-    monkeypatch.setattr(SettingsDialog, "_load_config", lambda self: {"central_visual": saved})
-    assert sorted(looks_offered()) == ["bar", "body", "face", "orb"]
-    dialog = SettingsDialog()
-    assert sorted(dialog._central_visual.names()) == ["bar", "body", "face", "orb"] and dialog._central_visual.value() == saved
-    monkeypatch.setattr(eris_body, "installed", lambda: False)
-    assert "body" not in looks_offered()
-    dialog.deleteLater()
 
 
 def test_the_live_copy_keeps_her_proportions_on_the_floor():

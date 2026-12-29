@@ -14,7 +14,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 
-from core import bar_jobs, bar_keep, bar_pc, camera, mic_mute, radios
+from core import bar_jobs, bar_keep, bar_pc, camera, her_look, mic_mute, radios
 
 EVERY, WATCHING = 2.0, 1.0       # seconds between two looks: closed, and open
 WEATHER_FOR, WEATHER_AGAIN = 1800.0, 300.0  # how long a weather is good, and the wait after a failure
@@ -41,14 +41,8 @@ def config() -> dict:
 
 
 def chosen() -> bool:
-    """He picked the bar as the floating Eris."""
-    return config().get("floating_visual") == "bar"
-
-
-def alone() -> bool:
-    """She is only the bar: the big window is not opened, and everything of hers is reached from the bar."""
-    cfg = config()
-    return cfg.get("floating_visual") == cfg.get("central_visual") == "bar"
+    """He sees her as the bar (core/her_look.py)."""
+    return her_look.now() == "bar"
 
 
 def note() -> str:
@@ -70,7 +64,7 @@ def style() -> str:
 
 def wear(name: str) -> None:
     if name in STYLES:
-        _save(bar_style=name)
+        save(bar_style=name)
 
 
 def size() -> str:
@@ -81,7 +75,7 @@ def size() -> str:
 
 def set_size(name: str) -> None:
     if name in SIZES:
-        _save(bar_size=name)
+        save(bar_size=name)
 
 
 def _names(found) -> list:
@@ -114,7 +108,7 @@ def shown() -> list:
 
 def keep_pages(names, off) -> None:
     """The order of all the pages, and the ones without a button."""
-    _save(bar_pages=arranged(names), bar_pages_off=[p for p in PAGES if p in off and p not in FIXED])
+    save(bar_pages=arranged(names), bar_pages_off=[p for p in PAGES if p in off and p not in FIXED])
 
 
 def placed(names: list, off: list, name: str, to: int) -> list:
@@ -136,7 +130,7 @@ def show_page(name: str, on: bool) -> None:
         keep_pages(order(), [p for p in hidden() if p != name] + ([] if on else [name]))
 
 
-def _save(**new) -> None:
+def save(**new) -> None:
     from memory.config_manager import CONFIG_FILE, load_api_keys, save_api_keys
     with _saving:
         kept = load_api_keys()
@@ -166,7 +160,7 @@ def _feeling() -> str:
 def set_switch(key: str, on: bool) -> None:
     """Keep one of her switches; who reads the settings at each turn follows at once."""
     if key in SWITCHES:
-        _save(**{key: bool(on)})
+        save(**{key: bool(on)})
 
 
 # ── music ────────────────────────────────────────────────────────────────────

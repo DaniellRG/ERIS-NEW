@@ -217,7 +217,7 @@ class LiveAudioMixin:
                                 try:
                                     def _show():
                                         from core import bar_desk
-                                        if not bar_desk.alone():  # the bar is always in sight
+                                        if not bar_desk.chosen():  # the bar is always in sight
                                             self.ui.show_and_activate()
                                         tray = self.ui.tray_icon
                                         if tray is not None:

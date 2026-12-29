@@ -18,6 +18,7 @@ from PyQt6.QtCore import QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QPainter, QPen
 from PyQt6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
 
+from core import her_look
 from gui.styles import C, THEME_LIST, _user_cfg_dir
 from gui.widgets import bar_parts as parts
 from gui.widgets.bar_parts import IconButton, SoundBars, WordButton
@@ -30,8 +31,6 @@ _ICON_FONT = "'Segoe Fluent Icons', 'Segoe MDL2 Assets'" if _IS_WIN else "'Segoe
 dialog_sheet = sheet  # the other windows of hers ask for it here
 
 SIZE = (930, 670)
-VISUALS = (("bar", "Barra"), ("orb", "Orbe"), ("face", "Cara"), ("body", "Cuerpo"))
-FLOATING = (("Orbe", "orb"), ("Cuerpo", "body"), ("Modelo 3D", "vrm"), ("Barra", "bar"))
 SIZES = (("small", "Chica"), ("normal", "Normal"), ("large", "Grande"))
 STYLES = (("black", "Negro"), ("glass", "Cristal"), ("light", "Claro"))
 THEME_WORDS = {"gold": "Dorado", "cyan": "Celeste", "green": "Verde", "red": "Rojo", "purple": "Violeta", "white": "Blanco"}
@@ -49,12 +48,6 @@ SWITCHES = {"bar_captions": True, "wake_word_mode": True, "voice_owner_only": Tr
             "body_mind_enabled": True, "ollama_enabled": False, "ollama_autostart": False, "owner_notes_enabled": True,
             "learning_log_enabled": True, "ai_watch_enabled": True, "start_with_windows": True, "gpu_acceleration": True,
             "sync_enabled": True}
-
-
-def looks_offered() -> list:
-    """The ways to see her this PC can show: her body only where it is installed."""
-    from core import eris_body
-    return [name for name, _ in VISUALS if name != "body" or eris_body.installed()]
 
 
 class _StatusLabel(QLabel):
@@ -234,12 +227,9 @@ class SettingsDialog(QDialog):
 
     def _looks(self) -> Page:
         self._central_visual = Choices(gap=12)
-        words, offered = dict(VISUALS), looks_offered()
-        for name in offered:
-            self._central_visual.add(name, LookCard(name, words[name]))
-        saved = self._cfg.get("central_visual", "orb")
-        self._central_visual.choose(saved if saved in offered else "orb")
-        self._floating_visual = Pick(FLOATING, self._cfg.get("floating_visual", "orb"))
+        for name in her_look.offered():
+            self._central_visual.add(name, LookCard(name, her_look.LOOKS[name]))
+        self._central_visual.choose(her_look.of(self._cfg))
         self._bar_style = Choices()
         for name, says in STYLES:
             self._bar_style.add(name, self._pill(says))
@@ -251,7 +241,6 @@ class SettingsDialog(QDialog):
 
         seen = Group("Así se ve Eris")
         seen.put(self._central_visual)
-        self._floating_row = seen.row("Cuando la ventana está cerrada", "Lo que queda flotando en la pantalla.", self._floating_visual)
         dressed = Group("Colores")
         dressed.row("Aspecto", "El de la barra y el de esta ventana.", self._bar_style)
         dressed.row("Color de Eris", "El de su voz y el de lo que está encendido.", self._themes)
@@ -273,10 +262,8 @@ class SettingsDialog(QDialog):
         pages.put(self._bar_pages, (0, 4, 0, 4))
         self._bar_size.chosen.connect(lambda name: self._try_on_the_bar(size=name))
         self._bar_pages.changed.connect(lambda: self._try_on_the_bar(pages=(self._bar_pages.names(), self._bar_pages.off())))
-        self._central_visual.chosen.connect(self._see_her_as)
         self._bar_style.chosen.connect(self._select_look)
         self._themes.chosen.connect(self._select_theme)
-        self._floating_row.setVisible(self._central_visual.value() != "bar")
         self._notices = None
         if _IS_WIN:
             from gui.widgets.bar_notices import NoticeSettings
@@ -290,13 +277,9 @@ class SettingsDialog(QDialog):
         made.setFixedSize(made.sizeHint())
         return made
 
-    def _see_her_as(self, look: str) -> None:
-        """Who picks the bar wants only the bar; who leaves it gets a floating Eris again."""
-        if look == "bar":
-            self._floating_visual.choose("bar")
-        elif self._floating_visual.value() == "bar":
-            self._floating_visual.choose("body" if look == "body" else "orb")
-        self._floating_row.setVisible(look != "bar")
+    def wears(self, look: str) -> None:
+        """He chose another look in a menu while this was open: saving here must not bring the old one back."""
+        self._central_visual.choose(look)
 
     def _try_on_the_bar(self, **how) -> None:
         """The bar that is on the screen shows it at once; closing without saving puts it back."""
@@ -686,7 +669,7 @@ class SettingsDialog(QDialog):
             found["tts_voice"] = self._voice.value()
         found.update({
             "central_visual": self._central_visual.value() or "orb",
-            "floating_visual": self._floating_visual.value() or "orb",
+            "floating_visual": self._central_visual.value() or "orb",  # one look, always (core/her_look.py)
             "bar_style": self._bar_style.value(),
             "bar_size": self._bar_size.value(),
             "bar_pages": self._bar_pages.names(), "bar_pages_off": self._bar_pages.off(),

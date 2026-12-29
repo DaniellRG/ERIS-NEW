@@ -149,16 +149,14 @@ def test_trying_colours_and_leaving_puts_the_old_ones_back(opened):
     assert kept(dialog) == {"bar_style": "black"}
 
 
-def test_picking_the_bar_hides_what_floats_and_leaving_it_brings_an_orb_back(opened):
-    dialog = opened(central_visual="orb", floating_visual="orb")
-    assert not dialog._floating_row.isHidden()
-    dialog._central_visual.buttons["bar"].click()
-    assert dialog._floating_visual.value() == "bar" and dialog._floating_row.isHidden()
+def test_there_is_one_look_and_it_is_kept_for_everything(opened):
+    dialog = opened(central_visual="orb", floating_visual="bar")
+    assert dialog._central_visual.value() == "bar"  # an older file with two looks: the one that was chosen
     dialog._central_visual.buttons["face"].click()
-    assert dialog._floating_visual.value() == "orb" and not dialog._floating_row.isHidden()
+    assert (dialog.values()["central_visual"], dialog.values()["floating_visual"]) == ("face", "face")
+    dialog.wears("orb")  # he chose it in a menu while Settings was open
+    assert dialog.values()["central_visual"] == "orb"
 
-
-# ── the size and the pages of the bar ──
 
 @pytest.fixture
 def on_screen(monkeypatch):

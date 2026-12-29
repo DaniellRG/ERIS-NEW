@@ -94,7 +94,7 @@ class VrmAvatar(QWidget):
         self._drag_start = None
         self._visible = False
         self._state = "IDLE"
-        self.show_main_callback = None
+        self.write_callback = self.menu_callback = None
 
     @staticmethod
     def _default_anim_cfg() -> dict:
@@ -159,8 +159,8 @@ class VrmAvatar(QWidget):
             self._drag_pos = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
             self._drag_start = e.globalPosition().toPoint()
         if e.button() == Qt.MouseButton.RightButton:
-            if self.show_main_callback:
-                self.show_main_callback()
+            if self.menu_callback:
+                self.menu_callback(e.globalPosition().toPoint())
 
     def mouseMoveEvent(self, e):
         if e.buttons() & Qt.MouseButton.LeftButton and self._drag_pos is not None:
@@ -170,8 +170,8 @@ class VrmAvatar(QWidget):
         if e.button() == Qt.MouseButton.LeftButton and self._drag_start is not None:
             dist = (e.globalPosition().toPoint() - self._drag_start).manhattanLength()
             if dist < 10:
-                if self.show_main_callback:
-                    self.show_main_callback()
+                if self.write_callback:
+                    self.write_callback()
         self._drag_pos = None
         self._drag_start = None
 

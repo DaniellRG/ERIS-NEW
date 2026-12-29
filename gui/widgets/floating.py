@@ -4,18 +4,19 @@ gui/widgets/floating.py — ERIS's small always-on-top orb.
 
 FloatingOrb: frameless, always on top, draggable. It shows ERIS's own
 particle orb (ParticleOrb, the same design as always); one click unfolds four
-petals (chat, mute, files, terminal), a double click opens the main window,
-and outside the orb clicks pass through to what is below it.
+petals (chat, mute, files, terminal), a double click writes to her, the right
+button opens her menu (look_menu.py), and outside the orb clicks pass through to what is below it.
 """
 from __future__ import annotations
 
 import math
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer
+from PyQt6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QRegion
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from gui.styles import C
+from gui.widgets import float_place
 from gui.widgets.orb import NoOrb, ParticleOrb, WebGLOrb
 
 
@@ -24,7 +25,7 @@ class FloatingOrb(QWidget):
 
     Drag it anywhere. One click unfolds four petals around it (chat, mute,
     files, terminal); another click, or leaving it with the mouse, folds them.
-    A double click opens the main window. Outside the orb (and the open
+    A double click writes to her, the right button opens her menu. Outside the orb (and the open
     petals) clicks pass through to whatever is below it.
     """
 
@@ -62,8 +63,8 @@ class FloatingOrb(QWidget):
         self._drag_pos = None
         self._drag_start = None
         self._visible = False
-        self._placed = False
-        self.show_main_callback = None
+        self._carried = False
+        self.write_callback = self.menu_callback = None
         self.petal_callback = None
 
         self._anim = QTimer(self)
@@ -188,9 +189,10 @@ class FloatingOrb(QWidget):
             self.petal_callback(name)
         return name
 
-    def open_main(self):
-        if self.show_main_callback:
-            self.show_main_callback()
+    def seen(self) -> QRect:
+        """The sphere, without the room its petals take around it."""
+        side = (self.width() - self._ORB) // 2
+        return QRect(side, side, self._ORB, self._ORB)
 
     # ── mouse ─────────────────────────────────────────────────────────────
     def mousePressEvent(self, e):
@@ -198,12 +200,13 @@ class FloatingOrb(QWidget):
             self._drag_pos = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
             self._drag_start = e.globalPosition().toPoint()
         elif e.button() == Qt.MouseButton.RightButton:
-            self.open_main()
+            if self.menu_callback:
+                self.menu_callback(e.globalPosition().toPoint())
 
     def mouseMoveEvent(self, e):
         if e.buttons() & Qt.MouseButton.LeftButton and self._drag_pos is not None:
             self.move(e.globalPosition().toPoint() - self._drag_pos)
-            self._placed = True
+            self._carried = True
             return
         hover = self.petal_at(e.position())
         if hover != self._hover:
@@ -219,13 +222,17 @@ class FloatingOrb(QWidget):
                     self._click_timer.start()  # a double click cancels it
                 else:
                     self.activate_at(e.position())
+            if self._carried:
+                self._carried = False
+                float_place.keep(self, "orb", self.seen())
         self._drag_pos = None
         self._drag_start = None
 
     def mouseDoubleClickEvent(self, e):
         if self.on_orb(e.position()):
             self._click_timer.stop()
-            self.open_main()
+            if self.write_callback:
+                self.write_callback()
 
     def enterEvent(self, e):
         self._leave_timer.stop()
@@ -321,10 +328,8 @@ class FloatingOrb(QWidget):
         self._visible = True
         if isinstance(self._orb, NoOrb):
             self._wake()
-        if not self._placed:
-            screen = QApplication.primaryScreen().availableGeometry()
-            self.move(screen.right() - self.width() - 20, screen.top() + screen.height() // 3)
-            self._placed = True
+        if not self.isVisible():
+            float_place.put(self, "orb", self.seen())
         if hasattr(self._orb, "set_paused"):
             self._orb.set_paused(False)
         self.show()

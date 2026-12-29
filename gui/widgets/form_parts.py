@@ -7,7 +7,7 @@ the same colours as names for a style sheet, always opaque: a window has nothing
 from __future__ import annotations
 
 from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, QVariantAnimation, pyqtSignal
-from PyQt6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QColor, QPainter, QPainterPath, QPen, QPolygonF
 from PyQt6.QtWidgets import (
     QAbstractButton,
     QComboBox,
@@ -305,7 +305,7 @@ class LookCard(QAbstractButton):
 
     def __init__(self, look: str, words: str, parent=None):
         super().__init__(parent)
-        self._look = look
+        self._look, self._still = look, None
         self.setText(words)
         self.setAccessibleName(words)
         self.setFixedHeight(128)
@@ -361,19 +361,23 @@ class LookCard(QAbstractButton):
             p.drawEllipse(QPointF(box.center().x() + math.cos(turn) * out * 32, box.center().y() + up * 32), size, size)
 
     def _face(self, p: QPainter, box: QRectF) -> None:
-        for side in (-1, 1):
-            eye = QPointF(box.center().x() + side * 23, box.center().y() + 3)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(C.PRI))
-            p.drawEllipse(eye, 12, 15)
-            p.setBrush(QColor(12, 12, 16))
-            p.drawEllipse(eye, 5.5, 7.5)
-            p.setBrush(QColor(255, 255, 255))
-            p.drawEllipse(eye + QPointF(-4, -6), 3.4, 3.4)
-            p.drawEllipse(eye + QPointF(4, 6), 1.7, 1.7)
-            p.setPen(QPen(parts.TEXT, 2.4, cap=Qt.PenCapStyle.RoundCap))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawArc(QRectF(eye.x() - 14, eye.y() - 18, 28, 26), 25 * 16, 130 * 16)
+        from face_design import draw_face_in, still
+        if self._still is None:
+            self._still = still("smiling")
+        draw_face_in(p, box.adjusted(0, -12, 0, 6), self._still)
+
+    def _vrm(self, p: QPainter, box: QRectF) -> None:
+        """A cube in the air: her model in three dimensions."""
+        x, y, side = box.center().x(), box.center().y(), 27
+        wide, tall = side * 0.87, side * 0.5
+        top, middle = QPointF(x, y - side), QPointF(x, y)
+        left, right = QPointF(x - wide, y - tall), QPointF(x + wide, y - tall)
+        down = QPointF(0, side)
+        p.setPen(QPen(tone(parts.RAISED), 1.5, join=Qt.PenJoinStyle.RoundJoin))
+        for corners, light in (((top, right, middle, left), 150), ((left, middle, middle + down, left + down), 100),
+                               ((middle, right, right + down, middle + down), 70)):
+            p.setBrush(QColor(C.PRI).lighter(light) if light >= 100 else QColor(C.PRI).darker(150))
+            p.drawPolygon(QPolygonF(corners))
 
     def _body(self, p: QPainter, box: QRectF) -> None:
         middle, floor = box.center().x(), box.bottom()

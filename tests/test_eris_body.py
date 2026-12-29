@@ -454,27 +454,28 @@ def test_a_click_nobody_answers_on_her_belly_tickles_her(body, monkeypatch):
 
 # ── S10: one Eris at a time ──
 
-@pytest.mark.parametrize("open_, minimized, mode, live, floating, on_desktop, small_orb", [
-    (True, False, "body", True, True, False, False),    # she is in the main window
-    (True, True, "body", True, True, True, False),      # minimized: back to the desktop
-    (False, False, "body", False, True, True, False),   # closed to the tray
-    (True, False, "body", False, True, True, False),    # nothing to see in the window yet
-    (True, False, "orb", False, True, True, False),     # the window shows something else
-    (False, False, "body", False, False, False, True),  # he chose the orb as the floating one
-])
-def test_she_is_in_the_window_or_on_the_desktop_never_both(
-        monkeypatch, open_, minimized, mode, live, floating, on_desktop, small_orb):
+def _host(shown, away=False):
+    """The hidden window with a small orb that notes what happens to it."""
     from types import SimpleNamespace
+    orb = SimpleNamespace(show_float=lambda: shown.append("orb"), hide_float=lambda: shown.append("no orb"),
+                          isVisible=lambda: False, set_state=lambda state: None)
+    return SimpleNamespace(_float_orb=orb, _float_face=None, _vrm_avatar=None, _away=away, _state="IDLE", _open_settings=None)
+
+
+@pytest.mark.parametrize("look, away, on_desktop, small_orb", [
+    ("body", False, True, "no orb"),
+    ("body", True, False, "no orb"),    # he asked her to go out of sight
+    ("orb", False, False, "orb"),
+])
+def test_she_is_on_the_desktop_only_while_the_body_is_her_look(monkeypatch, look, away, on_desktop, small_orb):
+    from core import her_look
     from gui.widgets.main_window import MainWindow
-    seen = {}
+    desk, shown = [], []
+    monkeypatch.setattr(her_look, "now", lambda: look)
     monkeypatch.setattr(eb, "online", lambda: True)
-    monkeypatch.setattr(eb, "floating", lambda: floating)
-    monkeypatch.setattr(eb, "float_window", lambda show: seen.update(desk=show))
-    MainWindow._sync_small_orb(SimpleNamespace(
-        _float_orb=SimpleNamespace(show_float=lambda: seen.update(orb=True), hide_float=lambda: seen.update(orb=False)),
-        _vrm_avatar=None, _visual_mode=mode, _body_view=SimpleNamespace(live=live),
-        isVisible=lambda: open_, isMinimized=lambda: minimized))
-    assert seen == {"desk": on_desktop, "orb": small_orb}
+    monkeypatch.setattr(eb, "float_window", desk.append)
+    MainWindow._sync_look(_host(shown, away))
+    assert desk == [on_desktop] and shown == [small_orb]
 
 
 def test_hiding_her_keeps_her_window_alive_for_the_copy(monkeypatch):
@@ -681,17 +682,15 @@ def test_the_cascade_voice_moves_her_lips(monkeypatch):
 
 
 def test_the_orb_gives_its_place_to_the_body(monkeypatch):
-    from types import SimpleNamespace
+    from core import her_look
     from gui.widgets.main_window import MainWindow
     shown = []
-    win = SimpleNamespace(_float_orb=SimpleNamespace(show_float=lambda: shown.append("orb"),
-                                                     hide_float=lambda: shown.append("no orb")),
-                          _vrm_avatar=None, isVisible=lambda: False, isMinimized=lambda: False)
-    monkeypatch.setattr(eb, "floating", lambda: True)
+    win = _host(shown)
+    monkeypatch.setattr(her_look, "now", lambda: "body")
     monkeypatch.setattr(eb, "online", lambda: True)
-    MainWindow._sync_small_orb(win)
+    MainWindow._sync_look(win)
     monkeypatch.setattr(eb, "online", lambda: False)
-    MainWindow._sync_small_orb(win)
+    MainWindow._sync_look(win)
     assert shown == ["no orb", "orb"]
 
 

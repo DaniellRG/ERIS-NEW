@@ -46,7 +46,7 @@ from gui.widgets.bar_search import Finds
 from gui.widgets.bar_self import HerselfPage
 from gui.widgets.bar_parts import (
     CARD, DIM, EDGE, GROOVE, PANEL, TEXT, Card, FocusCard, FocusPanel, IconButton, Line, MusicCard, Piece, ReminderCard,
-    Sized, SoundBars, TalkPanel, TasksCard, TasksPanel, WeatherCard, accent, clock, css, draw_cover, font, icon, lively, music_buttons, pass_time,
+    Sized, SoundBars, TalkPanel, TasksCard, TasksPanel, WeatherCard, accent, clock, draw_cover, font, icon, lively, music_buttons, pass_time,
     squared, time_left, write, write_running,
 )
 
@@ -1442,13 +1442,7 @@ class ErisBar(Sized, QWidget):
     def menu(self) -> QMenu:
         """Where it goes, how it looks, its size and its pages, silence and Settings."""
         menu = QMenu(self)
-        solid = QColor(PANEL.red(), PANEL.green(), PANEL.blue())
-        lit = bar_parts.RAISED if bar_parts.RAISED.alpha() == 255 else QColor(70, 72, 82)
-        menu.setStyleSheet(
-            f"QMenu{{background:{css(solid)};color:{css(TEXT)};border:1px solid {css(GROOVE)};padding:{self.px(6)}px;font-size:{self.px(13)}px;}}"
-            f"QMenu::item{{padding:{self.px(7)}px {self.px(26)}px {self.px(7)}px {self.px(30)}px;border-radius:7px;}}QMenu::item:selected{{background:{css(lit)};}}"
-            f"QMenu::separator{{height:1px;background:{css(GROOVE)};margin:{self.px(5)}px {self.px(8)}px;}}"
-            f"QMenu::indicator{{width:7px;height:7px;left:12px;border-radius:3px;}}QMenu::indicator:checked{{background:{css(accent())};}}")
+        menu.setStyleSheet(bar_parts.menu_style(self.unit))
 
         def add(to, words, do, checked=None):
             action = to.addAction(words)

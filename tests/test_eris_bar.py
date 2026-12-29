@@ -665,47 +665,12 @@ def test_every_icon_is_a_drawing(app, name):
 
 # ── one more look, next to the orb, the face and the body ──
 
-def test_settings_offers_the_bar_and_the_floating_one_follows(app):
+def test_settings_offers_the_bar_as_one_look_for_everything(app):
     from gui.widgets.settings import SettingsDialog
     dialog = SettingsDialog()
-    central, floating = dialog._central_visual, dialog._floating_visual
-    assert {floating.itemData(i) for i in range(floating.count())} == {"orb", "body", "vrm", "bar"}
-    floating.choose("orb")
-    central.buttons["face"].click()
-    assert floating.value() == "orb"
-    central.buttons["bar"].click()
-    assert floating.value() == "bar"
+    dialog._central_visual.buttons["bar"].click()
+    assert dialog.values()["central_visual"] == dialog.values()["floating_visual"] == "bar"
     dialog.deleteLater()
-
-
-def test_the_bar_takes_the_place_of_the_floating_orb(bar, monkeypatch):
-    from types import SimpleNamespace
-    from core import eris_body
-    from gui.widgets.main_window import MainWindow
-    bar.hide_bar()
-    monkeypatch.setattr(eris_body, "floating", lambda: False)
-    monkeypatch.setattr(eris_body, "float_window", lambda on: None)
-    calls = []
-    window = SimpleNamespace(
-        _float_orb=SimpleNamespace(show_float=lambda: calls.append("orb"), hide_float=lambda: calls.append("no orb")),
-        _orb=None, _vrm_avatar=None, isVisible=lambda: False, isMinimized=lambda: False)
-    MainWindow._sync_small_orb(window)
-    assert calls == ["orb"] and eb.current() is None
-    monkeypatch.setattr(bar_desk, "config", lambda: {"floating_visual": "bar"})
-    MainWindow._sync_small_orb(window)
-    assert calls == ["orb", "no orb"] and eb.current() is bar and bar.isVisible()
-    monkeypatch.setattr(bar_desk, "config", lambda: {"floating_visual": "orb"})
-    MainWindow._sync_small_orb(window)
-    assert calls[-1] == "orb" and eb.current() is None and not bar.isVisible()
-
-
-@pytest.mark.parametrize("central,floating,only", [("bar", "bar", True), ("orb", "bar", False), ("bar", "orb", False)])
-def test_the_main_window_stays_in_the_tray_only_when_eris_is_just_the_bar(monkeypatch, central, floating, only):
-    from types import SimpleNamespace
-
-    from gui.widgets.main_window import MainWindow
-    monkeypatch.setattr(bar_desk, "config", lambda: {"floating_visual": floating, "central_visual": central})
-    assert MainWindow.only_bar(SimpleNamespace()) is only
 
 
 # ── what they say, written under the closed bar ──

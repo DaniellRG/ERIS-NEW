@@ -1051,6 +1051,18 @@ class TasksPanel(Card):
         p.drawLine(23, y - 5, 23, y + 5)
 
 
+def menu_style(unit: float = 1) -> str:
+    """The menus of the right button, dressed like the bar."""
+    def px(n: float) -> int:
+        return round(n * unit)
+    solid = QColor(PANEL.red(), PANEL.green(), PANEL.blue())
+    lit = RAISED if RAISED.alpha() == 255 else QColor(70, 72, 82)
+    return (f"QMenu{{background:{css(solid)};color:{css(TEXT)};border:1px solid {css(GROOVE)};padding:{px(6)}px;font-size:{px(13)}px;}}"
+            f"QMenu::item{{padding:{px(7)}px {px(26)}px {px(7)}px {px(30)}px;border-radius:7px;}}QMenu::item:selected{{background:{css(lit)};}}"
+            f"QMenu::separator{{height:1px;background:{css(GROOVE)};margin:{px(5)}px {px(8)}px;}}"
+            f"QMenu::indicator{{width:7px;height:7px;left:12px;border-radius:3px;}}QMenu::indicator:checked{{background:{css(accent())};}}")
+
+
 def scroll_style(unit: float = 1) -> str:
     return ("QScrollArea{background:transparent;border:none;}"
             f"QScrollBar:vertical{{background:transparent;width:{round(6 * unit)}px;margin:0;}}"

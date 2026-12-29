@@ -53,7 +53,7 @@ class Orb(QWidget):
 def her(app, monkeypatch, tmp_path):
     """Her settings, in a file of this test, and what the bar asked for."""
     from core import eris_body
-    from gui.widgets import main_window
+    from gui.widgets import float_place, floating
     from memory import config_manager
     path = tmp_path / "api_keys.json"
     path.write_text(json.dumps({"floating_visual": "bar", "central_visual": "bar", "gemini_api_key": "g"}), encoding="utf-8")
@@ -62,8 +62,8 @@ def her(app, monkeypatch, tmp_path):
     monkeypatch.setattr(config_manager, "ensure_config_dir", lambda: None)
     monkeypatch.setattr(bar_desk, "config", read)
     monkeypatch.setattr(bar_desk, "Desk", type("OneDesk", (Desk,), {"_safe": staticmethod(bar_desk.Desk._safe)}))
-    monkeypatch.setattr(main_window.MainWindow, "_central_visual_cfg", lambda self, key="central_visual", default="orb": read().get(key, default))
-    monkeypatch.setattr(main_window, "WebGLOrb", Orb)
+    monkeypatch.setattr(floating, "WebGLOrb", Orb)
+    monkeypatch.setattr(float_place, "PLACES", tmp_path / "places.json")
     monkeypatch.setattr(eris_body, "floating", lambda: False)
     monkeypatch.setattr(eris_body, "float_window", lambda on: None)
     monkeypatch.setattr(eb, "PLACE", tmp_path / "bar.json")
@@ -88,62 +88,40 @@ def window(her):
     from gui.widgets.main_window import MainWindow
     orb = FloatingOrb(asleep=True)
     made = MainWindow(float_orb=orb)
-    made._sync_small_orb()
+    made._sync_look()
     yield made
     if made._settings_open is not None:
         made._settings_open.reject()
-    made._float_orb = None  # nothing comes to take the place of the window
-    made.hide()
     made._tray.hide()
     made.deleteLater()
     orb.hide()
     orb.deleteLater()
 
 
-@pytest.mark.parametrize("central,floating,alone", [("bar", "bar", True), ("orb", "bar", False), ("bar", "orb", False), (None, None, False)])
-def test_she_is_alone_only_when_both_places_are_the_bar(monkeypatch, central, floating, alone):
-    monkeypatch.setattr(bar_desk, "config", lambda: {"central_visual": central, "floating_visual": floating})
-    assert bar_desk.alone() is alone
-
-
 # ── no window ──
 
 def test_only_the_bar_appears_and_no_orb_is_made(window):
     assert not window.isVisible() and eb.current().isVisible()
-    assert Orb.made == [] and isinstance(window._orb, NoOrb) and isinstance(window._float_orb._orb, NoOrb)
+    assert Orb.made == [] and isinstance(window._float_orb._orb, NoOrb)
 
 
-def test_what_used_to_open_the_window_opens_the_bar(window):
+def test_what_calls_her_opens_the_bar(window):
     from PyQt6.QtWidgets import QSystemTrayIcon
     bar = eb.current()
-    for ask in (window.show_main, window._toggle_mute, lambda: window._on_tray_activated(QSystemTrayIcon.ActivationReason.Trigger)):
+    for ask in (window.show_main, lambda: window._on_tray_activated(QSystemTrayIcon.ActivationReason.Trigger)):
         ask()
         assert bar.opened and not window.isVisible()
         window.put_away()
-        assert not bar.opened and not window.isMinimized()
+        assert not bar.opened and bar.isVisible()
 
 
-def test_the_tray_says_what_it_opens(window, her):
-    menu = window._tray.contextMenu()
-    menu.aboutToShow.emit()
-    assert menu.actions()[0].text() == "Abrir la barra"
-    her.keep(central_visual="orb", floating_visual="orb")
-    menu.aboutToShow.emit()
-    assert menu.actions()[0].text() == "Mostrar ERIS"
-
-
-def test_choosing_another_look_brings_the_window_and_the_bar_sends_it_away(window, her):
-    window._on_config_saved(her.keep(central_visual="orb", floating_visual="orb"))
-    assert window.isVisible() and eb.current() is None
-    assert Orb.made == [window._orb] and window._orb.isVisibleTo(window) and window._orb.wheel_callback == window.handle_orb_petal
-    window._on_config_saved(her.keep(central_visual="bar", floating_visual="bar"))
-    assert not window.isVisible() and eb.current().isVisible()
-
-
-def test_the_orb_that_comes_later_knows_how_she_is(window, her):
+def test_choosing_another_look_takes_the_bar_away_and_back(window, her):
     window._apply_state("THINKING")
     window._on_config_saved(her.keep(central_visual="orb", floating_visual="orb"))
-    assert window._orb._state == "THINKING"
+    assert eb.current() is None and window._float_orb.isVisible() and not window.isVisible()
+    assert Orb.made == [window._float_orb._orb] and window._float_orb._orb._state == "THINKING"
+    window._on_config_saved(her.keep(central_visual="bar", floating_visual="bar"))
+    assert eb.current().isVisible() and not window._float_orb.isVisible()
 
 
 def test_the_small_orb_is_made_the_first_time_it_is_seen(app, monkeypatch):
@@ -222,7 +200,7 @@ def test_closing_eris_gives_his_microphone_back_but_a_restart_leaves_it_as_it_is
     done = []
     monkeypatch.setattr(mic_mute, "release", lambda: done.append("released"))
     monkeypatch.setattr(main_window.QApplication, "quit", lambda: done.append("quit"))
-    window = SimpleNamespace(_save_geometry=lambda force: None, _shutdown_sig=SimpleNamespace(emit=lambda: None))
+    window = SimpleNamespace(_shutdown_sig=SimpleNamespace(emit=lambda: None))
     main_window.MainWindow._quit_app(window, coming_back=coming_back)
     assert done == (["quit"] if coming_back else ["released", "quit"])
 
@@ -320,16 +298,6 @@ def test_the_name_switch_reaches_the_ears_at_once():
 
 
 # ── asked by voice ──
-
-@pytest.mark.parametrize("action,done", [("minimize", "away"), ("restore", "main"), ("show", "main"), ("hide", "away"), ("toggle", "away")])
-def test_ui_control_goes_through_the_window_thread(action, done):
-    from core.tool_dispatcher import ToolDispatcher
-    seen = []
-    win = SimpleNamespace(show_main=lambda: seen.append("main"), put_away=lambda: seen.append("away"))
-    host = SimpleNamespace(ui=SimpleNamespace(_win=win, _marshal=lambda fn, *a: (seen.append("marshal"), fn(*a)), write_log=lambda t: None))
-    ToolDispatcher._handle_ui_control(host, {"action": action})
-    assert seen == ["marshal", done]
-
 
 def test_she_opens_her_settings_and_her_page_by_voice(page):
     from actions.eris_bar import eris_bar

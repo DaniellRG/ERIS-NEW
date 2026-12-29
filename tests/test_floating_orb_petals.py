@@ -127,11 +127,16 @@ def test_leaving_with_the_mouse_folds_the_petals(orb):
     assert orb.expanded is False
 
 
-def test_a_double_click_opens_the_main_window(orb):
-    opened = []
-    orb.show_main_callback = lambda: opened.append(True)
-    orb.open_main()
-    assert opened == [True]
+def test_a_double_click_writes_to_her_and_the_right_button_opens_her_menu(orb):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    asked = []
+    orb.write_callback = lambda: asked.append("write")
+    orb.menu_callback = lambda at: asked.append(at)
+    middle = orb.rect().center()
+    QTest.mouseDClick(orb, Qt.MouseButton.LeftButton, pos=middle)
+    QTest.mousePress(orb, Qt.MouseButton.RightButton, pos=middle)
+    assert asked == ["write", orb.mapToGlobal(middle)] and not orb.expanded
 
 
 def test_the_mute_petal_shows_the_muted_state(orb):
@@ -172,7 +177,7 @@ def test_petals_open_the_floating_tools(name):
     assert w.done == [name]
 
 
-def test_the_mute_petal_mutes_without_opening_the_main_window():
+def test_the_mute_petal_mutes_and_opens_nothing():
     w = _FakeWindow()
     ui.MainWindow.handle_orb_petal(w, "mute")
     assert w._muted is True
@@ -228,52 +233,6 @@ def test_a_petal_of_the_big_orb_reaches_its_window():
     o.wheel_callback = got.append
     _OrbBridge(o).wheel_action("mute")
     assert got == ["mute"]
-
-
-# one orb at a time ------------------------------------------------------------------
-
-class _SmallOrb:
-    def __init__(self):
-        self.shown = None
-
-    def show_float(self):
-        self.shown = True
-
-    def hide_float(self):
-        self.shown = False
-
-
-class _BigOrb:
-    paused = None
-
-    def set_paused(self, paused):
-        self.paused = paused
-
-
-class _Win:
-    def __init__(self, visible, minimized):
-        self._float_orb = _SmallOrb()
-        self._orb = _BigOrb()
-        self._vrm_avatar = None
-        self._v, self._m = visible, minimized
-
-    def isVisible(self):
-        return self._v
-
-    def isMinimized(self):
-        return self._m
-
-
-@pytest.mark.parametrize("visible,minimized,small_shown", [
-    (True, False, False),   # big window open: small orb hidden
-    (True, True, True),     # minimized (Esc or the button): small orb shows
-    (False, False, True),   # hidden to the tray: small orb shows
-])
-def test_only_one_orb_shows_at_a_time(visible, minimized, small_shown):
-    w = _Win(visible, minimized)
-    ui.MainWindow._sync_small_orb(w)
-    assert w._float_orb.shown is small_shown
-    assert w._orb.paused is small_shown  # the big sphere stops drawing while unseen
 
 
 def test_the_small_orb_stops_drawing_while_hidden(orb):

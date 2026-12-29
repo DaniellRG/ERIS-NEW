@@ -1,75 +1,29 @@
 # -*- coding: utf-8 -*-
 """
-gui/widgets/main_window.py — MainWindow de ERIS.
+gui/widgets/main_window.py — the window nobody sees.
 
-Contiene la ventana principal de ERIS (QMainWindow).
-
-Importa todos los widgets desde gui/widgets/ y gui.styles.
+There is no big window: Eris is only the look her owner chose, floating (core/her_look.py).
+MainWindow stays hidden and holds what is not a look: the tray, the signals from other
+threads, Settings and her other windows, and which look is on the desktop (_sync_look).
+Never call show() on it.
 """
 from __future__ import annotations
 
-import json
-import math
 import os
-import platform as _plat
-import random
-import sys
 import threading
-import time
-from collections import deque
-from datetime import datetime
-from pathlib import Path
 
-import psutil
+from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import QApplication, QDialog, QFileDialog, QMainWindow, QMenu, QSystemTrayIcon, QTextEdit
 
-from PyQt6.QtCore import Qt, QEvent, QTimer, pyqtSignal, pyqtSlot, QRect, QRectF, QUrl, QObject, QPointF
-from PyQt6.QtWebChannel import QWebChannel
-from PyQt6.QtGui import (
-    QAction, QBrush, QColor, QConicalGradient, QDragEnterEvent, QDropEvent,
-    QFont, QIcon, QImage, QKeySequence, QLinearGradient, QPainter,
-    QPainterPath, QPalette, QPen, QPixmap, QPolygonF, QRadialGradient, QRegion,
-    QTransform, QWheelEvent, QWindow, QCursor, QFontDatabase, QShortcut,
-)
-from PyQt6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDialog, QFileDialog,
-    QFormLayout, QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QPushButton, QScrollArea, QSplashScreen, QSystemTrayIcon,
-    QTextEdit, QVBoxLayout, QWidget, QMenu, QTabWidget, QSlider,
-    QSplitter, QSizePolicy, QRadioButton,
-)
-
-from core import focus_mode, voice_meter
-from core.platform import _SHELL32, _WIN32
-from gui.styles import THEMES, C, _base_dir, _load_saved_theme
-from gui.widgets.orb import NoOrb, WebGLOrb, ParticleOrb, _OrbBridge
-from gui.widgets.glass import GlassWidget, SystemWidget, WeatherWidget, TodoWidget, SpotifyWidget, NotesWidget
-from gui.widgets.sidebar import _SidebarBtn, _NeonField
-from gui.widgets.chat import _ChatInput, FileDropZone
+from core import focus_mode, her_look, voice_meter
+from core.platform import _SHELL32
+from gui.styles import THEMES, C, _base_dir
 from gui.widgets.settings import SettingsDialog
-from gui.widgets.transcript import TranscriptArea
-from gui.widgets.floating import FloatingOrb
-from gui.widgets.vrm import _VrmBridge, VrmAvatar, VrmAnimStudio
-from gui.widgets.options import _OptionCard, OptionDialog
-from core.ui_panels import TerminalOverlay, CommandDeckWidget, FloatingPermiso, apply_theme_from_ui
-from gui.window_geometry import (
-    _clamp_window_geometry,
-    _default_window_geometry,
-    _patch_ui_config,
-    _read_ui_config,
-    _snap_target_for_rect,
-)
-from gui.widgets.chrome import (
-    _FloatingTerminal,
-    _QuickMessage,
-    _SnapHint,
-    _SubtitleLabel,
-    _WindowTitleBar,
-)
-
-try:
-    from face_design import FaceWidget
-except ImportError:
-    FaceWidget = None
+from gui.widgets.vrm import VrmAnimStudio
+from gui.widgets.options import OptionDialog
+from core.ui_panels import FloatingPermiso, apply_theme_from_ui
+from gui.widgets.chrome import _FloatingTerminal, _QuickMessage
 
 
 class MainWindow(QMainWindow):
@@ -87,21 +41,25 @@ class MainWindow(QMainWindow):
         self.on_config_saved = None
         self.on_mute_command = None
         self.on_quiet_command = None
+        self.on_look_changed = None  # another look was chosen outside Settings: her body is opened or closed
         self._muted = False
+        self._state = "IDLE"
+        self._away = False           # he asked her to go out of sight
+        self._look = "orb"           # what is seen now (_sync_look)
         self._float_orb = float_orb
+        self._float_face = None      # made the first time it is her look
         self._vrm_avatar = vrm_avatar
         self.make_vrm = None         # how to make her 3D model, the first time it is needed (ErisUI)
         self._settings_open = None
+        self._menu = None
         self._theme_worn = C.get_theme()
         self._eris_accum = ""
         self._floating_permiso = FloatingPermiso()
-        self._drag_pos = None
 
         self._setup_window()
         self._setup_ui()
         self._setup_tray()
         self._setup_signals()
-        self._setup_shortcuts()
         try:  # the see-through window where she rings things on the screen (screen_mark)
             from gui.widgets import screen_marks
             screen_marks.install()
@@ -120,454 +78,21 @@ class MainWindow(QMainWindow):
             games_window.install()
         except Exception as _mw_e:
             print(f"[ERIS] Memories window: {_mw_e}")
-        self._was_alone = self.only_bar()
-        if not self._was_alone:
-            self.show()
-        # _try_acrylic deshabilitado: causa transparencia no deseada
 
     def _setup_window(self):
         self.setWindowTitle("ERIS-AGENT")
-        # Frameless window that can be dragged, resized and adapted to any
-        # screen (see _WindowTitleBar and the geometry helpers below).
-        self.setWindowFlags(
-            Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowStaysOnTopHint
-        )
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
-        self.setMinimumSize(480, 360)
-        palette = self.palette()
-        palette.setColor(QPalette.ColorRole.Window, QColor("#000000"))
-        self.setPalette(palette)
-        self.setStyleSheet("QMainWindow { background-color: #000000; } QWidget { background-color: #000000; }")
         icon_path = str(_base_dir() / "assets" / "ICOERIS.ico")
         if os.path.exists(icon_path):
             self.setWindowIcon(QIcon(icon_path))
         try:
-            import ctypes
             _SHELL32.SetCurrentProcessExplicitAppUserModelID("ERIS.Assistant.v2")
-        except Exception:
-            pass
-        self._setup_window_tracking()
-        self._setup_geometry()
-
-    def _setup_window_tracking(self):
-        """Wire screen-change notifications and the geometry save debounce."""
-        if getattr(self, "_screen_tracking_ready", False):
-            return
-        self._screen_tracking_ready = True
-        self._watched_screen = None
-        if not hasattr(self, "_windowed_geometry"):
-            self._windowed_geometry = None
-        app = QApplication.instance()
-        if app is not None:
-            for name in ("primaryScreenChanged", "screenAdded", "screenRemoved"):
-                signal = getattr(app, name, None)
-                if signal is None:
-                    continue
-                try:
-                    signal.connect(self._on_screen_changed)
-                except Exception:
-                    pass
-        self._geom_timer = QTimer(self)
-        self._geom_timer.setSingleShot(True)
-        self._geom_timer.setInterval(700)
-        self._geom_timer.timeout.connect(self._save_geometry)
-        self._bind_current_screen()
-
-    def _setup_geometry(self):
-        """Restore the saved window rect (validated) or pick a screen fit."""
-        if getattr(self, "_geometry_applied", False):
-            return
-        self._geometry_applied = True
-        screen = QApplication.primaryScreen()
-        avail = screen.availableGeometry() if screen is not None else QRect(0, 0, 1920, 1080)
-        rect = None
-        saved = _read_ui_config().get("window_geometry")
-        if isinstance(saved, dict):
-            try:
-                rect = QRect(
-                    int(saved["x"]), int(saved["y"]),
-                    int(saved["w"]), int(saved["h"]),
-                )
-            except Exception:
-                rect = None
-        if rect is None or rect.width() < 480 or rect.height() < 360:
-            target = QApplication.screenAt(QCursor.pos()) or screen
-            rect = _default_window_geometry(
-                target.availableGeometry() if target is not None else avail
-            )
-        else:
-            target = QApplication.screenAt(rect.center()) or screen
-            rect = _clamp_window_geometry(
-                rect, target.availableGeometry() if target is not None else avail
-            )
-        self._windowed_geometry = QRect(rect)
-        self.setGeometry(rect)
-
-    def _bind_current_screen(self):
-        scr = self.screen()
-        if scr is None or scr is self._watched_screen:
-            return
-        old = self._watched_screen
-        if old is not None:
-            try:
-                old.geometryChanged.disconnect(self._on_screen_changed)
-            except Exception:
-                pass
-        try:
-            scr.geometryChanged.connect(self._on_screen_changed)
-        except Exception:
-            pass
-        self._watched_screen = scr
-
-    def _on_screen_changed(self, *_):
-        self._bind_current_screen()
-        # Defer: Qt is still reconfiguring geometry when the signal fires.
-        QTimer.singleShot(150, self._ensure_on_screen)
-
-    def _ensure_on_screen(self):
-        """Keep the window inside the usable area after a monitor/rotation change."""
-        if self.isFullScreen() or self.isMinimized() or not self.isVisible():
-            return
-        scr = self.screen() or QApplication.primaryScreen()
-        if scr is None:
-            return
-        avail = scr.availableGeometry()
-        rect = self.geometry()
-        if avail.contains(rect):
-            return
-        w = min(rect.width(), avail.width())
-        h = min(rect.height(), avail.height())
-        if not avail.intersects(rect) or rect.width() > avail.width() or rect.height() > avail.height():
-            x = avail.x() + (avail.width() - w) // 2
-            y = avail.y() + (avail.height() - h) // 2
-        else:
-            x = min(max(rect.x(), avail.x()), avail.right() - w + 1)
-            y = min(max(rect.y(), avail.y()), avail.bottom() - h + 1)
-        self.setGeometry(QRect(x, y, w, h))
-
-    def _queue_geometry_save(self):
-        timer = getattr(self, "_geom_timer", None)
-        if (
-            timer is not None
-            and getattr(self, "_geometry_applied", False)
-            and self.isVisible()
-            and not self.isFullScreen()
-            and not self.isMinimized()
-        ):
-            timer.start()
-
-    def _save_geometry(self, force: bool = False):
-        if not getattr(self, "_geometry_applied", False):
-            return
-        if self.isFullScreen() or self.isMinimized():
-            return
-        if not force and not self.isVisible():
-            return
-        rect = self.geometry()
-        if rect.width() < 200 or rect.height() < 200:
-            return
-        new_geom = {
-            "x": rect.x(), "y": rect.y(),
-            "w": rect.width(), "h": rect.height(),
-        }
-        saved = _read_ui_config().get("window_geometry")
-        if isinstance(saved, dict) and all(
-            saved.get(k) == v for k, v in new_geom.items()
-        ):
-            return
-        _patch_ui_config({"window_geometry": new_geom})
-
-    def _toggle_fullscreen(self):
-        self._hide_snap_hint()
-        if self.isFullScreen():
-            self.showNormal()
-            if self._windowed_geometry is not None:
-                self.setGeometry(self._windowed_geometry)
-            if getattr(self, "_title_bar", None) is not None:
-                self._title_bar.setVisible(True)
-            self._queue_geometry_save()
-        else:
-            self._windowed_geometry = QRect(self.geometry())
-            self.showFullScreen()
-            if getattr(self, "_title_bar", None) is not None:
-                self._title_bar.setVisible(False)
-
-    _SNAP_THRESHOLD = 24
-
-    def _snap_hint_widget(self):
-        hint = getattr(self, "_snap_hint", None)
-        if hint is None:
-            try:
-                hint = _SnapHint()
-            except Exception:
-                hint = None
-            self._snap_hint = hint
-        return hint
-
-    def _snap_target(self, global_pos):
-        """Return the snap QRect for the current window position, or None."""
-        if self.isFullScreen() or self.isMinimized():
-            return None
-        scr = (
-            QApplication.screenAt(global_pos)
-            or self.screen()
-            or QApplication.primaryScreen()
-        )
-        if scr is None:
-            return None
-        return _snap_target_for_rect(
-            self.geometry(), scr.availableGeometry(), self._SNAP_THRESHOLD
-        )
-
-    def _update_snap_hint(self, global_pos):
-        """Show/move the translucent snap preview while dragging."""
-        try:
-            target = self._snap_target(global_pos)
-            hint = self._snap_hint_widget()
-            if hint is None:
-                return
-            if target is None:
-                if hint.isVisible():
-                    hint.hide()
-            else:
-                hint.show_at(target)
-        except Exception:
-            self._hide_snap_hint()
-
-    def _hide_snap_hint(self):
-        hint = getattr(self, "_snap_hint", None)
-        if hint is not None and hint.isVisible():
-            hint.hide()
-
-    def _maybe_snap(self, global_pos):
-        """Tile the window when it was dropped against a screen edge."""
-        try:
-            target = self._snap_target(global_pos)
-        except Exception:
-            target = None
-        if target is None:
-            return
-        self._windowed_geometry = QRect(target)
-        self.setGeometry(target)
-        self._queue_geometry_save()
-
-    _RESIZE_MARGIN = 6
-
-    def _edges_at(self, pos) -> Qt.Edge:
-        edges = Qt.Edge(0)
-        if pos.x() <= self._RESIZE_MARGIN:
-            edges |= Qt.Edge.LeftEdge
-        if pos.x() >= self.width() - self._RESIZE_MARGIN:
-            edges |= Qt.Edge.RightEdge
-        if pos.y() <= self._RESIZE_MARGIN:
-            edges |= Qt.Edge.TopEdge
-        if pos.y() >= self.height() - self._RESIZE_MARGIN:
-            edges |= Qt.Edge.BottomEdge
-        return edges
-
-    def _update_edge_cursor(self, global_pos):
-        central = self.centralWidget()
-        if central is None:
-            return
-        local = self.mapFromGlobal(global_pos)
-        edges = self._edges_at(local) if self.rect().contains(local) else Qt.Edge(0)
-        left = bool(edges & Qt.Edge.LeftEdge)
-        right = bool(edges & Qt.Edge.RightEdge)
-        top = bool(edges & Qt.Edge.TopEdge)
-        bottom = bool(edges & Qt.Edge.BottomEdge)
-        if (left and top) or (right and bottom):
-            shape = Qt.CursorShape.SizeFDiagCursor
-        elif (right and top) or (left and bottom):
-            shape = Qt.CursorShape.SizeBDiagCursor
-        elif left or right:
-            shape = Qt.CursorShape.SizeHorCursor
-        elif top or bottom:
-            shape = Qt.CursorShape.SizeVerCursor
-        else:
-            shape = Qt.CursorShape.ArrowCursor
-        if central.cursor().shape() != shape:
-            if shape == Qt.CursorShape.ArrowCursor:
-                central.unsetCursor()
-            else:
-                central.setCursor(shape)
-        # Moving from the edge onto a child widget (orb, title bar, labels)
-        # sends no MouseMove to the central widget, and children inherit its
-        # cursor: poll while a resize cursor is shown so it never sticks.
-        timer = getattr(self, "_edge_cursor_timer", None)
-        if timer is None:
-            timer = QTimer(self)
-            timer.setInterval(80)
-            timer.timeout.connect(self._poll_edge_cursor)
-            self._edge_cursor_timer = timer
-        if shape == Qt.CursorShape.ArrowCursor:
-            timer.stop()
-        elif not timer.isActive():
-            timer.start()
-
-    def _poll_edge_cursor(self):
-        self._update_edge_cursor(QCursor.pos())
-
-    def eventFilter(self, obj, ev):
-        try:
-            if obj is self.centralWidget() and not self.isFullScreen():
-                etype = ev.type()
-                if etype == QEvent.Type.MouseMove:
-                    self._update_edge_cursor(ev.globalPosition().toPoint())
-                elif (
-                    etype == QEvent.Type.MouseButtonPress
-                    and ev.button() == Qt.MouseButton.LeftButton
-                ):
-                    edges = self._edges_at(
-                        self.mapFromGlobal(ev.globalPosition().toPoint())
-                    )
-                    if edges:
-                        wh = self.windowHandle()
-                        if wh is not None and wh.startSystemResize(edges):
-                            return True
-        except Exception:
-            pass
-        return super().eventFilter(obj, ev)
-
-    def moveEvent(self, e):
-        super().moveEvent(e)
-        self._bind_current_screen()
-        self._queue_geometry_save()
-
-    def resizeEvent(self, e):
-        super().resizeEvent(e)
-        self._queue_geometry_save()
-
-    def hideEvent(self, e):
-        try:
-            self._hide_snap_hint()
-        except Exception:
-            pass
-        try:
-            self._save_geometry(force=True)
-        except Exception:
-            pass
-        super().hideEvent(e)
-        self._sync_small_orb()
-
-    def closeEvent(self, e):
-        try:
-            self._save_geometry(force=True)
-        except Exception:
-            pass
-        super().closeEvent(e)
-
-    def _try_acrylic(self):
-        try:
-            import ctypes
-            from ctypes import wintypes
-            class _AP(ctypes.Structure):
-                _fields_ = [("AccentState", wintypes.DWORD), ("AccentFlags", wintypes.DWORD), ("GradientColor", wintypes.DWORD), ("AnimationId", wintypes.DWORD)]
-            class _WCD(ctypes.Structure):
-                _fields_ = [("Attribute", wintypes.DWORD), ("Data", ctypes.POINTER(_AP)), ("SizeOfData", ctypes.c_size_t)]
-            hwnd = int(self.winId())
-            ap = _AP()
-            ap.AccentState = 4  # ACCENT_ENABLE_ACRYLICBLURBEHIND
-            bg = C.BG.lstrip("#")
-            r, g, b = int(bg[0:2], 16), int(bg[2:4], 16), int(bg[4:6], 16)
-            ap.GradientColor = (0xcc << 24) | (b << 16) | (g << 8) | r  # AABBGGRR
-            wcd = _WCD()
-            wcd.Attribute = 19  # WCA_ACCENT_POLICY
-            wcd.SizeOfData = ctypes.sizeof(ap)
-            wcd.Data = ctypes.pointer(ap)
-            _WIN32.SetWindowCompositionAttribute(hwnd, ctypes.pointer(wcd))
         except Exception:
             pass
 
     def _setup_ui(self):
-        """Nueva interfaz: fondo negro s?lido, solo el orbe WebGL centrado."""
-        central = QWidget()
-        central.setStyleSheet("background: #000000;")
-        central.setMouseTracking(True)
-        central.installEventFilter(self)
-        self.setCentralWidget(central)
-
-        layout = QVBoxLayout(central)
-        # A thin border band lets the frameless window be resized from the
-        # edges (the WebGL orb consumes the rest of the mouse events).
-        layout.setContentsMargins(6, 6, 6, 6)
-        layout.setSpacing(0)
-
-        # Barra de arrastre (reserva 30px arriba; transparente en reposo)
-        self._title_bar = _WindowTitleBar(self)
-        self._title_bar.setVisible(not self.isFullScreen())
-        layout.addWidget(self._title_bar)
-
-        # Orbe WebGL centrado, ocupa el resto de la ventana
-        kept = getattr(getattr(self, "_orb", None), "_state", "IDLE")  # after a change of colours
-        self._orb = NoOrb()  # the real one comes when it is her look (_apply_central_visual)
-        self._orb.set_state(kept)
-        layout.addWidget(self._orb, 1)
-
-        # ERIS's face takes the orb's place when chosen in Settings. It must
-        # live in the layout: a parentless widget shows as a loose window.
-        self._face = FaceWidget("neutral")
-        self._face.setStyleSheet("background: #000000;")
-        layout.addWidget(self._face, 1)
-        self._face.hide()
-
-        # Her pixel-art body, live (another program's window: core/eris_body.py)
-        from gui.widgets.body_view import BodyView
-        self._body_view = BodyView()
-        self._body_view.live_changed.connect(self._sync_small_orb)
-        layout.addWidget(self._body_view, 1)
-        self._body_view.hide()
-
-        # Only her sound bars, for who chose Eris as a bar (gui/widgets/eris_bar.py)
-        from gui.widgets.bar_parts import SoundBars
-        self._sound_bars = SoundBars(count=41, thick=6, gap=7)
-        layout.addWidget(self._sound_bars, 1)
-        self._sound_bars.hide()
-        self._apply_central_visual()  # the saved choice, also after a theme change
-
-        # Subtitles with ERIS's latest words (fade when idle)
-        self._caption = _SubtitleLabel()
-        layout.addWidget(self._caption)
-
-        # Paneles laterales (compatibilidad, ocultos)
-        class _StubPanel(QWidget):
-            def __init__(self, *a, **kw):
-                super().__init__(*a, **kw)
-                self._visible = False
-            def log_info(self, *a): pass
-            def refresh_theme(self): pass
-            def refresh(self): pass
-        self._term_panel = _StubPanel()
-        self._term_panel.hide()
-        self._deck_panel = _StubPanel()
-        self._deck_panel.hide()
-        self._transcript = QTextEdit()
-        self._transcript.hide()
-        self._chat_input = QLineEdit()
-        self._chat_input.hide()
-        self._float_orb_connected = False
-
-    def _setup_shortcuts(self):
-        QShortcut(QKeySequence("Ctrl+M"), self).activated.connect(self._toggle_mute)
-        QShortcut(QKeySequence("Ctrl+,"), self).activated.connect(self._open_settings)
-        QShortcut(QKeySequence("Ctrl+T"), self).activated.connect(self._toggle_terminal)
-        QShortcut(QKeySequence("Ctrl+D"), self).activated.connect(self._toggle_deck)
-        QShortcut(QKeySequence("Escape"), self).activated.connect(self._go_to_orb)
-        QShortcut(QKeySequence("F11"), self).activated.connect(self._toggle_fullscreen)
-        QShortcut(QKeySequence("Ctrl+Alt+A"), self).activated.connect(self._open_anim_studio)
-        QShortcut(QKeySequence("Ctrl+Q"), self).activated.connect(self._quit_app)
-
-    def _go_to_orb(self):
-        """Oculta la ventana principal, muestra orbe flotante o avatar 3D."""
-        try:
-            self._save_geometry(force=True)
-        except Exception:
-            pass
-        floating = self._central_visual_cfg("floating_visual", "orb") == "vrm"
-        if floating and self._vrm() is not None:
-            self._vrm_avatar.show_float()
-        self.hide()
-        self._sync_small_orb()
+        """Nothing of this window is seen: only what is written in it, for the code that reads it."""
+        self._transcript = QTextEdit(self)
+        self._transcript.document().setMaximumBlockCount(2000)
 
     def _vrm(self):
         """Her 3D model, made the first time it is asked for: it opens a browser of its own."""
@@ -588,9 +113,17 @@ class MainWindow(QMainWindow):
         self._tray = QSystemTrayIcon(icon, self)
         self._tray.setToolTip("ERIS-AGENT")
         menu = QMenu()
-        show_a = menu.addAction("Mostrar ERIS")
-        show_a.triggered.connect(self.show_main)
-        menu.aboutToShow.connect(lambda: show_a.setText("Abrir la barra" if self.only_bar() else "Mostrar ERIS"))
+        show_a = menu.addAction("Mostrar a Eris")
+        show_a.triggered.connect(lambda: self.show_main() if self._away or self._look == "bar" else self.put_away())
+        menu.aboutToShow.connect(lambda: show_a.setText(
+            "Abrir la barra" if self._look == "bar" else "Mostrar a Eris" if self._away else "Esconder a Eris"))
+        looks = menu.addMenu("Apariencia")
+
+        def fill():
+            from gui.widgets import look_menu
+            looks.clear()
+            look_menu.add_looks(looks, self)
+        menu.aboutToShow.connect(fill)
         settings_a = menu.addAction("Configuración")
         settings_a.triggered.connect(self._open_settings)
         memories_a = menu.addAction("Lo que sabe de vos")
@@ -674,12 +207,12 @@ class MainWindow(QMainWindow):
     def _open_settings(self):
         """One window of Settings, next to whatever else is open: the bar and the talk go on meanwhile."""
         if self._settings_open is None:
-            dialog = self._settings_open = SettingsDialog(self if self.isVisible() else None)
+            dialog = self._settings_open = SettingsDialog(None)
             dialog.setWindowIcon(self._tray.icon())
             dialog.saved.connect(self._on_config_saved)
             dialog.asked.connect(self.order)
             dialog.finished.connect(self._settings_closed)
-            dialog.set_state(self._orb._state)
+            dialog.set_state(self._state)
         self._settings_open.show()
         self._settings_open.raise_()
         self._settings_open.activateWindow()
@@ -702,78 +235,37 @@ class MainWindow(QMainWindow):
             self._quit_app(coming_back=True)
 
     def _apply_theme(self, theme: str):
-        seen = self.isVisible()  # setting the window up again hides it
         C.set_theme(theme)
         apply_theme_from_ui(THEMES.get(theme, THEMES["gold"]))
-        self._setup_window()
-        self._setup_ui()
-        self._apply_state(self._orb._state)
         self._theme_worn = theme
-        if hasattr(self, '_term_panel') and self._term_panel:
-            self._term_panel.refresh_theme()
-        if seen:
-            self.show()
+        for ball in (getattr(self._float_orb, "_orb", None), self._vrm_avatar):
+            if hasattr(ball, "sync_theme"):
+                ball.sync_theme()
 
-    def _central_visual_cfg(self, key: str = "central_visual", default: str = "orb") -> str:
+    def wear_look(self, look: str) -> None:
+        """Another look, chosen in a menu: kept, and seen at once."""
         try:
-            from core.logging_setup import API_CONFIG_PATH
-            if API_CONFIG_PATH.exists():
-                return json.loads(API_CONFIG_PATH.read_text("utf-8")).get(key, default)
-        except Exception:
-            pass
-        return default
-
-    def _apply_central_visual(self, mode: str = ""):
-        mode = mode or self._central_visual_cfg()
-        if not hasattr(self, "_face"):
+            her_look.wear(look)
+        except OSError as exc:
+            print(f"[ERIS] Look: {exc}")
             return
-        from core import eris_body
-        if mode not in ("face", "body", "bar") or (mode == "body" and not eris_body.installed()):
-            mode = "orb"
-        if mode == "orb" and isinstance(self._orb, NoOrb):
-            self._wake_orb()
-        self._orb.setVisible(mode == "orb")
-        self._face.setVisible(mode == "face")
-        self._body_view.setVisible(mode == "body")
-        self._sound_bars.setVisible(mode == "bar")
-        self._visual_mode = mode
-        if mode == "face":
-            self._apply_state(getattr(self._orb, "_state", "IDLE"))
-
-    def _wake_orb(self):
-        """The big orb takes the place that was kept for it."""
-        kept, self._orb = self._orb, WebGLOrb()
-        self._orb.setStyleSheet("background: #000000;")
-        self._orb.wheel_callback = self.handle_orb_petal  # petals of the big orb
-        self.centralWidget().layout().replaceWidget(kept, self._orb)
-        self._orb.set_state(kept._state)
-        kept.deleteLater()
-
-    def only_bar(self) -> bool:
-        """Eris is only the bar: this window never opens, and what used to open it opens the bar."""
-        from core import bar_desk
-        return bar_desk.alone()
+        if self._settings_open is not None:
+            self._settings_open.wears(look)  # or saving there would bring the old one back
+        self._away = False
+        if self.on_look_changed:
+            self.on_look_changed()
+        self._sync_look()
 
     def _on_config_saved(self, cfg: dict):
         if C.get_theme() != self._theme_worn:
             self._apply_theme(C.get_theme())
-        self._apply_central_visual(cfg.get("central_visual", "orb"))
+        self._away = self._away and her_look.now() == self._look
         if self.on_config_saved:
             self.on_config_saved(cfg)
-        alone, before = self.only_bar(), self._was_alone
-        self._was_alone = alone
-        if alone:
-            self.hide()
-        elif before:  # first the window: without it the small orb would appear for a moment
-            self.show_main()
-        self._sync_small_orb()
+        self._sync_look()
         from gui.widgets import eris_bar
         if eris_bar.current():
             eris_bar.current().redress()  # its look and its colour may be others now
-
-    def _toggle_mute(self):
-        self.toggle_mute_quiet()
-        self.show_main()
 
     def toggle_mute_quiet(self):
         """Mute or unmute without bringing the main window up (orb petal)."""
@@ -791,113 +283,86 @@ class MainWindow(QMainWindow):
         if action:
             getattr(self, action)()
 
-    def _toggle_terminal(self):
-        if hasattr(self, '_term_panel') and self._term_panel:
-            deck_vis = self._deck_panel is not None and self._deck_panel._visible
-            if self._term_panel._visible:
-                self._term_panel.hide()
-                self._term_panel._visible = False
-                self._splitter.setSizes([1, 0, 1] if deck_vis else [1, 0, 0])
-            else:
-                self._term_panel.show()
-                self._term_panel._visible = True
-                self._splitter.setSizes([1, 1, 1] if deck_vis else [1, 1, 0])
-
-    def _toggle_deck(self):
-        if hasattr(self, '_deck_panel') and self._deck_panel:
-            term_vis = self._term_panel._visible
-            if self._deck_panel._visible:
-                self._deck_panel.hide()
-                self._deck_panel._visible = False
-                self._splitter.setSizes([1, 1 if term_vis else 0, 0])
-            else:
-                self._deck_panel.show()
-                self._deck_panel._visible = True
-                self._deck_panel.refresh()
-                self._splitter.setSizes([1, 1 if term_vis else 0, 1])
-
-    def _sync_small_orb(self):
-        """One ERIS at a time: the small orb shows only while this window is
-        hidden or minimized (two particle spheres would double the work), and
-        her body is in this window or on the desktop, never in both."""
-        orb = getattr(self, "_float_orb", None)
-        if orb is None:
-            return
-        big_shown = self.isVisible() and not self.isMinimized()
-        big_orb = getattr(self, "_orb", None)
-        if big_orb is not None and hasattr(big_orb, "set_paused"):
-            big_orb.set_paused(not big_shown)  # never draw an orb nobody sees
-        from core import bar_desk, eris_body
+    def _sync_look(self) -> None:
+        """One ERIS at a time: the look he chose is on the desktop, and nothing else of her."""
+        from core import eris_body
         from gui.widgets import eris_bar
-        as_bar = bar_desk.chosen()  # Eris is the bar on the edge of the screen: no orb, whatever this window does
-        eris_bar.sync(as_bar, getattr(self, "_open_settings", None), getattr(big_orb, "_state", "IDLE"))
-        on_desktop = eris_body.floating()
-        in_window = big_shown and getattr(self, "_visual_mode", "") == "body" and self._body_view.live
-        eris_body.float_window(on_desktop and not in_window)
-        if as_bar or big_shown or (on_desktop and eris_body.online()):  # her body takes the small orb's place
-            orb.hide_float()
-        elif not (self._vrm_avatar and self._vrm_avatar.isVisible()):
-            orb.show_float()
+        look, seen = her_look.now(), not self._away
+        eris_bar.sync(look == "bar", self._open_settings, self._state)
+        eris_body.float_window(look == "body" and seen)
+        self._look = look
+        if look == "vrm" and self._vrm() is None:
+            self._look = "orb"
+        elif look == "face":
+            self._face()
+        # The small orb keeps the place of a body that is closed, or still opening.
+        shown = "orb" if look == "body" and not eris_body.online() else self._look
+        for name, one in (("orb", self._float_orb), ("face", self._float_face), ("vrm", self._vrm_avatar)):
+            if one is None:
+                continue
+            if shown != name or not seen:
+                one.hide_float()
+            elif not one.isVisible():
+                one.show_float()
+                one.set_state(self._state)
 
-    def showEvent(self, e):
-        super().showEvent(e)
-        self._sync_small_orb()
+    def _face(self):
+        """Her face on the desktop, made the first time it is asked for."""
+        if self._float_face is None:
+            from gui.widgets.floating_face import FloatingFace
+            self._float_face = FloatingFace()
+            self._float_face.write_callback = self._wheel_chat
+            self._float_face.menu_callback = self.open_menu
+        return self._float_face
 
-    def changeEvent(self, e):
-        super().changeEvent(e)
-        if e.type() == e.Type.WindowStateChange:
-            self._sync_small_orb()
+    def _floating_one(self):
+        """The window she is seen in now, or None (the bar, her body, out of sight)."""
+        for one in (self._float_face, self._float_orb, self._vrm_avatar):
+            if one is not None and one.isVisible():
+                return one
+        return None
+
+    def open_menu(self, at) -> None:
+        """The right button on one of her floating looks."""
+        from gui.widgets import look_menu
+        self._menu = look_menu.build(self, self._floating_one())
+        self._menu.aboutToHide.connect(self._menu.deleteLater)
+        self._menu.popup(at)
 
     def show_main(self):
-        """Bring her to the front: her bar when she is only that, this window otherwise."""
-        if self.only_bar():
+        """Bring her back to sight and in front of everything; the bar also opens."""
+        self._away = False
+        self._sync_look()
+        if self._look == "bar":
             from gui.widgets import eris_bar
-            self._sync_small_orb()
             bar = eris_bar.current()
             if bar is not None:
                 bar.open_up()
                 bar.stay(6)
-            return
-        # Showing the window hides the small orb (see _sync_small_orb).
-        if self._vrm_avatar:
-            self._vrm_avatar.hide_float()
-        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
-        self.show()
-        self.raise_()
-        self.activateWindow()
+        elif self._floating_one() is not None:
+            self._floating_one().raise_()
 
     def put_away(self):
-        """Out of the way, as he asked her: the open bar closes, the window is minimized."""
-        if self.only_bar():
+        """Out of the way, as he asked her: the open bar closes, any other look is hidden until she is called back."""
+        if self._look == "bar":
             from gui.widgets import eris_bar
             if eris_bar.current():
                 eris_bar.current().close_up()
             return
-        self.showMinimized()
+        self._away = True
+        self._sync_look()
 
     def _apply_state(self, state: str):
-        self._orb.set_state(state)
-        if getattr(self, "_settings_open", None) is not None:
+        self._state = state
+        if self._settings_open is not None:
             self._settings_open.set_state(state)
-        bar = getattr(self, "_title_bar", None)
-        if bar is not None:
-            bar.set_status(state)
         from gui.widgets import eris_bar
         eris_bar.set_state(state)
-        if getattr(self, "_sound_bars", None) is not None:
-            self._sound_bars.set_state(state)
-        face = getattr(self, "_face", None)
-        if face is not None and getattr(face, "isVisible", lambda: False)() and not face.isHidden():
-            face.set_state(state)
+        if self._floating_one() is not None:
+            self._floating_one().set_state(state)
 
-
-    def _handle_wheel_action(self, action):
-        actions = {"files": self._wheel_files, "chat": self._wheel_chat, "settings": self._wheel_settings, "terminal": self._wheel_terminal}
-        fn = actions.get(action)
-        if fn: fn()
 
     def _wheel_files(self):
-        from PyQt6.QtWidgets import QFileDialog
         path, _ = QFileDialog.getOpenFileName(self, "Enviar archivo a ERIS", "", "Todos los archivos (*.*)")
         if not path: return
         import os as _os
@@ -911,68 +376,18 @@ class MainWindow(QMainWindow):
         if bar is not None and bar.isVisible():
             bar.open()
             return
-        orb = getattr(self, "_float_orb", None)
-        anchor = orb.frameGeometry() if orb is not None and orb.isVisible() else None
+        one = self._floating_one()
+        anchor = None
+        if one is not None:
+            anchor = one.seen().translated(one.pos()) if hasattr(one, "seen") else one.frameGeometry()
         self._quick_msg = _QuickMessage(self.on_text_command, parent=None, anchor=anchor)
         self._quick_msg.open()
-
-    def _wheel_settings(self):
-        self._open_settings()
 
     def _wheel_terminal(self):
         if hasattr(self, "_term_float") and self._term_float and self._term_float.isVisible():
             self._term_float.raise_(); return
         self._term_float = _FloatingTerminal(parent=None)
         self._term_float.show()
-
-    def _send_chat(self):
-        text = self._chat_input.text().strip()
-        if not text:
-            return
-        self._chat_input.clear()
-        # Show in transcript
-        self._append_transcript(f"<b style='color:{C.PRI}'>Tú:</b> {text}")
-        if self.on_text_command:
-            self.on_text_command(text)
-
-    def _pick_image(self):
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Selecciona una imagen para ERIS", "",
-            "Imágenes (*.png *.jpg *.jpeg *.gif *.webp *.bmp *.tiff *.tif);;Todos los archivos (*.*)"
-        )
-        if path:
-            self._send_image(path)
-
-    def _send_image(self, path: str):
-        path = path.strip()
-        if not path:
-            return
-        name = os.path.basename(path)
-        self._append_transcript(f"<b style='color:{C.PRI}'>Tú:</b> 🖼️ {name}")
-        if self.on_text_command:
-            self.on_text_command(f"[IMAGE_FILE] path={path}")
-
-    def _pick_document(self):
-        doc_filter = (
-            "Documentos (*.pdf *.docx *.docm *.xlsx *.xlsm *.pptx *.pptm *.txt "
-            "*.md *.csv *.json *.xml *.html *.py *.js *.ts *.java *.c *.cpp *.go "
-            "*.rs *.rb *.php *.sql *.sh *.bat *.ps1 *.yaml *.yml *.toml);;"
-            "Todos los archivos (*.*)"
-        )
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Selecciona un documento para ERIS", "", doc_filter
-        )
-        if path:
-            self._send_document(path)
-
-    def _send_document(self, path: str):
-        path = path.strip()
-        if not path:
-            return
-        name = os.path.basename(path)
-        self._append_transcript(f"<b style='color:{C.PRI}'>Tú:</b> 📄 {name}")
-        if self.on_text_command:
-            self.on_text_command(f"[DOC_FILE] path={path}")
 
     def _append_transcript(self, html: str):
         self._transcript.append(html)
@@ -1005,11 +420,9 @@ class MainWindow(QMainWindow):
 
     def _on_chunk(self, chunk: str):
         if chunk == "__clear__":
-            self._caption.clear_text()
             self._transcript.clear()
             self._eris_accum = ""
             return
-        self._caption.show_text(self._eris_accum + chunk)
         # Accumulate and show in transcript
         self._eris_accum = self._eris_accum + chunk
         self._update_eris_line(self._eris_accum)
@@ -1019,20 +432,12 @@ class MainWindow(QMainWindow):
         if not coming_back:  # nobody is left to say that his microphone is silenced
             from core import mic_mute
             mic_mute.release()
-        try:
-            self._save_geometry(force=True)
-        except Exception:
-            pass
         self._shutdown_sig.emit()
         QApplication.quit()
 
     # ── Public API ─────────────────────────────────────────────────────────
     def set_state(self, state: str):
         self._state_sig.emit(state)
-        if self._float_orb and self._float_orb.isVisible():
-            self._float_orb.set_state(state)
-        if self._vrm_avatar and self._vrm_avatar.isVisible():
-            self._vrm_avatar.set_state(state)
 
     def write_log(self, text: str):
         if text == "__hide__":
@@ -1041,9 +446,6 @@ class MainWindow(QMainWindow):
             return
         from gui.widgets import eris_bar
         eris_bar.heard(text)
-        clean = text.replace("SYS: ", "").replace("ERIS: ", "").replace("⚡ ", "")
-        # The visible subtitle only shows ERIS's spoken words (_on_chunk);
-        # system log lines go to the (hidden) transcript and terminal panel.
         parts = text.split(":", 1)
         if len(parts) >= 2:
             label = parts[0].strip()
@@ -1054,12 +456,6 @@ class MainWindow(QMainWindow):
             elif label == "ERR":
                 color = C.ERROR
             self._append_transcript(f"<span style='color:{color}'><b>{label}:</b> {msg}</span>")
-        # Also log to terminal panel
-        if hasattr(self, '_term_panel') and self._term_panel is not None:
-            if "ERR" in text or "error" in text.lower():
-                self._term_panel.log_error(clean)
-            else:
-                self._term_panel.log_info(clean)
 
     def show_plan(self, steps, statuses=None):
         """Muestra el plan del agente autónomo en el transcript con estados."""
@@ -1105,62 +501,45 @@ class MainWindow(QMainWindow):
 
     def set_audio_level(self, level: float):
         voice_meter.nudge(level)  # for a voice that does not go through the cascade
-        face = getattr(self, "_face", None)
-        if face is not None:
-            face.set_audio(level)
-        if self._orb.isVisible():
-            self._orb.set_audio_level(level)
-        if self._float_orb and self._float_orb.isVisible():
-            self._float_orb.set_audio_level(level)
-        if self._vrm_avatar and self._vrm_avatar.isVisible():
-            self._vrm_avatar.set_audio_level(level)
+        if self._float_face is not None:
+            self._float_face.set_audio(level)
+        self.set_orb_audio_level(level)
 
     def set_face_speaking(self, value: bool):
-        face = getattr(self, "_face", None)
-        if face is not None:
-            face.set_speaking(value)
+        if self._float_face is not None:
+            self._float_face.set_speaking(value)
         if self._vrm_avatar and self._vrm_avatar.isVisible():
-            if value:
-                self._vrm_avatar.set_state("SPEAKING")
-            else:
-                self._vrm_avatar.set_state("IDLE")
+            self._vrm_avatar.set_state("SPEAKING" if value else "IDLE")
 
     def set_orb_audio_level(self, level: float):
-        if self._orb.isVisible():
-            self._orb.set_audio_level(level)
-        if self._float_orb and self._float_orb.isVisible():
-            self._float_orb.set_audio_level(level)
-        if self._vrm_avatar and self._vrm_avatar.isVisible():
-            self._vrm_avatar.set_audio_level(level)
+        for one in (self._float_orb, self._vrm_avatar):
+            if one is not None and one.isVisible():
+                one.set_audio_level(level)
 
     def set_emotional_color(self, hex_color: str, strength: float = 0.5, emotion: str = ""):
-        """Tiñe el/los orbes con el sentimiento dominante de Eris."""
-        if self._orb.isVisible():
-            self._orb.set_emotional_color(hex_color, strength, emotion)
+        """Tiñe el orbe con el sentimiento dominante de Eris."""
         if self._float_orb:
             self._float_orb.set_emotional_color(hex_color, strength, emotion)
         if self._vrm_avatar and self._vrm_avatar.isVisible():
             self._vrm_avatar.set_emotional_color(hex_color, strength, emotion)
 
     def set_music(self, level: float):
-        face = getattr(self, "_face", None)
-        if face is not None:
-            face.set_music(level)
+        if self._float_face is not None:
+            self._float_face.set_music(level)
 
     def express_emotion(self, text: str):
-        face = getattr(self, "_face", None)
-        if face is not None and face.isVisible():
-            face.express_emotion(text)
+        if self._float_face is not None and self._float_face.isVisible():
+            self._float_face.express_emotion(text)
 
     def show_expression(self, name: str, text: str = ""):
-        face = getattr(self, "_face", None)
-        if face is not None and face.isVisible():
-            face.show_expression(name, text)
+        if self._float_face is not None and self._float_face.isVisible():
+            self._float_face.show_expression(name, text)
             return "cara"
         return "orbe"
 
     def visual_mode(self) -> str:
-        return getattr(self, "_visual_mode", "face")
+        """How she is seen now: bar, orb, face, body or vrm."""
+        return self._look
 
 
         # ── Public API Facade ───────────────────────────────────────────────────────────
@@ -1207,7 +586,6 @@ class _NullWindow:
     def show_update_card(self, *a, **kw): pass
     def stream_eris_chunk(self, *a, **kw): pass
     def clear_eris_response(self): pass
-    def _toggle_terminal(self): pass
     def raise_(self): pass
 
 

@@ -161,9 +161,9 @@ def still(expr: str) -> Life:
     return life
 
 
-def draw_face_in(p: QPainter, rect: QRectF, expr: str = "neutral", blink: float = 0.0) -> None:
-    """One still picture of an expression."""
-    life = still(expr)
+def draw_face_in(p: QPainter, rect: QRectF, expr: str | Life = "neutral", blink: float = 0.0) -> None:
+    """One still picture of an expression (or of a face that ``still`` made before)."""
+    life = expr if isinstance(expr, Life) else still(expr)
     life.blink = blink
     _paint(p, QRectF(rect), life)
 
@@ -300,13 +300,16 @@ class FaceWidget(QWidget):
             self.timer.setInterval(pace)
         self.update()
 
-    def mousePressEvent(self, e):
-        """A touch: she laughs, blushes, and gets dizzy or cross when it is too much."""
+    def touch(self):
+        """She laughs, blushes, and gets dizzy or cross when it is too much."""
         self._pressed = self._pressed + 1 if self.life.feeling_age < 4 and self.life.feeling else 1
         mood = ("grinning", "blush_smile", "loved", "rofl", "nausea", "pouting")[min(5, self._pressed - 1)]
         self.life._sign_wait = 0.0
         self.life.feel(mood, 3.2)
-        e.ignore()                       # the window may still be carried by her face
+
+    def mousePressEvent(self, e):
+        self.touch()
+        e.ignore()
 
     def render_to(self, p, rect):
         _paint(p, QRectF(rect), self.life)

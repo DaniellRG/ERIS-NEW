@@ -49,7 +49,7 @@ def kept(monkeypatch):
     """The settings of the bar, in memory."""
     found = {}
     monkeypatch.setattr(bar_desk, "config", lambda: found)
-    monkeypatch.setattr(bar_desk, "_save", lambda **new: found.update(new))
+    monkeypatch.setattr(bar_desk, "save", lambda **new: found.update(new))
     return found
 
 
@@ -96,7 +96,7 @@ def test_a_change_that_could_not_be_kept_is_said(bar, monkeypatch):
     def busy(**_new):
         raise OSError("busy")
     monkeypatch.setattr(bar_desk, "config", lambda: {})
-    monkeypatch.setattr(bar_desk, "_save", busy)
+    monkeypatch.setattr(bar_desk, "save", busy)
     for request in ({"action": "size", "size": "grande"}, {"action": "hide_page", "page": "apps"},
                     {"action": "move_page", "page": "apps", "to": 1}):
         assert "No pude guardar" in ask(request)
@@ -206,7 +206,7 @@ def notices(bar, monkeypatch):
     bar.app_notices = SimpleNamespace(apply=lambda cfg: bar.did.append(dict(cfg)))
     monkeypatch.setattr(tool, "_WINDOWS", True)
     monkeypatch.setattr(bar_desk, "config", lambda: kept)
-    monkeypatch.setattr(bar_desk, "_save", lambda **new: kept.update(new))
+    monkeypatch.setattr(bar_desk, "save", lambda **new: kept.update(new))
     monkeypatch.setattr(tool, "_programs", lambda: [("WhatsApp", "wa.id"), ("Discord", "dc.id"), ("Discord PTB", "ptb.id")])
     return kept
 

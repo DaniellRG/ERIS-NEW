@@ -440,7 +440,8 @@ class ToolDispatcher:
         try:
             # ── Special: eris_ui_control ──
             if name == "eris_ui_control":
-                result = self._handle_ui_control(args)
+                from actions.eris_ui_control import eris_ui_control
+                result = eris_ui_control(args, self.ui)
 
             # ── Tools whose dict is unpacked in core/tool_wrappers (one place for
             #    the dispatcher and agent work); run without the generic 60 s cap.
@@ -1084,58 +1085,6 @@ class ToolDispatcher:
         if mode == "bar":
             return f"Ahora soy una barra con ondas de sonido, sin cara: '{expr}' se nota solo en lo que digo. {text}".strip()
         return f"Ahora estoy en forma de orbe de partículas; mi expresión se refleja en la energía del orbe. {text}".strip()
-
-    def _handle_ui_control(self, args):
-        action_ui = args.get("action", "").lower()
-        widget_name = args.get("widget", "").lower()
-
-        if action_ui == "minimize":
-            try:
-                if hasattr(self.ui, "_win") and hasattr(self.ui._win, "put_away"):
-                    self.ui._marshal(self.ui._win.put_away)
-                elif hasattr(self.ui, "root") and hasattr(self.ui.root, "iconify"):
-                    self.ui.root.after(0, self.ui.root.iconify)
-                return "Interfaz de usuario minimizada."
-            except Exception as e:
-                return f"Error al minimizar: {e}"
-
-        elif action_ui == "restore":
-            try:
-                if hasattr(self.ui, "_win") and hasattr(self.ui._win, "show_main"):
-                    self.ui._marshal(self.ui._win.show_main)
-                elif hasattr(self.ui, "root") and hasattr(self.ui.root, "deiconify"):
-                    def _restore():
-                        self.ui.root.deiconify()
-                        self.ui.root.attributes("-topmost", True)
-                        self.ui.root.attributes("-topmost", False)
-                    self.ui.root.after(0, _restore)
-                return "Interfaz de usuario restaurada."
-            except Exception as e:
-                return f"Error al restaurar: {e}"
-
-        elif action_ui == "hide_all":
-            self.ui.write_log("__hide__")
-            return "Todos los widgets ocultados."
-
-        elif action_ui in ("show", "hide", "toggle"):
-            if widget_name == "main_window" or not widget_name:
-                if action_ui == "show":
-                    try:
-                        if hasattr(self.ui, "_win") and hasattr(self.ui._win, "show_main"):
-                            self.ui._marshal(self.ui._win.show_main)
-                        return "Interfaz de usuario restaurada."
-                    except Exception as e:
-                        return f"Error al restaurar: {e}"
-                else:
-                    if hasattr(self.ui, "_win") and hasattr(self.ui._win, "put_away"):
-                        self.ui._marshal(self.ui._win.put_away)
-                    return "Interfaz de usuario minimizada."
-            else:
-                cmd = "__widget_show__" if action_ui in ("show", "toggle") else "__widget_close__"
-                self.ui.write_log(f"{cmd}:{widget_name}")
-                return f"Widget '{widget_name}' {'mostrado' if 'show' in cmd else 'ocultado'}."
-
-        return f"Acción de UI desconocida: {action_ui}"
 
     async def _handle_computer_settings(self, args, loop):
         from core.action_imports import computer_settings

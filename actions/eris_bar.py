@@ -186,7 +186,7 @@ def _notices(action: str, said: str, program: str) -> str:
             new = {"bar_notice_apps": left, "bar_notices": bool(left) and cfg.get("bar_notices") is True}
             done = f"La barra ya no muestra avisos de {name}."
     try:
-        bar_desk._save(**new)
+        bar_desk.save(**new)
     except OSError:
         return "No pude guardar el cambio: la configuración está ocupada. Probá de nuevo en un momento."
     seen = _on_the_bar(lambda bar: bar.app_notices.apply(bar_desk.config()))
