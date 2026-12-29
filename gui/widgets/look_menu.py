@@ -4,12 +4,15 @@ The bar has its own (`eris_bar.ErisBar.menu`), and her body belongs to another p
 """
 from __future__ import annotations
 
-from PyQt6.QtWidgets import QMenu
+import os
+
+from PyQt6.QtWidgets import QMenu, QSystemTrayIcon
 
 from core import focus_mode, her_look
 from gui.widgets import bar_parts
 from gui.widgets.floating_face import SIZES
 
+_ON_WINDOWS = os.name == "nt"
 _SIZE_WORDS = {"small": "Chica", "normal": "Normal", "large": "Grande"}
 
 
@@ -45,10 +48,9 @@ def build(win, parent=None) -> QMenu:
         sizes.setStyleSheet(menu.styleSheet())
         for name, unit in SIZES.items():
             _add(sizes, _SIZE_WORDS[name], lambda u=unit: face.grow_to(u), face.size_name() == name)
-    elif look == "vrm":
-        _add(menu, "Animaciones del modelo", win._open_anim_studio)
     menu.addSeparator()
-    _add(menu, "Esconder a Eris", win.put_away)
+    if _ON_WINDOWS or QSystemTrayIcon.isSystemTrayAvailable():  # else nothing would bring her back
+        _add(menu, "Esconder a Eris", win.put_away)
     _add(menu, "Configuración", win._open_settings)
     _add(menu, "Salir", win._quit_app)
     return menu

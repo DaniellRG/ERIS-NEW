@@ -91,6 +91,9 @@ class FloatingFace(FaceWidget):
             return
         at = e.globalPosition().toPoint()
         if not self._carried and (at - self._from).manhattanLength() >= QApplication.startDragDistance():
+            if float_place.system_carries(self):
+                self._grip = None
+                return
             self._carried = True
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
         if self._carried:

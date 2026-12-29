@@ -4143,7 +4143,7 @@ TOOL_DECLARATIONS = [
             "type": "OBJECT",
             "properties": {
                 "action": {"type": "STRING", "description": "look, show, hide, state, log"},
-                "look": {"type": "STRING", "description": "Para look: bar (barra), orb (orbe), face (cara de robot), body (cuerpo), vrm (modelo 3D)"},
+                "look": {"type": "STRING", "description": "Para look: bar (barra), orb (orbe), face (cara de robot), body (cuerpo)"},
                 "state": {"type": "STRING", "description": "Para state: IDLE, LISTENING, THINKING, SPEAKING, OFFLINE"},
                 "text": {"type": "STRING", "description": "Para log: lo que se escribe"},
             },

@@ -7,7 +7,7 @@ from __future__ import annotations
 from core import her_look
 
 _CALLED = {"barra": "bar", "orbe": "orb", "esfera": "orb", "cara": "face", "robot": "face", "carita": "face",
-           "cuerpo": "body", "modelo 3d": "vrm", "modelo": "vrm", "3d": "vrm", "avatar": "vrm"}
+           "cuerpo": "body"}
 _STATES = ("IDLE", "LISTENING", "THINKING", "SPEAKING", "OFFLINE")
 _SHOWN = {"show", "focus", "restore"}
 _HIDDEN = {"hide", "minimize"}

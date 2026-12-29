@@ -459,7 +459,7 @@ def _host(shown, away=False):
     from types import SimpleNamespace
     orb = SimpleNamespace(show_float=lambda: shown.append("orb"), hide_float=lambda: shown.append("no orb"),
                           isVisible=lambda: False, set_state=lambda state: None)
-    return SimpleNamespace(_float_orb=orb, _float_face=None, _vrm_avatar=None, _away=away, _state="IDLE", _open_settings=None)
+    return SimpleNamespace(_float_orb=orb, _float_face=None, _away=away, _state="IDLE", _open_settings=None)
 
 
 @pytest.mark.parametrize("look, away, on_desktop, small_orb", [

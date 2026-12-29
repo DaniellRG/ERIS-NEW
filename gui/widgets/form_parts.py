@@ -7,7 +7,7 @@ the same colours as names for a style sheet, always opaque: a window has nothing
 from __future__ import annotations
 
 from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, QVariantAnimation, pyqtSignal
-from PyQt6.QtGui import QColor, QPainter, QPainterPath, QPen, QPolygonF
+from PyQt6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
     QAbstractButton,
     QComboBox,
@@ -365,19 +365,6 @@ class LookCard(QAbstractButton):
         if self._still is None:
             self._still = still("smiling")
         draw_face_in(p, box.adjusted(0, -12, 0, 6), self._still)
-
-    def _vrm(self, p: QPainter, box: QRectF) -> None:
-        """A cube in the air: her model in three dimensions."""
-        x, y, side = box.center().x(), box.center().y(), 27
-        wide, tall = side * 0.87, side * 0.5
-        top, middle = QPointF(x, y - side), QPointF(x, y)
-        left, right = QPointF(x - wide, y - tall), QPointF(x + wide, y - tall)
-        down = QPointF(0, side)
-        p.setPen(QPen(tone(parts.RAISED), 1.5, join=Qt.PenJoinStyle.RoundJoin))
-        for corners, light in (((top, right, middle, left), 150), ((left, middle, middle + down, left + down), 100),
-                               ((middle, right, right + down, middle + down), 70)):
-            p.setBrush(QColor(C.PRI).lighter(light) if light >= 100 else QColor(C.PRI).darker(150))
-            p.drawPolygon(QPolygonF(corners))
 
     def _body(self, p: QPainter, box: QRectF) -> None:
         middle, floor = box.center().x(), box.bottom()

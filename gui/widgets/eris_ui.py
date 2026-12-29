@@ -12,10 +12,9 @@ import time
 
 from PyQt6.QtWidgets import QApplication
 
-from gui.styles import _base_dir, _load_saved_theme
+from gui.styles import _load_saved_theme
 from gui.widgets.floating import FloatingOrb
 from gui.widgets.main_window import MainWindow, _MarshalBridge, _NullWindow
-from gui.widgets.vrm import VrmAvatar
 
 
 class ErisUI:
@@ -23,22 +22,18 @@ class ErisUI:
 
     def __init__(self, face_png: str = "", server_mode: bool = False):
         # QtWebEngineWidgets exige importarse (o setear AA_ShareOpenGLContexts)
-        # ANTES de crear la primera QApplication; si no, el import lazy dentro de
-        # VrmAvatar lanza ImportError. Solo se carga si existe el modelo 3D.
+        # ANTES de crear la primera QApplication; si no, el import dentro del
+        # orbe lanza ImportError.
         # Los flags GRÁFICOS de WebEngine los define core/gpu_config.py al
         # importar main.py (en Linux: QSG_RHI_BACKEND=opengl); aquí solo se
         # garantiza el orden del import sin tocar Chromium/Qt.
-        self._vrm_model = _base_dir() / "assets" / "vrm" / "Eris.vrm"
-        self._vrm_ok = False
-        if self._vrm_model.exists():
-            try:
-                from PyQt6.QtCore import Qt as _QtC
-                if QApplication.instance() is None:
-                    QApplication.setAttribute(_QtC.ApplicationAttribute.AA_ShareOpenGLContexts)
-                import PyQt6.QtWebEngineWidgets  # noqa: F401
-                self._vrm_ok = True
-            except Exception:
-                self._vrm_ok = False
+        try:
+            from PyQt6.QtCore import Qt as _QtC
+            if QApplication.instance() is None:
+                QApplication.setAttribute(_QtC.ApplicationAttribute.AA_ShareOpenGLContexts)
+            import PyQt6.QtWebEngineWidgets  # noqa: F401
+        except Exception as exc:
+            print(f"[ERIS] WebEngine skip: {exc}")
         self._app = QApplication.instance() or QApplication(sys.argv)
         _load_saved_theme()
         self._app.setStyle("Fusion")
@@ -72,8 +67,6 @@ class ErisUI:
             self._float_orb.write_callback = self._win._wheel_chat
             self._float_orb.menu_callback = self._win.open_menu
             self._float_orb.petal_callback = self._win.handle_orb_petal
-            if self._vrm_ok:
-                self._win.make_vrm = self._make_vrm
             self._win._sync_look()
         self._app.processEvents()
 
@@ -90,12 +83,6 @@ class ErisUI:
             def protocol(self, *a): pass
         self.root = _RootShim()
         self._ready = False
-
-    def _make_vrm(self):
-        avatar = VrmAvatar()
-        avatar.write_callback = self._win._wheel_chat
-        avatar.menu_callback = self._win.open_menu
-        return avatar
 
     def show_and_activate(self):
         """Bring her back to sight (used when the wake word is heard)."""

@@ -8,7 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PyQt6.QtCore import QPoint, QRect
-from PyQt6.QtGui import QGuiApplication
+from PyQt6.QtGui import QGuiApplication, QRegion
 
 from core import safe_json
 
@@ -48,6 +48,27 @@ def put(widget, name: str, seen: QRect) -> None:
     area = (screen or QGuiApplication.primaryScreen()).availableGeometry()
     middle = QPoint(area.left() + round(at[0] * area.width()), area.top() + round(at[1] * area.height()))
     widget.move(inside(middle, seen, area))
+
+
+def system_carries(widget) -> bool:
+    """With Wayland itself (no XWayland) only the desktop can carry a window: hand it over.
+
+    True when it took it; the place cannot be known then, so it is not kept."""
+    window = widget.windowHandle()
+    return bool(window) and QGuiApplication.platformName().startswith("wayland") and window.startSystemMove()
+
+
+def leaves_traces() -> bool:
+    """XWayland goes on showing what was painted outside of the shape of a window."""
+    return QGuiApplication.platformName() == "xcb"
+
+
+def cut(widget, shape: QRegion) -> None:
+    """Give her window only ``shape``, and clean the rest first where it would stay in sight."""
+    if leaves_traces() and widget.isVisible() and shape != widget.mask():
+        widget.clearMask()
+        widget.repaint()
+    widget.setMask(shape)
 
 
 def keep(widget, name: str, seen: QRect, **more) -> None:

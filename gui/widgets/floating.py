@@ -152,7 +152,7 @@ class FloatingOrb(QWidget):
             r = int(self._ring()[1] * 1.08) + 4
         else:
             r = int(self._R * 1.15)
-        self.setMask(QRegion(int(c.x()) - r, int(c.y()) - r, 2 * r, 2 * r, QRegion.RegionType.Ellipse))
+        float_place.cut(self, QRegion(int(c.x()) - r, int(c.y()) - r, 2 * r, 2 * r, QRegion.RegionType.Ellipse))
 
     # ── petals ────────────────────────────────────────────────────────────
     @property
@@ -205,7 +205,11 @@ class FloatingOrb(QWidget):
 
     def mouseMoveEvent(self, e):
         if e.buttons() & Qt.MouseButton.LeftButton and self._drag_pos is not None:
-            self.move(e.globalPosition().toPoint() - self._drag_pos)
+            at = e.globalPosition().toPoint()
+            if (at - self._drag_start).manhattanLength() >= 10 and float_place.system_carries(self):
+                self._drag_pos = self._drag_start = None
+                return
+            self.move(at - self._drag_pos)
             self._carried = True
             return
         hover = self.petal_at(e.position())
@@ -271,10 +275,17 @@ class FloatingOrb(QWidget):
             if (step > 0 and self._progress >= self._target) or (step < 0 and self._progress <= self._target):
                 self._progress = self._target
             self._update_mask()
+            if not self._progress:
+                QTimer.singleShot(300, self._cut_again)  # her page draws the last petals a moment later
         self._level *= 0.9
         if self._progress == self._target and self._page_petals():
             self._anim.stop()  # nothing left to animate here; the page draws the rest
         self.update()
+
+    def _cut_again(self):
+        if not self._progress and float_place.leaves_traces():
+            self.clearMask()
+            self._update_mask()
 
     def showEvent(self, e):
         self._anim.start()

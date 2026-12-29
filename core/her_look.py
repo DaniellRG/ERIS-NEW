@@ -6,11 +6,8 @@ of her body and for whoever read it before. An older file where they differ is p
 """
 from __future__ import annotations
 
-from pathlib import Path
-
-LOOKS = {"bar": "Barra", "orb": "Orbe", "face": "Cara", "body": "Cuerpo", "vrm": "Modelo 3D"}
+LOOKS = {"bar": "Barra", "orb": "Orbe", "face": "Cara", "body": "Cuerpo"}
 _KEYS = ("central_visual", "floating_visual")
-_MODEL = Path(__file__).resolve().parent.parent / "assets" / "vrm" / "Eris.vrm"
 
 
 def picked(cfg: dict) -> str:
@@ -23,7 +20,7 @@ def can_show(look: str) -> bool:
     if look == "body":
         from core import eris_body
         return eris_body.installed()
-    return look != "vrm" or _MODEL.is_file()
+    return look in LOOKS
 
 
 def offered() -> list:

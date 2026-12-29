@@ -45,7 +45,7 @@ def her(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("central,floats,look", [
     ("face", "orb", "face"), ("orb", "bar", "bar"), ("body", "body", "body"), ("orb", "orb", "orb"),
-    (None, "vrm", "vrm"), (None, None, "orb"), ("nothing known", "orb", "orb")])
+    (None, "bar", "bar"), ("vrm", "vrm", "orb"), (None, None, "orb"), ("nothing known", "orb", "orb")])
 def test_an_older_file_with_two_looks_keeps_the_one_that_was_chosen(central, floats, look):
     assert her_look.picked({"central_visual": central, "floating_visual": floats}) == look
 
@@ -253,7 +253,8 @@ def test_her_menu_changes_the_look_and_the_size(window, monkeypatch):
     assert "Tamaño" not in _words(look_menu.build(window))
 
 
-def test_her_menu_silences_and_hides_her(window):
+def test_her_menu_silences_and_hides_her(window, monkeypatch):
+    monkeypatch.setattr(look_menu, "_ON_WINDOWS", True)
     def press(words):
         menu = look_menu.build(window)
         next(a for a in menu.actions() if a.text() == words).trigger()

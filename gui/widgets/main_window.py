@@ -20,7 +20,6 @@ from core import focus_mode, her_look, voice_meter
 from core.platform import _SHELL32
 from gui.styles import THEMES, C, _base_dir
 from gui.widgets.settings import SettingsDialog
-from gui.widgets.vrm import VrmAnimStudio
 from gui.widgets.options import OptionDialog
 from core.ui_panels import FloatingPermiso, apply_theme_from_ui
 from gui.widgets.chrome import _FloatingTerminal, _QuickMessage
@@ -34,7 +33,7 @@ class MainWindow(QMainWindow):
     _update_sig = pyqtSignal(dict)
     _upload_sig = pyqtSignal(dict)
 
-    def __init__(self, float_orb=None, vrm_avatar=None):
+    def __init__(self, float_orb=None):
         super().__init__()
         self.on_text_command = None
         self.on_stop_command = None
@@ -48,8 +47,6 @@ class MainWindow(QMainWindow):
         self._look = "orb"           # what is seen now (_sync_look)
         self._float_orb = float_orb
         self._float_face = None      # made the first time it is her look
-        self._vrm_avatar = vrm_avatar
-        self.make_vrm = None         # how to make her 3D model, the first time it is needed (ErisUI)
         self._settings_open = None
         self._menu = None
         self._theme_worn = C.get_theme()
@@ -93,19 +90,6 @@ class MainWindow(QMainWindow):
         """Nothing of this window is seen: only what is written in it, for the code that reads it."""
         self._transcript = QTextEdit(self)
         self._transcript.document().setMaximumBlockCount(2000)
-
-    def _vrm(self):
-        """Her 3D model, made the first time it is asked for: it opens a browser of its own."""
-        if self._vrm_avatar is None and self.make_vrm is not None:
-            self._vrm_avatar = self.make_vrm()
-        return self._vrm_avatar
-
-    def _open_anim_studio(self):
-        """Abre el estudio de animación 3D (Ctrl+Alt+A)."""
-        if self._vrm() is None:
-            return
-        studio = VrmAnimStudio(self._vrm_avatar, self)
-        studio.exec()
 
     def _setup_tray(self):
         icon_path = str(_base_dir() / "assets" / "ICOERIS.ico")
@@ -238,9 +222,9 @@ class MainWindow(QMainWindow):
         C.set_theme(theme)
         apply_theme_from_ui(THEMES.get(theme, THEMES["gold"]))
         self._theme_worn = theme
-        for ball in (getattr(self._float_orb, "_orb", None), self._vrm_avatar):
-            if hasattr(ball, "sync_theme"):
-                ball.sync_theme()
+        ball = getattr(self._float_orb, "_orb", None)
+        if hasattr(ball, "sync_theme"):
+            ball.sync_theme()
 
     def wear_look(self, look: str) -> None:
         """Another look, chosen in a menu: kept, and seen at once."""
@@ -291,13 +275,11 @@ class MainWindow(QMainWindow):
         eris_bar.sync(look == "bar", self._open_settings, self._state)
         eris_body.float_window(look == "body" and seen)
         self._look = look
-        if look == "vrm" and self._vrm() is None:
-            self._look = "orb"
-        elif look == "face":
+        if look == "face":
             self._face()
         # The small orb keeps the place of a body that is closed, or still opening.
         shown = "orb" if look == "body" and not eris_body.online() else self._look
-        for name, one in (("orb", self._float_orb), ("face", self._float_face), ("vrm", self._vrm_avatar)):
+        for name, one in (("orb", self._float_orb), ("face", self._float_face)):
             if one is None:
                 continue
             if shown != name or not seen:
@@ -317,7 +299,7 @@ class MainWindow(QMainWindow):
 
     def _floating_one(self):
         """The window she is seen in now, or None (the bar, her body, out of sight)."""
-        for one in (self._float_face, self._float_orb, self._vrm_avatar):
+        for one in (self._float_face, self._float_orb):
             if one is not None and one.isVisible():
                 return one
         return None
@@ -508,20 +490,15 @@ class MainWindow(QMainWindow):
     def set_face_speaking(self, value: bool):
         if self._float_face is not None:
             self._float_face.set_speaking(value)
-        if self._vrm_avatar and self._vrm_avatar.isVisible():
-            self._vrm_avatar.set_state("SPEAKING" if value else "IDLE")
 
     def set_orb_audio_level(self, level: float):
-        for one in (self._float_orb, self._vrm_avatar):
-            if one is not None and one.isVisible():
-                one.set_audio_level(level)
+        if self._float_orb is not None and self._float_orb.isVisible():
+            self._float_orb.set_audio_level(level)
 
     def set_emotional_color(self, hex_color: str, strength: float = 0.5, emotion: str = ""):
         """Tiñe el orbe con el sentimiento dominante de Eris."""
         if self._float_orb:
             self._float_orb.set_emotional_color(hex_color, strength, emotion)
-        if self._vrm_avatar and self._vrm_avatar.isVisible():
-            self._vrm_avatar.set_emotional_color(hex_color, strength, emotion)
 
     def set_music(self, level: float):
         if self._float_face is not None:
@@ -538,7 +515,7 @@ class MainWindow(QMainWindow):
         return "orbe"
 
     def visual_mode(self) -> str:
-        """How she is seen now: bar, orb, face, body or vrm."""
+        """How she is seen now: bar, orb, face or body."""
         return self._look
 
 

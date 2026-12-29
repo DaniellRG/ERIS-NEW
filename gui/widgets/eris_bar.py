@@ -35,7 +35,7 @@ from PyQt6.QtGui import QColor, QCursor, QDesktopServices, QFontMetrics, QGuiApp
 from PyQt6.QtWidgets import QApplication, QFileDialog, QGraphicsOpacityEffect, QMenu, QStyle, QWidget
 
 from core import bar_desk, bar_find, bar_jobs, bar_keep, bar_pc, camera, captions, mic_mute, radios, screen_clip, voice_meter
-from gui.widgets import bar_parts, quick_menu
+from gui.widgets import bar_parts, float_place, quick_menu
 from gui.widgets.bar_camera import CameraPage
 from gui.widgets.bar_notices import AppNotice, NoticeFeed
 from gui.widgets.bar_pages import (
@@ -1178,7 +1178,7 @@ class ErisBar(Sized, QWidget):
         shape = QRegion(self._real(self._box()))
         if self._upright() and self._drop > 0 and not self.opened:
             shape += QRegion(self._real(QRectF(self._bubble().toAlignedRect()).adjusted(-1, -1, 1, 1)))
-        self.setMask(shape)
+        float_place.cut(self, shape)
 
     # ── its shape, inside of the window ──
 
@@ -1544,6 +1544,10 @@ class ErisBar(Sized, QWidget):
             self._dragged, self._reopen = True, self.opened
             self.close_up()  # it is carried closed, and opens again where he leaves it
             self._behind = QPixmap()  # what was behind stayed behind
+            if float_place.system_carries(self):
+                self._grip = None
+                self._dragged = self._reopen = False
+                return
         if self._dragged:
             self._carry(at, away)
 

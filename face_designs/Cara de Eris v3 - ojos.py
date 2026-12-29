@@ -320,7 +320,7 @@ def _draw_lashes(p, x, y, sign, size):
 
 def _draw_mouth(p, prm):
     # Boca deshabilitada — expresiones solo con ojos (decisión de usuario).
-    # El lip-sync se neutraliza en _effective() y el VRM en viewer.html.
+    # El lip-sync se neutraliza en _effective().
     return
 
 

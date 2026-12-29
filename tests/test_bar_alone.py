@@ -142,14 +142,6 @@ def test_the_small_orb_is_made_the_first_time_it_is_seen(app, monkeypatch):
     orb.deleteLater()
 
 
-def test_the_3d_model_is_made_only_when_it_is_asked_for(window):
-    assert window._vrm() is None
-    avatar = SimpleNamespace(isVisible=lambda: False)
-    window.make_vrm = lambda: avatar
-    assert window._vrm() is avatar and window._vrm() is avatar
-    window._vrm_avatar = None
-
-
 # ── Settings, next to the bar ──
 
 def test_settings_is_one_window_that_does_not_stop_the_rest(window, her, monkeypatch):

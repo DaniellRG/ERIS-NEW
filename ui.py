@@ -20,5 +20,4 @@ from gui.widgets.chat import FileDropZone, _ChatInput
 from gui.widgets.settings import SettingsDialog
 from gui.widgets.transcript import TranscriptArea
 from gui.widgets.floating import FloatingOrb
-from gui.widgets.vrm import _VrmBridge, VrmAnimStudio, VrmAvatar
 from gui.widgets.options import _OptionCard, OptionDialog
