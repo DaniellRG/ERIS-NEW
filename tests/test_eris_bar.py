@@ -1055,11 +1055,13 @@ def test_the_colour_of_any_cover_can_be_read(app, look, cover):
 
 
 @pytest.mark.parametrize("edge", eb.EDGES)
-def test_how_far_it_goes_is_drawn_on_the_closed_bar(bar, edge):
+def test_how_far_it_goes_is_drawn_only_in_the_small_player(bar, edge, monkeypatch):
+    """Stuck to an edge the owner did not like that line (2026-12-28)."""
+    monkeypatch.setattr(eb.time, "strftime", lambda _: "22:39")
     bar.put_on(edge)
     bar._put(facts(track=VIDEO))
     at = lambda position: (bar._put(facts(track=replace(VIDEO, playing=False, position=position))), bar.grab().toImage())[1]
-    assert at(100) != at(2000)
+    assert (at(100) != at(2000)) is (edge == "free")
 
 
 def test_words_next_to_a_standing_bar_are_on_its_own_colour(bar):

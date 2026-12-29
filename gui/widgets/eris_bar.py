@@ -1376,7 +1376,7 @@ class ErisBar(QWidget):
         if self.opened:
             for card in (self.music, self.song, self.focus, self.round):
                 card.update()
-        elif self._on_pill() and self.music.track and self.music.track.length and int(self.music.position()) != self._second:
+        elif self._playing_out() and self.music.track and int(self.music.position()) != self._second:
             self._second = int(self.music.position())  # its line goes on
             self.update()
         elif self._hour() != self._clock_said:
@@ -1593,10 +1593,9 @@ class ErisBar(QWidget):
         return self._to if self._to is not None else min(1.0, self.music.position() / track.length) if track and track.length else 0.0
 
     def _draw_done(self, p: QPainter, line: QRectF) -> None:
-        """A thin line, lying or standing: how far what plays has gone."""
-        lies = line.width() > line.height()
-        done, thin = QRectF(line), min(line.width(), line.height())
-        done.setWidth(max(thin, line.width() * self._done())) if lies else done.setHeight(max(thin, line.height() * self._done()))
+        """How far what plays has gone, in the small player."""
+        done, thin = QRectF(line), line.height()
+        done.setWidth(max(thin, line.width() * self._done()))
         p.save()
         p.setPen(Qt.PenStyle.NoPen)
         for box, color in ((line, GROOVE), (done, self._tint)):
@@ -1610,16 +1609,12 @@ class ErisBar(QWidget):
         right = row.right() - 3 * (self.edge == "free")
         write(p, self._hour(), QRectF(right - 66, middle - 15, 53, 30), 12.5, self._hour_color(), True, Qt.AlignmentFlag.AlignRight)
         self._draw_live(p, QPointF(right - 9 if len(self._hour()) > 5 else right - 59, middle))
-        if self._on_pill() and self.facts["track"].length:
-            self._draw_done(p, QRectF(row.left() + 16, row.bottom() - 3.5 if self.edge == "top" else row.top() + 2, row.width() - 32, 1.5))
 
     def _draw_standing(self, p: QPainter, row: QRectF) -> None:
         self._draw_sign(p, QRectF(row.center().x() - 12, row.top() + 10, 24, 24))
         write(p, self._hour(), QRectF(row.left(), row.bottom() - 30, row.width(), 20), 11.5 if len(self._hour()) < 6 else 9.5,
               self._hour_color(), True, Qt.AlignmentFlag.AlignHCenter)
         self._draw_live(p, QPointF(row.center().x(), row.bottom() - 37))
-        if self._on_pill() and self.facts["track"].length:
-            self._draw_done(p, QRectF(row.right() - 3.5 if self.edge == "left" else row.left() + 2, row.top() + 16, 1.5, row.height() - 32))
 
     def _draw_player(self, p: QPainter, row: QRectF) -> None:
         track, focus = self._on_pill(), self.facts["focus"]
