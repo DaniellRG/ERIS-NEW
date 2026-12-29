@@ -274,3 +274,77 @@ def test_its_look_is_kept_in_the_settings(monkeypatch):
     assert kept["otra"] == 1 and bd.style() == "glass"
     kept["bar_style"] = "nada"
     assert bd.style() == "black"
+
+
+@pytest.fixture
+def kept(monkeypatch):
+    """The settings, in memory."""
+    from memory import config_manager
+    saved = {"otra": 1}
+    monkeypatch.setattr(config_manager, "load_api_keys", lambda: dict(saved))
+    monkeypatch.setattr(config_manager, "save_api_keys", saved.update)
+    monkeypatch.setattr(bd, "config", lambda: saved)
+    return saved
+
+
+def test_its_size_is_kept_in_the_settings(kept):
+    assert bd.size() == "normal"
+    bd.set_size("enorme")
+    assert kept == {"otra": 1}
+    bd.set_size("large")
+    assert kept == {"otra": 1, "bar_size": "large"} and bd.size() == "large"
+    kept["bar_size"] = ["large"]
+    assert bd.size() == "normal"
+
+
+def test_every_page_is_there_in_its_usual_order_until_the_owner_changes_it(kept):
+    assert bd.order() == bd.shown() == list(bd.PAGES) and bd.hidden() == []
+
+
+def test_the_pages_the_owner_chose_and_their_order_are_kept(kept):
+    names = ["chat", *(p for p in bd.PAGES if p != "chat")]
+    bd.keep_pages(names, ["apps", "files"])
+    assert kept == {"otra": 1, "bar_pages": names, "bar_pages_off": ["files", "apps"]}
+    assert bd.order() == names and bd.hidden() == ["files", "apps"]
+    assert bd.shown() == [p for p in names if p not in ("apps", "files")]
+
+
+def test_the_first_page_and_hers_can_move_but_never_be_hidden(kept):
+    bd.keep_pages(["eris", "music", "home"], ["home", "eris", "music"])
+    assert bd.hidden() == ["music"] and bd.shown()[0] == "eris" and "home" in bd.shown()
+    kept["bar_pages_off"] = ["home", "eris"]
+    assert bd.hidden() == []
+
+
+def test_a_page_that_comes_with_an_update_takes_the_place_after_its_usual_neighbour(kept):
+    kept["bar_pages"] = ["eris", "chat", "home", "music", "calendar", "files", "clipboard", "timer", "controls", "apps"]
+    assert bd.order() == ["eris", "chat", "camera", "home", "music", "calendar", "files", "clipboard", "timer", "controls", "apps"]
+
+
+@pytest.mark.parametrize("damaged", ["music", 7, {"music": 1}, [None, 3, ["music"], "nada"], None])
+def test_pages_that_cannot_be_understood_are_the_usual_ones(kept, damaged):
+    kept.update(bar_pages=damaged, bar_pages_off=damaged)
+    assert bd.order() == list(bd.PAGES) and bd.hidden() == []
+
+
+def test_a_page_named_twice_counts_once(kept):
+    kept.update(bar_pages=["chat", "chat", *bd.PAGES], bar_pages_off=["apps", "apps"])
+    assert bd.order()[:2] == ["chat", "home"] and len(bd.order()) == len(bd.PAGES) and bd.hidden() == ["apps"]
+
+
+def test_a_page_goes_to_the_place_that_is_seen(kept):
+    kept["bar_pages_off"] = ["music", "calendar"]
+    bd.move_page("chat", 2)  # home, chat, files...
+    assert bd.shown()[:3] == ["home", "chat", "files"]
+    bd.move_page("home", 99)
+    assert bd.shown()[-1] == "home" and bd.shown()[0] == "chat"
+    bd.move_page("nada", 1)
+    assert bd.shown()[0] == "chat"
+
+
+def test_a_page_is_hidden_and_comes_back_to_its_place(kept):
+    bd.show_page("music", False)
+    bd.show_page("home", False)
+    assert bd.hidden() == ["music"]
+    bd.show_page("music", True)
+    assert bd.shown() == list(bd.PAGES)

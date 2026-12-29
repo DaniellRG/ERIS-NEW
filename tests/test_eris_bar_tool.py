@@ -18,6 +18,7 @@ class Bar:
     def dress(self, look): self.did.append(look)
     def stay(self, seconds): pass
     def put_on(self, edge): self.did.append(edge)
+    def redress(self): self.did.append("again")
 
 
 @pytest.fixture
@@ -41,6 +42,73 @@ def test_she_moves_it_to_an_edge_or_lets_it_float(bar):
     assert ask({"action": "place", "where": "Izquierda"}) == "La barra quedó pegada a la izquierda."
     assert ask({"action": "place", "where": "suelta"}) == "La barra quedó suelta."
     assert "arriba, abajo" in ask({"action": "place", "where": "el techo"}) and bar.did == ["left", "free"]
+
+
+@pytest.fixture
+def kept(monkeypatch):
+    """The settings of the bar, in memory."""
+    found = {}
+    monkeypatch.setattr(bar_desk, "config", lambda: found)
+    monkeypatch.setattr(bar_desk, "_save", lambda **new: found.update(new))
+    return found
+
+
+def test_she_changes_its_size(bar, kept):
+    assert ask({"action": "size", "size": "Grande"}) == "La barra ahora es grande." and kept == {"bar_size": "large"}
+    assert ask({"action": "size", "size": "más chica"}) == "La barra ahora es normal."
+    assert ask({"action": "size", "size": "mas chica"}) == "La barra ahora es chica."
+    assert ask({"action": "size", "size": "más chica"}) == "La barra ya es chica: no hay una menor."
+    assert "chica, normal o grande" in ask({"action": "size", "size": "enorme"})
+    assert kept == {"bar_size": "small"} and bar.did == ["again"] * 3
+
+
+def test_she_hides_a_page_and_shows_it_again(bar, kept):
+    assert "Oculté Aplicaciones" in ask({"action": "hide_page", "page": "aplicaciones"})
+    assert bar_desk.hidden() == ["apps"]
+    assert "ya estaba oculta" in ask({"action": "hide_page", "page": "apps"})
+    said = ask({"action": "pages"})
+    assert said.startswith("Páginas de la barra: 1. Inicio, 2. Música") and said.endswith("Ocultas: Aplicaciones.")
+    assert "Aplicaciones vuelve" in ask({"action": "add_page", "page": "programas"}) and bar_desk.hidden() == []
+    assert "ya estaba a la vista" in ask({"action": "add_page", "page": "apps"})
+    assert "Ocultas" not in ask({"action": "pages"}) and bar.did == ["again"] * 2
+
+
+def test_the_first_page_and_hers_always_stay(bar, kept):
+    for page in ("inicio", "eris"):
+        assert "no se puede ocultar" in ask({"action": "hide_page", "page": page})
+    assert kept == {} and bar.did == []
+
+
+def test_she_moves_a_page(bar, kept):
+    assert ask({"action": "move_page", "page": "cámara", "to": "2"}) == "Cámara quedó en el lugar 2."
+    assert bar_desk.shown()[:3] == ["home", "camera", "music"]
+    assert ask({"action": "move_page", "page": "música", "to": "última"}) == "Música quedó en el lugar 11."
+    assert ask({"action": "move_page", "page": "charla", "to": "primera"}) == "Charla quedó en el lugar 1."
+    assert bar_desk.shown()[0] == "chat" and bar_desk.shown()[-1] == "music"
+    assert ask({"action": "move_page", "page": "charla", "to": 99}) == "Charla quedó en el lugar 11."
+    assert "Falta el lugar" in ask({"action": "move_page", "page": "charla", "to": "por ahí"})
+    assert "no existe" in ask({"action": "move_page", "page": "cocina", "to": 1})
+    ask({"action": "hide_page", "page": "charla"})
+    assert "está oculta" in ask({"action": "move_page", "page": "charla", "to": 1})
+
+
+def test_a_change_that_could_not_be_kept_is_said(bar, monkeypatch):
+    def busy(**_new):
+        raise OSError("busy")
+    monkeypatch.setattr(bar_desk, "config", lambda: {})
+    monkeypatch.setattr(bar_desk, "_save", busy)
+    for request in ({"action": "size", "size": "grande"}, {"action": "hide_page", "page": "apps"},
+                    {"action": "move_page", "page": "apps", "to": 1}):
+        assert "No pude guardar" in ask(request)
+    assert bar.did == []
+
+
+def test_without_the_bar_its_size_and_pages_stay_as_they_were(monkeypatch, kept):
+    monkeypatch.setattr(tool, "_on_the_bar", lambda work: False)
+    for request in ({"action": "size", "size": "grande"}, {"action": "hide_page", "page": "apps"},
+                    {"action": "add_page", "page": "apps"}, {"action": "move_page", "page": "apps", "to": 1}):
+        assert "Apariencia" in ask(request)
+    assert kept == {}
 
 
 def test_without_the_bar_she_says_where_it_is_chosen(monkeypatch):

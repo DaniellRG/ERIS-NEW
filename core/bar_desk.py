@@ -22,7 +22,9 @@ _DAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domin
 
 
 PAGES = ("home", "music", "calendar", "files", "clipboard", "timer", "controls", "apps", "chat", "camera", "eris")
+FIXED = ("home", "eris")  # they may change places, but are always there: his way in, and the way to her settings
 STYLES = ("black", "glass", "light")
+SIZES = {"small": 0.85, "normal": 1.0, "large": 1.25}
 SWITCHES = {"wake_word_mode": True, "voice_owner_only": True, "cascade_barge_in": True, "proactive_voice_enabled": True}
 _VOICES = {"elevenlabs": "ElevenLabs", "qwen_clone": "Clonada, en esta PC", "gemini": "Gemini", "edge": "Edge"}
 _BRAINS = {"gemini-flash-latest": "Gemini Flash", "gemini-3.1-flash-lite": "Gemini Flash Lite", "gemini-pro-latest": "Gemini Pro",
@@ -68,16 +70,79 @@ def style() -> str:
 
 def wear(name: str) -> None:
     if name in STYLES:
-        _save("bar_style", name)
+        _save(bar_style=name)
 
 
-def _save(key: str, value) -> None:
+def size() -> str:
+    """``bar_size`` in the settings: a name of ``SIZES``."""
+    found = config().get("bar_size")
+    return found if isinstance(found, str) and found in SIZES else "normal"
+
+
+def set_size(name: str) -> None:
+    if name in SIZES:
+        _save(bar_size=name)
+
+
+def _names(found) -> list:
+    """The pages in a value of the settings, each one once; whatever is not a page is left out."""
+    return list(dict.fromkeys(p for p in found if isinstance(p, str) and p in PAGES)) if isinstance(found, (list, tuple)) else []
+
+
+def arranged(names) -> list:
+    """Every page in the order of ``names``; one that is missing, new after an update, goes after its usual neighbour."""
+    found = _names(names)
+    for at, name in enumerate(PAGES):
+        if name not in found:
+            found.insert(found.index(PAGES[at - 1]) + 1 if at else 0, name)
+    return found
+
+
+def order() -> list:
+    return arranged(config().get("bar_pages"))
+
+
+def hidden() -> list:
+    off = _names(config().get("bar_pages_off"))
+    return [p for p in PAGES if p in off and p not in FIXED]
+
+
+def shown() -> list:
+    off = hidden()
+    return [p for p in order() if p not in off]
+
+
+def keep_pages(names, off) -> None:
+    """The order of all the pages, and the ones without a button."""
+    _save(bar_pages=arranged(names), bar_pages_off=[p for p in PAGES if p in off and p not in FIXED])
+
+
+def placed(names: list, off: list, name: str, to: int) -> list:
+    """``names`` with a page in the place ``to`` (from 1) of the ones that are seen."""
+    rest = [p for p in names if p != name]
+    seen = [p for p in rest if p not in off]
+    at = max(1, to) - 1
+    rest.insert(rest.index(seen[at]) if at < len(seen) else rest.index(seen[-1]) + 1, name)
+    return rest
+
+
+def move_page(name: str, to: int) -> None:
+    if name in PAGES:
+        keep_pages(placed(order(), hidden(), name, to), hidden())
+
+
+def show_page(name: str, on: bool) -> None:
+    if name in PAGES and name not in FIXED:
+        keep_pages(order(), [p for p in hidden() if p != name] + ([] if on else [name]))
+
+
+def _save(**new) -> None:
     from memory.config_manager import CONFIG_FILE, load_api_keys, save_api_keys
     with _saving:
         kept = load_api_keys()
         if not kept and CONFIG_FILE.exists():  # busy or damaged: writing now would lose every key
             raise OSError("the settings cannot be read right now")
-        kept[key] = value
+        kept.update(new)
         save_api_keys(kept)
 
 
@@ -101,7 +166,7 @@ def _feeling() -> str:
 def set_switch(key: str, on: bool) -> None:
     """Keep one of her switches; who reads the settings at each turn follows at once."""
     if key in SWITCHES:
-        _save(key, bool(on))
+        _save(**{key: bool(on)})
 
 
 # ── music ────────────────────────────────────────────────────────────────────

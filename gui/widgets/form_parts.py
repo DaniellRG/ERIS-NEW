@@ -23,7 +23,7 @@ from PyQt6.QtWidgets import (
 
 from gui.styles import C, THEMES, _base_dir
 from gui.widgets import bar_parts as parts
-from gui.widgets.bar_parts import IconButton, accent, icon, write
+from gui.widgets.bar_parts import IconButton, Sized, accent, icon, write
 
 _CHEVRON = (_base_dir() / "assets" / "ui" / "chevron_down.svg").as_posix()
 WIDE = 250  # the lists and the fields at the right of a row
@@ -131,7 +131,7 @@ def button(text: str, role: str = "quiet") -> QPushButton:
 
 # ── controls ─────────────────────────────────────────────────────────────────
 
-class Switch(QAbstractButton):
+class Switch(Sized, QAbstractButton):
     """On or off; it slides."""
 
     def __init__(self, on: bool = False, parent=None):
@@ -160,7 +160,7 @@ class Switch(QAbstractButton):
         self._slide.start()
 
     def paintEvent(self, _event):  # noqa: N802 (Qt name)
-        p = QPainter(self)
+        p = self.painter()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
         track = QRectF(1, 1, self.width() - 2, self.height() - 2)
@@ -427,6 +427,130 @@ class NavPill(QAbstractButton):
         icon(p, self._drawing, QRectF(13, 9, 18, 18), ink)
         write(p, self.text(), QRectF(41, 0, self.width() - 50, self.height()), 13.5, ink, self.isChecked())
         p.end()
+
+
+# ── the pages of the bar ──────────────────────────────────────────────────────
+
+class PageRow(QWidget):
+    """A page of the bar: its drawing, its name, two arrows and, unless it always stays, a switch."""
+
+    TALL = 42
+
+    def __init__(self, drawing: str, words: str, fixed: bool, parent: PageList):
+        super().__init__(parent)
+        self._drawing, self.words, self.held = drawing, words, None
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.up, self.down = IconButton("up", f"Subir {words}", self), IconButton("down", f"Bajar {words}", self)
+        self.seen = None if fixed else Switch(True, self)
+        if self.seen:
+            self.seen.setAccessibleName(f"Mostrar {words}")
+
+    def resizeEvent(self, _event):  # noqa: N802
+        right = self.width() - 18
+        if self.seen:
+            self.seen.move(right - 42, 9)
+        self.down.move(right - 42 - 44, 6)
+        self.up.move(right - 42 - 74, 6)
+
+    def mousePressEvent(self, event):  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.held = event.position().y()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+
+    def mouseMoveEvent(self, event):  # noqa: N802
+        if self.held is not None:
+            self.parentWidget().carry(self, self.mapToParent(event.position()).y() - self.held)
+
+    def mouseReleaseEvent(self, _event):  # noqa: N802
+        if self.held is not None:
+            self.held = None
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+            self.parentWidget().drop()
+
+    def paintEvent(self, _event):  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+        if self.parentWidget().carried is self:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(tone(parts.HOVER))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(8, 1, -8, -1), 12, 12)
+        ink = parts.TEXT if self.seen is None or self.seen.isChecked() else parts.FAINT
+        icon(p, self._drawing, QRectF(18, 12, 18, 18), ink)
+        write(p, self.words, QRectF(48, 0, self.width() - 200, self.height()), 13.5, ink)
+        if self.seen is None:
+            write(p, "Siempre", QRectF(self.width() - 68, 0, 50, self.height()), 12, parts.FAINT, align=Qt.AlignmentFlag.AlignRight)
+        p.end()
+
+
+class PageList(QWidget):
+    """Which pages the bar shows, and in what order: with the arrows, or carrying a row with the mouse."""
+
+    changed = pyqtSignal()
+
+    def __init__(self, pages: list, order: list, off: list, fixed=(), parent=None):
+        super().__init__(parent)
+        self.rows = {name: PageRow(drawing, words, name in fixed, self) for name, drawing, words in pages}
+        self.carried: PageRow | None = None
+        self._order, self._before = list(order), None
+        for name, row in self.rows.items():
+            row.up.clicked.connect(lambda _=False, n=name: self._step(n, -1))
+            row.down.clicked.connect(lambda _=False, n=name: self._step(n, 1))
+            if row.seen:
+                row.seen.setChecked(name not in off)
+                row.seen.toggled.connect(lambda _on, r=row: (r.update(), self.changed.emit()))
+        self.setFixedHeight(PageRow.TALL * len(self.rows))
+        self._place()
+
+    def names(self) -> list:
+        return list(self._order)
+
+    def off(self) -> list:
+        return [name for name, row in self.rows.items() if row.seen and not row.seen.isChecked()]
+
+    def resizeEvent(self, _event):  # noqa: N802
+        self._place()
+
+    def _place(self) -> None:
+        for at, name in enumerate(self._order):
+            row = self.rows[name]
+            row.resize(self.width(), row.TALL)
+            row.up.setEnabled(at > 0)
+            row.down.setEnabled(at < len(self._order) - 1)
+            if row is not self.carried:
+                row.move(0, at * row.TALL)
+
+    def _step(self, name: str, way: int) -> None:
+        at = self._order.index(name)
+        self._order.insert(at + way, self._order.pop(at))
+        self._place()
+        self.changed.emit()
+
+    def carry(self, row: PageRow, y: float) -> None:
+        """The row goes with the mouse and the others make room for it."""
+        if self.carried is None:
+            if abs(y - row.y()) < 5:
+                return
+            self.carried, self._before = row, self.names()
+            row.raise_()
+        row.move(0, round(min(max(y, 0), self.height() - row.TALL)))
+        name = next(n for n, r in self.rows.items() if r is row)
+        self._order.remove(name)
+        self._order.insert(round(row.y() / row.TALL), name)
+        self._place()
+        above = self.parentWidget()
+        while above and not isinstance(above, QScrollArea):
+            above = above.parentWidget()
+        if above:  # the list goes on under the edge of the window
+            above.ensureWidgetVisible(row, 0, 12)
+
+    def drop(self) -> None:
+        if self.carried is None:
+            return
+        self.carried.update()
+        self.carried, before = None, self._before
+        self._place()
+        if self._order != before:
+            self.changed.emit()
 
 
 # ── cards and rows ───────────────────────────────────────────────────────────

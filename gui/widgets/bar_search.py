@@ -6,12 +6,12 @@ from PyQt6.QtGui import QPainter, QPainterPath
 from PyQt6.QtWidgets import QWidget
 
 from core.bar_find import Offer
-from gui.widgets.bar_parts import CARD, DIM, RAISED, TEXT, accent, icon, write
+from gui.widgets.bar_parts import CARD, DIM, RAISED, TEXT, Sized, accent, icon, write
 
 ROWS, TALL, GAP = 4, 38, 5
 
 
-class Finds(QWidget):
+class Finds(Sized, QWidget):
     """Two columns; the first one is always to ask her, and it is the one Enter takes unless he moves."""
 
     picked = pyqtSignal(object)     # an Offer
@@ -46,7 +46,7 @@ class Finds(QWidget):
         return next((at for at in range(len(self.offers) + 1) if self.box(at).contains(spot)), None)
 
     def mouseMoveEvent(self, event):  # noqa: N802 (Qt name)
-        at = self.under(event.position())
+        at = self.under(self.spot(event))
         if at is not None and at != self.at:
             self.at = at
             self.update()
@@ -55,13 +55,13 @@ class Finds(QWidget):
         event.accept()  # it is not the bar that is being dragged
 
     def mouseReleaseEvent(self, event):  # noqa: N802
-        at = self.under(event.position())
+        at = self.under(self.spot(event))
         if at is not None and event.button() == Qt.MouseButton.LeftButton:
             self.at = at
             self.take()
 
     def paintEvent(self, _event):  # noqa: N802
-        p = QPainter(self)
+        p = self.painter()
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         ask = Offer("ask", "", f"Pedirle a Eris «{self.text}»", "Enter" if not self.at else "", "send")
         for at, offer in enumerate([ask, *self.offers]):

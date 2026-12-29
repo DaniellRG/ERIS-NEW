@@ -54,6 +54,7 @@ def asked(monkeypatch):
 @pytest.fixture
 def bar(app, asked, monkeypatch, tmp_path):
     monkeypatch.setattr(eb, "PLACE", tmp_path / "bar.json")
+    monkeypatch.setattr(bar_desk, "config", lambda: {})  # its usual size, look and pages, whatever this PC has chosen
     monkeypatch.setattr(bar_parts, "_his_voice", lambda: 0.0)
     voice_meter.hush()
     found = eb.ErisBar(desk=Desk())

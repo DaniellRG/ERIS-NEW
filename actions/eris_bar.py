@@ -14,6 +14,10 @@ _LOOKS = {"negro": "black", "cristal": "glass", "vidrio": "glass", "claro": "lig
 _EDGES = {"arriba": "top", "abajo": "bottom", "izquierda": "left", "derecha": "right", "suelta": "free", "flotando": "free", "flotante": "free"}
 _WHERE = {"top": "pegada arriba", "bottom": "pegada abajo", "left": "pegada a la izquierda", "right": "pegada a la derecha", "free": "suelta"}
 _SAID = {"black": "negro", "glass": "cristal", "light": "claro"}
+_SIZES = {"chica": "small", "pequeña": "small", "pequena": "small", "normal": "normal", "mediana": "normal", "grande": "large"}
+_SAID_SIZE = {"small": "chica", "normal": "normal", "large": "grande"}
+_NAMES = {"home": "Inicio", "music": "Música", "calendar": "Calendario", "files": "Archivos", "clipboard": "Portapapeles",
+          "timer": "Concentración", "controls": "Controles", "apps": "Aplicaciones", "chat": "Charla", "camera": "Cámara", "eris": "Eris"}
 _ON_OFF = {"on": True, "activar": True, "activo": True, "off": False, "silenciar": False, "silenciado": False}
 _NO_BAR = "La barra no está en pantalla: se elige en Configuración, Apariencia, «Barra»."
 
@@ -82,6 +86,60 @@ def _files(action: str, path: str) -> str:
         return "Vacié los archivos a mano de la barra (los archivos siguen donde estaban)."
     found = bar_keep.files()
     return "\n".join(f["path"] for f in found) if found else "No hay archivos en la barra."
+
+
+def _redo(change) -> str:
+    """Keep a change of the bar and show it on the one that is on the screen; "" when it went well."""
+    if not _on_the_bar(lambda bar: None):
+        return _NO_BAR
+    try:
+        change()
+    except OSError:
+        return "No pude guardar el cambio: la configuración está ocupada. Probá de nuevo en un momento."
+    _on_the_bar(lambda bar: bar.redress())
+    return ""
+
+
+def _size(said: str) -> str:
+    names, now = list(bar_desk.SIZES), bar_desk.size()
+    size = _SIZES.get(said, said)
+    if said.startswith(("más ", "mas ")) and size not in names:
+        way = {"large": 1, "small": -1}.get(_SIZES.get(said[4:], ""), 0)
+        at = names.index(now) + way
+        if way and not 0 <= at < len(names):
+            return f"La barra ya es {_SAID_SIZE[now]}: no hay una {'mayor' if way > 0 else 'menor'}."
+        size = names[at] if way else ""
+    if size not in names:
+        return "La barra puede ser chica, normal o grande."
+    return _redo(lambda: bar_desk.set_size(size)) or f"La barra ahora es {_SAID_SIZE[size]}."
+
+
+def _pages(action: str, said: str, to: str) -> str:
+    """Which pages have a button on the bar, and in what order."""
+    if action == "pages":
+        off = ", ".join(_NAMES[p] for p in bar_desk.hidden())
+        return ("Páginas de la barra: " + ", ".join(f"{at}. {_NAMES[p]}" for at, p in enumerate(bar_desk.shown(), 1)) + "."
+                + (f" Ocultas: {off}." if off else ""))
+    page = _PAGES.get(said, said)
+    if page not in bar_desk.PAGES:
+        return "Esa página no existe. Hay: " + ", ".join(bar_desk.PAGES)
+    name, off = _NAMES[page], page in bar_desk.hidden()
+    if action == "move_page":
+        if off:
+            return f"{name} está oculta: primero mostrala (add_page)."
+        place = {"primera": 1, "primero": 1, "última": 99, "ultima": 99, "último": 99, "ultimo": 99}.get(to) or (int(to) if to.isdigit() else 0)
+        if not place:
+            return "Falta el lugar: un número, primera o última."
+        return _redo(lambda: bar_desk.move_page(page, place)) or f"{name} quedó en el lugar {bar_desk.shown().index(page) + 1}."
+    if action == "hide_page":
+        if page in bar_desk.FIXED:
+            return f"{name} no se puede ocultar: siempre queda a la vista."
+        if off:
+            return f"{name} ya estaba oculta."
+        return _redo(lambda: bar_desk.show_page(page, False)) or f"Oculté {name}. Se sigue abriendo si la busca o te la pide."
+    if not off and _on_the_bar(lambda bar: None):
+        return f"{name} ya estaba a la vista."
+    return _redo(lambda: bar_desk.show_page(page, True)) or f"{name} vuelve a estar a la vista."
 
 
 def _settings() -> str:
@@ -161,6 +219,10 @@ def eris_bar(parameters: dict = None) -> str:
         if edge not in _WHERE:
             return "La barra puede ir arriba, abajo, a la izquierda, a la derecha o suelta."
         return f"La barra quedó {_WHERE[edge]}." if _on_the_bar(lambda bar: bar.put_on(edge)) else _NO_BAR
+    if action == "size":
+        return _size(str(p.get("size") or "").strip().lower())
+    if action in ("pages", "hide_page", "add_page", "move_page"):
+        return _pages(action, str(p.get("page") or "").strip().lower(), str(p.get("to") or "").strip().lower())
     if action in ("notes", "note", "remove_note"):
         return _notes(action, text)
     if action in ("files", "add_file", "to_phone", "clear_files"):
@@ -180,4 +242,4 @@ def eris_bar(parameters: dict = None) -> str:
         except ValueError:
             return "Falta el día (AAAA-MM-DD)."
         return bar_keep.add_to_day(day, text) or "Falta qué anotar ese día."
-    return ("Acciones: show, close, settings, look, place, notes, note, remove_note, files, add_file, to_phone, clear_files, copied, copy, agenda, mark_day, jobs, stop_job, mic")
+    return ("Acciones: show, close, settings, look, size, place, pages, hide_page, add_page, move_page, notes, note, remove_note, files, add_file, to_phone, clear_files, copied, copy, agenda, mark_day, jobs, stop_job, mic")

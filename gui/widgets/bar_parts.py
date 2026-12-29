@@ -11,7 +11,7 @@ import math
 import time
 from collections import deque
 
-from PyQt6.QtCore import QByteArray, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QByteArray, QPointF, QRectF, QSize, QSizeF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
 from PyQt6.QtSvg import QSvgRenderer
 from PyQt6.QtWidgets import QAbstractButton, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
@@ -55,6 +55,98 @@ def css(color: QColor) -> str:
     return f"rgba({color.red()},{color.green()},{color.blue()},{color.alpha()})"
 
 
+class Sized:
+    """A piece of the bar at the size the owner chose.
+
+    Everything is counted in the bar's own pixels, the ones of its normal size: here they become real ones, so
+    a page says ``width() - 28`` in the three sizes. The bar has the ``unit``; whoever is inside asks for it.
+    Real Qt widgets (labels, layouts, style sheets) know nothing of this: what they get goes through ``px``.
+    """
+
+    _unit = None
+
+    @property
+    def unit(self) -> float:
+        if self._unit is None:
+            up = self.parentWidget()
+            while up is not None and getattr(up, "_unit", None) is None:
+                up = up.parentWidget()
+            if up is None:
+                return 1.0
+            self._unit = up._unit
+        return self._unit
+
+    def px(self, many: float) -> int:
+        return round(many * self.unit)
+
+    def sharp(self) -> float:
+        """How many real points one of its pixels has, for a picture that is kept."""
+        return self.devicePixelRatioF() * self.unit
+
+    def _in_units(self, real: int) -> float:
+        return real if self.unit == 1 else real / self.unit
+
+    def width(self) -> float:
+        return self._in_units(super().width())
+
+    def height(self) -> float:
+        return self._in_units(super().height())
+
+    def x(self) -> float:
+        return self._in_units(super().x())
+
+    def y(self) -> float:
+        return self._in_units(super().y())
+
+    def rect(self) -> QRectF:
+        return QRectF(0, 0, self.width(), self.height())
+
+    def setGeometry(self, *box) -> None:  # noqa: N802 (Qt names)
+        x, y, wide, tall = box if len(box) == 4 else box[0].getRect()
+        left, top = self.px(x), self.px(y)  # each side on its own: two neighbours neither overlap nor leave a gap
+        super().setGeometry(left, top, self.px(x + wide) - left, self.px(y + tall) - top)
+
+    def move(self, x: float, y: float) -> None:
+        super().move(self.px(x), self.px(y))
+
+    def resize(self, wide: float, tall: float) -> None:
+        super().resize(self.px(wide), self.px(tall))
+
+    def setFixedSize(self, wide, tall: float | None = None) -> None:  # noqa: N802
+        """Two numbers of its own, or a ``sizeHint``, which is already real."""
+        super().setFixedSize(wide) if tall is None else super().setFixedSize(self.px(wide), self.px(tall))
+
+    def setFixedWidth(self, wide: float) -> None:  # noqa: N802
+        super().setFixedWidth(self.px(wide))
+
+    def setFixedHeight(self, tall: float) -> None:  # noqa: N802
+        super().setFixedHeight(self.px(tall))
+
+    def painter(self) -> QPainter:
+        p = QPainter(self)
+        if self.unit != 1:
+            p.scale(self.unit, self.unit)
+        return p
+
+    def spot(self, event) -> QPointF:
+        """Where the mouse is."""
+        return event.position() / self.unit
+
+
+class Piece(Sized, QWidget):
+    """Something that only holds others."""
+
+
+class Scroll(Sized, QScrollArea):
+    """A list that goes up and down, with a thin bar at its side."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setStyleSheet(scroll_style(self.unit))
+
+
 _family = ""
 
 
@@ -69,14 +161,22 @@ def font(px: float, bold: bool = False) -> QFont:
     return f
 
 
+def letters_for(p: QPainter, px: float, bold: bool = False) -> QFont:
+    """The font to write with ``p``: made smaller or larger, letters fitted to whole pixels would be left uneven."""
+    f = font(px, bold)
+    if abs(p.worldTransform().m11()) != 1:
+        f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    return f
+
+
 def write(p: QPainter, text: str, box: QRectF, px: float, color: QColor, bold: bool = False,
           align=Qt.AlignmentFlag.AlignLeft, cut=Qt.TextElideMode.ElideRight) -> None:
     """One line, cut with an ellipsis when it does not fit."""
-    f = font(px, bold)
+    f = letters_for(p, px, bold)
     p.setFont(f)
     p.setPen(color)
     p.drawText(box, align | Qt.AlignmentFlag.AlignVCenter,
-               QFontMetrics(f).elidedText(text, cut, int(box.width()) + 1))
+               QFontMetrics(f).elidedText(text, cut, int(box.width() + 0.5) + 1))  # another size may leave it half a pixel short
 
 
 PASS, WAIT, GAP = 36.0, 0.9, 44.0  # a long title runs: pixels a second, seconds before it begins, room between its end and its beginning
@@ -90,10 +190,11 @@ def pass_time(text: str, wide: float, px: float, bold: bool = False) -> float:
 
 def write_running(p: QPainter, text: str, box: QRectF, px: float, color: QColor, bold: bool, gone: float) -> None:
     """The same line ``gone`` seconds after it began to run."""
-    long, moved = QFontMetrics(font(px, bold)).horizontalAdvance(text), max(0.0, gone - WAIT) * PASS
+    letters = letters_for(p, px, bold)
+    long, moved = QFontMetrics(letters).horizontalAdvance(text), max(0.0, gone - WAIT) * PASS
     p.save()
     p.setClipRect(box, Qt.ClipOperation.IntersectClip)
-    p.setFont(font(px, bold))
+    p.setFont(letters)
     p.setPen(color)
     for x in (box.left() - moved, box.left() - moved + long + GAP):
         p.drawText(QRectF(x, box.top(), long + 4, box.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, text)
@@ -102,7 +203,7 @@ def write_running(p: QPainter, text: str, box: QRectF, px: float, color: QColor,
 
 def write_two(p: QPainter, text: str, box: QRectF, px: float, color: QColor) -> None:
     """A name in the middle, in two lines when one is not enough: its end is often what tells it apart."""
-    ruler, first, rest = QFontMetrics(font(px)), "", text.split()
+    ruler, first, rest = QFontMetrics(letters_for(p, px)), "", text.split()
     while rest and (not first or ruler.horizontalAdvance(f"{first} {rest[0]}") <= box.width()):
         first = f"{first} {rest.pop(0)}".strip()
     tall = ruler.height()
@@ -120,6 +221,7 @@ def clock(seconds: float) -> str:
 # ── icons: line drawings on a 24 px grid ─────────────────────────────────────
 
 _LINES = {
+    "up": '<path d="M6 14.5l6-6 6 6"/>', "down": '<path d="M6 9.5l6 6 6-6"/>',
     "home": '<path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>',
     "timer": '<circle cx="12" cy="13.5" r="7"/><path d="M12 13.5V9.8M9.8 3.5h4.4"/>',
     "chat": '<path d="M20 11.5a7.5 7 0 0 1-11 6.2L4.5 19l1.3-3.8A7.5 7 0 1 1 20 11.5z"/>',
@@ -191,7 +293,7 @@ LONG, JUMP = 600.0, 10.0  # what lasts this long is jumped along, by so many sec
 
 
 def icon(p: QPainter, name: str, box: QRectF, color: QColor, width: float = 1.7) -> None:
-    ratio = p.device().devicePixelRatioF()
+    ratio = p.device().devicePixelRatioF() * abs(p.worldTransform().m11())
     key = (name, color.rgba(), round(box.width() * ratio), width)
     if key not in _drawn:
         if len(_drawn) > 300:
@@ -233,7 +335,7 @@ class Beat:
         return 0.16 + 0.76 * (loud - self._low) / max(0.2 * self._high, 0.004, self._high - self._low)
 
 
-class SoundBars(QWidget):
+class SoundBars(Sized, QWidget):
     """Rounded bars around the middle; ``count`` is how many there may be, the width decides how many show."""
 
     LIVELY, CALM = 33, 90  # ms between two looks: something moves, or nothing does
@@ -326,7 +428,7 @@ class SoundBars(QWidget):
         return DIM if self.state == "THINKING" or max(self.heights) > 0.05 else FAINT
 
     def paintEvent(self, _event):  # noqa: N802
-        p = QPainter(self)
+        p = self.painter()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(self.color())
@@ -344,7 +446,7 @@ class SoundBars(QWidget):
 
 # ── buttons ──────────────────────────────────────────────────────────────────
 
-class IconButton(QAbstractButton):
+class IconButton(Sized, QAbstractButton):
     """A line icon; ``lit`` paints it with the colour of the theme (or ``hot``), ``solid`` gives it a white disc."""
 
     def __init__(self, name: str, tip: str, parent=None, size: int = 30, drawing: float = 17, solid: bool = False, tab: bool = False):
@@ -378,9 +480,9 @@ class IconButton(QAbstractButton):
     leaveEvent = enterEvent
 
     def paintEvent(self, _event):  # noqa: N802
-        p = QPainter(self)
+        p = self.painter()
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
-        whole = QRectF(self.rect())
+        whole = self.rect()
         over = self.isEnabled() and (self.underMouse() or self.hasFocus())
         disc = self._solid or self._tab and self.isChecked()
         if disc or over or self.isChecked():
@@ -401,7 +503,7 @@ class IconButton(QAbstractButton):
         p.end()
 
 
-class WordButton(QAbstractButton):
+class WordButton(Sized, QAbstractButton):
     """A small rounded button with a word; ``strong`` is the one that matters in its card."""
 
     def __init__(self, words: str, parent=None, strong: bool = False, plain: bool = False):
@@ -412,7 +514,12 @@ class WordButton(QAbstractButton):
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(QFontMetrics(font(12.5, True)).horizontalAdvance(self.text()) + (4 if self._plain else 28), 28)
+        size = self.wants()
+        return QSize(math.ceil(size.width() * self.unit), self.px(size.height()))
+
+    def wants(self) -> QSizeF:
+        """The room its word needs."""
+        return QSizeF(QFontMetrics(font(12.5, True)).horizontalAdvance(self.text()) + (4 if self._plain else 28), 28)
 
     def enterEvent(self, event):  # noqa: N802
         self.update()
@@ -420,7 +527,7 @@ class WordButton(QAbstractButton):
     leaveEvent = enterEvent
 
     def paintEvent(self, _event):  # noqa: N802
-        p = QPainter(self)
+        p = self.painter()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         over = self.underMouse() or self.hasFocus()
         ink = TEXT if over or self.isChecked() else DIM
@@ -429,19 +536,19 @@ class WordButton(QAbstractButton):
         if not self._plain and (self._strong or self.isChecked() or over):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush((accent().lighter(112) if over else accent()) if self._strong else RAISED)
-            p.drawRoundedRect(QRectF(self.rect()), self.height() / 2, self.height() / 2)
-        write(p, self.text(), QRectF(self.rect()), 12.5, ink, bold=True, align=Qt.AlignmentFlag.AlignHCenter)
+            p.drawRoundedRect(self.rect(), self.height() / 2, self.height() / 2)
+        write(p, self.text(), self.rect(), 12.5, ink, bold=True, align=Qt.AlignmentFlag.AlignHCenter)
         p.end()
 
 
-class Line(QLineEdit):
+class Line(Sized, QLineEdit):
     """Where he writes: no frame, on whatever is behind."""
 
     def __init__(self, hint: str, parent=None, px: float = 13):
         super().__init__(parent)
         self.setPlaceholderText(hint)
         self.setAccessibleName(hint)
-        self.setFont(font(px))
+        self.setFont(font(px * self.unit))
         self.setStyleSheet(f"QLineEdit{{background:transparent;border:none;color:{css(TEXT)};"
                            f"selection-background-color:{accent().name()};selection-color:{INK.name()};}}")
         palette = self.palette()
@@ -451,7 +558,7 @@ class Line(QLineEdit):
 
 # ── cards ────────────────────────────────────────────────────────────────────
 
-class Card(QWidget):
+class Card(Sized, QWidget):
     """A dark rounded surface that may be pressed whole."""
 
     pressed = pyqtSignal()
@@ -469,17 +576,17 @@ class Card(QWidget):
     leaveEvent = enterEvent
 
     def mouseReleaseEvent(self, event):  # noqa: N802
-        if self._live and event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+        if self._live and event.button() == Qt.MouseButton.LeftButton and self.rect().contains(self.spot(event)):
             self.pressed.emit()
 
     def back(self, p: QPainter) -> QPainterPath:
         shape = QPainterPath()
-        shape.addRoundedRect(QRectF(self.rect()), 16, 16)
+        shape.addRoundedRect(self.rect(), 16, 16)
         p.fillPath(shape, HOVER if self._live and self.underMouse() else CARD)
         return shape
 
     def paintEvent(self, _event):  # noqa: N802
-        p = QPainter(self)
+        p = self.painter()
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         self.draw(p, self.back(p))
         p.end()
@@ -567,7 +674,7 @@ class MusicCard(Card):
     def put(self, track, picture: bytes) -> None:
         self.track, self._seen = track, time.monotonic()
         if picture != self._picture:
-            self._picture, self._cover = picture, squared(picture, self.SIDE, self.devicePixelRatioF())
+            self._picture, self._cover = picture, squared(picture, self.SIDE, self.sharp())
             tiny = self._cover.toImage().scaled(1, 1, transformMode=Qt.TransformationMode.SmoothTransformation)
             self._tint = QColor(tiny.pixelColor(0, 0)) if not tiny.isNull() else QColor(CARD)
         self._live = track is None
@@ -613,16 +720,16 @@ class MusicCard(Card):
         self.update()
 
     def mousePressEvent(self, event):  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton and self._on_line(event.position()):
-            self._drag_line(event.position().x())
+        if event.button() == Qt.MouseButton.LeftButton and self._on_line(self.spot(event)):
+            self._drag_line(self.spot(event).x())
         else:
             super().mousePressEvent(event)  # the bar itself may be carried from here
 
     def mouseMoveEvent(self, event):  # noqa: N802
         if self._to is not None and self.track:
-            self._drag_line(event.position().x())
+            self._drag_line(self.spot(event).x())
             return
-        near = self._on_line(event.position())
+        near = self._on_line(self.spot(event))
         if near != self._near:
             self._near = near
             self.setCursor(Qt.CursorShape.PointingHandCursor if near or self._live else Qt.CursorShape.ArrowCursor)
@@ -847,7 +954,7 @@ class FocusPanel(Card):
             write(p, rounds(self.facts["done"]), QRectF(176, 50, wide, 18), 12.5, DIM)
 
 
-class TaskRow(QAbstractButton):
+class TaskRow(Sized, QAbstractButton):
     def __init__(self, task: dict, parent=None):
         super().__init__(parent)
         self.task = task
@@ -859,7 +966,7 @@ class TaskRow(QAbstractButton):
         self.setToolTip(task["title"])
 
     def paintEvent(self, _event):  # noqa: N802
-        p = QPainter(self)
+        p = self.painter()
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         ring, done = QRectF(3, 6, 16, 16), self.isChecked()
         p.setPen(Qt.PenStyle.NoPen if done else QPen(TEXT if self.underMouse() or self.hasFocus() else DIM, 1.5))
@@ -870,7 +977,7 @@ class TaskRow(QAbstractButton):
         box = QRectF(28, 0, self.width() - 34, 28)
         write(p, self.text(), box, 13, SOFT if done else TEXT)
         if done:
-            wide = min(box.width(), QFontMetrics(font(13)).horizontalAdvance(self.text()))
+            wide = min(box.width(), QFontMetrics(letters_for(p, 13)).horizontalAdvance(self.text()))
             p.setPen(QPen(SOFT, 1))
             p.drawLine(round(box.left()), 15, round(box.left() + wide), 15)
         p.end()
@@ -888,10 +995,7 @@ class TasksPanel(Card):
         self.tasks: list | None = None
         self._clear = WordButton("Borrar hechas", self, plain=True)
         self._clear.clicked.connect(self.cleared)
-        self._area = QScrollArea(self)
-        self._area.setWidgetResizable(True)
-        self._area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._area.setStyleSheet(scroll_style())
+        self._area = Scroll(self)
         self.line = Line("Agregar una tarea", self)
         self.line.returnPressed.connect(self._add)
         self.put([])
@@ -903,7 +1007,7 @@ class TasksPanel(Card):
             self.added.emit(title)
 
     def resizeEvent(self, _event):  # noqa: N802
-        wide = self._clear.sizeHint().width()
+        wide = self._clear.wants().width()
         self._clear.setGeometry(self.width() - wide - 14, 11, wide, 26)
         self._area.setGeometry(12, 42, self.width() - 20, self.height() - 42 - 42)
         self.line.setGeometry(38, self.height() - 38, self.width() - 52, 28)
@@ -912,13 +1016,13 @@ class TasksPanel(Card):
         if tasks == self.tasks:
             return
         self.tasks = tasks
-        inside = QWidget()
+        inside = QWidget(self._area)
         inside.setStyleSheet("background:transparent;")
         rows = QVBoxLayout(inside)
-        rows.setContentsMargins(0, 0, 4, 0)
+        rows.setContentsMargins(0, 0, self.px(4), 0)
         rows.setSpacing(0)
         for task in tasks:
-            row = TaskRow(task)
+            row = TaskRow(task, inside)
             row.clicked.connect(lambda done, i=task["id"]: self.marked.emit(i, done))
             rows.addWidget(row)
         rows.addStretch(1)
@@ -934,38 +1038,35 @@ class TasksPanel(Card):
             write(p, f"{done} de {len(self.tasks)}" + (" hechas" if room > 90 else ""), QRectF(76, 13, room, 22), 12, DIM)
         else:
             write(p, "Anotá algo o decíselo a Eris", QRectF(16, 60, self.width() - 32, 20), 12.5, DIM)
-        y = self.height() - 24
+        y = round(self.height() - 24)
         p.setPen(QPen(DIM, 1.6, cap=Qt.PenCapStyle.RoundCap))
         p.drawLine(18, y, 28, y)
         p.drawLine(23, y - 5, 23, y + 5)
 
 
-def scroll_style() -> str:
+def scroll_style(unit: float = 1) -> str:
     return ("QScrollArea{background:transparent;border:none;}"
-            "QScrollBar:vertical{background:transparent;width:6px;margin:0;}"
-            f"QScrollBar::handle:vertical{{background:{css(GROOVE)};border-radius:3px;min-height:24px;}}"
+            f"QScrollBar:vertical{{background:transparent;width:{round(6 * unit)}px;margin:0;}}"
+            f"QScrollBar::handle:vertical{{background:{css(GROOVE)};border-radius:{int(3 * unit)}px;min-height:{round(24 * unit)}px;}}"
             "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}"
             "QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical{background:transparent;}")
 
 
 # ── the talk ─────────────────────────────────────────────────────────────────
 
-class TalkPanel(QScrollArea):
+class TalkPanel(Scroll):
     """The last things they said to each other, his at the right."""
 
     KEEP = 30
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWidgetResizable(True)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setStyleSheet(scroll_style())
         self.said: list = []
-        inside = QWidget()
+        inside = QWidget(self)
         inside.setStyleSheet("background:transparent;")
         self._rows = QVBoxLayout(inside)
-        self._rows.setContentsMargins(4, 4, 8, 4)
-        self._rows.setSpacing(8)
+        self._rows.setContentsMargins(self.px(4), self.px(4), self.px(8), self.px(4))
+        self._rows.setSpacing(self.px(8))
         self._rows.addStretch(1)
         self._dots = SoundBars(inside, count=7, thick=4, gap=4)  # she is thinking
         self._dots.setFixedSize(60, 20)
@@ -989,12 +1090,13 @@ class TalkPanel(QScrollArea):
         words = QLabel(text)
         words.setTextFormat(Qt.TextFormat.PlainText)
         words.setWordWrap(True)
-        words.setFont(font(13.5))
+        letters = font(13.5 * self.unit)
+        words.setFont(letters)
         words.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        wide = min(480, max(QFontMetrics(font(13.5)).horizontalAdvance(part) for part in text.split("\n")) + (6 if hers else 30))
+        wide = min(self.px(480), max(QFontMetrics(letters).horizontalAdvance(part) for part in text.split("\n")) + self.px(6 if hers else 30))
         words.setFixedWidth(wide)
         words.setStyleSheet(f"color:{css(TEXT)};" if hers else
-                            f"color:{css(TEXT)};background:{css(RAISED)};border-radius:13px;padding:5px 12px;")
+                            f"color:{css(TEXT)};background:{css(RAISED)};border-radius:{self.px(13)}px;padding:{self.px(5)}px {self.px(12)}px;")
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(words) if hers else row.addStretch(1)
@@ -1010,7 +1112,8 @@ class TalkPanel(QScrollArea):
     def paintEvent(self, event):  # noqa: N802
         super().paintEvent(event)
         if not self.said:
-            p = QPainter(self.viewport())
-            write(p, "Acá queda lo que hablan. Escribile abajo o hablale.", QRectF(self.viewport().rect()), 13, DIM,
+            p, room = QPainter(self.viewport()), self.viewport()
+            p.scale(self.unit, self.unit)
+            write(p, "Acá queda lo que hablan. Escribile abajo o hablale.", QRectF(0, 0, room.width() / self.unit, room.height() / self.unit), 13, DIM,
                   align=Qt.AlignmentFlag.AlignHCenter)
             p.end()

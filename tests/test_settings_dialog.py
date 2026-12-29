@@ -6,6 +6,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PyQt6.QtCore import QPointF, Qt
+from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QLabel, QLineEdit
 
@@ -133,6 +134,101 @@ def test_picking_the_bar_hides_what_floats_and_leaving_it_brings_an_orb_back(ope
     assert dialog._floating_visual.value() == "bar" and dialog._floating_row.isHidden()
     dialog._central_visual.buttons["face"].click()
     assert dialog._floating_visual.value() == "orb" and not dialog._floating_row.isHidden()
+
+
+# ── the size and the pages of the bar ──
+
+@pytest.fixture
+def on_screen(monkeypatch):
+    """A bar on the screen that only notes how it was asked to look."""
+    from gui.widgets import eris_bar
+    asked = []
+    bar = type("Bar", (), {"redress": lambda self, **how: asked.append(how)})()
+    monkeypatch.setattr(eris_bar, "current", lambda: bar)
+    return asked
+
+
+def test_the_size_and_the_pages_open_as_saved(opened):
+    dialog = opened(bar_size="large", bar_pages=["home", "camera", "music"], bar_pages_off=["apps"])
+    assert dialog._bar_size.value() == "large"
+    names = dialog._bar_pages.names()
+    assert names[:2] == ["home", "camera"] and dialog._bar_pages.off() == ["apps"]
+    assert not dialog._bar_pages.rows["apps"].seen.isChecked() and dialog._bar_pages.rows["camera"].seen.isChecked()
+
+
+def test_trying_a_size_shows_on_the_bar_and_leaving_puts_it_back(opened, on_screen):
+    dialog = opened(bar_size="normal")
+    dialog._bar_size.buttons["small"].click()
+    assert on_screen == [{"size": "small"}]
+    dialog.reject()
+    assert on_screen[1:] == [{}]  # as the settings say
+    assert kept(dialog) == {"bar_size": "normal"}
+
+
+def test_leaving_without_trying_anything_does_not_touch_the_bar(opened, on_screen):
+    opened().reject()
+    assert on_screen == []
+
+
+def test_hiding_and_moving_a_page_shows_on_the_bar_and_is_kept(opened, on_screen):
+    from core import bar_desk
+    dialog = opened()
+    pages = dialog._bar_pages
+    pages.rows["files"].seen.click()
+    pages.rows["music"].down.click()
+    order, off = on_screen[-1]["pages"]
+    assert order[:3] == ["home", "calendar", "music"] and off == ["files"]
+    dialog._save_impl()
+    assert bar_desk.shown()[:3] == ["home", "calendar", "music"] and "files" not in bar_desk.shown()
+
+
+def test_the_first_page_and_hers_have_no_switch(opened):
+    from core import bar_desk
+    rows = opened()._bar_pages.rows
+    assert set(rows) == set(bar_desk.PAGES)
+    assert [name for name in rows if rows[name].seen is None] == list(bar_desk.FIXED)
+
+
+def test_the_arrows_stop_at_the_ends(opened):
+    pages = opened()._bar_pages
+    first, last = pages.rows[pages.names()[0]], pages.rows[pages.names()[-1]]
+    assert not first.up.isEnabled() and first.down.isEnabled()
+    assert last.up.isEnabled() and not last.down.isEnabled()
+    first.down.click()
+    assert first.up.isEnabled() and not pages.rows[pages.names()[0]].up.isEnabled()
+
+
+def test_a_page_is_carried_with_the_mouse(opened, on_screen):
+    dialog = opened()
+    pages = dialog._bar_pages
+    pages.resize(500, pages.height())
+    row = pages.rows["camera"]
+    tall, middle = row.height(), QPointF(80, row.height() / 2).toPoint()
+    QTest.mousePress(row, Qt.MouseButton.LeftButton, pos=middle)
+    for _ in range(9):  # the row follows the mouse, so each step is counted from where it is now
+        at = QPointF(middle) - QPointF(0, tall)
+        QApplication.sendEvent(row, QMouseEvent(QMouseEvent.Type.MouseMove, at, row.mapToGlobal(at), Qt.MouseButton.NoButton,
+                                                Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+    assert on_screen == []  # nothing changes on the bar until it is let go
+    QTest.mouseRelease(row, Qt.MouseButton.LeftButton, pos=middle)
+    assert pages.names()[0] == "camera"
+    assert [pages.rows[name].y() for name in pages.names()] == [at * tall for at in range(len(pages.names()))]
+    assert len(on_screen) == 1 and on_screen[0]["pages"][0][0] == "camera"
+
+
+def test_pressing_a_page_without_moving_it_changes_nothing(opened, on_screen):
+    pages = opened()._bar_pages
+    before = pages.names()
+    QTest.mouseClick(pages.rows["apps"], Qt.MouseButton.LeftButton, pos=QPointF(80, 10).toPoint())
+    assert pages.names() == before and on_screen == []
+
+
+def test_what_the_bar_changed_meanwhile_is_not_undone(opened):
+    dialog = opened(bar_size="normal", bar_pages_off=[])
+    dialog.path.write_text(json.dumps({"bar_size": "large", "bar_pages_off": ["apps"]}), encoding="utf-8")
+    dialog._switches["voice_owner_only"].click()
+    dialog._save_impl()
+    assert kept(dialog)["bar_size"] == "large" and kept(dialog)["bar_pages_off"] == ["apps"]
 
 
 # ── what is saved ──

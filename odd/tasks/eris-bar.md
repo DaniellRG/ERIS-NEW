@@ -63,7 +63,9 @@ Plan of 2026-12-29, accepted by the owner ("si dale arranca con la etapa 1"); st
 - [ ] T25 [S18, S19] seen on the owner's screen with ERIS running
 - [x] T26 [S20] `core/camera.py`, `gui/widgets/bar_camera.py`, three ways of recording, `camera_bus`, green mark, `camera_local_only`; inline
 - [ ] T31 [S20] the real camera and a real game tried by the owner
-- [ ] T27 [S21] - [ ] T28 [S22] - [ ] T29 [S23] - [ ] T30 [S24]: not begun
+- [x] T27 [S21] three sizes (`bar_parts.Sized`), pages and their order in Settings, the menu and `eris_bar` (`size`, `pages`, `hide_page`, `add_page`, `move_page`), `tests/test_bar_sizes.py`; inline
+- [ ] T32 [S21] the sizes and the pages seen by the owner on the screen
+- [ ] T28 [S22] - [ ] T29 [S23] - [ ] T30 [S24]: not begun
 
 ## Log
 
@@ -88,3 +90,4 @@ Plan of 2026-12-29, accepted by the owner ("si dale arranca con la etapa 1"); st
 - L18 2026-12-29, "si dale arranca con la etapa 2". ffmpeg opens the camera by itself (no new dependency); listing the cameras takes 0.27 s and does not turn them on. Old clips had the sound more than half a second early: measured and fixed. `camera_bus` lost its motion watch, which its declaration never offered.
 - L19 2026-12-29, stage 2 written. Tried whole with a made-up camera (page, photo, video, closing while it records, leaving, killing ERIS): it goes off every time. That trial found two options pressed in a row overwriting each other in `data/camera.json`; they are saved one after the other now. The real camera was never turned on.
 - L20 2026-12-29, GitHub's tests of `013ad7fe` failed on one test: `tests/test_bar_jobs.py` left a turn open and the next file saw it. The program was right; the test cleans up now.
+- L21 2026-12-29, "si dale arranca con la etapa 3". Stage 2 was delivered before it: `3f5d0497` pushed and running, GitHub's tests passed on Windows and Linux. The normal size was compared picture by picture with the bar before the change (123 pictures, three looks): the same, but for one notice that had already gone. Letters are drawn without hinting when the bar is not in its normal size: their gaps came out uneven. Risk: none (new settings; the ones that were there keep their meaning).

@@ -12,7 +12,7 @@ from PyQt6.QtGui import QPainter
 from PyQt6.QtWidgets import QWidget
 
 from gui.widgets.bar_pages import Tile
-from gui.widgets.bar_parts import DIM, SOFT, TEXT, Card, SoundBars, write
+from gui.widgets.bar_parts import DIM, SOFT, TEXT, Card, Sized, SoundBars, write
 from gui.widgets.form_parts import Switch
 
 STATES = {"IDLE": "Acá estoy", "LISTENING": "Te escucho", "THINKING": "Pensando", "SPEAKING": "Hablando",
@@ -83,8 +83,9 @@ class WaysCard(Card):
 
     def mouseReleaseEvent(self, event):  # noqa: N802 (Qt name)
         """The whole row is the switch."""
-        at = int(event.position().y() - 5) // 48
-        if self.rect().contains(event.position().toPoint()) and 0 <= at < len(self.ROWS):
+        spot = self.spot(event)
+        at = int(spot.y() - 5) // 48
+        if self.rect().contains(spot) and 0 <= at < len(self.ROWS):
             self.switches[self.ROWS[at][0]].click()
 
     def draw(self, p: QPainter, _shape) -> None:
@@ -94,7 +95,7 @@ class WaysCard(Card):
             write(p, hint, QRectF(16, top + 19, self.width() - 80, 17), 11, SOFT)
 
 
-class HerselfPage(QWidget):
+class HerselfPage(Sized, QWidget):
     pressed = pyqtSignal(str)
     changed = pyqtSignal(str, bool)
     TILES = (("settings", "gear", "Configurar"), ("memories", "book", "Memoria"), ("bond", "heart", "Eris y vos"),

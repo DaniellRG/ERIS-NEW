@@ -9,13 +9,14 @@ from __future__ import annotations
 import os
 import time
 
-from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, QSize, QSizeF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFontMetrics, QImage, QImageReader, QPainter, QPainterPath, QPen, QPixmap
 from PyQt6.QtWidgets import QAbstractButton, QWidget
 
 from core import camera
 from gui.widgets.bar_parts import (
-    CARD, DIM, FAINT, GROOVE, RAISED, SOFT, TEXT, Card, IconButton, WordButton, accent, clock, font, icon, squared, write,
+    CARD, DIM, FAINT, GROOVE, RAISED, SOFT, TEXT, Card, IconButton, Sized, WordButton, accent, clock, font, icon, letters_for,
+    squared, write,
 )
 from gui.widgets.form_parts import Switch
 
@@ -48,16 +49,16 @@ class OnPicture(IconButton):
     """A button over the picture: white on a dark disc in every look."""
 
     def paintEvent(self, _event):  # noqa: N802 (Qt name)
-        p = QPainter(self)
+        p = self.painter()
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(0, 0, 0, 205 if self.underMouse() or self.hasFocus() else 150))
-        p.drawEllipse(QRectF(self.rect()))
+        p.drawEllipse(self.rect())
         icon(p, self.name, QRectF(self.width() / 2 - 8, self.height() / 2 - 8, 16, 16), _WHITE)
         p.end()
 
 
-class Shutter(QAbstractButton):
+class Shutter(Sized, QAbstractButton):
     """The round button: white for a photo, red to record, a square to stop."""
 
     def __init__(self, parent=None):
@@ -79,9 +80,9 @@ class Shutter(QAbstractButton):
     leaveEvent = enterEvent
 
     def paintEvent(self, _event):  # noqa: N802
-        p = QPainter(self)
+        p = self.painter()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        whole = QRectF(self.rect())
+        whole = self.rect()
         p.setOpacity(1.0 if self.isEnabled() and self.ready else 0.45)
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(accent() if self.hasFocus() else TEXT, 3))
@@ -96,7 +97,7 @@ class Shutter(QAbstractButton):
         p.end()
 
 
-class Chip(QAbstractButton):
+class Chip(Sized, QAbstractButton):
     """Something that is on or off: on, it has a check."""
 
     def __init__(self, words: str, tip: str, parent=None):
@@ -115,12 +116,12 @@ class Chip(QAbstractButton):
     leaveEvent = enterEvent
 
     def paintEvent(self, _event):  # noqa: N802
-        p = QPainter(self)
+        p = self.painter()
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         on, over = self.isChecked(), self.isEnabled() and (self.underMouse() or self.hasFocus())
         p.setPen(QPen(accent() if self.hasFocus() else RAISED if on else GROOVE, 1.2))
         p.setBrush(RAISED if on or over else CARD)
-        p.drawRoundedRect(QRectF(self.rect()).adjusted(0.6, 0.6, -0.6, -0.6), 13, 13)
+        p.drawRoundedRect(self.rect().adjusted(0.6, 0.6, -0.6, -0.6), 13, 13)
         spot = QRectF(9, self.height() / 2 - 7, 14, 14)
         if on:
             icon(p, "check", spot, accent(), 2.4)
@@ -132,7 +133,7 @@ class Chip(QAbstractButton):
         p.end()
 
 
-class LastShot(QAbstractButton):
+class LastShot(Sized, QAbstractButton):
     """The last photo or clip: a press opens it."""
 
     def __init__(self, parent=None):
@@ -150,7 +151,7 @@ class LastShot(QAbstractButton):
         if path.lower().endswith(".jpg"):
             try:
                 with open(path, "rb") as kept:
-                    self._picture = squared(kept.read(), 52, self.devicePixelRatioF())
+                    self._picture = squared(kept.read(), 52, self.sharp())
             except OSError:
                 pass
         words = f"Abrir {os.path.basename(path)}"
@@ -165,10 +166,10 @@ class LastShot(QAbstractButton):
     leaveEvent = enterEvent
 
     def paintEvent(self, _event):  # noqa: N802
-        p = QPainter(self)
+        p = self.painter()
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         shape = QPainterPath()
-        shape.addRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 13, 13)
+        shape.addRoundedRect(self.rect().adjusted(1, 1, -1, -1), 13, 13)
         p.fillPath(shape, RAISED)
         if self._picture.isNull():
             icon(p, "play", QRectF(15, 15, 22, 22), TEXT)
@@ -197,7 +198,7 @@ class Sight(Card):
         self.other = OnPicture("refresh", "Usar otra cámara", self, 30)
 
     def resizeEvent(self, _event):  # noqa: N802
-        size = self.on.sizeHint()
+        size = self.on.wants()
         self.on.setGeometry((self.width() - size.width()) // 2, self.height() // 2 + 40, size.width(), 30)
         self.off.move(self.width() - 40, 10)
         self.other.move(self.width() - 76, 10)
@@ -207,7 +208,7 @@ class Sight(Card):
         number, jpeg = camera.frame()
         if number == self._number:
             return False
-        ratio, self._number = self.devicePixelRatioF(), number
+        ratio, self._number = self.sharp(), number
         self.image = shown(jpeg, round(self.width() * ratio), round(self.height() * ratio)) if jpeg else QImage()
         self.update()
         return True
@@ -230,7 +231,7 @@ class Sight(Card):
             if self.mirror:
                 p.translate(wide, 0)
                 p.scale(-1, 1)
-            size = QSize(self.image.size()).scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding)
+            size = QSizeF(self.image.size()).scaled(self.rect().size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding)
             p.drawImage(QRectF((wide - size.width()) / 2, (self.height() - size.height()) / 2, size.width(), size.height()), self.image)
             p.restore()
             if self.name:
@@ -241,13 +242,13 @@ class Sight(Card):
             p.fillPath(shape, QColor(0, 0, 0, 70))
             p.setFont(font(110, True))
             p.setPen(_WHITE)
-            p.drawText(QRectF(self.rect()), Qt.AlignmentFlag.AlignCenter, str(self.count))
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, str(self.count))
         if self.flash > 0:
             p.fillPath(shape, QColor(255, 255, 255, round(230 * self.flash)))
 
     @staticmethod
     def _label(p: QPainter, x: float, y: float, words: str, dot: QColor | None = None) -> None:
-        long = min(230, QFontMetrics(font(11.5, True)).horizontalAdvance(words) + 2)
+        long = min(230, QFontMetrics(letters_for(p, 11.5, True)).horizontalAdvance(words) + 2)
         box = QRectF(x, y, long + (32 if dot else 20), 22)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(_DARK)
@@ -258,7 +259,7 @@ class Sight(Card):
         write(p, words, QRectF(x + (22 if dot else 10), y, long + 2, 22), 11.5, _WHITE, True)
 
 
-class CameraPage(QWidget):
+class CameraPage(Sized, QWidget):
     asked = pyqtSignal(str, object)
 
     def __init__(self, parent=None):
@@ -515,7 +516,7 @@ class CameraPage(QWidget):
         wide, tall = self.side.width(), self.side.height()
         write(p, self._hint(self._mode()), QRectF(14, 159, wide - 28, 18), 11.5, DIM, align=_MIDDLE)
         p.setPen(QPen(GROOVE, 1))
-        p.drawLine(14, tall - 52, wide - 14, tall - 52)
+        p.drawLine(14, round(tall - 52), round(wide - 14), round(tall - 52))
         off = self.facts.get("cameras") == []
         write(p, "Que Eris me vea", QRectF(16, tall - 45, wide - 80, 19), 13, FAINT if off else TEXT)
         where = "sin salir de esta PC" if self.facts.get("local") else "la mira Gemini"

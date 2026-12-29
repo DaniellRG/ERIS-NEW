@@ -13,14 +13,14 @@ from datetime import date
 from PyQt6.QtCore import QFileInfo, QMimeData, QRect, QRectF, QSize, Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QColor, QDrag, QFontMetrics, QImageReader, QPainter, QPainterPath, QPen, QPixmap
 from PyQt6.QtWidgets import (
-    QAbstractButton, QApplication, QFileIconProvider, QGridLayout, QHBoxLayout, QPlainTextEdit, QScrollArea, QVBoxLayout, QWidget,
+    QAbstractButton, QApplication, QFileIconProvider, QGridLayout, QHBoxLayout, QPlainTextEdit, QVBoxLayout, QWidget,
 )
 
 from core import bar_jobs, bar_keep, bar_pc, lyrics
 from gui.widgets import bar_parts as parts
 from gui.widgets.bar_parts import (
-    CARD, DIM, EDGE, FAINT, GROOVE, HOVER, INK, RAISED, SOFT, TEXT, Card, IconButton, Line, MusicCard, WordButton,
-    accent, css, draw_cover, font, icon, scroll_style, write, write_two,
+    CARD, DIM, EDGE, FAINT, GROOVE, HOVER, INK, RAISED, SOFT, TEXT, Card, IconButton, Line, MusicCard, Scroll, Sized, WordButton,
+    accent, css, draw_cover, font, icon, letters_for, scroll_style, write, write_two,
 )
 
 MONTHS = ("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")
@@ -28,7 +28,7 @@ DAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "doming
 _MIDDLE, _RIGHT = Qt.AlignmentFlag.AlignHCenter, Qt.AlignmentFlag.AlignRight
 
 
-class Slider(QWidget):
+class Slider(Sized, QWidget):
     """A thick groove that is dragged, pressed or rolled over. ``moved`` while it moves."""
 
     moved = pyqtSignal(int)
@@ -56,7 +56,7 @@ class Slider(QWidget):
 
     def _at(self, event) -> float:
         room = self.width() - 12
-        return (event.position().x() - 6) * 100 / max(1, room)
+        return (self.spot(event).x() - 6) * 100 / max(1, room)
 
     def mousePressEvent(self, event):  # noqa: N802 (Qt name)
         self._held = True
@@ -80,7 +80,7 @@ class Slider(QWidget):
     leaveEvent = enterEvent
 
     def paintEvent(self, _event):  # noqa: N802
-        p = QPainter(self)
+        p = self.painter()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
         room, middle, half = self.width() - 12, self.height() / 2, self._thick / 2
@@ -95,30 +95,27 @@ class Slider(QWidget):
         p.end()
 
 
-class Roll(QScrollArea):
+class Roll(Scroll):
     """A row or a column of things that is moved with the wheel. ``fill`` builds it again only when it changed."""
 
     def __init__(self, parent=None, across: bool = False, gap: int = 0):
         super().__init__(parent)
         self._across, self._gap, self._key = across, gap, None
-        self.setWidgetResizable(True)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff if across else Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.setStyleSheet(scroll_style())
 
     def fill(self, key, make) -> bool:
-        """``make()`` gives the widgets. True when it was built again."""
+        """``make(inside)`` gives the widgets, which live ``inside``. True when it was built again."""
         if key == self._key:
             return False
         self._key = key
         bar = self.horizontalScrollBar() if self._across else self.verticalScrollBar()
         at = bar.value()
-        inside = QWidget()
+        inside = QWidget(self)
         inside.setStyleSheet("background:transparent;")
         line = QHBoxLayout(inside) if self._across else QVBoxLayout(inside)
-        line.setContentsMargins(0, 0, 0 if self._across else 4, 0)
-        line.setSpacing(self._gap)
-        for widget in make():
+        line.setContentsMargins(0, 0, 0 if self._across else self.px(4), 0)
+        line.setSpacing(self.px(self._gap))
+        for widget in make(inside):
             line.addWidget(widget)
         line.addStretch(1)
         self.setWidget(inside)
@@ -173,6 +170,10 @@ class NotesCard(Card):
             write(p, row, QRectF(14, 39 + at * 18 + (0 if rows else 13), wide, 17), 12.5, DIM)
 
 
+class Sheet(Sized, QPlainTextEdit):
+    """Where he writes as much as he wants."""
+
+
 class NotesPanel(Card):
     """One sheet that is kept by itself while he writes."""
 
@@ -180,13 +181,13 @@ class NotesPanel(Card):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.edit = QPlainTextEdit(self)
+        self.edit = Sheet(self)
         self.edit.setPlaceholderText("Escribí acá. Se guarda solo.")
         self.edit.setAccessibleName("Notas")
-        self.edit.setFont(font(13))
+        self.edit.setFont(font(self.px(13)))
         self.edit.setStyleSheet(f"QPlainTextEdit{{background:transparent;border:none;color:{css(TEXT)};"
                                 f"selection-background-color:{accent().name()};selection-color:{INK.name()};}}"
-                                + scroll_style().replace("QScrollArea{background:transparent;border:none;}", ""))
+                                + scroll_style(self.unit).replace("QScrollArea{background:transparent;border:none;}", ""))
         palette = self.edit.palette()
         palette.setColor(palette.ColorRole.PlaceholderText, DIM)
         self.edit.setPalette(palette)
@@ -255,7 +256,7 @@ class JobChip(Card):
         write(p, "Parando" if self.stopping else self.job["what"], QRectF(41, 22, right - 41, 16), 11.5, DIM)
 
 
-class JobsRow(QWidget):
+class JobsRow(Sized, QWidget):
     """The jobs side by side under the cards of the first page, those he can stop first."""
 
     stop = pyqtSignal(str)
@@ -388,9 +389,9 @@ class WordsCard(Card):
 
     # the speakers
     def show_outputs(self, outputs: list, now: str) -> None:
-        def make():
+        def make(inside):
             for ident, name in outputs:
-                row = Row(name, name == now, self)
+                row = Row(name, name == now, inside)
                 row.clicked.connect(lambda _=False, i=ident: self._choose(i))
                 yield row
         self._outs.fill((tuple(outputs), now), make)
@@ -453,7 +454,7 @@ class WordsCard(Card):
     @staticmethod
     def _line(p, text, box, px, color, bold, show: bool = True) -> float:
         """A line that may take two rows; its height."""
-        letters, flags = font(px, bold), int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft)
+        letters, flags = letters_for(p, px, bold), int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft)
         tall = QFontMetrics(letters).boundingRect(QRect(0, 0, int(box.width()), 999), flags, text or " ").height()
         if show:
             p.setFont(letters)
@@ -487,7 +488,7 @@ class WordsCard(Card):
               QRectF(box.left(), box.bottom() - 20, box.width(), 18), 12, DIM, align=_MIDDLE)
 
 
-class Row(QAbstractButton):
+class Row(Sized, QAbstractButton):
     """One choice in a list; the one in use has a tick."""
 
     def __init__(self, words: str, on: bool, parent=None):
@@ -504,12 +505,12 @@ class Row(QAbstractButton):
     leaveEvent = enterEvent
 
     def paintEvent(self, _event):  # noqa: N802
-        p = QPainter(self)
+        p = self.painter()
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         if self.underMouse() or self.hasFocus():
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(RAISED)
-            p.drawRoundedRect(QRectF(self.rect()), 9, 9)
+            p.drawRoundedRect(self.rect(), 9, 9)
         write(p, self.text(), QRectF(8, 0, self.width() - 38, 30), 13, TEXT if self._on else DIM, self._on)
         if self._on:
             icon(p, "check", QRectF(self.width() - 25, 7, 16, 16), accent(), 2.4)
@@ -567,7 +568,8 @@ class MonthCard(Card):
         return QRectF(12 + at % 7 * wide, self.TOP + at // 7 * self.TALL, wide, self.TALL)
 
     def _under(self, event):
-        return next((at for at in range(42) if self.box(at).contains(event.position())), None)
+        where = self.spot(event)
+        return next((at for at in range(42) if self.box(at).contains(where)), None)
 
     def mouseMoveEvent(self, event):  # noqa: N802
         over = self._under(event)
@@ -610,7 +612,7 @@ class MonthCard(Card):
                 p.drawEllipse(QRectF(box.center().x() - 1.8, box.bottom() - 4.4, 3.6, 3.6))
 
 
-class DayRow(QWidget):
+class DayRow(Sized, QWidget):
     gone = pyqtSignal()
     _DRAWING = {"reminder": "bell", "event": "calendar", "task": "check"}
 
@@ -626,7 +628,7 @@ class DayRow(QWidget):
         self.cross.move(self.width() - 26, 4)
 
     def paintEvent(self, _event):  # noqa: N802
-        p = QPainter(self)
+        p = self.painter()
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         icon(p, self._DRAWING[self.entry["source"]], QRectF(4, 8, 16, 16), accent())
         write(p, self.entry["hour"] or "Todo el día", QRectF(30, 0, 78, 32), 12.5, DIM)
@@ -665,9 +667,9 @@ class AgendaCard(Card):
         self.entries = entries or []
         ours = [e for e in self.entries if e["day"] == self.day.isoformat()]
 
-        def make():
+        def make(inside):
             for entry in ours:
-                row = DayRow(entry)
+                row = DayRow(entry, inside)
                 row.gone.connect(lambda e=entry: self.removed.emit(e["source"], e["id"]))
                 yield row
         self.rows.fill([self.day, ours], make)
@@ -682,7 +684,7 @@ class AgendaCard(Card):
         if not self.rows.isVisibleTo(self):
             nothing(p, QRectF(0, 40, self.width(), self.height() - 80), "calendar", "Nada anotado",
                     "Con una hora, Eris te avisa. Sin hora, queda anotado.")
-        y = self.height() - 24
+        y = round(self.height() - 24)
         p.setPen(QPen(DIM, 1.6, cap=Qt.PenCapStyle.RoundCap))
         p.drawLine(20, y, 30, y)
         p.drawLine(25, y - 5, 25, y + 5)
@@ -718,7 +720,7 @@ class FileTile(Card):
         super().__init__(parent, tip=file["path"])
         self.file = file
         self.setFixedSize(124, 134)
-        self._picture = file_picture(file["path"], 44, self.devicePixelRatioF())
+        self._picture = file_picture(file["path"], 44, self.sharp())
         self._image = file["path"].lower().endswith(_PICTURES)
         self._held = None
         self._buttons = []
@@ -771,7 +773,7 @@ class FileTile(Card):
             write(p, kind, QRectF(8, 84, self.width() - 16, 16), 11.5, DIM, align=_MIDDLE)
 
 
-class FilesPage(QWidget):
+class FilesPage(Sized, QWidget):
     chosen, cleared = pyqtSignal(), pyqtSignal()
     opened, phone, give, gone = pyqtSignal(str), pyqtSignal(str), pyqtSignal(str), pyqtSignal(str)
 
@@ -789,15 +791,15 @@ class FilesPage(QWidget):
 
     def resizeEvent(self, _event):  # noqa: N802
         self.tiles.setGeometry(0, 0, self.width(), 136)
-        self._pick.setGeometry(0, self.height() - 30, self._pick.sizeHint().width(), 28)
+        self._pick.setGeometry(0, self.height() - 30, self._pick.wants().width(), 28)
         self._clear.setGeometry(self.width() - 60, self.height() - 30, 56, 28)
 
     def put(self, files) -> None:
         self.files = files or []
 
-        def make():
+        def make(inside):
             for file in self.files:
-                tile = FileTile(file)
+                tile = FileTile(file, inside)
                 for signal, to in ((tile.pressed, self.opened), (tile.phone, self.phone), (tile.give, self.give), (tile.gone, self.gone)):
                     signal.connect(lambda path=file["path"], to=to: to.emit(path))
                 yield tile
@@ -811,7 +813,7 @@ class FilesPage(QWidget):
         self.update()
 
     def paintEvent(self, _event):  # noqa: N802
-        p = QPainter(self)
+        p = self.painter()
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         box = QRectF(1, 1, self.width() - 2, 134)
         if not self.files or self.over:
@@ -875,7 +877,7 @@ class ClipTile(Card):
             p.strokePath(path, QPen(EDGE, 1))
             write(p, self.item["text"].strip().upper(), QRectF(14, 76, box.width(), 20), 14, TEXT, True)
         else:
-            p.setFont(font(12.5))
+            p.setFont(letters_for(p, 12.5))
             p.setPen(accent() if kind == "link" else TEXT)
             p.save()
             p.setClipRect(box)
@@ -884,7 +886,7 @@ class ClipTile(Card):
         write(p, bar_keep.ago(time.time() - self.item["at"]) if self.underMouse() else self._SAID[kind], QRectF(14, 108, 90, 20), 11.5, DIM)
 
 
-class ClipboardPage(QWidget):
+class ClipboardPage(Sized, QWidget):
     copied = pyqtSignal(int)
     link = pyqtSignal(str)
     KINDS = (("", "Todo"), ("pinned", "Fijado"), ("text", "Texto"), ("link", "Enlaces"), ("image", "Imágenes"), ("color", "Colores"), ("code", "Código"))
@@ -898,7 +900,7 @@ class ClipboardPage(QWidget):
             button.setCheckable(True)
             button.setAutoExclusive(True)
             button.setChecked(not kind)
-            wide = button.sizeHint().width() - 4
+            wide = button.wants().width() - 4
             button.setGeometry(x, 0, wide, 28)
             button.clicked.connect(lambda _=False, k=kind: self._show_kind(k))
             self._filters.append(button)
@@ -928,9 +930,9 @@ class ClipboardPage(QWidget):
             work(ident)
             QTimer.singleShot(0, self.fresh)  # the tile that was pressed goes away with it
 
-        def make():
+        def make(inside):
             for item in self.items:
-                tile = ClipTile(item)
+                tile = ClipTile(item, inside)
                 tile.pressed.connect(lambda i=item["id"]: self.copied.emit(i))
                 tile.pin.connect(lambda i=item["id"]: then(clips.pin, i))
                 tile.gone.connect(lambda i=item["id"]: then(clips.drop, i))
@@ -942,7 +944,7 @@ class ClipboardPage(QWidget):
         self.update()
 
     def paintEvent(self, _event):  # noqa: N802
-        p = QPainter(self)
+        p = self.painter()
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         icon(p, "search", QRectF(self.width() - 214, 6, 16, 16), DIM)
         if not self.items:
@@ -1009,7 +1011,7 @@ class SoundCard(Card):
         write(p, "Aspecto de la barra", QRectF(16, self.height() - 62, wide, 18), 12.5, DIM)
 
 
-class ProgramRow(QWidget):
+class ProgramRow(Sized, QWidget):
     moved = pyqtSignal(int)
 
     def __init__(self, program: dict, parent=None):
@@ -1027,7 +1029,7 @@ class ProgramRow(QWidget):
         self.slider.setGeometry(96, 1, self.width() - 98, 28)
 
     def paintEvent(self, _event):  # noqa: N802
-        p = QPainter(self)
+        p = self.painter()
         write(p, self.name, QRectF(4, 0, 88, 30), 13, TEXT)
         p.end()
 
@@ -1055,10 +1057,10 @@ class ProgramsCard(Card):
     def put(self, programs) -> None:
         self.programs = programs or []
 
-        def make():
+        def make(inside):
             self._ours = {}
             for program in self.programs:
-                row = ProgramRow(program)
+                row = ProgramRow(program, inside)
                 row.moved.connect(lambda level, n=program["name"]: self.moved.emit(n, level))
                 self._ours[program["name"]] = row
                 yield row
@@ -1068,9 +1070,9 @@ class ProgramsCard(Card):
         self.update()
 
     def show_outputs(self, outputs: list, now: str) -> None:
-        def make():
+        def make(inside):
             for ident, name in outputs:
-                row = Row(name, name == now)
+                row = Row(name, name == now, inside)
                 row.clicked.connect(lambda _=False, i=ident: (self.hide_outputs(), self.chosen.emit(i)))
                 yield row
         self._outs.fill((tuple(outputs), now), make)
@@ -1092,7 +1094,7 @@ class ProgramsCard(Card):
             write(p, "Ningún programa está sonando", QRectF(16, 46, self.width() - 32, 18), 12.5, DIM)
 
 
-class Tile(QAbstractButton):
+class Tile(Sized, QAbstractButton):
     """A quick button: a drawing with its name under it."""
 
     def __init__(self, drawing: str, words: str, parent=None):
@@ -1113,10 +1115,10 @@ class Tile(QAbstractButton):
     leaveEvent = enterEvent
 
     def paintEvent(self, _event):  # noqa: N802
-        p = QPainter(self)
+        p = self.painter()
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         path = QPainterPath()
-        path.addRoundedRect(QRectF(self.rect()), 13, 13)
+        path.addRoundedRect(self.rect(), 13, 13)
         p.fillPath(path, RAISED if self.underMouse() or self.hasFocus() else CARD)
         middle = self.width() / 2
         icon(p, self.drawing, QRectF(middle - 10, self.height() / 2 - 20, 20, 20), QColor(255, 99, 88) if self.lit else TEXT)
@@ -1177,7 +1179,7 @@ class LoadCard(Card):
         write(p, words, QRectF(33, 52, self.width() - 46 - 30 * (self.mic is not None), 19), 12, TEXT if who or silent else DIM)
 
 
-class ControlsPage(QWidget):
+class ControlsPage(Sized, QWidget):
     pressed = pyqtSignal(str)
     TILES = (("capture", "camera", "Captura"), ("clip", "clip", "Grabar"), ("desktop", "screen", "Escritorio"),
              ("files", "folder", "Explorador"), ("lock", "lock", "Bloquear"), ("settings", "sliders", "Windows" if os.name == "nt" else "Sistema"))
@@ -1210,7 +1212,7 @@ class ControlsPage(QWidget):
 
 # ── programs ─────────────────────────────────────────────────────────────────
 
-class AppTile(QAbstractButton):
+class AppTile(Sized, QAbstractButton):
     star = pyqtSignal()
 
     def __init__(self, app: dict, parent=None):
@@ -1235,11 +1237,11 @@ class AppTile(QAbstractButton):
         self.update()
 
     def paintEvent(self, _event):  # noqa: N802
-        p = QPainter(self)
+        p = self.painter()
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         if self.underMouse() or self.hasFocus():
             path = QPainterPath()
-            path.addRoundedRect(QRectF(self.rect()), 14, 14)
+            path.addRoundedRect(self.rect(), 14, 14)
             p.fillPath(path, RAISED)
         box = QRectF(27, 9, 36, 36)
         if self.picture is not None:
@@ -1253,7 +1255,7 @@ class AppTile(QAbstractButton):
         p.end()
 
 
-class AppsPage(QWidget):
+class AppsPage(Sized, QWidget):
     """Every program of the PC: the ones he uses first, the rest by writing its name."""
 
     opened, star = pyqtSignal(str), pyqtSignal(str)
@@ -1268,10 +1270,7 @@ class AppsPage(QWidget):
         self.line = Line("Buscar un programa", self, 13.5)
         self.line.textChanged.connect(lambda _: self._lay())
         self.line.returnPressed.connect(self._first)
-        self._area = QScrollArea(self)
-        self._area.setWidgetResizable(True)
-        self._area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._area.setStyleSheet(scroll_style())
+        self._area = Scroll(self)
 
     def resizeEvent(self, _event):  # noqa: N802
         self._box.setGeometry(0, 0, self.width(), 36)
@@ -1297,14 +1296,14 @@ class AppsPage(QWidget):
         key = [(a["id"], a["favourite"]) for a in found]
         if key != self._key:
             self._key = key
-            inside = QWidget()
+            inside = QWidget(self._area)
             inside.setStyleSheet("background:transparent;")
             grid = QGridLayout(inside)
-            grid.setContentsMargins(0, 0, 4, 0)
-            grid.setSpacing(6)
+            grid.setContentsMargins(0, 0, self.px(4), 0)
+            grid.setSpacing(self.px(6))
             self._tiles = []
             for at, app in enumerate(found):
-                tile = AppTile(app)
+                tile = AppTile(app, inside)
                 tile.clicked.connect(lambda _=False, i=app["id"]: self.opened.emit(i))
                 tile.star.connect(lambda i=app["id"]: self.star.emit(i))
                 grid.addWidget(tile, at // self.ACROSS, at % self.ACROSS)
@@ -1321,7 +1320,7 @@ class AppsPage(QWidget):
         self.update()
 
     def paintEvent(self, _event):  # noqa: N802
-        p = QPainter(self)
+        p = self.painter()
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         if not self._tiles:
             words = "Buscando tus programas" if self.apps is None else "No hay ninguno con ese nombre"
@@ -1329,7 +1328,7 @@ class AppsPage(QWidget):
         p.end()
 
 
-class SearchMark(QWidget):
+class SearchMark(Sized, QWidget):
     """The little lens before a line."""
 
     def __init__(self, parent=None):
@@ -1338,7 +1337,7 @@ class SearchMark(QWidget):
         self.setFixedSize(18, 18)
 
     def paintEvent(self, _event):  # noqa: N802
-        p = QPainter(self)
+        p = self.painter()
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         icon(p, "search", QRectF(0, 0, 18, 18), DIM)
         p.end()

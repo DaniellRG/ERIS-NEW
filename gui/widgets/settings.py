@@ -22,7 +22,7 @@ from gui.styles import C, THEME_LIST, _user_cfg_dir
 from gui.widgets import bar_parts as parts
 from gui.widgets.bar_parts import IconButton, SoundBars, WordButton
 from gui.widgets.form_parts import (
-    Choices, Entry, Group, LookCard, NavPill, P, Page, Pick, Swatch, Switch, button, label, panel, sheet,
+    Choices, Entry, Group, LookCard, NavPill, P, Page, PageList, Pick, Swatch, Switch, button, label, panel, sheet,
 )
 
 _IS_WIN = os.name == "nt"
@@ -32,6 +32,7 @@ dialog_sheet = sheet  # the other windows of hers ask for it here
 SIZE = (930, 670)
 VISUALS = (("bar", "Barra"), ("orb", "Orbe"), ("face", "Cara"), ("body", "Cuerpo"))
 FLOATING = (("Orbe", "orb"), ("Cuerpo", "body"), ("Modelo 3D", "vrm"), ("Barra", "bar"))
+SIZES = (("small", "Chica"), ("normal", "Normal"), ("large", "Grande"))
 STYLES = (("black", "Negro"), ("glass", "Cristal"), ("light", "Claro"))
 THEME_WORDS = {"gold": "Dorado", "cyan": "Celeste", "green": "Verde", "red": "Rojo", "purple": "Violeta", "white": "Blanco"}
 ENGINES = (("ElevenLabs, con tu cuenta", "elevenlabs"), ("Voz clonada, en esta PC", "qwen_clone"), ("Gemini", "gemini"),
@@ -254,13 +255,29 @@ class SettingsDialog(QDialog):
         dressed = Group("Colores")
         dressed.row("Aspecto", "El de la barra y el de esta ventana.", self._bar_style)
         dressed.row("Color de Eris", "El de su voz y el de lo que está encendido.", self._themes)
-        under = Group("La barra cerrada")
-        under.row("Subtítulos", "Lo que te escucha y lo que dice, escrito debajo.", self._switch("bar_captions"))
+        from core import bar_desk
+        from gui.widgets.eris_bar import PAGES
+        self._bar_size = Choices()
+        for name, says in SIZES:
+            self._bar_size.add(name, self._pill(says))
+        self._bar_size.choose(bar_desk.size())
+        self._bar_pages = PageList([(name, drawing, words) for name, (drawing, words, _) in PAGES.items()],
+                                   bar_desk.order(), bar_desk.hidden(), bar_desk.FIXED)
+        self._bar_tried = False
+        under = Group("La barra")
+        under.row("Tamaño", "Cerrada y abierta.", self._bar_size)
+        under.row("Subtítulos", "Lo que te escucha y lo que dice, escrito debajo cuando está cerrada.", self._switch("bar_captions"))
+        pages = Group("Páginas de la barra")
+        pages.row("Las que tienen botón, y en qué orden",
+                  "Arrastralas o usá las flechas. Una que ocultás se sigue abriendo si la buscás o se la pedís a Eris.")
+        pages.put(self._bar_pages, (0, 4, 0, 4))
+        self._bar_size.chosen.connect(lambda name: self._try_on_the_bar(size=name))
+        self._bar_pages.changed.connect(lambda: self._try_on_the_bar(pages=(self._bar_pages.names(), self._bar_pages.off())))
         self._central_visual.chosen.connect(self._see_her_as)
         self._bar_style.chosen.connect(self._select_look)
         self._themes.chosen.connect(self._select_theme)
         self._floating_row.setVisible(self._central_visual.value() != "bar")
-        return Page(seen, dressed, under)
+        return Page(seen, dressed, under, pages)
 
     @staticmethod
     def _pill(words: str) -> WordButton:
@@ -275,6 +292,14 @@ class SettingsDialog(QDialog):
         elif self._floating_visual.value() == "bar":
             self._floating_visual.choose("body" if look == "body" else "orb")
         self._floating_row.setVisible(look != "bar")
+
+    def _try_on_the_bar(self, **how) -> None:
+        """The bar that is on the screen shows it at once; closing without saving puts it back."""
+        from gui.widgets import eris_bar
+        bar = eris_bar.current()
+        if bar is not None:
+            self._bar_tried = bool(how)
+            bar.redress(**how)
 
     def _select_look(self, name: str) -> None:
         parts.wear(name)
@@ -612,6 +637,8 @@ class SettingsDialog(QDialog):
         parts.wear(self._look_before)
         if C.get_theme() != self._theme_before:
             C.set_theme(self._theme_before)
+        if self._bar_tried:
+            self._try_on_the_bar()
         super().reject()
 
     def _save(self):
@@ -653,6 +680,8 @@ class SettingsDialog(QDialog):
             "central_visual": self._central_visual.value() or "orb",
             "floating_visual": self._floating_visual.value() or "orb",
             "bar_style": self._bar_style.value(),
+            "bar_size": self._bar_size.value(),
+            "bar_pages": self._bar_pages.names(), "bar_pages_off": self._bar_pages.off(),
             "eris_theme": C.get_theme(),
             "tts_backend": self._tts.value(),
             "eris_voice": self._eris_voice.value(),
