@@ -37,6 +37,7 @@ _KNOWN = (
     ("page", "controls", "Controles", "sliders", "volumen brillo sonido"),
     ("page", "apps", "Aplicaciones", "grid", "programas"),
     ("page", "chat", "Charla", "chat", "conversacion mensajes"),
+    ("page", "camera", "Cámara", "camera", "foto video selfie filmar verme webcam grabarme juego gameplay"),
     ("page", "eris", "Eris", "bars", "estado"),
     ("do", "capture", "Captura de pantalla", "camera", "recorte foto"),
     ("do", "clip", "Grabar la pantalla", "clip", "grabacion video parar"),

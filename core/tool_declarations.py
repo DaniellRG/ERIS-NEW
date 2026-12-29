@@ -3132,20 +3132,12 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "camera_bus",
-        "description": "Camaras del equipo: detecta camaras conectadas, captura instantaneas y analiza lo que ve con vision. Acciones: info (listar camaras), snapshot/capture (capturar imagen, opcional analyze=true con question).",
+        "description": "La cámara de la PC (webcam), solo cuando tu persona te lo pide. look: mirar ahora una imagen y contar lo que se ve («mirame», «¿me ves?», «¿cómo me queda esto?», «mirá lo que tengo en la mano», «¿qué ves por la cámara?»). photo: sacar una foto y guardarla en Imágenes/ERIS («sacame una foto»). see_on: verlo mientras hablan, una imagen cada vez que habla («quiero que me veas mientras hablamos», «prendé la cámara y mirame»); see_off: dejar de verlo («dejá de mirarme»). off: apagar la cámara. info: qué cámaras hay y si está prendida. Para grabarse en video usá screen_clip con mode camera.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "info, snapshot, capture"},
-                "index": {"type": "INTEGER", "description": "Indice de camara (default 0)"},
-                "camera": {"type": "INTEGER", "description": "Alias de index"},
-                "cam": {"type": "INTEGER", "description": "Alias de index"},
-                "question": {"type": "STRING", "description": "Pregunta sobre la imagen (con analyze=true)"},
-                "prompt": {"type": "STRING", "description": "Alias de question"},
-                "analyze": {"type": "BOOLEAN", "description": "Analizar la captura con vision"},
-                "vision": {"type": "BOOLEAN", "description": "Alias de analyze"},
-                "seconds": {"type": "NUMBER", "description": "Segundos de grabacion (default 2)"},
-                "time": {"type": "NUMBER", "description": "Alias de seconds"},
+                "action": {"type": "STRING", "description": "look, photo, see_on, see_off, off, info"},
+                "question": {"type": "STRING", "description": "look: lo que quiere saber de lo que se ve"},
             },
             "required": ["action"],
         }
@@ -7731,12 +7723,15 @@ TOOL_DECLARATIONS.extend([
     },
     {
         "name": "screen_clip",
-        "description": "Grabá / grabame la pantalla / clipeá esto / listo, pará de grabar: grabás un clip de la pantalla de la PC con su sonido SOLO cuando el dueño lo pide, desde ese momento hasta que dice 'listo' (o aprieta Ctrl+Alt+R), y lo guardás en Videos\\ERIS Clips. Nunca grabás en segundo plano. start: empezar. stop: parar y guardar. status: si estás grabando.",
+        "description": "Grabá / grabame la pantalla / clipeá esto / listo, pará de grabar: grabás un clip de la pantalla de la PC con su sonido SOLO cuando el dueño lo pide, desde ese momento hasta que dice 'listo' (o aprieta Ctrl+Alt+R), y lo guardás en Videos\\ERIS Clips. Nunca grabás en segundo plano. start: empezar, de una de tres formas (mode): la pantalla; un juego («grabá la partida», «grabá mi gameplay»); o solo a tu persona con la cámara («filmame», «quiero grabarme»). stop: parar y guardar. status: si estás grabando.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "action": {"type": "STRING", "description": "start, stop o status"},
                 "max_minutes": {"type": "INTEGER", "description": "Paro sola a los N minutos (1-60, por defecto 10)"},
+                "mode": {"type": "STRING", "description": "screen (la pantalla con su sonido, lo normal), game (60 cuadros, el sonido del juego y su voz en pistas aparte) o camera (solo su cámara y su voz)"},
+                "camera": {"type": "BOOLEAN", "description": "Con game: poner su cámara en una esquina, solo si lo pidió"},
+                "voice": {"type": "BOOLEAN", "description": "Grabar su micrófono; con game y camera ya va, false si no lo quiere"},
             },
             "required": ["action"],
         }
@@ -7847,7 +7842,7 @@ TOOL_DECLARATIONS.extend([
             "type": "OBJECT",
             "properties": {
                 "action": {"type": "STRING", "description": "show, close, settings, look, place, notes, note, remove_note, files, add_file, to_phone, clear_files, copied, copy, agenda, mark_day, jobs, stop_job, mic"},
-                "page": {"type": "STRING", "description": "show: home, music, calendar, files, clipboard, timer (concentración, tareas y notas), controls, apps, chat o eris (cómo estás, tus interruptores y tus ventanas)"},
+                "page": {"type": "STRING", "description": "show: home, music, calendar, files, clipboard, timer (concentración, tareas y notas), controls, apps, chat, camera (verse, fotos y grabar) o eris (cómo estás, tus interruptores y tus ventanas)"},
                 "look": {"type": "STRING", "description": "look: negro, cristal o claro"},
                 "where": {"type": "STRING", "description": "place: arriba, abajo, izquierda, derecha o suelta (flotando)"},
                 "text": {"type": "STRING", "description": "note, remove_note, copy, mark_day: el texto. En mark_day, con una hora adelante («15:00 dentista») se lo recordás"},

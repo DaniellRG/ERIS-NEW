@@ -61,7 +61,9 @@ Plan of 2026-12-29, accepted by the owner ("si dale arranca con la etapa 1"); st
 - [x] T23 [S18] `core/bar_jobs.py`, `turn_guard.running`, a stop for images in `flow_images`/`flow_site`, the row of jobs in Inicio, the dot; inline
 - [x] T24 [S19] `core/mic_mute.py`, Controles, menu, red mark, Ctrl+Alt+S, tool `eris_bar`; inline
 - [ ] T25 [S18, S19] seen on the owner's screen with ERIS running
-- [ ] T26 [S20] - [ ] T27 [S21] - [ ] T28 [S22] - [ ] T29 [S23] - [ ] T30 [S24]: not begun
+- [x] T26 [S20] `core/camera.py`, `gui/widgets/bar_camera.py`, three ways of recording, `camera_bus`, green mark, `camera_local_only`; inline
+- [ ] T31 [S20] the real camera and a real game tried by the owner
+- [ ] T27 [S21] - [ ] T28 [S22] - [ ] T29 [S23] - [ ] T30 [S24]: not begun
 
 ## Log
 
@@ -83,3 +85,6 @@ Plan of 2026-12-29, accepted by the owner ("si dale arranca con la etapa 1"); st
 - L15 2026-12-29, measured with two processes that only read how loud the microphone is: `ISimpleAudioVolume.SetMute` on the capture session of one program silences the whole microphone (its `IAudioEndpointVolume` says muted and the other program gets zeros too), with MME and with WASAPI. There is no "only for Discord" on Windows. Notices of Windows can be read (access `Allowed`), the radios answer, one camera (1920x1080 at 30).
 - L16 2026-12-29, stage 1 written. The microphone drawing now means only the real microphone; Eris's own silence is the sound bars with a line across. Rendered in black, glass and light on every edge: the red mark ran into the buttons of the small player and of the docked bar, so on the player it is a badge in the corner of the cover and on the docked bar the buttons make room. The real microphone was only read, never silenced, in the tests.
 - L17 2026-12-29, first start with stage 1: another program of the owner's PC already had Ctrl+Alt+M, so the shortcut is Ctrl+Alt+S (of "silenciar"), free there.
+- L18 2026-12-29, "si dale arranca con la etapa 2". ffmpeg opens the camera by itself (no new dependency); listing the cameras takes 0.27 s and does not turn them on. Old clips had the sound more than half a second early: measured and fixed. `camera_bus` lost its motion watch, which its declaration never offered.
+- L19 2026-12-29, stage 2 written. Tried whole with a made-up camera (page, photo, video, closing while it records, leaving, killing ERIS): it goes off every time. That trial found two options pressed in a row overwriting each other in `data/camera.json`; they are saved one after the other now. The real camera was never turned on.
+- L20 2026-12-29, GitHub's tests of `013ad7fe` failed on one test: `tests/test_bar_jobs.py` left a turn open and the next file saw it. The program was right; the test cleans up now.

@@ -9,7 +9,7 @@ from core import bar_desk, bar_jobs, bar_keep, mic_mute
 _PAGES = {"inicio": "home", "musica": "music", "música": "music", "calendario": "calendar", "agenda": "calendar", "archivos": "files",
           "portapapeles": "clipboard", "concentracion": "timer", "concentración": "timer", "tareas": "timer", "notas": "timer", "focus": "timer",
           "notes": "timer", "controles": "controls", "volumen": "controls", "brillo": "controls", "aplicaciones": "apps", "programas": "apps",
-          "charla": "chat", "vos": "eris", "herself": "eris"}
+          "charla": "chat", "cámara": "camera", "camara": "camera", "vos": "eris", "herself": "eris"}
 _LOOKS = {"negro": "black", "cristal": "glass", "vidrio": "glass", "claro": "light", "blanco": "light"}
 _EDGES = {"arriba": "top", "abajo": "bottom", "izquierda": "left", "derecha": "right", "suelta": "free", "flotando": "free", "flotante": "free"}
 _WHERE = {"top": "pegada arriba", "bottom": "pegada abajo", "left": "pegada a la izquierda", "right": "pegada a la derecha", "free": "suelta"}

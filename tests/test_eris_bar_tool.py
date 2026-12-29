@@ -33,7 +33,8 @@ def test_she_opens_the_page_he_names(bar):
     ask({"action": "look", "look": "claro"})
     assert "negro, cristal y claro" in ask({"action": "look", "look": "verde"})
     ask({"action": "close"})
-    assert bar.did == ["open", "calendar", "open", "home", "light", "close"]
+    ask({"action": "show", "page": "cámara"})
+    assert bar.did == ["open", "calendar", "open", "home", "light", "close", "open", "camera"]
 
 
 def test_she_moves_it_to_an_edge_or_lets_it_float(bar):

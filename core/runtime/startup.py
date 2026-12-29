@@ -426,6 +426,13 @@ class StartupMixin:
         except Exception as _mm_e:
             print(f"[ERIS] Microphone init: {_mm_e}")
 
+        # The camera (core.camera): why it went off by itself, and that she stopped seeing him
+        try:
+            from core import camera
+            camera.set_notifier(lambda text: self.ui.write_log("[CÁMARA] " + text))
+        except Exception as _ca_e:
+            print(f"[ERIS] Camera init: {_ca_e}")
+
         # Images made in Google Flow (core.flow_images) are announced when they are ready
         try:
             from core import flow_images

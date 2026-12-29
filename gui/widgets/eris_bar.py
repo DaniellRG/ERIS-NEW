@@ -1,9 +1,9 @@
 """Eris as a bar: a pill stuck to an edge of the screen, or loose where he leaves it, and nothing else.
 
 Closed it says little: what plays, her sound bars, the time (or what is left of a focus round), and
-for a moment what just happened. A press opens ten pages (`PAGES`): the day at a glance, music,
+for a moment what just happened. A press opens eleven pages (`PAGES`): the day at a glance, music,
 calendar, files at hand, what was copied, focus with tasks and notes, the controls of the PC, its
-programs, the talk and herself; under all of them, a line to ask her anything, which also offers what he
+programs, the talk, the camera and herself; under all of them, a line to ask her anything, which also offers what he
 may be naming (`core/bar_find.py`). While it is closed, what she hears and says is written under it. It is one more way to see her,
 chosen in Settings → Apariencia (``floating_visual: "bar"``) next to the orb, the body and the 3D model.
 
@@ -29,8 +29,9 @@ from PyQt6.QtCore import QBuffer, QByteArray, QEasingCurve, QEvent, QPoint, QPoi
 from PyQt6.QtGui import QColor, QCursor, QDesktopServices, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap, QRegion, QTransform
 from PyQt6.QtWidgets import QApplication, QFileDialog, QGraphicsOpacityEffect, QMenu, QStyle, QWidget
 
-from core import bar_desk, bar_find, bar_jobs, bar_keep, bar_pc, captions, mic_mute, voice_meter
+from core import bar_desk, bar_find, bar_jobs, bar_keep, bar_pc, camera, captions, mic_mute, screen_clip, voice_meter
 from gui.widgets import bar_parts, quick_menu
+from gui.widgets.bar_camera import CameraPage
 from gui.widgets.bar_pages import (
     AgendaCard, AppsPage, BigMusic, ClipboardPage, ControlsPage, DayCard, FilesPage, JobsRow, MonthCard, NotesCard, NotesPanel,
     WordsCard, mic_look,
@@ -55,6 +56,7 @@ NOTICE_W, NOTICE_TALL = 360, 30      # the row that drops for a moment with some
 HIS_FOR, STALE = 7.0, 90.0           # seconds what he said stays written, and how old a reply may be when her voice begins
 KNOWN_FOR = 600.0                    # how long the list of programs is good
 GONE_FOR = 0.9                       # seconds the mouse may be away before it closes by itself
+POSING_FOR = 10.0                    # the same while he sees himself: he may be far from the mouse
 PLAYED_FOR = 600.0                   # what was left paused stays this long on the closed bar
 WONDER = 450                         # ms the mouse rests on it before it says the name of what plays
 HOPE_FOR = 5.0                       # a button shows what it was pressed for until the program says how it ended
@@ -64,15 +66,15 @@ PAGES = {  # name: (its drawing, its words, how tall it is)
     "home": ("home", "Inicio", 184), "music": ("note", "Música", 194), "calendar": ("calendar", "Calendario", 238),
     "files": ("folder", "Archivos", 172), "clipboard": ("copied", "Portapapeles", 178), "timer": ("timer", "Concentración", 190),
     "controls": ("sliders", "Controles", 208), "apps": ("grid", "Aplicaciones", 236), "chat": ("chat", "Charla", 224),
-    "eris": ("bars", "Eris", 208),
+    "camera": ("camera", "Cámara", 238), "eris": ("bars", "Eris", 208),
 }
 EDGES = ("top", "bottom", "left", "right", "free")
 _PLACES = {"top": "Arriba", "bottom": "Abajo", "left": "A la izquierda", "right": "A la derecha", "free": "Suelta"}
 _LOOKS = {"black": "Negro", "glass": "Cristal", "light": "Claro"}
 TALLEST = HEAD + FOOT + max(tall for _, _, tall in PAGES.values())
-_ALERT, _LIVE = QColor(255, 99, 88), QColor(255, 159, 10)
+_ALERT, _LIVE, _SEEN = QColor(255, 99, 88), QColor(255, 159, 10), QColor(48, 190, 92)  # green: Eris has the camera on
 _TAGS = {"RECORDATORIO": "bell", "AVISO": "bell", "IA": "check", "GPT": "check", "CLIP": "clip", "IMAGEN": "camera", "WEB": "bell",
-         "CONCENTRACIÓN": "timer", "MICRÓFONO": "mic"}
+         "CONCENTRACIÓN": "timer", "MICRÓFONO": "mic", "CÁMARA": "camera"}
 
 
 def outline(box: QRectF, corner: float, edge: str = "top", ear: float = EAR) -> QPainterPath:
@@ -113,7 +115,7 @@ class ErisBar(QWidget):
         bar_parts.wear(bar_desk.style())
         self._open_settings = open_settings
         self.state, self.facts = "IDLE", {"track": None, "focus": {"on": False, "done": 0}, "clip": False, "listening": {},
-                                                  "mic": None, "jobs": []}
+                                                  "mic": None, "jobs": [], "camera": {"on": False, "who": [], "sees": False}}
         self.opened = self.pinned = self._wanted = self._muted = False
         self._clock_said, self._second = "", 0
         self._previous = None        # the window that had the keyboard before
@@ -234,6 +236,9 @@ class ErisBar(QWidget):
         self._build_pc()
         self.talk = TalkPanel(self._pages["chat"])
         self.talk.setGeometry(0, 0, INNER, PAGES["chat"][2])
+        self.camera = CameraPage(self._pages["camera"])
+        self.camera.setGeometry(0, 0, INNER, PAGES["camera"][2])
+        self.camera.asked.connect(self._of_camera)
         self.herself = HerselfPage(self._pages["eris"])
         self.herself.setGeometry(0, 0, INNER, PAGES["eris"][2])
         self.herself.pressed.connect(self._of_her)
@@ -371,6 +376,46 @@ class ErisBar(QWidget):
         self.apps.star.connect(lambda app: self._order(bar_pc.favourite, app))
         self.apps.wanted.connect(self._want_pictures)
 
+    def _of_camera(self, name: str, value) -> None:
+        """What he pressed on the camera page. Everything there may take seconds, so its end is told later."""
+        if name == "prefer":
+            self._order(camera.prefer, *value)
+        elif name in ("on", "switch", "see"):
+            work = {"on": lambda: camera.hold("page"), "switch": lambda: camera.switch_to(value), "see": lambda: camera.see(value)}[name]
+            self.desk.bring("camera_ready", lambda: _tried(work)["why"])
+        elif name == "leave":
+            self._order(camera.let_go, "page")
+        elif name == "off":
+            self._order(camera.turn_off)
+        elif name == "photo":
+            self.desk.bring("photo", lambda: _tried(camera.photo))
+        elif name == "record":
+            if value["mode"] != "camera" and not self.pinned:  # it would be in the video
+                self.close_up()
+            self.desk.bring("recorded", lambda: _tried(lambda: screen_clip.start(**value)))
+        elif name == "stop":
+            self.desk.bring("recorded", lambda: _tried(screen_clip.stop))
+        elif name == "open":
+            self._order(bar_pc.open_path, value)
+            if not self.pinned:
+                self.close_up()
+
+    def _camera_ended(self, facts: dict) -> None:
+        """How something of the camera page ended, in its line of words or, closed, next to the bar."""
+        name, how = next(iter(facts.items()))
+        failed = how if name == "camera_ready" else how.get("why", "") if how["status"] == "error" else ""
+        words = failed[:1].upper() + failed[1:]
+        if not failed and name == "photo":
+            words = "Foto guardada: tocala para verla"
+        elif not failed and name == "recorded":
+            words = {"saved": "Video guardado: tocalo para verlo", "already": "Ya había una grabación en curso",
+                     "recording": ", ".join(how.get("missing") or ())}.get(how["status"], "")
+            words = words[:1].upper() + words[1:]
+        self.camera.done(words)
+        if words and not (self.opened and self.page == "camera"):
+            self.tell("camera", words, 5)
+        self.desk.look_now()
+
     def _build_line(self) -> None:
         self._ask = Card(self._inside)
         self._ask.setGeometry(16, round(self._tall) - 54, INNER, 40)
@@ -397,6 +442,8 @@ class ErisBar(QWidget):
         self.notes.edit.viewport().installEventFilter(self)
 
     def turn_to(self, page: str) -> None:
+        if page != "camera":
+            self._leave_camera()
         self.page = self.desk.page = page
         for name, tab in self._tabs.items():
             tab.setChecked(name == page)
@@ -409,6 +456,12 @@ class ErisBar(QWidget):
         self._fit()
         self.desk.look_now()
         self.update()
+
+    def _leave_camera(self) -> None:
+        """Nobody looks at its page now: unless a clip or Eris is using it, the camera goes off."""
+        if self.page == "camera":
+            self.camera.leave()
+            self._order(camera.let_go, "page")
 
     def _fit(self) -> None:
         """As tall as the page asks for; the first one makes room for the jobs while there are."""
@@ -823,6 +876,9 @@ class ErisBar(QWidget):
         if "checked" in facts:
             self.said(True, facts["checked"])
             return
+        if facts.keys() & {"camera_ready", "photo", "recorded"}:
+            self._camera_ended(facts)
+            return
         self._what_changed(facts)
         if "track" in facts and self._hoping(facts["track"]):
             facts = {**facts, "track": replace(self._hoped[0], position=self.music.position())}
@@ -858,6 +914,8 @@ class ErisBar(QWidget):
             self.agenda.put(facts["agenda"])
         if "apps" in facts:
             self.apps.put(facts["apps"], facts.get("pictures"))
+        if "chosen" in facts:
+            self.camera.put({**(facts.get("camera") or {}), "deaf": self._silent()}, facts["chosen"], facts.get("record"))
         if "herself" in facts:
             self.herself.put(facts["herself"] or {})
         self.jobs.put(self.facts["jobs"])
@@ -923,6 +981,7 @@ class ErisBar(QWidget):
     def close_up(self) -> None:
         if not self.opened:
             return
+        self._leave_camera()
         self.opened = self.desk.open = False
         self.notes.keep()
         self.finds.hide()
@@ -1001,6 +1060,10 @@ class ErisBar(QWidget):
         """His microphone is silenced: nobody hears him."""
         return bool(self.facts["mic"] and self.facts["mic"]["muted"])
 
+    def _seen(self) -> bool:
+        """Eris has his camera on, for whatever it is."""
+        return bool(self.facts["camera"]["on"])
+
     def _playing_out(self) -> bool:
         """Floating with something that plays, it is a small player."""
         return self.edge == "free" and self._on_pill() is not None
@@ -1015,12 +1078,12 @@ class ErisBar(QWidget):
         self._bars.setVisible(closed and (talks if player else not there))
         self._bars.upright = self._upright()
         if self._upright():
-            top, bottom = row.top() + (48 if self.facts["jobs"] else 40), row.bottom() - (50 if self._silent() else 44 if self._listened() else 36)
+            top, bottom = row.top() + (54 if self._seen() else 48 if self.facts["jobs"] else 40), row.bottom() - (50 if self._silent() else 44 if self._listened() else 36)
             self._bars.setGeometry(round(row.center().x() - 10), round(top), 20, round(bottom - top))
         elif player:
             self._bars.setGeometry(round(row.left() + 60), round(row.top() + 14), round(row.width() - 60 - 126), 26)
         else:
-            room = row.width() - 2 * (74 if self._silent() else 68 if self._listened() else 54)
+            room = row.width() - 2 * (74 if self._silent() else 68 if self._listened() else 58 if self._seen() else 54)
             self._bars.setGeometry(round(row.center().x() - room / 2), round(row.center().y() - 11), round(room), 20)
         sizes = [(36 if name == "play" else 30) if player else 28 for name in there]
         if track:
@@ -1318,6 +1381,8 @@ class ErisBar(QWidget):
         for look, words in _LOOKS.items():
             add(looks, words, lambda n=look: self.dress(n), bar_parts.worn == look)
         menu.addSeparator()
+        if self._seen():
+            add(menu, "Apagar la cámara", lambda: self._order(camera.turn_off))
         if self.facts["mic"] is not None:
             add(menu, "Activar el micrófono" if self._silent() else "Silenciar el micrófono", self._toggle_mic)
         add(menu, "Activar la voz de Eris" if quick_menu._ask("is_muted") else "Silenciar a Eris", lambda: self._press("toggle_mute"))
@@ -1431,7 +1496,7 @@ class ErisBar(QWidget):
             self.update()
         if self._grip is None and self._area != self._now_area():  # another resolution, or that screen was unplugged
             self._place()
-        if not self.opened or self.pinned or self._keyboard or self._held or self._grip is not None:
+        if not self.opened or self.pinned or self._keyboard or self._held or self._grip is not None or self.camera.waits():
             self._left_at = None
             return
         near = self._box().adjusted(-14, -14, 14, 14).contains(self.mapFromGlobal(QCursor.pos()))
@@ -1439,7 +1504,7 @@ class ErisBar(QWidget):
             self._left_at = None
         elif self._left_at is None:
             self._left_at = time.monotonic()
-        elif time.monotonic() - self._left_at > GONE_FOR:
+        elif time.monotonic() - self._left_at > (POSING_FOR if self.page == "camera" and self.facts["camera"]["on"] else GONE_FOR):
             self.close_up()
 
     # ── its place on the screen ──
@@ -1642,8 +1707,17 @@ class ErisBar(QWidget):
             p.setBrush(_LIVE)
             p.drawEllipse(at, size, size)
 
-    def _draw_work(self, p: QPainter, at: QPointF) -> None:
-        """Something is being worked on."""
+    def _draw_work(self, p: QPainter, at: QPointF, badge: QPointF | None = None) -> None:
+        """Eris has the camera on (on the small player, in a corner of the cover: ``badge``), or something is being worked on."""
+        if self._seen():
+            if badge is not None:
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(PANEL)
+                p.drawEllipse(badge, 10, 10)
+            spot = badge or at
+            icon(p, "camera", QRectF(spot.x() - 7.5, spot.y() - 7.5, 15, 15), _SEEN, 2.2)
+            if badge is None:
+                return
         if self.facts["jobs"]:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(accent())
@@ -1678,7 +1752,7 @@ class ErisBar(QWidget):
         write(p, self._hour(), QRectF(row.left(), row.bottom() - 30, row.width(), 20), 11.5 if len(self._hour()) < 6 else 9.5,
               self._hour_color(), True, Qt.AlignmentFlag.AlignHCenter)
         self._draw_live(p, QPointF(row.center().x(), row.bottom() - 37 - 4 * self._silent()))
-        self._draw_work(p, QPointF(row.center().x(), row.top() + 41))
+        self._draw_work(p, QPointF(row.center().x(), row.top() + 41 + 2 * self._seen()))
 
     def _draw_player(self, p: QPainter, row: QRectF) -> None:
         track, focus = self._on_pill(), self.facts["focus"]
@@ -1705,7 +1779,7 @@ class ErisBar(QWidget):
                 under = f"{clock(self._done() * track.length)} de {clock(track.length)}"
             write(p, under, QRectF(left, row.top() + 27, wide, 16), 11.5, self._hour_color() if focus["on"] else DIM)
         self._draw_live(p, QPointF(row.right() - 10, row.top() + 17), 3, cover.bottomRight() - QPointF(4, 4))
-        self._draw_work(p, QPointF(row.right() - 10, row.bottom() - 17))
+        self._draw_work(p, QPointF(row.right() - 10, row.bottom() - 17), cover.bottomLeft() + QPointF(4, -4))
         if track.length:
             line, held = self._line(), self._near or self._to is not None
             self._draw_done(p, line.adjusted(0, -0.75, 0, 0.75) if held else line)
@@ -1756,6 +1830,16 @@ def blurred(picture: QPixmap) -> QPixmap:
         picture = picture.scaled(max(2, wide // part), max(2, tall // part), whole, smooth).scaled(wide, tall, whole, smooth)
     picture.setDevicePixelRatio(ratio)
     return picture
+
+
+def _tried(work) -> dict:
+    """What it gave (words are the reason why not); whatever breaks is told, or the page would wait for ever."""
+    try:
+        how = work()
+        return {"status": "error" if how else "ready", "why": how} if isinstance(how, str) else how
+    except Exception as exc:
+        print(f"[ERIS] [BARRA] Camera: {type(exc).__name__}: {exc}")
+        return {"status": "error", "why": f"No pude: {type(exc).__name__}"}
 
 
 def _check() -> str:

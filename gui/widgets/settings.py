@@ -43,7 +43,7 @@ MODELS = (("Gemini Flash", "gemini-flash-latest"), ("Gemini Flash Lite", "gemini
           ("Gemini Pro", "gemini-pro-latest"), ("Ollama, en esta PC", "ollama"))
 # Her switches: what is saved, and how it is when nobody touched it.
 SWITCHES = {"bar_captions": True, "wake_word_mode": True, "voice_owner_only": True, "cascade_barge_in": True, "proactive_voice_enabled": True,
-            "small_talk_enabled": True, "game_mode_enabled": True, "game_reactions_enabled": False, "music_card_enabled": True,
+            "small_talk_enabled": True, "game_mode_enabled": True, "game_reactions_enabled": False, "music_card_enabled": True, "camera_local_only": False,
             "ai_notice_enabled": True, "quick_menu_enabled": True, "clip_hotkey_enabled": True, "quiet_hotkey_enabled": True, "mic_hotkey_enabled": True,
             "body_mind_enabled": True, "ollama_enabled": False, "ollama_autostart": False, "owner_notes_enabled": True,
             "learning_log_enabled": True, "ai_watch_enabled": True, "start_with_windows": True, "gpu_acceleration": True,
@@ -361,13 +361,15 @@ class SettingsDialog(QDialog):
         plays.row("Comenta tus partidas", "Cada tanto manda imágenes de la pantalla a Google para ver qué pasa.",
                   self._switch("game_reactions_enabled"))
         plays.row("Tarjeta de lo que suena", "Con la barra no aparece: la música ya está en ella.", self._switch("music_card_enabled"))
+        sees = Group("Cámara")
+        sees.row("Tu imagen no sale de esta PC", "La mira un modelo de acá en vez de Gemini: ve menos y tarda más.", self._switch("camera_local_only"))
         keys = Group("Atajos del teclado")
         keys.row("Alt + Q", "Abre a Eris para escribirle.", self._switch("quick_menu_enabled"))
-        keys.row("Ctrl + Alt + R", "Graba la pantalla, y para de grabar.", self._switch("clip_hotkey_enabled"))
+        keys.row("Ctrl + Alt + R", "Graba la pantalla (o un juego, si es lo que elegiste en la barra), y para de grabar.", self._switch("clip_hotkey_enabled"))
         keys.row("Ctrl + Alt + P", "Que no te hable si no le hablás.", self._switch("quiet_hotkey_enabled"))
         keys.row("Ctrl + Alt + S", "Silencia tu micrófono para todos, y lo activa.", self._switch("mic_hotkey_enabled"))
         keys.put(label("Los atajos cambian cuando Eris se reinicia.", "hint"), (18, 10, 18, 12))
-        return Page(alone, plays, keys)
+        return Page(alone, plays, sees, keys)
 
     def _mind(self) -> Page:
         cfg = self._cfg

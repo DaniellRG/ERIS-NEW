@@ -174,6 +174,7 @@ _CORE_TOOLS = [
     # "Marcame el botón de inicio": ring a thing on the screen.
     "screen_mark",
     "screen_clip",
+    # "Mirame", "sacame una foto": the camera of the PC, only when asked.
     "flow_image",
     # "Concentración 25 minutos": quiet, with rests.
     "focus_mode",
@@ -342,11 +343,11 @@ def _in_short(decl: dict, about: int = 0) -> dict:
     return short
 
 
-def _in_course() -> list:
-    """Tools a short phrase ("columna cuatro") needs because of what is going on now."""
-    from core import bar_desk, gpt_codex, mini_games
+def _in_course(user_text: str = "") -> list:
+    """Tools a short phrase ("columna cuatro", "¿cómo me queda?") needs because of what is going on now."""
+    from core import bar_desk, camera, gpt_codex, mini_games
     return ((["mini_games"] if mini_games.note() else []) + (["ask_gpt"] if gpt_codex.recent() else [])
-            + (["eris_bar"] if bar_desk.chosen() else []))
+            + (["eris_bar"] if bar_desk.chosen() else []) + (["camera_bus"] if camera.spoken_of(user_text) or camera.is_on() else []))
 
 
 def _select_tools_for_intent(user_text: str, max_tools: int = 80) -> list:
@@ -367,7 +368,8 @@ def _select_tools_for_intent(user_text: str, max_tools: int = 80) -> list:
 
     # Construir lista de names prioritarios: core + mejor rankeadas + dominios
     ranked = _rank_tools(user_text)
-    priority_names: list[str] = [*_CORE_TOOLS, *_in_course()]
+    in_course = _in_course(user_text)
+    priority_names: list[str] = [*_CORE_TOOLS, *in_course]
     for decl in ranked[:_RANKED_FIRST]:
         if decl["name"] not in priority_names:
             priority_names.append(decl["name"])
@@ -376,7 +378,7 @@ def _select_tools_for_intent(user_text: str, max_tools: int = 80) -> list:
             if name not in priority_names:
                 priority_names.append(name)
 
-    whole = {*_CORE_TOOLS, *_in_course(), *(d["name"] for d in ranked[:_RANKED_FIRST])}
+    whole = {*_CORE_TOOLS, *in_course, *(d["name"] for d in ranked[:_RANKED_FIRST])}
     whole.update(name for domain in named_domains for name in _TOOL_DOMAIN_MAP.get(domain, []))
 
     # Mapear names → declaraciones completas
@@ -855,6 +857,9 @@ _TOOL_ROUNDS = 20
 OUT_OF_ROUNDS = "No llegué a terminarlo: usé todos los pasos de este intento."
 
 
+_TURN_PICTURE: "contextvars.ContextVar[bytes]" = contextvars.ContextVar("eris_turn_picture", default=b"")
+_SEEN_NOW = ("[Así se ve tu persona ahora por la cámara, que prendió para que la veas mientras hablan. Tenelo en cuenta con naturalidad: "
+             "no describas la imagen ni la nombres salvo que venga al caso o te lo pregunte, y no inventes lo que no se ve.]")
 _TURN_NOTE: "contextvars.ContextVar" = contextvars.ContextVar("eris_turn_note", default=(0, ""))
 # which backend answered this turn, for the learning log (a dict per turn)
 _TURN_PROVIDER: "contextvars.ContextVar" = contextvars.ContextVar("eris_turn_provider", default=None)
@@ -1086,6 +1091,27 @@ class GeminiTextChat:
             on_token("\n" + reply)
         return reply
 
+    def _on_the_pc(self) -> bool:
+        """He is in front of the PC, by voice or typing: not on Telegram or in a call."""
+        from core import learning_log
+        return (learning_log.current_channel() or getattr(self, "_learning_channel", None)) in ("pc_text", "cascade")
+
+    def _what_gemini_gets(self, user_text: str) -> list:
+        """The talk; when she is seeing him (core.camera), the picture of now goes with what he
+        just said, in this request only: it is never kept in the talk."""
+        picture = _TURN_PICTURE.get()
+        if not picture:
+            return self._history
+        from google.genai import types
+        for at in range(len(self._history) - 1, -1, -1):
+            said = self._history[at]
+            texts = [getattr(part, "text", None) for part in getattr(said, "parts", None) or []]
+            if getattr(said, "role", "") == "user" and texts == [user_text]:
+                with_it = types.Content(role="user", parts=[
+                    types.Part.from_bytes(data=picture, mime_type="image/jpeg"), types.Part.from_text(text=_SEEN_NOW), *said.parts])
+                return [*self._history[:at], with_it, *self._history[at + 1:]]
+        return self._history
+
     async def _with_turn_notes(self, user_text: str, reply_coro) -> str:
         """Run one turn with `core.turn_notes` added to the system prompt.
 
@@ -1106,7 +1132,16 @@ class GeminiTextChat:
         if guarded:
             learned = await _asyncio.to_thread(turn_guard.hint, user_text)
             note = "\n\n".join(p for p in (note, learned) if p)
+        picture = b""
+        if guarded and self._on_the_pc():
+            from core import camera
+            if camera.only_here():
+                seen = await _asyncio.to_thread(camera.note)
+                note = "\n\n".join(p for p in (note, seen) if p)
+            else:
+                picture = await _asyncio.to_thread(camera.for_turn)
         token = _TURN_NOTE.set((id(self), note))
+        picture_token = _TURN_PICTURE.set(picture)
         work, work_token = turn_guard.begin(user_text) if guarded else (None, None)
         recent = list(getattr(self, "_recent_turns", None) or ())
         answered = {}
@@ -1125,6 +1160,7 @@ class GeminiTextChat:
             if guarded:
                 turn_guard.end(work_token)
             _TURN_NOTE.reset(token)
+            _TURN_PICTURE.reset(picture_token)
             _TURN_PROVIDER.reset(provider_token)
         latency_ms = int((time.monotonic() - started) * 1000)
         # her own memory tags never reach a chat; only the owner's chats keep them
@@ -1969,7 +2005,7 @@ class GeminiTextChat:
                     had_fc = False
                     for chunk in self._client.models.generate_content_stream(
                         model=model,
-                        contents=self._history,
+                        contents=self._what_gemini_gets(user_text),
                         config=types.GenerateContentConfig(
                             system_instruction=self._system,
                             tools=self._gemini_tool_cfg(user_text),
@@ -2008,7 +2044,7 @@ class GeminiTextChat:
                         tools=self._gemini_tool_cfg(user_text),
                         temperature=0.7,
                     )
-                    history, asked = list(self._history), model
+                    history, asked = list(self._what_gemini_gets(user_text)), model
                     response = _ask_within(
                         lambda: self._client.models.generate_content(
                             model=asked, contents=history, config=config),

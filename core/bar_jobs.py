@@ -15,6 +15,9 @@ _DOING = {  # what a tool is about, for who does not know its name
 }
 
 
+_CLIPS = {"screen": "la pantalla", "game": "el juego", "camera": "con la cámara"}
+
+
 def _hers() -> list:
     from core import turn_guard
     found = []
@@ -46,7 +49,7 @@ def _clip() -> list:
     from core import screen_clip
     now = screen_clip.status()
     return [{"key": "clip", "who": "Grabación", "drawing": "clip", "stop": True, "since": time.time() - now["seconds"],
-             "what": f"la pantalla, hasta {now['max_minutes']} min"}] if now["recording"] else []
+             "what": f"{_CLIPS.get(now.get('mode'), 'la pantalla')}, hasta {now['max_minutes']} min"}] if now["recording"] else []
 
 
 def _alone() -> list:

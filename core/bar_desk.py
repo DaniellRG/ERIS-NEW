@@ -14,14 +14,14 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 
-from core import bar_jobs, bar_keep, bar_pc, mic_mute
+from core import bar_jobs, bar_keep, bar_pc, camera, mic_mute
 
 EVERY, WATCHING = 2.0, 1.0       # seconds between two looks: closed, and open
 WEATHER_FOR, WEATHER_AGAIN = 1800.0, 300.0  # how long a weather is good, and the wait after a failure
 _DAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 
 
-PAGES = ("home", "music", "calendar", "files", "clipboard", "timer", "controls", "apps", "chat", "eris")
+PAGES = ("home", "music", "calendar", "files", "clipboard", "timer", "controls", "apps", "chat", "camera", "eris")
 STYLES = ("black", "glass", "light")
 SWITCHES = {"wake_word_mode": True, "voice_owner_only": True, "cascade_barge_in": True, "proactive_voice_enabled": True}
 _VOICES = {"elevenlabs": "ElevenLabs", "qwen_clone": "Clonada, en esta PC", "gemini": "Gemini", "edge": "Edge"}
@@ -56,7 +56,7 @@ def note() -> str:
     files = [f["name"] for f in bar_keep.files()]
     return ("[SOS UNA BARRA] Te ve como una barra flotante arriba de la pantalla, sin cara ni cuerpo: tus barritas de sonido se mueven "
             "cuando hablás. Al abrirla tiene música con letra, calendario, archivos a mano, portapapeles, concentración con tareas y notas, "
-            "controles de la PC (también silenciarle el micrófono), aplicaciones, esta charla, los trabajos en curso y tus propios controles. Cerrada, debajo se escribe lo que escuchás y lo que decís. La manejás vos también con eris_bar; no lo cuentes si no viene al caso."
+            "controles de la PC (también silenciarle el micrófono), aplicaciones, esta charla, la cámara (verse, sacarse fotos, grabarse o grabar la pantalla o un juego), los trabajos en curso y tus propios controles. Cerrada, debajo se escribe lo que escuchás y lo que decís. La manejás vos también con eris_bar; no lo cuentes si no viene al caso."
             + (f" Archivos a mano: {', '.join(files[:8])}." if files else ""))
 
 
@@ -353,7 +353,11 @@ class Desk:
             self._wake.clear()
 
     def facts(self) -> dict:
-        found = {"hidden": self._safe(_full_screen, False), "track": self._safe(track), "focus": self._safe(focus, {"on": False, "done": 0}),
+        at_camera = self.open and self.page == "camera"
+        if not at_camera:  # nobody looks at that page: whatever happened, it does not keep the camera on
+            self._safe(lambda: camera.let_go("page"))
+        found = {"camera": self._safe(lambda: camera.state(whole=at_camera), {"on": False, "who": [], "sees": False}),
+                 "hidden": self._safe(_full_screen, False), "track": self._safe(track), "focus": self._safe(focus, {"on": False, "done": 0}),
                  "clip": self._safe(_clip, False), "mic": self._safe(mic_mute.look), "jobs": self._safe(bar_jobs.now, []),
                  "listening": {what: self._safe(lambda what=what: bar_pc.in_use(what), []) for what in ("microphone", "webcam")}}
         found["picture"] = self._safe(lambda: self._cover(found["track"]), b"")
@@ -375,6 +379,8 @@ class Desk:
             return {"agenda": lambda: bar_keep.agenda(*self.month) if self.month else []}
         if page == "controls":
             return {"volume": bar_pc.volume, "programs": bar_pc.programs, "light": self._brightness, "load": bar_pc.load}
+        if page == "camera":
+            return {"chosen": camera.choices, "record": _recorder}
         if page == "eris":
             return {"herself": herself}
         if page == "apps":
@@ -448,6 +454,10 @@ def _full_screen() -> bool:
     return game_mode.something_full_screen()
 
 
-def _clip() -> bool:
+def _recorder() -> dict:
     from core import screen_clip
-    return bool(screen_clip.status()["recording"])
+    return screen_clip.status()
+
+
+def _clip() -> bool:
+    return bool(_recorder()["recording"])

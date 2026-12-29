@@ -267,6 +267,8 @@ def in_use(what: str) -> list:
                     with winreg.OpenKey(key, name) as entry:
                         try:
                             if winreg.QueryValueEx(entry, "LastUsedTimeStop")[0] == 0:
+                                if "imageio_ffmpeg" in name:  # hers: core.camera
+                                    continue
                                 found.append(program_name(name) if part else name.split("_")[0].split(".")[-1])
                         except OSError:
                             continue
