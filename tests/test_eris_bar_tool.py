@@ -199,6 +199,47 @@ def test_she_silences_his_microphone_only_when_told_which_way(monkeypatch):
     assert ask({"action": "mic"}) == tool.mic_mute.NONE
 
 
+@pytest.fixture
+def notices(bar, monkeypatch):
+    from types import SimpleNamespace
+    kept = {}
+    bar.app_notices = SimpleNamespace(apply=lambda cfg: bar.did.append(dict(cfg)))
+    monkeypatch.setattr(tool, "_WINDOWS", True)
+    monkeypatch.setattr(bar_desk, "config", lambda: kept)
+    monkeypatch.setattr(bar_desk, "_save", lambda **new: kept.update(new))
+    monkeypatch.setattr(tool, "_programs", lambda: [("WhatsApp", "wa.id"), ("Discord", "dc.id"), ("Discord PTB", "ptb.id")])
+    return kept
+
+
+def test_he_asks_for_the_notices_of_a_program(bar, notices):
+    assert "WhatsApp" in ask({"action": "notices_from", "program": "whatsapp"})
+    assert notices == {"bar_notices": True, "bar_notice_apps": {"wa.id": "WhatsApp"}} and bar.did == [notices]
+    ask({"action": "notices_from", "program": "Discord"})  # the whole name wins over a longer one
+    assert notices["bar_notice_apps"] == {"wa.id": "WhatsApp", "dc.id": "Discord"}
+    assert "No encontré" in ask({"action": "notices_from", "program": "cocina"}) and "Falta" in ask({"action": "notices_from"})
+    ask({"action": "notices_not_from", "program": "discord"})
+    assert notices["bar_notice_apps"] == {"wa.id": "WhatsApp"} and notices["bar_notices"]
+    ask({"action": "notices_not_from", "program": "whatsapp"})
+    assert notices == {"bar_notices": False, "bar_notice_apps": {}}
+
+
+def test_notices_are_turned_on_off_and_shortened(bar, notices):
+    assert "programa" in ask({"action": "notices", "notices": "on"}) and not notices  # of whom?
+    notices["bar_notice_apps"] = {"wa.id": "WhatsApp"}
+    ask({"action": "notices", "notices": "on"})
+    ask({"action": "notices", "notices": "mensaje"})
+    assert notices["bar_notices"] and notices["bar_notice_names_only"] is False
+    ask({"action": "notices", "notices": "nombre"})
+    assert notices["bar_notice_names_only"] is True
+    ask({"action": "notices", "notices": "off"})
+    assert notices["bar_notices"] is False and "apagados" in ask({"action": "notices"}) and "WhatsApp" in ask({"action": "notices"})
+
+
+def test_notices_are_only_for_windows(bar, notices, monkeypatch):
+    monkeypatch.setattr(tool, "_WINDOWS", False)
+    assert "Windows" in ask({"action": "notices_from", "program": "whatsapp"}) and not notices
+
+
 def test_jobs_and_microphone_run_without_asking():
     for params in ({"action": "jobs"}, {"action": "stop_job", "which": "gpt"}, {"action": "mic", "mic": "off"}):
         assert PermissionGate().assess_risk("eris_bar", params)[1] == "safe"

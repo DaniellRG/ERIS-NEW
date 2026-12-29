@@ -37,6 +37,7 @@ from PyQt6.QtWidgets import QApplication, QFileDialog, QGraphicsOpacityEffect, Q
 from core import bar_desk, bar_find, bar_jobs, bar_keep, bar_pc, camera, captions, mic_mute, screen_clip, voice_meter
 from gui.widgets import bar_parts, quick_menu
 from gui.widgets.bar_camera import CameraPage
+from gui.widgets.bar_notices import AppNotice, NoticeFeed
 from gui.widgets.bar_pages import (
     AgendaCard, AppsPage, BigMusic, ClipboardPage, ControlsPage, DayCard, FilesPage, JobsRow, MonthCard, NotesCard, NotesPanel,
     WordsCard, mic_look,
@@ -188,6 +189,7 @@ class ErisBar(Sized, QWidget):
         self._told_for = QTimer(self)
         self._told_for.setSingleShot(True)
         self._told_for.timeout.connect(self._next_notice)
+        self.app_notices = NoticeFeed(self)
         self._wonder = QTimer(self)
         self._wonder.setSingleShot(True)
         self._wonder.setInterval(WONDER)
@@ -753,6 +755,8 @@ class ErisBar(Sized, QWidget):
                 self._next_notice()
 
     def _next_notice(self) -> None:
+        if isinstance(self._notice, AppNotice):
+            self._notice = None
         if self._notices:
             drawing, words, seconds = self._notices.pop(0)
             self._notice = (drawing, words)
@@ -984,6 +988,8 @@ class ErisBar(Sized, QWidget):
             hidden = bool(facts["hidden"]) and not self._keyboard  # a game or a film has the whole screen
             if hidden == self.isVisible():
                 self.setVisible(not hidden)
+                if hidden:
+                    self.app_notices.clear()
         self._rest()
 
     def _what_changed(self, facts: dict) -> None:
@@ -1009,10 +1015,12 @@ class ErisBar(Sized, QWidget):
         self._can_be_active(False)
         self.raise_()
         self._tick.start(200)
+        self.app_notices.apply(bar_desk.config())
         self.desk.start()
 
     def hide_bar(self) -> None:
         self._wanted = False
+        self.app_notices.stop()
         self._tick.stop()
         self.desk.stop()
         self.hide()
@@ -1053,7 +1061,7 @@ class ErisBar(Sized, QWidget):
         """For the glass look: a blurred picture of what the open bar covers, taken just before it opens."""
         self._behind = QPixmap()
         screen = self.screen()
-        if bar_parts.worn != "glass" or screen is None or not self.isVisible():
+        if bar_parts.worn != "glass" or screen is None or not self.isVisible() or isinstance(self._notice, AppNotice):
             return
         area = screen.geometry()
         corner, size = self.pos() - area.topLeft(), self.size()  # real ones
@@ -1563,6 +1571,7 @@ class ErisBar(Sized, QWidget):
             self.open_up()
 
     def _each_moment(self) -> None:
+        self.app_notices.refresh()
         if self.opened:
             for card in (self.music, self.song, self.focus, self.round):
                 card.update()

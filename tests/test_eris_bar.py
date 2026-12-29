@@ -81,6 +81,131 @@ def settle(bar, still=lambda: False):
         time.sleep(0.005)
 
 
+def test_app_notices_are_private_transient_and_never_queued(bar, monkeypatch):
+    from core import focus_mode
+    from gui.widgets import bar_notices
+
+    feed = bar.app_notices
+    assert feed.process is None
+    monkeypatch.setattr(bar_notices, "WINDOWS", True)
+    monkeypatch.setattr(feed, "_start", lambda: None)
+    monkeypatch.setattr(focus_mode, "quiet", lambda: False)
+    cfg = {"bar_notices": True, "bar_notice_apps": {"chat.id": "Chat"}}
+    feed.apply(cfg)
+    event = {"id": "chat.id", "text": "Hola\nsecreto"}
+    feed.receive(dict(event, id="other.id"))
+    assert bar._notice is None
+    feed.receive(event)
+    assert bar._notice == ("bell", "Chat") and not bar._notices
+    feed.apply(dict(cfg, bar_notice_names_only=False))
+    assert bar._notice is None
+    protected = []
+    monkeypatch.setattr(feed, "_protect", lambda on: protected.append(on) or True)
+    feed.receive(event)
+    assert bar._notice == ("bell", "Chat · Hola secreto")
+    monkeypatch.setattr(focus_mode, "quiet", lambda: True)
+    bar._each_moment()
+    assert protected == [True, False] and bar._notice is None
+    feed.poll()
+    feed.receive(event)
+    assert bar._notice is None and not bar._notices
+    monkeypatch.setattr(focus_mode, "quiet", lambda: False)
+    feed.poll()
+    monkeypatch.setattr(feed, "_protect", lambda on: False)
+    feed.receive(event)
+    assert bar._notice == ("bell", "Chat")
+    bar.tell("note", "música")
+    feed.apply({})
+    feed.receive(event)
+    assert bar._notice == ("note", "música") and not bar._notices
+
+
+def test_the_reader_of_notices_starts_again_by_itself(bar, monkeypatch):
+    from core import focus_mode
+    from gui.widgets import bar_notices
+    feed, started = bar.app_notices, []
+    clock = [1000.0]
+    monkeypatch.setattr(bar_notices, "WINDOWS", True)
+    monkeypatch.setattr(bar_notices.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(focus_mode, "quiet", lambda: False)
+    monkeypatch.setattr(feed, "_start", lambda: started.append(clock[0]))
+    feed.apply({"bar_notices": True, "bar_notice_apps": {"chat.id": "Chat"}})
+    feed.pending = clock[0]
+    clock[0] += 13  # it hung, or the PC slept
+    feed.poll()
+    assert bar._notice is None and feed.pending is None and feed.timer.isActive()
+    feed.poll()
+    assert len(started) == 1
+    clock[0] += bar_notices.AGAIN_S
+    feed.poll()
+    assert len(started) == 2
+    feed._unavailable()  # twice in a row: he is told, once
+    assert bar._notice[0] == "bell" and "minuto" in bar._notice[1]
+    bar._notice = None
+    feed._unavailable()
+    assert bar._notice is None and feed.timer.isActive()
+
+
+def test_notices_that_windows_refuses_are_not_tried_again(bar, monkeypatch):
+    from core import focus_mode
+    from gui.widgets import bar_notices
+    monkeypatch.setattr(bar_notices, "WINDOWS", True)
+    monkeypatch.setattr(focus_mode, "quiet", lambda: False)
+    monkeypatch.setattr(bar.app_notices, "_start", lambda: None)
+    bar.app_notices.apply({"bar_notices": True, "bar_notice_apps": {"chat.id": "Chat"}})
+    bar.app_notices._unavailable(refused=True)
+    assert "Windows" in bar._notice[1] and not bar.app_notices.timer.isActive()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell only")
+def test_notice_process_reads_a_live_pipe_and_stops_with_the_bar(bar, monkeypatch):
+    from core import bar_notices, focus_mode
+
+    # Exercise WinRT type loading and the actual pipe, never call GetNotificationsAsync.
+    monkeypatch.setattr(focus_mode, "quiet", lambda: False)
+    monkeypatch.setattr(bar_notices, "READER", bar_notices.READER.split("function Read-Toasts")[0] + """
+    $listener = [pscustomobject]@{}
+    $listener | Add-Member ScriptMethod GetAccessStatus { 'Allowed' }
+    function Read-Toasts {
+        [pscustomobject]@{ AppInfo = @{ AppUserModelId='test.id' }
+                           CreationTime = [DateTimeOffset]::FromUnixTimeMilliseconds($request.until) }
+    }
+    """)
+    feed = bar.app_notices
+    feed.apply({"bar_notices": True, "bar_notice_apps": {"test.id": "Música"}})
+    proc = feed.process
+    feed.timer.stop()
+    for wait in (2500, 200):  # the reader is already waiting: through a pipe of Qt it never woke up
+        QTest.qWait(wait)
+        bar._notice = None
+        feed.poll()
+        for _ in range(160):
+            QTest.qWait(50)
+            if bar._notice:
+                break
+        assert bar._notice == ("bell", "Música")
+    bar.hide_bar()
+    assert feed.process is None and not feed.timer.isActive() and bar._notice is None
+    proc.wait(5)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell only")
+def test_a_reader_that_ends_is_noticed_and_an_old_one_is_not_heard(bar, monkeypatch):
+    from core import bar_notices, focus_mode
+    monkeypatch.setattr(focus_mode, "quiet", lambda: False)
+    monkeypatch.setattr(bar_notices, "READER", "exit 3\n")
+    feed = bar.app_notices
+    feed.apply({"bar_notices": True, "bar_notice_apps": {"test.id": "Música"}})
+    feed.timer.stop()
+    for _ in range(160):
+        QTest.qWait(50)
+        if feed.failed:
+            break
+    assert feed.failed == 1 and feed.process is None and feed.again
+    feed._hear(object(), b'{"error":"access"}')
+    assert feed.failed == 1 and feed.apps
+
+
 def test_it_hangs_from_the_middle_of_the_top_edge(bar):
     area = QApplication.primaryScreen().geometry()
     assert bar.y() == area.top() and abs(bar.geometry().center().x() - area.center().x()) <= 1
@@ -695,12 +820,11 @@ def test_every_offer_that_does_something_is_known(bar, asked):
     assert done == ["capture", "desktop", "files", "lock"] and ("clip",) in asked and ("text",) in asked
 
 
-def test_the_text_of_the_screen_is_marked_once_the_bar_is_closed(bar, asked, monkeypatch):
+def test_the_text_of_the_screen_is_marked_once_the_bar_is_closed(bar, asked):
     quick_menu._actions["grab_text"] = lambda: asked.append(("text", bar.opened))
-    monkeypatch.setattr(bar_pages.screen_text, "WINDOWS", True)
     bar.open_up()
     bar.turn_to("clipboard")
-    assert not bar.clips.grab_text.isHidden()
+    assert bar.clips.grab_text.isHidden() is not bar_pages.screen_text.WINDOWS
     bar.clips.grab_text.click()
     assert not bar.opened and asked == []
     settle(bar, lambda: asked)

@@ -277,6 +277,11 @@ class SettingsDialog(QDialog):
         self._bar_style.chosen.connect(self._select_look)
         self._themes.chosen.connect(self._select_theme)
         self._floating_row.setVisible(self._central_visual.value() != "bar")
+        self._notices = None
+        if _IS_WIN:
+            from gui.widgets.bar_notices import NoticeSettings
+            self._notices = NoticeSettings(self._cfg)
+            return Page(seen, dressed, under, self._notices, pages)
         return Page(seen, dressed, under, pages)
 
     @staticmethod
@@ -673,6 +678,8 @@ class SettingsDialog(QDialog):
         mic, mic_name = device(self._mic_cb)
         speaker, speaker_name = device(self._spk_cb)
         found = {key: made.isChecked() for key, made in self._switches.items()}
+        if self._notices is not None:
+            found.update(self._notices.values())
         if self._cfg.get("voice_pipeline") != "cascade":
             found["voice_mode"] = self._voice_mode.value()
         if self._tts.value() == "edge" or "Neural" in str(self._cfg.get("tts_voice") or ""):
@@ -727,6 +734,11 @@ class SettingsDialog(QDialog):
                 pass
         API_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
         API_CONFIG_PATH.write_text(json.dumps(cfg, indent=4), encoding="utf-8")
+        if self._notices is not None and (cfg.get("bar_notices") or now.get("bar_notices")):
+            from gui.widgets import eris_bar
+            bar = eris_bar.current()
+            if bar is not None:
+                bar.app_notices.apply(cfg)
         try:
             from core.ollama_autostart import apply_autostart
             apply_autostart(bool(cfg.get("ollama_autostart", False)))

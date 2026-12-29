@@ -142,6 +142,57 @@ def _pages(action: str, said: str, to: str) -> str:
     return _redo(lambda: bar_desk.show_page(page, True)) or f"{name} vuelve a estar a la vista."
 
 
+_WINDOWS = os.name == "nt"
+
+
+def _programs() -> list:
+    from actions.open_app import _start_apps
+    return _start_apps()
+
+
+def _notices(action: str, said: str, program: str) -> str:
+    """Notices of the programs he picks. What they say is only drawn on the bar: it never comes here."""
+    if not _WINDOWS:
+        return "Los avisos de otros programas en la barra solo andan en Windows."
+    cfg = bar_desk.config()
+    apps = cfg.get("bar_notice_apps")
+    apps = {k: str(v) for k, v in apps.items()} if isinstance(apps, dict) else {}
+    names = ", ".join(sorted(apps.values()))
+    if action == "notices":
+        if said in ("nombre", "nombres", "mensaje", "mensajes"):
+            new, done = {"bar_notice_names_only": said.startswith("nombre")}, f"Los avisos muestran {'solo el nombre del programa' if said.startswith('nombre') else 'también parte del mensaje'}."
+        elif said not in _ON_OFF:
+            return (f"Los avisos de programas están {'prendidos' if cfg.get('bar_notices') is True else 'apagados'}. Elegidos: {names or 'ninguno'}. "
+                    f"Se ve {'también parte del mensaje' if cfg.get('bar_notice_names_only') is False else 'solo el nombre'}.")
+        elif _ON_OFF[said] and not apps:
+            return "Falta elegir de qué programa (notices_from)."
+        else:
+            new = {"bar_notices": _ON_OFF[said]}
+            done = f"Avisos prendidos: {names}." if _ON_OFF[said] else "Avisos de programas apagados."
+    else:
+        if not program:
+            return "Falta el nombre del programa."
+        known = [(name, key) for key, name in apps.items()] if action == "notices_not_from" else _programs()
+        wanted = program.casefold()
+        fits = [(n, k) for n, k in known if wanted in n.casefold()]
+        found = next((f for f in fits if f[0].casefold() == wanted), fits[0] if len(fits) == 1 else None)
+        if found is None:
+            return (f"Hay varios: {', '.join(n for n, _ in fits[:6])}. ¿Cuál?" if fits else f"No encontré {program} entre los programas.")
+        name, key = found
+        if action == "notices_from":
+            new, done = {"bar_notices": True, "bar_notice_apps": {**apps, key: name}}, f"La barra muestra los avisos nuevos de {name}."
+        else:
+            left = {k: n for k, n in apps.items() if k != key}
+            new = {"bar_notice_apps": left, "bar_notices": bool(left) and cfg.get("bar_notices") is True}
+            done = f"La barra ya no muestra avisos de {name}."
+    try:
+        bar_desk._save(**new)
+    except OSError:
+        return "No pude guardar el cambio: la configuración está ocupada. Probá de nuevo en un momento."
+    seen = _on_the_bar(lambda bar: bar.app_notices.apply(bar_desk.config()))
+    return done if seen else f"{done} Se van a ver cuando esté la barra: {_NO_BAR}"
+
+
 def _settings() -> str:
     from core.gui_thread import run_on_gui
     from gui.widgets import quick_menu
@@ -223,6 +274,8 @@ def eris_bar(parameters: dict = None) -> str:
         return _size(str(p.get("size") or "").strip().lower())
     if action in ("pages", "hide_page", "add_page", "move_page"):
         return _pages(action, str(p.get("page") or "").strip().lower(), str(p.get("to") or "").strip().lower())
+    if action in ("notices", "notices_from", "notices_not_from"):
+        return _notices(action, str(p.get("notices") or "").strip().lower(), str(p.get("program") or "").strip())
     if action in ("notes", "note", "remove_note"):
         return _notes(action, text)
     if action in ("files", "add_file", "to_phone", "clear_files"):
@@ -242,4 +295,4 @@ def eris_bar(parameters: dict = None) -> str:
         except ValueError:
             return "Falta el día (AAAA-MM-DD)."
         return bar_keep.add_to_day(day, text) or "Falta qué anotar ese día."
-    return ("Acciones: show, close, settings, look, size, place, pages, hide_page, add_page, move_page, notes, note, remove_note, files, add_file, to_phone, clear_files, copied, copy, agenda, mark_day, jobs, stop_job, mic")
+    return ("Acciones: show, close, settings, look, size, place, pages, hide_page, add_page, move_page, notices, notices_from, notices_not_from, notes, note, remove_note, files, add_file, to_phone, clear_files, copied, copy, agenda, mark_day, jobs, stop_job, mic")

@@ -55,6 +55,28 @@ def kept(dialog) -> dict:
 
 # ── the window ──
 
+def test_bar_notice_preferences_are_opt_in_and_only_store_choices(opened, monkeypatch):
+    from gui.widgets import settings
+    monkeypatch.setattr(settings, "_IS_WIN", True)
+    dialog = opened()
+    group = dialog._notices
+    assert group.values() == dict(bar_notices=False, bar_notice_names_only=True, bar_notice_apps={})
+    group.enabled.setChecked(True)
+    assert not group.values()["bar_notices"]
+    from PyQt6.QtWidgets import QListWidget
+    group._fill([("Chat", "chat.id"), ("Correo", "mail.id")])
+    listing = group.findChild(QListWidget)
+    listing.item(0).setCheckState(Qt.CheckState.Checked)
+    group.findChild(QLineEdit).setText("correo")
+    assert listing.item(0).isHidden() and not listing.item(1).isHidden()
+    dialog._save_impl()
+    cfg = kept(dialog)
+    assert cfg["bar_notices"] and cfg["bar_notice_names_only"]
+    assert cfg["bar_notice_apps"] == {"chat.id": "Chat"}
+    monkeypatch.setattr(settings, "_IS_WIN", False)
+    assert opened()._notices is None
+
+
 def test_live_dialog_is_the_gui_widgets_one(app):
     import ui
     from gui.widgets.settings import SettingsDialog
