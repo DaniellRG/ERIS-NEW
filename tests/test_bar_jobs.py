@@ -18,6 +18,7 @@ def nothing_runs(monkeypatch):
     monkeypatch.setattr(unattended_runner, "_thread", None)
     work_stop.clear()
     yield
+    turn_guard._WORK.set(None)  # the turns these tests leave open are not of the next ones
     work_stop.clear()
     flow_site.stopping.clear()
 
