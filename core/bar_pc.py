@@ -61,6 +61,16 @@ def set_volume(level: int) -> None:
         end.SetMute(0, None)
 
 
+def turn_volume(by: int) -> int | None:
+    """A little louder or softer; the level it is at now."""
+    now = volume()
+    if now is None:
+        return None
+    level = max(0, min(100, now["level"] + by))
+    set_volume(level)
+    return level
+
+
 @_com
 def set_mute(muted: bool) -> None:
     if not WINDOWS:

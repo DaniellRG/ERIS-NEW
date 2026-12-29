@@ -183,7 +183,7 @@ def test_a_line_goes_to_her_and_shows_the_talk(bar, asked):
 def test_the_talk_keeps_only_the_last_lines(bar):
     for n in range(bar.talk.KEEP + 5):
         bar.said(True, f"línea {n}")
-    assert len(bar.talk.said) == bar.talk.KEEP and bar.talk._rows.count() == bar.talk.KEEP + 1
+    assert len(bar.talk.said) == bar.talk.KEEP and bar.talk._rows.count() == bar.talk.KEEP + 2
 
 
 def test_while_she_speaks_the_send_button_hushes_her(bar, asked):
@@ -462,7 +462,7 @@ def test_another_look_keeps_the_talk_and_the_page(bar):
     bar.line.setText("a medias")
     dark = bar.grab().toImage().pixelColor(bar.width() // 2, 60).lightness()
     bar.controls.sound._looks[2].click()
-    assert bar.desk.orders == [("wear", "light")] and bar.page == "controls" and bar.line.text() == "a medias"
+    assert bar.desk.orders[-1] == ("wear", "light") and bar.page == "controls" and bar.line.text() == "a medias"
     assert bar.talk.said == [(True, "Hola")] and bar.controls.sound._looks[2].isChecked()
     assert bar.grab().toImage().pixelColor(bar.width() // 2, 60).lightness() > dark + 150
 
@@ -553,3 +553,205 @@ def test_the_main_window_stays_in_the_tray_only_when_eris_is_just_the_bar(monkey
     from gui.widgets.main_window import MainWindow
     monkeypatch.setattr(bar_desk, "config", lambda: {"floating_visual": floating, "central_visual": central})
     assert MainWindow.only_bar(SimpleNamespace()) is only
+
+
+# ── what they say, written under the closed bar ──
+
+@pytest.fixture
+def captioned(monkeypatch):
+    from core import captions
+    cfg = {}
+    monkeypatch.setattr(eb.bar_desk, "config", lambda: cfg)
+    monkeypatch.setattr(captions, "_pace", captions.PACE)
+    return cfg
+
+
+REPLY = "Tenés dos tareas para hoy: terminar la presentación y llamar al taller. Después te recuerdo la ropa."
+
+
+def test_what_he_said_and_what_she_answers_are_written_under_it(bar, captioned):
+    eb.heard("Tú: ¿Qué tengo hoy?")
+    assert bar._caption == ("¿Qué tengo hoy?", True)
+    settle(bar, lambda: bar._drop == 1)
+    bar.set_state("THINKING")
+    eb.heard(f"ERIS: {REPLY}")
+    assert bar._caption[1]  # nothing of hers before her voice is heard
+    bar.set_state("SPEAKING")
+    assert REPLY.startswith(bar._caption[0]) and not bar._caption[1]
+    voice_meter.voice(b"\x00\x40" * 24000 * 20)  # she sounds
+    bar._ticked -= 0.5
+    for _ in range(12):
+        bar._ticked -= 0.5
+        bar._follow_voice()
+    assert not REPLY.startswith(bar._caption[0]) and bar._caption[0] in REPLY
+    bar.set_state("LISTENING")
+    assert bar._caption == ("", False)
+    settle(bar, lambda: bar._drop == 0)
+    assert bar._height() == eb.TALL
+
+
+def test_the_words_wait_while_she_makes_no_sound(bar, captioned):
+    eb.heard(f"ERIS: {REPLY}")
+    bar.set_state("SPEAKING")
+    first = bar._caption
+    for _ in range(12):
+        bar._ticked -= 0.5
+        bar._follow_voice()
+    assert bar._caption == first
+
+
+def test_a_line_she_starts_by_herself_is_written_too_and_an_old_one_is_not(bar, captioned):
+    bar._to_say = [("algo viejo que nunca dijo", time.monotonic() - eb.STALE - 1)]
+    eb.saying("Che, ¿tomaste agua?")
+    bar.set_state("SPEAKING")
+    assert bar._caption[0] == "Che, ¿tomaste agua?" and not bar._to_say
+
+
+def test_muted_her_answer_is_read_and_goes_away(bar, captioned):
+    bar._muted = True
+    eb.heard("ERIS: Son las nueve.")
+    assert bar._caption[0] == "Son las nueve."
+    for _ in range(12):
+        bar._ticked -= 0.5
+        bar._follow_voice()
+    bar._his_until = 0
+    bar._follow_voice()
+    assert bar._caption[0] == ""
+
+
+def test_a_notice_goes_over_the_words_and_gives_the_row_back(bar, captioned):
+    eb.heard("Tú: hola")
+    bar.tell("bell", "Son las tres")
+    assert bar._notice == ("bell", "Son las tres")
+    bar._told_for.stop()
+    bar._next_notice()
+    assert bar._notice is None and bar._caption[0] == "hola"
+    assert bar._fall.endValue() == 1.0
+
+
+def test_captions_can_be_turned_off(bar, captioned):
+    captioned["bar_captions"] = False
+    eb.heard("Tú: hola")
+    eb.heard("ERIS: hola")
+    bar.set_state("SPEAKING")
+    assert bar._caption[0] == "" and len(bar.talk.said) == 2
+
+
+# ── what he may be naming ──
+
+def written(bar, text):
+    bar.open_up()
+    bar._put({"known": [{"id": "spot", "name": "Spotify", "favourite": False}, {"id": "calc", "name": "Calculator", "favourite": False}]})
+    bar.line.setText(text)
+
+
+def test_offers_take_the_place_of_the_page_and_enter_is_still_for_her(bar, asked):
+    written(bar, "spot")
+    assert not bar.finds.isHidden() and bar._pages["home"].isHidden()
+    bar.line.returnPressed.emit()
+    assert asked == [("send", "spot")] and bar.finds.isHidden() and not bar._pages["chat"].isHidden()
+
+
+def test_an_offer_is_taken_with_the_arrows_or_a_press(bar, asked):
+    written(bar, "spot")
+    QTest.keyClick(bar, Qt.Key.Key_Down)
+    bar.line.returnPressed.emit()
+    assert ("launch", "spot") in bar.desk.orders and not asked and bar.line.text() == ""
+    written(bar, "calendario")
+    QTest.mouseClick(bar.finds, Qt.MouseButton.LeftButton, pos=bar.finds.box(1).center().toPoint())
+    assert bar.page == "calendar" and bar.finds.isHidden() and not bar._pages["calendar"].isHidden()
+
+
+def test_a_long_text_and_no_text_leave_the_page_alone(bar):
+    written(bar, "spot")
+    bar.line.setText("spotify poné algo tranquilo para estudiar")
+    assert bar.finds.isHidden() and not bar._pages["home"].isHidden()
+    bar.line.setText("spot")
+    QTest.keyClick(bar, Qt.Key.Key_Escape)
+    assert bar.line.text() == "" and bar.opened and not bar._pages["home"].isHidden()
+    bar.line.setText("spot")
+    bar.close_up()
+    assert bar.finds.isHidden() and not bar._pages["home"].isHidden()
+
+
+def test_a_sum_is_copied(bar):
+    written(bar, "23*7")
+    assert [offer.what for offer in bar.finds.offers] == ["161"]
+    bar.finds.move_by(1)
+    bar.finds.take()
+    assert QApplication.clipboard().text() == "161"
+
+
+def test_every_offer_that_does_something_is_known(bar, asked):
+    from core import bar_find
+    for kind, what, words, drawing, _ in bar_find._KNOWN:
+        assert drawing in bar_parts._LINES
+        if (kind, what) != ("do", "check"):  # it tries every part of hers for real
+            bar._pick(bar_find.Offer(kind, what, words))
+    done = [order[1] for order in bar.desk.orders if order[0] == "press"]
+    assert done == ["capture", "desktop", "files", "lock"] and ("clip",) in asked
+
+
+# ── the wheel, the keys and the names ──
+
+def turn_wheel(bar, y, turns):
+    from PyQt6.QtCore import QPoint, QPointF
+    from PyQt6.QtGui import QWheelEvent
+    bar.wheelEvent(QWheelEvent(QPointF(bar.width() / 2, y), QPointF(0, 0), QPoint(), QPoint(0, 120 * turns), Qt.MouseButton.NoButton,
+                               Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False))
+
+
+def test_the_wheel_turns_the_volume_when_closed_and_the_pages_when_open(bar):
+    turned = []
+    bar.desk.turn_volume = turned.append
+    turn_wheel(bar, 10, 2)
+    assert turned == [4]
+    bar._put({"turned": 44})
+    bar._put({"turned": 46})
+    assert bar._notice == ("volume", "Volumen 46 %") and not bar._notices
+    bar.open_up()
+    turn_wheel(bar, 20, -1)
+    assert bar.page == "music"
+    turn_wheel(bar, 200, -1)
+    assert bar.page == "music" and turned == [4]
+
+
+def test_the_keyboard_goes_through_the_pages(bar):
+    bar.open_up()
+    QTest.keyClick(bar, Qt.Key.Key_Tab, Qt.KeyboardModifier.ControlModifier)
+    assert bar.page == "music"
+    QTest.keyClick(bar, Qt.Key.Key_0, Qt.KeyboardModifier.ControlModifier)
+    assert bar.page == "eris"
+    QTest.keyClick(bar, Qt.Key.Key_3, Qt.KeyboardModifier.ControlModifier)
+    assert bar.page == "calendar"
+
+
+def test_the_name_of_a_page_shows_at_once_under_the_mouse(bar):
+    from PyQt6.QtCore import QEvent
+    tab = bar._tabs["timer"]
+    bar.eventFilter(tab, QEvent(QEvent.Type.Enter))
+    assert bar._named == "Concentración" and tab.accessibleName() == "Concentración"
+    bar.eventFilter(tab, QEvent(QEvent.Type.Leave))
+    assert bar._named == ""
+
+
+def test_the_talk_shows_that_she_is_thinking(bar):
+    bar.set_state("THINKING")
+    assert not bar.talk._dots.isHidden()
+    bar.said(True, "Listo")
+    assert bar.talk._rows.itemAt(bar.talk._rows.count() - 1).widget() is bar.talk._dots
+    bar.set_state("LISTENING")
+    assert bar.talk._dots.isHidden()
+
+
+def test_quick_turns_of_the_wheel_are_added_up(monkeypatch):
+    from core import bar_desk
+    level, told = [50], []
+    monkeypatch.setattr(bar_desk.bar_pc, "turn_volume", lambda by: level.__setitem__(0, level[0] + by) or level[0])
+    desk, waiting = bar_desk.Desk(told.append), []
+    monkeypatch.setattr(desk, "do", lambda work, *args: waiting.append(work))
+    for _ in range(3):
+        desk.turn_volume(2)
+    for work in waiting:
+        work()
+    assert level == [56] and told == [{"turned": 56}]

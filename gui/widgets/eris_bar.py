@@ -1,9 +1,10 @@
 """Eris as a bar: a pill that hangs from the top edge of the screen, and nothing else.
 
 Closed it says little: what plays, her sound bars, the time (or what is left of a focus round), and
-for a moment what just happened. A press opens nine pages (`PAGES`): the day at a glance, music,
+for a moment what just happened. A press opens ten pages (`PAGES`): the day at a glance, music,
 calendar, files at hand, what was copied, focus with tasks and notes, the controls of the PC, its
-programs and the talk; under all of them, a line to ask her anything. It is one more way to see her,
+programs, the talk and herself; under all of them, a line to ask her anything, which also offers what he
+may be naming (`core/bar_find.py`). While it is closed, what she hears and says is written under it. It is one more way to see her,
 chosen in Settings → Apariencia (``floating_visual: "bar"``) next to the orb, the body and the 3D model.
 
 The keyboard stays with the program in use until a line is pressed (or it is opened with Alt+Q), and
@@ -19,18 +20,19 @@ import time
 from pathlib import Path
 
 from PyQt6.QtCore import QBuffer, QByteArray, QEasingCurve, QEvent, QPointF, QRect, QRectF, Qt, QTimer, QUrl, QVariantAnimation, pyqtSignal
-from PyQt6.QtGui import QColor, QCursor, QDesktopServices, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap, QRegion
+from PyQt6.QtGui import QColor, QCursor, QDesktopServices, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap, QRegion
 from PyQt6.QtWidgets import QApplication, QFileDialog, QGraphicsOpacityEffect, QStyle, QWidget
 
-from core import bar_desk, bar_keep, bar_pc
+from core import bar_desk, bar_find, bar_keep, bar_pc, captions, voice_meter
 from gui.widgets import bar_parts, quick_menu
 from gui.widgets.bar_pages import (
     AgendaCard, AppsPage, BigMusic, ClipboardPage, ControlsPage, DayCard, FilesPage, MonthCard, NotesCard, NotesPanel, WordsCard,
 )
+from gui.widgets.bar_search import Finds
 from gui.widgets.bar_self import HerselfPage
 from gui.widgets.bar_parts import (
     CARD, DIM, EDGE, PANEL, TEXT, Card, FocusCard, FocusPanel, IconButton, Line, MusicCard, ReminderCard, SoundBars,
-    TalkPanel, TasksCard, TasksPanel, WeatherCard, accent, clock, draw_cover, icon, squared, time_left, write,
+    TalkPanel, TasksCard, TasksPanel, WeatherCard, accent, clock, draw_cover, font, icon, squared, time_left, write,
 )
 
 PLACE = Path(__file__).resolve().parents[2] / "data" / "eris_bar.json"
@@ -38,7 +40,9 @@ EAR = 10                             # the curve that joins the pill with the ed
 CLOSED, TALKING, TALL = 210, 262, 32  # the closed bar: at rest, when something moves in it, and its height
 OPEN_W, INNER = 820, 788             # the open bar, and what is left for the pages
 HEAD, FOOT = 54, 64                  # above and below a page: the tabs, and the line to ask her
-NOTICE_W, NOTICE_TALL = 330, 30      # the row that drops for a moment with something that happened
+NOTICE_W, NOTICE_TALL = 360, 30      # the row that drops for a moment with something that happened, or with what is said
+HIS_FOR, STALE = 7.0, 90.0           # seconds what he said stays written, and how old a reply may be when her voice begins
+KNOWN_FOR = 600.0                    # how long the list of programs is good
 GONE_FOR = 0.9                       # seconds the mouse may be away before it closes by itself
 _DRAG = 5
 _NOT_ACTIVE, _EX_STYLE = 0x08000000, -20  # WS_EX_NOACTIVATE, GWL_EXSTYLE
@@ -97,7 +101,13 @@ class ErisBar(QWidget):
         self._notice, self._notices = None, []
         self._heard_song, self._behind = None, QPixmap()
         self._grip = self._from = None
-        self._dragged = False
+        self._dragged = self._over = False
+        self._to_say: list = []      # (what she is about to say, when it was written)
+        self._captions, self._reading, self._ticked, self._his_until = None, False, 0.0, 0.0
+        self._caption, self._drawn, self._light = ("", False), ("", False), 1.0  # (words, are they his)
+        self._named = ""             # the page under the mouse
+        self._known, self._known_at, self._faces = None, -KNOWN_FOR, {}  # his programs and their pictures
+        self._rolled = 0             # what the wheel turned and was not used yet
 
         self._bars = SoundBars(self, count=23)
         self.desk = desk or bar_desk.Desk(self.arrived.emit)
@@ -114,6 +124,12 @@ class ErisBar(QWidget):
         self._fall = QVariantAnimation(self)
         self._fall.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._fall.valueChanged.connect(self._drop_notice)
+        self._shine = QVariantAnimation(self)
+        self._shine.setStartValue(0.35)
+        self._shine.setEndValue(1.0)
+        self._shine.valueChanged.connect(self._light_caption)
+        self._follow = QTimer(self)
+        self._follow.timeout.connect(self._follow_voice)
         self._told_for = QTimer(self)
         self._told_for.setSingleShot(True)
         self._told_for.timeout.connect(self._next_notice)
@@ -139,6 +155,8 @@ class ErisBar(QWidget):
             tab.setCheckable(True)
             tab.move((OPEN_W - wide) // 2 + 1 + at * 34, 11)
             tab.clicked.connect(lambda _=False, n=name: self.turn_to(n))
+            tab.setToolTip("")  # its name takes the place of the title at once
+            tab.installEventFilter(self)
             self._tabs[name] = tab
             self._pages[name] = page = QWidget(self._inside)
             page.setGeometry(16, HEAD, INNER, tall)
@@ -274,7 +292,13 @@ class ErisBar(QWidget):
         self._send = IconButton("send", "Enviar", self._ask, 28, 16, solid=True)
         for button, x in ((self._clip, 112), (self._mark, 78), (self._send, 40)):
             button.move(INNER - x, 5 if button is not self._send else 6)
-        self.line.returnPressed.connect(self._say)
+        self.finds = Finds(self._inside)
+        self.finds.faces = self._faces
+        self.finds.setGeometry(16, HEAD, INNER, round(self._tall) - HEAD - FOOT)
+        self.finds.asked.connect(self._say)
+        self.finds.picked.connect(self._pick)
+        self.line.textChanged.connect(self._seek)
+        self.line.returnPressed.connect(lambda: self._say() if self.finds.isHidden() else self.finds.take())
         self._send.clicked.connect(self._say_or_hush)
         self._clip.clicked.connect(lambda: self._press("toggle_clip"))
         self._mark.clicked.connect(lambda: self.begin("Marcame "))
@@ -286,6 +310,9 @@ class ErisBar(QWidget):
         for name, tab in self._tabs.items():
             tab.setChecked(name == page)
             self._pages[name].setVisible(name == page)
+        self.finds.hide()
+        if self._keyboard and not self.line.hasFocus():  # the line he was in may have gone with its page
+            self.line.setFocus()
         if page == "clipboard":
             self.clips.fresh()
         tall = float(HEAD + FOOT + PAGES[page][2])
@@ -302,6 +329,7 @@ class ErisBar(QWidget):
         self._tall = float(tall)
         self._inside.setFixedHeight(round(self._tall))
         self._ask.move(16, round(self._tall) - 54)
+        self.finds.resize(INNER, round(self._tall) - HEAD - FOOT)
         if self.opened and self._move.state() != QVariantAnimation.State.Running:
             self._cut()
         self.update()
@@ -390,6 +418,49 @@ class ErisBar(QWidget):
         self.turn_to("chat")
         quick_menu._ask("send", text)
 
+    # ── what he may be naming ──
+
+    def _seek(self, text: str) -> None:
+        """Offer programs, pages, buttons and files while he writes; a longer text is only for her."""
+        if bar_find.names_something(text) and time.monotonic() - self._known_at > KNOWN_FOR:
+            self._known_at = time.monotonic()
+            self.desk.bring("known", bar_pc.apps)
+        offers = bar_find.find(text, self._known or (), self.facts.get("files") or ())
+        self._pages[self.page].setVisible(not offers)
+        self.finds.setVisible(bool(offers))
+        if offers:
+            self.finds.put(text.strip(), offers)
+            self.finds.raise_()
+            missing = [o.what for o in offers if o.kind == "app" and o.what not in self._faces]
+            if missing:
+                self._faces.update(dict.fromkeys(missing))
+                self.desk.bring("faces", lambda: {app: bar_desk.Desk._safe(lambda app=app: bar_pc.app_picture(app)) for app in missing})
+
+    def _pick(self, offer) -> None:
+        self.line.clear()
+        kind, what = offer.kind, offer.what
+        if kind == "app":
+            self._launch(what)
+        elif kind == "page":
+            self.turn_to(what)
+        elif kind == "file":
+            self._order(bar_pc.open_path, what)
+            if not self.pinned:
+                self.close_up()
+        elif kind == "sum":
+            QApplication.clipboard().setText(what)
+            self.tell("copied", f"Copiado: {what}")
+        elif kind == "order" or what == "check":
+            self._of_her(what)
+        elif what in ("mute", "quiet"):
+            self._press(f"toggle_{what}")
+            self.tell("mic", "Eris está en silencio" if quick_menu._ask(f"is_{'muted' if what == 'mute' else 'quiet'}") else "Eris puede hablar")
+        elif what == "focus":
+            self._focus(25)
+            self.turn_to("timer")
+        else:
+            self._tile(what)
+
     def begin(self, text: str) -> None:
         """Leave the order begun in the line, for him to finish."""
         self.line.setText(text)
@@ -472,8 +543,19 @@ class ErisBar(QWidget):
             drawing, words, seconds = self._notices.pop(0)
             self._notice = (drawing, words)
             self._told_for.start(round(seconds * 1000))
-        fall_to = 1.0 if self._told_for.isActive() else 0.0
-        if fall_to != self._drop:
+        elif self._caption[0]:
+            self._notice = None  # what is being said takes the row back
+        self._let_fall()
+
+    def tell_now(self, drawing: str, words: str, seconds: float = 1.4) -> None:
+        """Over whatever is there: what the wheel is turning cannot wait for its turn."""
+        self._notice = (drawing, words)
+        self._told_for.start(round(seconds * 1000))
+        self._let_fall()
+
+    def _let_fall(self) -> None:
+        fall_to = 1.0 if self._told_for.isActive() or self._caption[0] else 0.0
+        if fall_to != (self._fall.endValue() if self._fall.state() == QVariantAnimation.State.Running else self._drop):
             self._fall.stop()
             self._fall.setDuration(self._lasts(240))
             self._fall.setStartValue(self._drop)
@@ -483,22 +565,88 @@ class ErisBar(QWidget):
 
     def _drop_notice(self, part) -> None:
         self._drop = float(part)
-        if not self._drop and not self._told_for.isActive():
+        if not self._told_for.isActive() and (not self._drop or self._caption[0]):
             self._notice = None
+        if not self._drop:
+            self._drawn = self._caption
         self._lay_bars()
         if self._move.state() != QVariantAnimation.State.Running:
             self._cut()
         self.update()
 
+    # ── what they are saying, under the closed bar ──
+
+    def _write_caption(self, words: str, his: bool = False) -> None:
+        if (words, his) == self._caption:
+            return
+        self._caption = (words, his)
+        if words:
+            self._drawn = self._caption
+            self._shine.setDuration(self._lasts(140))
+            self._shine.start()
+        self._let_fall()
+
+    def _light_caption(self, light) -> None:
+        self._light = float(light)
+        self.update()
+
+    def _caption_on(self, text: str, reading: bool) -> None:
+        """Begin to write a reply: with her voice, or at the pace of who reads when she is muted."""
+        words = re.sub(r"https?://\S+|[*_`#]", "", text)
+        ruler = QFontMetrics(font(13))
+        self._captions = captions.Captions(words, lambda line: ruler.horizontalAdvance(line) <= NOTICE_W - 32)
+        self._reading, self._ticked = reading, time.monotonic()
+        self._write_caption(self._captions.now())
+        self._follow.start(80)
+
+    def _follow_voice(self) -> None:
+        now = time.monotonic()
+        gone, self._ticked = min(now - self._ticked, 0.5), now
+        if self._captions is None:
+            if now > self._his_until:
+                self._end_caption()
+            return
+        if self._reading and self._captions.over():
+            if now > self._his_until:
+                self._end_caption()
+            return
+        if self._reading or voice_meter.level(now) > 0:
+            self._captions.go_on(gone)
+            self._his_until = now + 1.5  # the last words stay a moment
+        self._write_caption(self._captions.now())
+
+    def _end_caption(self) -> None:
+        self._captions = None
+        self._follow.stop()
+        self._write_caption("")
+
+    def saying(self, text: str) -> None:
+        """She is about to say this: it is written when her voice begins."""
+        now = time.monotonic()
+        self._to_say = [said for said in self._to_say if now - said[1] < STALE and said[0] != text][-2:] + [(text, now)]
+
     # ── what she and the PC tell it ──
 
     def set_state(self, state: str) -> None:
-        self.state = state
+        before, self.state = self.state, state
+        if state == "SPEAKING" != before:
+            now = time.monotonic()
+            self._to_say = [said for said in self._to_say if now - said[1] < STALE]
+            if self._to_say and self._captioned():
+                self._caption_on(self._to_say.pop(0)[0], reading=False)
+        elif before == "SPEAKING" != state and self._captions is not None:
+            self._captions.finish()
+            self._end_caption()
+        self.talk.think(state == "THINKING")
         self._bars.set_state(state)
         self._voice.set_state(state)
         self.herself.set_state(state)
         self._switches()
-        wanted = TALKING if state in ("SPEAKING", "THINKING") else CLOSED
+        self._rest()
+
+    def _rest(self) -> None:
+        """As wide as what happens asks for, and a little more under the mouse."""
+        wanted = (TALKING if self.state in ("SPEAKING", "THINKING") else CLOSED) + 12 * self._over
         if wanted != self._swell.endValue():
             self._swell.stop()
             self._swell.setDuration(self._lasts(260))
@@ -509,6 +657,20 @@ class ErisBar(QWidget):
 
     def said(self, hers: bool, text: str) -> None:
         self.talk.add(hers, text)
+        if hers and self._muted and self._captioned():
+            self._caption_on(text, reading=True)
+        elif hers:
+            self.saying(text)
+        else:
+            self._to_say = []
+            if self._captioned() and text.strip():
+                self._captions, self._his_until = None, time.monotonic() + HIS_FOR
+                self._write_caption(" ".join(text.split()), his=True)
+                self._follow.start(80)
+
+    @staticmethod
+    def _captioned() -> bool:
+        return bool(bar_desk.config().get("bar_captions", True))
 
     def _put(self, facts: dict) -> None:
         if not self._wanted:
@@ -516,6 +678,19 @@ class ErisBar(QWidget):
         if "outputs" in facts:
             now = (self.facts.get("volume") or {}).get("name", "")
             (self.controls.programs if self.page == "controls" else self.words).show_outputs(facts["outputs"], now)
+            return
+        if "known" in facts:
+            self._known = facts["known"]
+            if self.line.text().strip():
+                self._seek(self.line.text())
+            return
+        if "faces" in facts:
+            self._faces.update(facts["faces"])
+            self.finds.update()
+            return
+        if "turned" in facts:
+            if facts["turned"] is not None:
+                self.tell_now("volume" if facts["turned"] else "volume_off", f"Volumen {facts['turned']} %")
             return
         if "sent" in facts:
             self.tell("phone", facts["sent"], 5)
@@ -612,6 +787,8 @@ class ErisBar(QWidget):
             return
         self.opened = self.desk.open = False
         self.notes.keep()
+        self.finds.hide()
+        self._pages[self.page].show()
         self.give_back_keyboard()
         self._run(0.0, 200)
 
@@ -736,6 +913,10 @@ class ErisBar(QWidget):
         self._previous = None
 
     def eventFilter(self, watched, event):  # noqa: N802 (Qt name)
+        if event.type() in (QEvent.Type.Enter, QEvent.Type.Leave) and watched in self._tabs.values():
+            over = event.type() == QEvent.Type.Enter
+            self._named = next(PAGES[name][1] for name, tab in self._tabs.items() if tab is watched) if over else ""
+            self.update()
         if event.type() == QEvent.Type.MouseButtonPress:
             line = self.notes.edit if watched is self.notes.edit.viewport() else watched
             if line in self._lines:
@@ -754,10 +935,25 @@ class ErisBar(QWidget):
                 self.close_up()
 
     def keyPressEvent(self, event):  # noqa: N802
-        if event.key() == Qt.Key.Key_Escape:
-            self.close_up()
+        key, names = event.key(), list(PAGES)
+        if key == Qt.Key.Key_Escape:
+            self.line.clear() if not self.finds.isHidden() else self.close_up()
             return
+        if key in (Qt.Key.Key_Down, Qt.Key.Key_Up) and not self.finds.isHidden():
+            self.finds.move_by(1 if key == Qt.Key.Key_Down else -1)
+            return
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            if key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+                self._next_page(-1 if key == Qt.Key.Key_Backtab else 1)
+                return
+            if Qt.Key.Key_0 <= key <= Qt.Key.Key_9:
+                self.turn_to(names[(key - Qt.Key.Key_1) % len(names)])
+                return
         super().keyPressEvent(event)
+
+    def _next_page(self, step: int) -> None:
+        names = list(PAGES)
+        self.turn_to(names[(names.index(self.page) + step) % len(names)])
 
     # ── files dropped on it, open or closed ──
 
@@ -783,6 +979,27 @@ class ErisBar(QWidget):
         event.accept()
 
     # ── the mouse ──
+
+    def enterEvent(self, event):  # noqa: N802
+        self._over = True
+        self._rest()
+
+    def leaveEvent(self, event):  # noqa: N802
+        self._over = False
+        self._rest()
+
+    def wheelEvent(self, event):  # noqa: N802
+        """Closed it turns the volume of the PC; open, over the tabs, the pages."""
+        if self.opened and event.position().y() > HEAD:
+            return
+        self._rolled += event.angleDelta().y()
+        steps = int(self._rolled / 120)
+        self._rolled -= steps * 120
+        if steps and self.opened:
+            self._next_page(-1 if steps > 0 else 1)
+        elif steps:
+            self.desk.turn_volume(steps * 2)
+        event.accept()
 
     def mousePressEvent(self, event):  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
@@ -892,7 +1109,9 @@ class ErisBar(QWidget):
         capsule.addRoundedRect(QRectF((self.width() - wide) / 2, 8, wide, 38), 19, 19)
         p.fillPath(capsule, CARD)
         room = (OPEN_W - wide) / 2 - 34
-        if self._notice and self._drop > 0:
+        if self._named:
+            write(p, self._named, QRectF(EAR + 22, 12, room, 30), 17, TEXT if self._named == PAGES[self.page][1] else DIM, True)
+        elif self._notice and self._drop > 0:
             icon(p, self._notice[0], QRectF(EAR + 20, 18, 18, 18), accent())
             write(p, self._notice[1], QRectF(EAR + 46, 12, room - 26, 30), 13, TEXT)
         else:
@@ -928,6 +1147,10 @@ class ErisBar(QWidget):
             p.setOpacity(p.opacity() * (self._drop - 0.4) / 0.6)
             icon(p, self._notice[0], QRectF(left + 13, TALL + 3, 17, 17), accent())
             write(p, self._notice[1], QRectF(left + 38, TALL, self._closed_width() - 52, 23), 13, TEXT)
+        elif self._drawn[0] and self._drop > 0.4:
+            words, his = self._drawn
+            p.setOpacity(p.opacity() * (self._drop - 0.4) / 0.6 * self._light)
+            write(p, words, QRectF(left + 14, TALL, wide - 28, 23), 13, DIM if his else TEXT, align=Qt.AlignmentFlag.AlignHCenter)
 
 
 def blurred(picture: QPixmap) -> QPixmap:
@@ -995,6 +1218,13 @@ def set_state(state: str) -> None:
     bar = current()
     if bar:
         bar.set_state(state)
+
+
+def saying(text: str) -> None:
+    """A line she starts on her own, which her log does not hold."""
+    bar = current()
+    if bar:
+        bar.saying(text)
 
 
 def heard(line: str) -> None:

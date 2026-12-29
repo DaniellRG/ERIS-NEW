@@ -17,6 +17,9 @@ Branch: `feature/eris-architecture-consolidation` · Delivery: ask-on-risk, push
 - S9. "vamos a mejorar la interfaz de la configuracion que sea acorde a como es la barra tenga el diseño moderno bien trabajado": Settings wears the look and the colour of the bar, in sections with plain words; what no code reads any more is not offered, and its saved values stay.
 - S10. "ya esa ventana como inicia Eris ya no la quiero ahora se va abrir directamente y se colocara la barra": who sees her as the bar gets no other window, at the start or later. The orb, the face, the body and the 3D model keep theirs (S4).
 - S11. "la barra es donde se va controlar todo de Eris": a page of her own in the bar, with how she is, her switches and everything the window and the tray offered.
+- S12. "vamos a seguir puliendo la barra": closed, it writes under it what it heard and what she says, while it is heard; it can be turned off. (What to polish was not said: S12 to S14 are the assumption.)
+- S13. The line to ask her offers programs, pages, buttons, files and sums while he writes; Enter still hands the whole text to her.
+- S14. Details: the name of a page under the mouse, whole names of programs and files, the wheel for the volume and the pages, keys for the pages, a sign that she is thinking in the talk.
 
 ## Tasks
 
@@ -32,7 +35,11 @@ Branch: `feature/eris-architecture-consolidation` · Delivery: ask-on-risk, push
 - [x] T10 [S9] `gui/widgets/form_parts.py`, `gui/widgets/settings.py`, `gui/widgets/eleven_panel.py`; the windows of memories, bond and games wear the same — inline
 - [x] T11 [S10] `bar_desk.alone`, `gui/widgets/main_window.py`, `gui/widgets/eris_ui.py`, `NoOrb` — inline
 - [x] T12 [S11] `gui/widgets/bar_self.py`, `bar_desk.herself` and `set_switch`, tool `eris_bar` `settings` — inline
-- [ ] T13 [S9, S10, S11] seen on the owner's screen with ERIS running
+- [ ] T13 [S9, S10, S11] on the owner's screen: `b66186bd` starts as the bar only, with no error; Settings and the buttons of her page not tried live yet
+- [x] T14 [S12] `core/captions.py`, `gui/widgets/eris_bar.py`, `ErisUI.saying`, `_announce`, switch in Settings; inline
+- [x] T15 [S13] `core/bar_find.py`, `gui/widgets/bar_search.py`; inline
+- [x] T16 [S14] `gui/widgets/bar_parts.py`, `gui/widgets/bar_pages.py`, `bar_pc.turn_volume`; inline
+- [ ] T17 [S12, S13, S14] seen on the owner's screen with ERIS running
 
 ## Log
 
@@ -43,3 +50,4 @@ Branch: `feature/eris-architecture-consolidation` · Delivery: ask-on-risk, push
 - L5 2026-12-28, owner, verbatim: "vamos a mejorar la interfaz de la configuracion [picture of the old Settings] que sea acorde a como es la barra tenga el diseño moderno bien trabajado ahora tambien otra cosa que te quiero pedir, es que ya no se va a necesitar esto [picture of the main window with only the sound bars] ya esa ventana como inicia Eris ya no la quiero ahora se va abrir directamente y se colocara la barra, ya la barra es donde se va controlar todo de Eris todo las cosas Ella hay podra hacer todo si me entiendes".
 - L6 2026-12-28, found on the way: the Edge voice chosen in Settings was never used (always Elena); 'minimize' and 'show' asked by voice came from another thread and did nothing; `save_api_keys` over an unreadable file would have lost every key.
 - L7 2026-12-28, measured off screen: as the bar her windows are made in 0.3 s instead of 2.7 s and take about 325 MB less (no web view is opened).
+- L8 2026-12-28, owner, verbatim: "vamos a seguir puliendo la barra". No detail given; chosen by looking at every page: with no other window left, the closed bar did not show what was said, and the line only sent text.

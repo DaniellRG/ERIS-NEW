@@ -8,8 +8,9 @@ RATE = 24000
 
 
 @pytest.fixture(autouse=True)
-def clean():
+def clean(monkeypatch):
     vm.hush()
+    monkeypatch.setattr(vm, "_peak", 0.0)  # how loud another test was
     yield
     vm.hush()
 

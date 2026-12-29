@@ -101,6 +101,9 @@ class SpeechMixin:
         """
         from core import turn_notes
         turn_notes.said_alone(text)         # so she knows what he is answering
+        write = getattr(self.ui, "saying", None)
+        if write:
+            write(text)                     # the bar shows it while it is heard
         voice = getattr(self, "_cascade_voice_obj", None)
         if voice is not None:
             try:

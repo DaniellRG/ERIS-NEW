@@ -68,13 +68,24 @@ def font(px: float, bold: bool = False) -> QFont:
 
 
 def write(p: QPainter, text: str, box: QRectF, px: float, color: QColor, bold: bool = False,
-          align=Qt.AlignmentFlag.AlignLeft) -> None:
+          align=Qt.AlignmentFlag.AlignLeft, cut=Qt.TextElideMode.ElideRight) -> None:
     """One line, cut with an ellipsis when it does not fit."""
     f = font(px, bold)
     p.setFont(f)
     p.setPen(color)
     p.drawText(box, align | Qt.AlignmentFlag.AlignVCenter,
-               QFontMetrics(f).elidedText(text, Qt.TextElideMode.ElideRight, int(box.width()) + 1))
+               QFontMetrics(f).elidedText(text, cut, int(box.width()) + 1))
+
+
+def write_two(p: QPainter, text: str, box: QRectF, px: float, color: QColor) -> None:
+    """A name in the middle, in two lines when one is not enough: its end is often what tells it apart."""
+    ruler, first, rest = QFontMetrics(font(px)), "", text.split()
+    while rest and (not first or ruler.horizontalAdvance(f"{first} {rest[0]}") <= box.width()):
+        first = f"{first} {rest.pop(0)}".strip()
+    tall = ruler.height()
+    for at, line in enumerate((first, " ".join(rest))):
+        write(p, line, QRectF(box.left(), box.top() + at * tall, box.width(), tall), px, color, align=Qt.AlignmentFlag.AlignHCenter,
+              cut=Qt.TextElideMode.ElideMiddle if at else Qt.TextElideMode.ElideRight)
 
 
 def clock(seconds: float) -> str:
@@ -315,11 +326,11 @@ class IconButton(QAbstractButton):
         side = self._drawing
         icon(p, self.name, QRectF((self.width() - side) / 2, (self.height() - side) / 2, side, side), color)
         if self._count:
-            spot = QRectF(self.width() - 14, 0, 14, 14)
+            spot = QRectF(self.width() - 12.5, 0.5, 12.5, 12.5)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(accent())
             p.drawEllipse(spot)
-            write(p, str(min(self._count, 99)), spot, 9, INK, True, Qt.AlignmentFlag.AlignHCenter)
+            write(p, str(min(self._count, 99)), spot, 8.5, INK, True, Qt.AlignmentFlag.AlignHCenter)
         p.end()
 
 
@@ -810,9 +821,18 @@ class TalkPanel(QScrollArea):
         self._rows.setContentsMargins(4, 4, 8, 4)
         self._rows.setSpacing(8)
         self._rows.addStretch(1)
+        self._dots = SoundBars(inside, count=7, thick=4, gap=4)  # she is thinking
+        self._dots.setFixedSize(60, 20)
+        self._dots.hide()
+        self._rows.addWidget(self._dots)
         self.setWidget(inside)
         bar = self.verticalScrollBar()
         bar.rangeChanged.connect(lambda _low, high: bar.setValue(high))
+
+    def think(self, on: bool) -> None:
+        if on == self._dots.isHidden():
+            self._dots.set_state("THINKING" if on else "IDLE")
+            self._dots.setVisible(on)
 
     def add(self, hers: bool, text: str) -> None:
         text = text.strip()
@@ -833,8 +853,8 @@ class TalkPanel(QScrollArea):
         row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(words) if hers else row.addStretch(1)
         row.addStretch(1) if hers else row.addWidget(words)
-        self._rows.addLayout(row)
-        while self._rows.count() > self.KEEP + 1:
+        self._rows.insertLayout(self._rows.count() - 1, row)
+        while self._rows.count() > self.KEEP + 2:
             old = self._rows.takeAt(1).layout()
             while old and old.count():
                 gone = old.takeAt(0).widget()

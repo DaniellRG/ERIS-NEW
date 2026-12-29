@@ -215,6 +215,11 @@ class ErisUI:
     def write_log(self, text: str):
         self._marshal(self._win.write_log, text)
 
+    def saying(self, text: str):
+        """A line she starts on her own: the bar writes it while it is heard."""
+        from gui.widgets import eris_bar
+        self._marshal(eris_bar.saying, text)
+
     def show_thought(self, text: str):
         """Pensamiento interno de Eris (pipeline pensar→hablar): línea en
         cursiva/tenue en el transcript, no se habla."""

@@ -56,7 +56,7 @@ def note() -> str:
     files = [f["name"] for f in bar_keep.files()]
     return ("[SOS UNA BARRA] Te ve como una barra flotante arriba de la pantalla, sin cara ni cuerpo: tus barritas de sonido se mueven "
             "cuando hablás. Al abrirla tiene música con letra, calendario, archivos a mano, portapapeles, concentración con tareas y notas, "
-            "controles de la PC, aplicaciones, esta charla y tus propios controles. La manejás vos también con eris_bar; no lo cuentes si no viene al caso."
+            "controles de la PC, aplicaciones, esta charla y tus propios controles. Cerrada, debajo se escribe lo que escuchás y lo que decís. La manejás vos también con eris_bar; no lo cuentes si no viene al caso."
             + (f" Archivos a mano: {', '.join(files[:8])}." if files else ""))
 
 
@@ -254,6 +254,7 @@ class Desk:
         self._song, self._words = None, None
         self._last: dict = {}              # orders that repeat fast (a slider): only the newest counts
         self._last_lock = threading.Lock()
+        self._turn, self._turning = 0, threading.Lock()
         self._weather, self._weather_until = None, 0.0
         self._picture, self._picture_of, self._tries = b"", None, 0
         self._wake, self._stop = threading.Event(), threading.Event()
@@ -304,6 +305,19 @@ class Desk:
                 work(*args)
             except Exception as exc:
                 print(f"[ERIS] [BARRA] {work.__name__}: {type(exc).__name__}: {exc}")
+
+    def turn_volume(self, by: int) -> None:
+        """The wheel over the closed bar: quick turns are added up, never lost."""
+        with self._last_lock:
+            self._turn += by
+        self.do(self._turn_now)
+
+    def _turn_now(self) -> None:
+        with self._turning:
+            with self._last_lock:
+                by, self._turn = self._turn, 0
+            if by:
+                self._tell({"turned": bar_pc.turn_volume(by)})
 
     def bring(self, name: str, look) -> None:
         """Something the bar needs once (the list of speakers): looked at apart and told when it is there."""

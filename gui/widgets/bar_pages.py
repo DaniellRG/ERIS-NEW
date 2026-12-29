@@ -20,7 +20,7 @@ from core import bar_keep, bar_pc, lyrics
 from gui.widgets import bar_parts as parts
 from gui.widgets.bar_parts import (
     CARD, DIM, EDGE, FAINT, GROOVE, HOVER, INK, RAISED, SOFT, TEXT, Card, IconButton, Line, MusicCard, WordButton,
-    accent, clock, css, draw_cover, font, icon, scroll_style, write,
+    accent, clock, css, draw_cover, font, icon, scroll_style, write, write_two,
 )
 
 MONTHS = ("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")
@@ -692,7 +692,8 @@ class FileTile(Card):
             draw_cover(p, self._picture, box, 9)
         else:
             p.drawPixmap(box, self._picture, QRectF(self._picture.rect()))
-        write(p, self.file["name"], QRectF(10, 64, self.width() - 20, 18), 12.5, TEXT, align=_MIDDLE)
+        write(p, self.file["name"], QRectF(10, 64, self.width() - 20, 18), 12.5, TEXT, align=_MIDDLE,
+              cut=Qt.TextElideMode.ElideMiddle)
         if not self.underMouse():
             kind = "Carpeta" if self.file["folder"] else f"{os.path.splitext(self.file['name'])[1][1:5].upper() or 'Archivo'}, {bar_keep.size_said(self.file['size'])}"
             write(p, kind, QRectF(8, 84, self.width() - 16, 16), 11.5, DIM, align=_MIDDLE)
@@ -1152,7 +1153,7 @@ class AppTile(QAbstractButton):
             path = QPainterPath()
             path.addRoundedRect(QRectF(self.rect()), 14, 14)
             p.fillPath(path, RAISED)
-        box = QRectF(27, 14, 36, 36)
+        box = QRectF(27, 9, 36, 36)
         if self.picture is not None:
             p.drawImage(box, self.picture, QRectF(self.picture.rect()))
         else:
@@ -1160,7 +1161,7 @@ class AppTile(QAbstractButton):
             path.addRoundedRect(box, 10, 10)
             p.fillPath(path, CARD)
             write(p, self.text()[:1].upper(), box, 17, DIM, True, _MIDDLE)
-        write(p, self.text(), QRectF(5, 58, 80, 18), 11.5, TEXT if self.underMouse() else DIM, align=_MIDDLE)
+        write_two(p, self.text(), QRectF(3, 51, 84, 32), 11.5, TEXT if self.underMouse() else DIM)
         p.end()
 
 

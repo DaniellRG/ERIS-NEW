@@ -42,7 +42,7 @@ EDGE_VOICES = (("Elena, de Argentina", "es-AR-ElenaNeural"), ("Tomás, de Argent
 MODELS = (("Gemini Flash", "gemini-flash-latest"), ("Gemini Flash Lite", "gemini-3.1-flash-lite"),
           ("Gemini Pro", "gemini-pro-latest"), ("Ollama, en esta PC", "ollama"))
 # Her switches: what is saved, and how it is when nobody touched it.
-SWITCHES = {"wake_word_mode": True, "voice_owner_only": True, "cascade_barge_in": True, "proactive_voice_enabled": True,
+SWITCHES = {"bar_captions": True, "wake_word_mode": True, "voice_owner_only": True, "cascade_barge_in": True, "proactive_voice_enabled": True,
             "small_talk_enabled": True, "game_mode_enabled": True, "game_reactions_enabled": False, "music_card_enabled": True,
             "ai_notice_enabled": True, "quick_menu_enabled": True, "clip_hotkey_enabled": True, "quiet_hotkey_enabled": True,
             "body_mind_enabled": True, "ollama_enabled": False, "ollama_autostart": False, "owner_notes_enabled": True,
@@ -254,11 +254,13 @@ class SettingsDialog(QDialog):
         dressed = Group("Colores")
         dressed.row("Aspecto", "El de la barra y el de esta ventana.", self._bar_style)
         dressed.row("Color de Eris", "El de su voz y el de lo que está encendido.", self._themes)
+        under = Group("La barra cerrada")
+        under.row("Subtítulos", "Lo que te escucha y lo que dice, escrito debajo.", self._switch("bar_captions"))
         self._central_visual.chosen.connect(self._see_her_as)
         self._bar_style.chosen.connect(self._select_look)
         self._themes.chosen.connect(self._select_theme)
         self._floating_row.setVisible(self._central_visual.value() != "bar")
-        return Page(seen, dressed)
+        return Page(seen, dressed, under)
 
     @staticmethod
     def _pill(words: str) -> WordButton:
