@@ -96,7 +96,7 @@ def _isolate_runtime_files(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _no_live_llm(monkeypatch):
+def _no_live_llm(monkeypatch, tmp_path_factory):
     """No test reaches a real model provider unless it patches one in itself.
 
     Live calls made "mocked" tests slow and flaky (a reflection step inside
@@ -121,6 +121,13 @@ def _no_live_llm(monkeypatch):
     import core.bar_desk as desk
     monkeypatch.setattr(desk, "config", lambda: {})  # not the look the owner chose on this PC
     monkeypatch.setattr(desk, "_ask_weather", lambda city: b"")
+    import core.bar_keep as keep
+    kept = tmp_path_factory.mktemp("bar")
+    monkeypatch.setattr(keep, "DATA", kept)  # his notes, files and pinned texts
+    monkeypatch.setattr(keep, "_clips", None)
+    monkeypatch.setattr(desk.bar_pc, "APPS", kept / "bar_apps.json")
+    import core.lyrics as lyrics
+    monkeypatch.setattr(lyrics, "_get", lambda path, **asked: [])
     import core.gemini_quota as quota
     monkeypatch.setattr(quota, "_until", {})
     import core.model_router as mr

@@ -1,8 +1,9 @@
 """What Eris's bar shows and does, without a window: music, weather, reminders, focus and tasks.
 
 ``Desk`` runs one thread while the bar is on the screen and hands ``facts()`` to it; the files,
-the network and the programs of the PC are only touched there. The windows are in
-``gui/widgets/eris_bar.py``.
+the network and the programs of the PC are only touched there, and each page's things only while
+that page is open. The windows are in ``gui/widgets/eris_bar.py``; the PC itself (volume, screen,
+programs) in ``core/bar_pc.py`` and what the owner leaves in the bar in ``core/bar_keep.py``.
 """
 from __future__ import annotations
 
@@ -13,9 +14,15 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 
+from core import bar_keep, bar_pc
+
 EVERY, WATCHING = 2.0, 1.0       # seconds between two looks: closed, and open
 WEATHER_FOR, WEATHER_AGAIN = 1800.0, 300.0  # how long a weather is good, and the wait after a failure
 _DAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+
+
+PAGES = ("home", "music", "calendar", "files", "clipboard", "timer", "controls", "apps", "chat")
+STYLES = ("black", "glass", "light")
 
 
 def config() -> dict:
@@ -29,6 +36,31 @@ def config() -> dict:
 def chosen() -> bool:
     """He picked the bar as the floating Eris."""
     return config().get("floating_visual") == "bar"
+
+
+def note() -> str:
+    """For the owner's own chats, while they see her as the bar."""
+    if not chosen():
+        return ""
+    files = [f["name"] for f in bar_keep.files()]
+    return ("[SOS UNA BARRA] Te ve como una barra flotante arriba de la pantalla, sin cara ni cuerpo: tus barritas de sonido se mueven "
+            "cuando hablás. Al abrirla tiene música con letra, calendario, archivos a mano, portapapeles, concentración con tareas y notas, "
+            "controles de la PC, aplicaciones y esta charla. La manejás vos también con eris_bar; no lo cuentes si no viene al caso."
+            + (f" Archivos a mano: {', '.join(files[:8])}." if files else ""))
+
+
+def style() -> str:
+    """How it is dressed: ``bar_style`` in the settings, black unless he chose another one."""
+    found = config().get("bar_style")
+    return found if found in STYLES else STYLES[0]
+
+
+def wear(name: str) -> None:
+    from memory.config_manager import load_api_keys, save_api_keys
+    if name in STYLES:
+        kept = load_api_keys()
+        kept["bar_style"] = name
+        save_api_keys(kept)
 
 
 # ── music ────────────────────────────────────────────────────────────────────
@@ -173,7 +205,14 @@ class Desk:
 
     def __init__(self, tell, clock=time.monotonic):
         self._tell, self._clock = tell, clock
-        self.open = False
+        self.open, self.page = False, "home"
+        self.month: tuple | None = None    # the first and the last day the calendar shows
+        self.wanted: list = []             # programs whose picture is missing on the page
+        self._pictures: dict = {}
+        self._light, self._light_until = None, 0.0
+        self._song, self._words = None, None
+        self._last: dict = {}              # orders that repeat fast (a slider): only the newest counts
+        self._last_lock = threading.Lock()
         self._weather, self._weather_until = None, 0.0
         self._picture, self._picture_of, self._tries = b"", None, 0
         self._wake, self._stop = threading.Event(), threading.Event()
@@ -203,6 +242,34 @@ class Desk:
             self.look_now()
         threading.Thread(target=run, daemon=True, name="eris-bar-order").start()
 
+    def do_last(self, work, *args) -> None:
+        """An order of something that is being dragged: those that pile up meanwhile are skipped."""
+        with self._last_lock:
+            running = work in self._last
+            self._last[work] = args
+        if not running:
+            self.do(self._keep_up, work)
+
+    def _keep_up(self, work) -> None:
+        done = None
+        while True:
+            with self._last_lock:
+                args = self._last[work]
+                if args is done:
+                    del self._last[work]
+                    return
+            done = args
+            try:
+                work(*args)
+            except Exception as exc:
+                print(f"[ERIS] [BARRA] {work.__name__}: {type(exc).__name__}: {exc}")
+
+    def bring(self, name: str, look) -> None:
+        """Something the bar needs once (the list of speakers): looked at apart and told when it is there."""
+        def fetch():
+            self._tell({name: look()})
+        self.do(fetch)
+
     def _run(self, stop: threading.Event) -> None:
         while not stop.is_set():
             facts = self.facts()
@@ -217,11 +284,64 @@ class Desk:
 
     def facts(self) -> dict:
         found = {"hidden": self._safe(_full_screen, False), "track": self._safe(track), "focus": self._safe(focus, {"on": False, "done": 0}),
-                 "clip": self._safe(_clip, False)}
+                 "clip": self._safe(_clip, False),
+                 "listening": {what: self._safe(lambda what=what: bar_pc.in_use(what), []) for what in ("microphone", "webcam")}}
         found["picture"] = self._safe(lambda: self._cover(found["track"]), b"")
         if self.open:
-            found.update(tasks=self._safe(tasks, []), reminder=self._safe(next_reminder), weather=self._safe(self._sky_now))
+            found.update(tasks=self._safe(tasks, []), reminder=self._safe(next_reminder), weather=self._safe(self._sky_now),
+                         files=self._safe(bar_keep.files, []))
+            for name, look in self._of_page().items():
+                found[name] = self._safe(look)
         return found
+
+    def _of_page(self) -> dict:
+        """What only the open page needs."""
+        page = self.page
+        if page in ("home", "timer"):
+            return {"notes": bar_keep.notes}
+        if page == "music":
+            return {"volume": bar_pc.volume, "words": self._lyrics}
+        if page == "calendar":
+            return {"agenda": lambda: bar_keep.agenda(*self.month) if self.month else []}
+        if page == "controls":
+            return {"volume": bar_pc.volume, "programs": bar_pc.programs, "light": self._brightness, "load": bar_pc.load}
+        if page == "apps":
+            return {"apps": bar_pc.apps, "pictures": self._app_pictures}
+        return {}
+
+    def _brightness(self):
+        if self._clock() >= self._light_until:  # the screen takes its time to answer
+            self._light, self._light_until = bar_pc.brightness(), self._clock() + 10
+        return self._light
+
+    def set_brightness(self, level: int) -> None:
+        self._light, self._light_until = level, self._clock() + 10
+        bar_pc.set_brightness(level)
+
+    def _app_pictures(self) -> dict:
+        """A handful at each look, so the page opens at once and fills up."""
+        missing = [app for app in self.wanted if app not in self._pictures]
+        for app in missing[:12]:
+            self._pictures[app] = self._safe(lambda app=app: bar_pc.app_picture(app))
+        if len(missing) > 12:
+            self._wake.set()
+        return dict(self._pictures)
+
+    def _lyrics(self):
+        """The words of the song, asked on their own thread: the site may take seconds. None while it looks."""
+        playing = self._safe(track)
+        song = (playing.title, playing.artist) if playing else None
+        if song != self._song:
+            self._song, self._words = song, None
+            if song:
+                self.do(self._ask_lyrics, song, playing.length)
+        return self._words
+
+    def _ask_lyrics(self, song: tuple, length: float) -> None:
+        from core import lyrics
+        found = self._safe(lambda: lyrics.find(*song, length), {"timed": [], "plain": []})
+        if song == self._song:
+            self._words = found
 
     @staticmethod
     def _safe(look, otherwise=None):

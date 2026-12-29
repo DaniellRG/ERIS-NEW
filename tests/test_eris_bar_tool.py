@@ -1,0 +1,101 @@
+"""Eris uses her own bar (tool eris_bar)."""
+from datetime import date, timedelta
+
+import pytest
+
+from actions import eris_bar as tool
+from core import bar_desk, bar_keep, turn_notes
+from core.permission_gate import PermissionGate
+
+ask = tool.eris_bar
+
+
+class Bar:
+    def __init__(self): self.did = []
+    def open_up(self): self.did.append("open")
+    def close_up(self): self.did.append("close")
+    def turn_to(self, page): self.did.append(page)
+    def dress(self, look): self.did.append(look)
+    def stay(self, seconds): pass
+
+
+@pytest.fixture
+def bar(monkeypatch):
+    found = Bar()
+    monkeypatch.setattr(tool, "_on_the_bar", lambda work: work(found) or True)
+    return found
+
+
+def test_she_opens_the_page_he_names(bar):
+    assert "calendar" in ask({"action": "show", "page": "Calendario"}) and "home" in ask({})
+    assert "Hay: home" in ask({"action": "show", "page": "cocina"})
+    ask({"action": "look", "look": "claro"})
+    assert "negro, cristal y claro" in ask({"action": "look", "look": "verde"})
+    ask({"action": "close"})
+    assert bar.did == ["open", "calendar", "open", "home", "light", "close"]
+
+
+def test_without_the_bar_she_says_where_it_is_chosen(monkeypatch):
+    monkeypatch.setattr(tool, "_on_the_bar", lambda work: False)
+    for action in ({"action": "show"}, {"action": "close"}, {"action": "look", "look": "negro"}):
+        assert "Apariencia" in ask(action)
+
+
+def test_she_writes_reads_and_erases_one_note():
+    assert "No tiene notas" in ask({"action": "notes"}) and "Falta" in ask({"action": "note"})
+    for text in ("Comprar pan", "Comprar luz", "Llamar"):
+        ask({"action": "note", "text": text})
+    assert "no borré" in ask({"action": "remove_note", "text": "comprar"}) and "Ninguna" in ask({"action": "remove_note", "text": "xyz"})
+    assert ask({"action": "remove_note", "text": "llamar"}) == "Borré la nota: Llamar"
+    assert ask({"action": "notes"}) == "Sus notas:\nComprar pan\nComprar luz"
+
+
+def test_files_at_hand_and_the_phone(monkeypatch, tmp_path):
+    file = tmp_path / "Presupuesto final.xlsx"
+    file.write_text("x")
+    sent = []
+    monkeypatch.setattr(bar_keep, "to_phone", lambda path: sent.append(path) or "Mandé")
+    assert "No encuentro" in ask({"action": "add_file", "path": str(tmp_path / "no.txt")})
+    assert "Presupuesto" in ask({"action": "add_file", "path": f'"{file}"'}) and str(file) in ask({"action": "files"})
+    assert ask({"action": "to_phone", "path": "presupuesto"}) == "Mandé" and sent == [str(file)]
+    assert "No encuentro" in ask({"action": "to_phone", "path": "contrato"})
+    ask({"action": "clear_files"})
+    assert "No hay archivos" in ask({"action": "files"}) and file.exists()
+
+
+def test_what_he_copied_is_material_and_never_a_key():
+    assert "No hay nada" in ask({"action": "copied"})
+    bar_keep.clips().add_text("una  idea\nlarga")
+    bar_keep.clips().add_text("sk-" + "proj-" + "a1B2c3D4e5F6g7H8" * 3)
+    bar_keep.clips().add_picture(b"x")
+    assert ask({"action": "copied"}).splitlines()[1:] == ["- imagen", "- una idea larga"]
+
+
+def test_the_week_and_a_marked_day(monkeypatch):
+    today = date.today()
+    asked = []
+    monkeypatch.setattr(bar_keep, "agenda", lambda a, b: asked.append((a, b)) or [{"day": "2027-01-05", "hour": "", "title": "Cumple"}])
+    monkeypatch.setattr(bar_keep, "add_to_day", lambda day, text: f"{day} {text}" if text else "")
+    assert ask({"action": "agenda"}) == "2027-01-05 todo el día: Cumple" and asked == [(today, today + timedelta(days=7))]
+    ask({"action": "agenda", "day": "2027-01-05"})
+    assert asked[1] == (date(2027, 1, 5),) * 2
+    assert ask({"action": "mark_day", "day": "2027-01-05", "text": "Cumple"}) == "2027-01-05 Cumple"
+    assert "Falta el día" in ask({"action": "mark_day", "day": "mañana", "text": "x"}) and "Falta qué" in ask({"action": "mark_day", "day": "2027-01-05"})
+
+
+def test_only_sending_a_file_out_of_the_pc_is_asked():
+    gate = PermissionGate()
+    assert gate.assess_risk("eris_bar", {"action": "to_phone", "path": "a.pdf"})[1] == "medium"
+    assert all(gate.assess_risk("eris_bar", {"action": a})[1] == "safe" for a in ("show", "note", "files", "copied", "mark_day"))
+
+
+def test_she_knows_she_is_the_bar_only_when_she_is(monkeypatch, tmp_path):
+    assert bar_desk.note() == ""
+    monkeypatch.setattr(bar_desk, "config", lambda: {"floating_visual": "bar"})
+    (tmp_path / "a.pdf").write_text("x")
+    bar_keep.add_files([str(tmp_path / "a.pdf")])
+    note = turn_notes.build("hola", turn_notes.ReplyMemory(), recall=True)
+    assert "[SOS UNA BARRA]" in note and "a mano: a.pdf" in note
+    assert "[SOS UNA BARRA]" not in turn_notes.build("hola", turn_notes.ReplyMemory())
+    from core.gemini_text_chat import _in_course
+    assert "eris_bar" in _in_course()

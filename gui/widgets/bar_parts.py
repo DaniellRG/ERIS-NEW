@@ -17,12 +17,40 @@ from PyQt6.QtWidgets import QAbstractButton, QHBoxLayout, QLineEdit, QScrollArea
 from core import voice_meter
 from gui.styles import C
 
-PANEL, CARD, RAISED = QColor(0, 0, 0), QColor(24, 24, 27), QColor(40, 40, 45)
-TEXT, DIM, FAINT = QColor(245, 245, 247), QColor(156, 156, 164), QColor(92, 92, 100)
+# The colours of the look that is worn. `wear` changes these same objects, so whoever imported them follows.
+PANEL, CARD, HOVER, RAISED = QColor(), QColor(), QColor(), QColor()  # the bar, a card, a card under the mouse, what stands out
+TEXT, DIM, SOFT, FAINT, INK = QColor(), QColor(), QColor(), QColor(), QColor()  # INK is written on TEXT and on the accent
+GROOVE, EDGE = QColor(), QColor()                                    # what is left of a bar, and the outline
+LOOKS = {
+    "black": ((0, 0, 0), (24, 24, 27), (31, 31, 35), (42, 42, 47), (245, 245, 247), (160, 160, 168), (118, 118, 127), (92, 92, 100),
+              (0, 0, 0), (255, 255, 255, 46), (255, 255, 255, 30)),
+    "glass": ((14, 15, 20, 168), (255, 255, 255, 22), (255, 255, 255, 34), (255, 255, 255, 46), (250, 250, 252), (208, 210, 218),
+              (180, 182, 192), (158, 160, 170), (12, 12, 16), (255, 255, 255, 58), (255, 255, 255, 74)),
+    "light": ((251, 251, 253), (239, 239, 243), (231, 231, 237), (220, 220, 227), (24, 24, 28), (92, 92, 102), (122, 122, 132),
+              (158, 158, 167), (255, 255, 255), (0, 0, 0, 34), (0, 0, 0, 34)),
+}
+worn = "black"
+
+
+def wear(look: str) -> None:
+    global worn
+    worn = look if look in LOOKS else "black"
+    for color, value in zip((PANEL, CARD, HOVER, RAISED, TEXT, DIM, SOFT, FAINT, INK, GROOVE, EDGE), LOOKS[worn]):
+        color.setRgb(*value)
+
+
+wear(worn)
 
 
 def accent() -> QColor:
-    return QColor(C.PRI)
+    color = QColor(C.PRI)
+    if worn == "light" and color.lightnessF() > 0.42:  # a bright one cannot be read on white
+        color.setHslF(max(0.0, color.hslHueF()), color.hslSaturationF(), 0.40)
+    return color
+
+
+def css(color: QColor) -> str:
+    return f"rgba({color.red()},{color.green()},{color.blue()},{color.alpha()})"
 
 
 _family = ""
@@ -66,7 +94,29 @@ _LINES = {
                'a6.5 6.5 0 0 0 .2-1.7M12 18v2.5M4 4l16 16"/>',
     "moon": '<path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/>',
     "pin": '<path d="M9 4h6l-.8 6 2.8 3v1.5H7V13l2.8-3zM12 14.5V20"/>',
-    "gear": '<path d="M4 7.5h9M17.5 7.5H20M4 16.5h2.5M11 16.5h9"/><circle cx="15.2" cy="7.5" r="2.2"/><circle cx="8.8" cy="16.5" r="2.2"/>',
+    "sliders": '<path d="M4 7.5h9M17.5 7.5H20M4 16.5h2.5M11 16.5h9"/><circle cx="15.2" cy="7.5" r="2.2"/><circle cx="8.8" cy="16.5" r="2.2"/>',
+    "gear": '<circle cx="12" cy="12" r="6.2"/><circle cx="12" cy="12" r="2.3"/><path d="M12 5.8V3.4M12 20.6v-2.4M5.8 12H3.4M20.6 12h-2.4'
+            'M7.6 7.6 5.9 5.9M18.1 18.1l-1.7-1.7M7.6 16.4l-1.7 1.7M18.1 5.9l-1.7 1.7"/>',
+    "calendar": '<rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10.2h16M8.5 3.5v3.5M15.5 3.5v3.5"/>',
+    "folder": '<path d="M3.5 8a2 2 0 0 1 2-2h4l2 2.3h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+    "copied": '<rect x="5" y="5" width="14" height="15.5" rx="3"/><path d="M9 5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5v1.5H9zM9 11.5h6M9 15.5h4"/>',
+    "grid": '<rect x="4.5" y="4.5" width="6" height="6" rx="1.8"/><rect x="13.5" y="4.5" width="6" height="6" rx="1.8"/>'
+            '<rect x="4.5" y="13.5" width="6" height="6" rx="1.8"/><rect x="13.5" y="13.5" width="6" height="6" rx="1.8"/>',
+    "volume": '<path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5zM15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>',
+    "volume_off": '<path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5zM15.5 9.5l5 5M20.5 9.5l-5 5"/>',
+    "search": '<circle cx="10.8" cy="10.8" r="6"/><path d="M15.3 15.3 20 20"/>',
+    "phone": '<rect x="7" y="3" width="10" height="18" rx="2.6"/><path d="M11 18h2"/>',
+    "out": '<path d="M9.5 5H6.5A2.5 2.5 0 0 0 4 7.5v10A2.5 2.5 0 0 0 6.5 20h10a2.5 2.5 0 0 0 2.5-2.5v-3M13.5 4H20v6.5M20 4l-8.5 8.5"/>',
+    "cross": '<path d="M7 7l10 10M17 7 7 17"/>',
+    "plus": '<path d="M12 6v12M6 12h12"/>',
+    "star": '<path d="M12 4.2l2.3 4.9 5.3.700-3.9 3.7 1 5.3-4.7-2.6-4.7 2.6 1-5.3-3.9-3.7 5.3-.700z"/>',
+    "left": '<path d="M14.5 6l-6 6 6 6"/>',
+    "right": '<path d="M9.5 6l6 6-6 6"/>',
+    "camera": '<path d="M4 9a2 2 0 0 1 2-2h1.8l1.4-2h5.6l1.4 2H18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.8" r="3.3"/>',
+    "lock": '<rect x="5.5" y="10.5" width="13" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
+    "screen": '<rect x="3.5" y="5" width="17" height="11.5" rx="2.3"/><path d="M12 16.5V20M8.5 20h7"/>',
+    "headphones": '<path d="M5 14.5V12a7 7 0 0 1 14 0v2.5"/><rect x="4" y="13" width="4" height="6.5" rx="1.8"/><rect x="16" y="13" width="4" height="6.5" rx="1.8"/>',
+    "words": '<path d="M5 7h14M5 12h9M5 17h11"/>',
     "clip": '<rect x="3.5" y="6.5" width="12" height="11" rx="2.5"/><path d="M15.5 11l5-3v8l-5-3"/>',
     "mark": '<path d="M5.5 4.5l5.5 14.5 2.2-6 6-2.2z"/>',
     "stop": '<rect x="7" y="7" width="10" height="10" rx="2" fill="COLOR"/>',
@@ -206,8 +256,9 @@ class SoundBars(QWidget):
 class IconButton(QAbstractButton):
     """A line icon; ``lit`` paints it with the colour of the theme (or ``hot``), ``solid`` gives it a white disc."""
 
-    def __init__(self, name: str, tip: str, parent=None, size: int = 30, drawing: float = 17, solid: bool = False):
+    def __init__(self, name: str, tip: str, parent=None, size: int = 30, drawing: float = 17, solid: bool = False, tab: bool = False):
         super().__init__(parent)
+        self._tab, self._count = tab, 0  # a tab that is open is a light disc
         self.name, self.lit, self.hot, self._drawing, self._solid = name, False, None, drawing, solid
         self.setFixedSize(size, size)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -217,6 +268,12 @@ class IconButton(QAbstractButton):
     def say(self, tip: str) -> None:
         self.setToolTip(tip)
         self.setAccessibleName(tip)
+
+    def count(self, many: int) -> None:
+        """A small number on its corner."""
+        if many != self._count:
+            self._count = many
+            self.update()
 
     def look(self, name: str = "", lit: bool | None = None, tip: str = "") -> None:
         self.name, self.lit = name or self.name, self.lit if lit is None else lit
@@ -234,15 +291,22 @@ class IconButton(QAbstractButton):
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         whole = QRectF(self.rect())
         over = self.isEnabled() and (self.underMouse() or self.hasFocus())
-        if self._solid or over or self.isChecked():
+        disc = self._solid or self._tab and self.isChecked()
+        if disc or over or self.isChecked():
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush((QColor(255, 255, 255) if over else TEXT) if self._solid else RAISED)
-            p.drawEllipse(whole) if self._solid else p.drawRoundedRect(whole, 9, 9)
-        color = PANEL if self._solid else (self.hot or accent()) if self.lit else TEXT if over or self.isChecked() else DIM
+            p.setBrush(TEXT if disc else RAISED)
+            p.drawEllipse(whole) if disc or self._tab else p.drawRoundedRect(whole, 9, 9)
+        color = INK if disc else (self.hot or accent()) if self.lit else TEXT if over or self.isChecked() else DIM
         if not self.isEnabled():
             color = FAINT
         side = self._drawing
         icon(p, self.name, QRectF((self.width() - side) / 2, (self.height() - side) / 2, side, side), color)
+        if self._count:
+            spot = QRectF(self.width() - 14, 0, 14, 14)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(accent())
+            p.drawEllipse(spot)
+            write(p, str(min(self._count, 99)), spot, 9, INK, True, Qt.AlignmentFlag.AlignHCenter)
         p.end()
 
 
@@ -270,7 +334,7 @@ class WordButton(QAbstractButton):
         over = self.underMouse() or self.hasFocus()
         ink = TEXT if over or self.isChecked() else DIM
         if self._strong:
-            ink = PANEL
+            ink = INK
         if not self._plain and (self._strong or self.isChecked() or over):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush((accent().lighter(112) if over else accent()) if self._strong else RAISED)
@@ -287,8 +351,8 @@ class Line(QLineEdit):
         self.setPlaceholderText(hint)
         self.setAccessibleName(hint)
         self.setFont(font(px))
-        self.setStyleSheet(f"QLineEdit{{background:transparent;border:none;color:{TEXT.name()};"
-                           f"selection-background-color:{accent().name()};selection-color:#000;}}")
+        self.setStyleSheet(f"QLineEdit{{background:transparent;border:none;color:{css(TEXT)};"
+                           f"selection-background-color:{accent().name()};selection-color:{INK.name()};}}")
         palette = self.palette()
         palette.setColor(palette.ColorRole.PlaceholderText, DIM)
         self.setPalette(palette)
@@ -320,7 +384,7 @@ class Card(QWidget):
     def back(self, p: QPainter) -> QPainterPath:
         shape = QPainterPath()
         shape.addRoundedRect(QRectF(self.rect()), 16, 16)
-        p.fillPath(shape, QColor(31, 31, 35) if self._live and self.underMouse() else CARD)
+        p.fillPath(shape, HOVER if self._live and self.underMouse() else CARD)
         return shape
 
     def paintEvent(self, _event):  # noqa: N802
@@ -419,6 +483,14 @@ class MusicCard(Card):
             return
         super().mouseReleaseEvent(event)
 
+    def tinted(self, p, shape) -> None:
+        """A little of the cover's own light, so each song looks like itself."""
+        if not self._cover.isNull():
+            strong = min(0.6, self._tint.hsvSaturationF())
+            tint = QColor.fromHsvF(max(0.0, self._tint.hsvHueF()), *((strong * 0.4, 0.97) if worn == "light" else (strong, 0.30)))
+            tint.setAlpha(170)
+            p.fillPath(shape, tint)
+
     def draw(self, p, shape):
         if self.track is None:
             side = 26
@@ -427,17 +499,14 @@ class MusicCard(Card):
             write(p, "Tocá para pedirle una canción", QRectF(0, self.height() / 2 + 15, self.width(), 18), 12, DIM,
                   align=Qt.AlignmentFlag.AlignHCenter)
             return
-        if not self._cover.isNull():  # a little of its own light, so each song looks like itself
-            tint = QColor.fromHsvF(max(0.0, self._tint.hsvHueF()), min(0.6, self._tint.hsvSaturationF()), 0.30)
-            tint.setAlpha(170)
-            p.fillPath(shape, tint)
+        self.tinted(p, shape)
         draw_cover(p, self._cover, QRectF(self.PAD, self.PAD, self.SIDE - 16, self.SIDE - 16), 10)
         x = self.PAD + self.SIDE - 16 + 14
         write(p, self.track.title, QRectF(x, self.PAD + 14, self.width() - x - self.PAD, 22), 15, TEXT, True)
         write(p, self.track.artist or self.track.app, QRectF(x, self.PAD + 36, self.width() - x - self.PAD, 18), 12.5, DIM)
         bar, at = self.bar(), self.position()
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(255, 255, 255, 46))
+        p.setBrush(GROOVE)
         p.drawRoundedRect(bar, 2, 2)
         if self.track.length:
             p.setBrush(TEXT)
@@ -466,7 +535,7 @@ class WeatherCard(Card):
         write(p, f"{self.sky['now']}°", QRectF(14, 12, 70, 34), 28, TEXT)
         icon(p, self.sky["sky"], QRectF(self.width() - 44, 14, 28, 28), accent() if "sun" in self.sky["sky"] else DIM)
         write(p, self.sky["words"], QRectF(14, 45, wide, 17), 12.5, DIM)
-        write(p, f"{self.sky['low']}° a {self.sky['high']}° en {self.sky['city']}", QRectF(14, 62, wide, 15), 11, FAINT.lighter(125))
+        write(p, f"{self.sky['low']}° a {self.sky['high']}° en {self.sky['city']}", QRectF(14, 62, wide, 15), 11, SOFT)
 
 
 class ReminderCard(Card):
@@ -488,7 +557,7 @@ class ReminderCard(Card):
         write(p, self.entry["when"], QRectF(14, 13, wide - 24, 22), 14, TEXT, True)
         write(p, self.entry["text"], QRectF(14, 42, wide, 18), 12.5, DIM)
         if self.entry["more"]:
-            write(p, f"y {self.entry['more']} más", QRectF(14, 60, wide, 15), 11, FAINT.lighter(125))
+            write(p, f"y {self.entry['more']} más", QRectF(14, 60, wide, 15), 11, SOFT)
 
 
 def draw_ring(p: QPainter, box: QRectF, part: float, thick: float) -> None:
@@ -627,12 +696,12 @@ class TaskRow(QAbstractButton):
         p.setBrush(accent() if done else Qt.BrushStyle.NoBrush)
         p.drawEllipse(ring)
         if done:
-            icon(p, "check", ring.adjusted(1, 1, -1, -1), PANEL, 3.2)
+            icon(p, "check", ring.adjusted(1, 1, -1, -1), INK, 3.2)
         box = QRectF(28, 0, self.width() - 34, 28)
-        write(p, self.text(), box, 13, FAINT.lighter(125) if done else TEXT)
+        write(p, self.text(), box, 13, SOFT if done else TEXT)
         if done:
             wide = min(box.width(), QFontMetrics(font(13)).horizontalAdvance(self.text()))
-            p.setPen(QPen(FAINT.lighter(125), 1))
+            p.setPen(QPen(SOFT, 1))
             p.drawLine(round(box.left()), 15, round(box.left() + wide), 15)
         p.end()
 
@@ -691,7 +760,8 @@ class TasksPanel(Card):
         write(p, "Tareas", QRectF(16, 12, 70, 22), 15, TEXT, True)
         if self.tasks:
             done = sum(1 for t in self.tasks if t["done"])
-            write(p, f"{done} de {len(self.tasks)} hechas", QRectF(76, 13, 110, 22), 12, DIM)
+            room = (self._clear.x() if done else self.width() - 14) - 80
+            write(p, f"{done} de {len(self.tasks)}" + (" hechas" if room > 90 else ""), QRectF(76, 13, room, 22), 12, DIM)
         else:
             write(p, "Anotá algo o decíselo a Eris", QRectF(16, 60, self.width() - 32, 20), 12.5, DIM)
         y = self.height() - 24
@@ -703,7 +773,7 @@ class TasksPanel(Card):
 def scroll_style() -> str:
     return ("QScrollArea{background:transparent;border:none;}"
             "QScrollBar:vertical{background:transparent;width:6px;margin:0;}"
-            f"QScrollBar::handle:vertical{{background:{RAISED.lighter(130).name()};border-radius:3px;min-height:24px;}}"
+            f"QScrollBar::handle:vertical{{background:{css(GROOVE)};border-radius:3px;min-height:24px;}}"
             "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}"
             "QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical{background:transparent;}")
 
@@ -744,8 +814,8 @@ class TalkPanel(QScrollArea):
         words.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         wide = min(480, max(QFontMetrics(font(13.5)).horizontalAdvance(part) for part in text.split("\n")) + (6 if hers else 30))
         words.setFixedWidth(wide)
-        words.setStyleSheet(f"color:{TEXT.name()};" if hers else
-                            f"color:{TEXT.name()};background:{RAISED.name()};border-radius:13px;padding:5px 12px;")
+        words.setStyleSheet(f"color:{css(TEXT)};" if hers else
+                            f"color:{css(TEXT)};background:{css(RAISED)};border-radius:13px;padding:5px 12px;")
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(words) if hers else row.addStretch(1)

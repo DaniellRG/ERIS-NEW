@@ -135,6 +135,8 @@ _TOOL_DOMAIN_MAP: dict[str, list[str]] = {
     ],
     # GPT through the owner's ChatGPT account.
     "gpt": ["ask_gpt"],
+    # Her floating bar: notes, files at hand, what was copied, the calendar.
+    "barra": ["eris_bar"],
     "comunicacion": [
         "whatsapp", "telegram_bot", "send_message", "reminder",
         "google_calendar", "reminders",
@@ -202,6 +204,7 @@ _DOMAIN_KEYWORDS: dict[str, list[str]] = {
     "sistema": ["pantalla", "screenshot", "ventana", "app", "abre", "abri", "cierra",
                 "cerra", "programa", "escritorio", "volumen", "brillo", "monitor"],
     "gpt": ["gpt", "chatgpt", "codex"],
+    "barra": ["barra", "portapapeles"],
     "comunicacion": ["whatsapp", "telegram", "mensaje", "email", "correo",
                      "recordatorio", "calendario", "reunión", "agenda"],
     "memoria": ["recuerda", "memoria", "guarda", "obsidian", "nota",
@@ -341,8 +344,9 @@ def _in_short(decl: dict, about: int = 0) -> dict:
 
 def _in_course() -> list:
     """Tools a short phrase ("columna cuatro") needs because of what is going on now."""
-    from core import gpt_codex, mini_games
-    return (["mini_games"] if mini_games.note() else []) + (["ask_gpt"] if gpt_codex.recent() else [])
+    from core import bar_desk, gpt_codex, mini_games
+    return ((["mini_games"] if mini_games.note() else []) + (["ask_gpt"] if gpt_codex.recent() else [])
+            + (["eris_bar"] if bar_desk.chosen() else []))
 
 
 def _select_tools_for_intent(user_text: str, max_tools: int = 80) -> list:

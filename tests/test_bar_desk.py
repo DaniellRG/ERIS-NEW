@@ -189,3 +189,77 @@ def test_an_order_that_fails_does_not_reach_the_window(capsys):
     while not desk._wake.is_set() and time.time() < end:
         time.sleep(0.01)
     assert "[BARRA] order: OSError" in capsys.readouterr().out
+
+
+# ── the pages of the open bar ──
+
+def test_each_page_brings_only_its_own_things(monkeypatch):
+    asked = []
+    for name in ("volume", "programs", "brightness", "load", "apps"):
+        monkeypatch.setattr(bd.bar_pc, name, lambda name=name: asked.append(name) or [])
+    monkeypatch.setattr(bd.bar_pc, "in_use", lambda what: [])
+    desk = bd.Desk(lambda facts: None)
+    assert "files" not in desk.facts()
+    desk.open = True
+    for page, own in (("home", []), ("controls", ["volume", "programs", "brightness", "load"]), ("apps", ["apps"]), ("clipboard", [])):
+        desk.page, asked[:] = page, []
+        assert "tasks" in desk.facts() and asked == own
+    desk.page, asked[:] = "controls", []
+    desk.facts()
+    assert "brightness" not in asked  # the screen is slow: once every ten seconds
+
+
+def test_a_slider_that_is_dragged_only_sends_the_last_value():
+    import threading
+    desk, free, told = bd.Desk(lambda facts: None), threading.Event(), []
+
+    def volume(level):
+        told.append(level)
+        free.wait(2)
+    desk.do_last(volume, 1)
+    end = time.time() + 2
+    while not told and time.time() < end:
+        time.sleep(0.005)
+    for level in (2, 3, 4):
+        desk.do_last(volume, level)
+    free.set()
+    while desk._last and time.time() < end:
+        time.sleep(0.005)
+    assert told == [1, 4]
+
+
+def test_the_words_are_asked_once_for_each_song(monkeypatch, playing):
+    from core import lyrics
+    asked = []
+    monkeypatch.setattr(lyrics, "find", lambda title, artist, length: asked.append(title) or {"timed": [], "plain": [title]})
+    desk = bd.Desk(lambda facts: None)
+    monkeypatch.setattr(desk, "do", lambda work, *args: work(*args))
+    song = type("T", (), {"title": "Uno", "artist": "X", "length": 200})()
+    monkeypatch.setattr(bd, "track", lambda: song)
+    assert [desk._lyrics()["plain"], desk._lyrics()["plain"]] == [["Uno"], ["Uno"]] and asked == ["Uno"]
+    song.title = "Dos"
+    assert desk._lyrics()["plain"] == ["Dos"]
+    monkeypatch.setattr(bd, "track", lambda: None)
+    assert desk._lyrics() is None
+
+
+def test_pictures_of_programs_come_by_handfuls(monkeypatch):
+    monkeypatch.setattr(bd.bar_pc, "app_picture", lambda app: f"dibujo {app}")
+    desk = bd.Desk(lambda facts: None)
+    desk.wanted = [str(n) for n in range(15)]
+    assert len(desk._app_pictures()) == 12 and desk._wake.is_set()
+    assert desk._app_pictures()["14"] == "dibujo 14"
+
+
+def test_its_look_is_kept_in_the_settings(monkeypatch):
+    from memory import config_manager
+    kept = {"otra": 1}
+    monkeypatch.setattr(config_manager, "load_api_keys", lambda: dict(kept))
+    monkeypatch.setattr(config_manager, "save_api_keys", kept.update)
+    bd.wear("verde")
+    assert kept == {"otra": 1}
+    bd.wear("glass")
+    monkeypatch.setattr(bd, "config", lambda: kept)
+    assert kept["otra"] == 1 and bd.style() == "glass"
+    kept["bar_style"] = "nada"
+    assert bd.style() == "black"

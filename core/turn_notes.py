@@ -159,6 +159,11 @@ def _music() -> str:
     return music_watch.note()
 
 
+def _bar() -> str:
+    from core import bar_desk
+    return bar_desk.note()
+
+
 OWN_S = 600.0       # what she said by herself is what he answers for this long
 _OWN: list = []     # (when, line), the last ones
 
@@ -208,7 +213,7 @@ def build(user_text: str, memory: ReplyMemory, recall: bool = False) -> str:
     parts = []
     makers = (mood_line, (lambda: _about_them(user_text)) if recall else (lambda: ""), (lambda: _recall(user_text)) if recall else (lambda: ""),
               _body if recall else (lambda: ""), _focus if recall else (lambda: ""),
-              _study if recall else (lambda: ""), _music if recall else (lambda: ""), _own_lines if recall else (lambda: ""), _game if recall else (lambda: ""), _mini_games if recall else (lambda: ""), _his_words if recall else (lambda: ""),
+              _study if recall else (lambda: ""), _bar if recall else (lambda: ""), _music if recall else (lambda: ""), _own_lines if recall else (lambda: ""), _game if recall else (lambda: ""), _mini_games if recall else (lambda: ""), _his_words if recall else (lambda: ""),
               memory.note, _by_voice)
     for make in makers:
         try:

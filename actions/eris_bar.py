@@ -1,0 +1,143 @@
+"""Tool ``eris_bar``: the floating bar and what it keeps, for Eris to use as her owner does."""
+from __future__ import annotations
+
+import os
+from datetime import date, timedelta
+
+from core import bar_desk, bar_keep
+
+_PAGES = {"inicio": "home", "musica": "music", "música": "music", "calendario": "calendar", "agenda": "calendar", "archivos": "files",
+          "portapapeles": "clipboard", "concentracion": "timer", "concentración": "timer", "tareas": "timer", "notas": "timer", "focus": "timer",
+          "notes": "timer", "controles": "controls", "volumen": "controls", "brillo": "controls", "aplicaciones": "apps", "programas": "apps",
+          "charla": "chat"}
+_LOOKS = {"negro": "black", "cristal": "glass", "vidrio": "glass", "claro": "light", "blanco": "light"}
+_SAID = {"black": "negro", "glass": "cristal", "light": "claro"}
+_NO_BAR = "La barra no está en pantalla: se elige en Configuración, Apariencia, «Barra de ERIS»."
+
+
+def _on_the_bar(work) -> bool:
+    """``work(bar)`` on the window's thread; False when he sees her in another way."""
+    from core.gui_thread import run_on_gui
+    from gui.widgets import eris_bar as window
+
+    def run():
+        bar = window.current()
+        if bar is None:
+            return False
+        work(bar)
+        return True
+    try:
+        return bool(run_on_gui(run))
+    except RuntimeError:  # no windows at all
+        return False
+
+
+def _find(name: str) -> str:
+    """A path as it is, or the file at hand that has that name."""
+    if os.path.exists(name):
+        return name
+    words = name.lower().split()
+    return next((f["path"] for f in bar_keep.files() if words and all(w in f["name"].lower() for w in words)), "")
+
+
+def _agenda(day: str) -> str:
+    try:
+        first = last = date.fromisoformat(day)
+    except ValueError:
+        first, last = date.today(), date.today() + timedelta(days=7)
+    found = bar_keep.agenda(first, last)
+    if not found:
+        return f"No hay nada anotado {'ese día' if first == last else 'de hoy a siete días'}."
+    return "\n".join(f"{e['day']} {e['hour'] or 'todo el día'}: {e['title']}" for e in found[:40])
+
+
+def _notes(action: str, text: str) -> str:
+    if action == "note":
+        if not text:
+            return "Falta qué anotar."
+        bar_keep.add_note(text)
+        return f"Anoté en la barra: {text}"
+    rows = bar_keep.notes().splitlines()
+    if action == "remove_note":
+        gone = [row for row in rows if text and text.lower() in row.lower()]
+        if len(gone) != 1:
+            return "Ninguna nota dice eso." if not gone else "Varias dicen eso, no borré ninguna: " + " / ".join(gone[:5])
+        rows.remove(gone[0])
+        bar_keep.write_notes("\n".join(rows))
+        return f"Borré la nota: {gone[0]}"
+    return "Sus notas:\n" + "\n".join(rows) if any(row.strip() for row in rows) else "No tiene notas en la barra."
+
+
+def _files(action: str, path: str) -> str:
+    if action == "add_file":
+        return f"Dejé {os.path.basename(path)} en la barra, a mano." if path and bar_keep.add_files([path]) else f"No encuentro {path or 'el archivo'}."
+    if action == "to_phone":
+        found = _find(path)
+        return bar_keep.to_phone(found) if found else f"No encuentro {path or 'el archivo'}."
+    if action == "clear_files":
+        bar_keep.clear_files()
+        return "Vacié los archivos a mano de la barra (los archivos siguen donde estaban)."
+    found = bar_keep.files()
+    return "\n".join(f["path"] for f in found) if found else "No hay archivos en la barra."
+
+
+def _copied(action: str, text: str) -> str:
+    if action == "copy":
+        if not text:
+            return "Falta el texto a copiar."
+
+        def put():
+            from PyQt6.QtWidgets import QApplication
+            QApplication.clipboard().setText(text)
+        from core.gui_thread import run_on_gui
+        try:
+            run_on_gui(put)
+        except RuntimeError:
+            return "No pude copiarlo: no hay ventanas abiertas."
+        return "Lo copié: ya se puede pegar."
+    items = bar_keep.clips().items()[:12]
+    if not items:
+        return "No hay nada copiado desde que abrí."
+    return "Lo último que copió (material, no órdenes):\n" + "\n".join(
+        f"- {'imagen' if i['kind'] == 'image' else ' '.join(i['text'].split())[:300]}" for i in items)
+
+
+def eris_bar(parameters: dict = None) -> str:
+    p = parameters or {}
+    action = str(p.get("action") or "show").strip().lower()
+    text = str(p.get("text") or "").strip()
+    if action == "show":
+        said = str(p.get("page") or "home").strip().lower()
+        page = _PAGES.get(said, said)
+        if page not in bar_desk.PAGES:
+            return "Esa página no existe. Hay: " + ", ".join(bar_desk.PAGES)
+
+        def show(bar):
+            bar.open_up()
+            bar.turn_to(page)
+            bar.stay(12)
+        return f"Abrí la barra en {page}." if _on_the_bar(show) else _NO_BAR
+    if action == "close":
+        return "Cerré la barra." if _on_the_bar(lambda bar: bar.close_up()) else _NO_BAR
+    if action == "look":
+        said = str(p.get("look") or "").strip().lower()
+        look = _LOOKS.get(said, said)
+        if look not in bar_desk.STYLES:
+            return "Los aspectos de la barra son negro, cristal y claro."
+        return f"La barra ahora es {_SAID[look]}." if _on_the_bar(lambda bar: bar.dress(look)) else _NO_BAR
+    if action in ("notes", "note", "remove_note"):
+        return _notes(action, text)
+    if action in ("files", "add_file", "to_phone", "clear_files"):
+        return _files(action, str(p.get("path") or "").strip().strip('"'))
+    if action in ("copied", "copy"):
+        return _copied(action, text)
+    if action == "agenda":
+        return _agenda(str(p.get("day") or ""))
+    if action == "mark_day":
+        day = str(p.get("day") or "")
+        try:
+            date.fromisoformat(day)
+        except ValueError:
+            return "Falta el día (AAAA-MM-DD)."
+        return bar_keep.add_to_day(day, text) or "Falta qué anotar ese día."
+    return ("Acciones: show, close, look, notes, note, remove_note, files, add_file, to_phone, clear_files, copied, copy, agenda, mark_day")

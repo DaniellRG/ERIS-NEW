@@ -676,6 +676,24 @@ def running() -> bool:
     return _CHANNEL is not None and _CHANNEL.running()
 
 
+def send_file(path) -> str:
+    """Send the owner one file of this PC, as it is."""
+    from pathlib import Path
+    who, token = owner(), get_token()
+    if not who or not token:
+        return "Telegram no está vinculado todavía (python scripts/telegram_pair.py)."
+    api = _CHANNEL.api if _CHANNEL is not None else BotAPI(token)
+    name = Path(path).name
+    try:
+        with open(path, "rb") as file:
+            api.call("sendDocument", files={"document": (name, file)}, http_timeout=180, chat_id=who[1])
+        return f"Mandé {name} a tu Telegram."
+    except OSError as e:
+        return f"No pude leer {name}: {type(e).__name__}"
+    except TelegramError as e:
+        return f"No pude mandar {name}: {e}"
+
+
 def notify(text: str) -> str:
     """Send the owner a message (ERIS informing on her own)."""
     who, token = owner(), get_token()

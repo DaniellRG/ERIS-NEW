@@ -82,7 +82,7 @@ LONG_TOOLS = frozenset({
     "computer_use", "use_program", "draw_picture", "agent_loop", "gui_train", "vm_practice", "run_checks",
     "vm_snapshot_restore", "vm_exec", "video_analyzer", "code_graph", "dependency_manager",
     "browser_unified", "browser_control", "web_automation", "terminal_agent", "shell_session",
-    "self_modify", "self_extend", "test_runner", "study_mode", "ask_gpt"})
+    "self_modify", "self_extend", "test_runner", "study_mode", "ask_gpt", "eris_bar"})
 
 
 def _tool_limit(name: str) -> float:

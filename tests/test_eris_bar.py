@@ -1,19 +1,21 @@
 """Eris as a bar on the edge of the screen (gui/widgets/eris_bar.py)."""
 import os
 import time
+from datetime import date, timedelta
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 import pytest
-from PyQt6.QtCore import QPoint, Qt
+from PyQt6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
+from PyQt6.QtGui import QDragEnterEvent, QDropEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
 import ui  # noqa: F401  (Qt setup used by the other GUI tests)
-from core import bar_desk, voice_meter
+from core import bar_desk, bar_keep, voice_meter
 from core.now_playing import Track
-from gui.widgets import bar_parts, eris_bar as eb, quick_menu
+from gui.widgets import bar_pages, bar_parts, eris_bar as eb, quick_menu
 
 SONG = Track("Nightcall", "Kavinsky", "Spotify", True, 10, 200, "spotify", "music")
 
@@ -26,11 +28,15 @@ def app():
 class Desk:
     def __init__(self):
         self.open, self.running, self.orders = False, False, []
+        self.page, self.month, self.wanted = "home", None, []
 
     def start(self): self.running = True
     def stop(self): self.running = False
     def look_now(self): pass
     def do(self, work, *args): self.orders.append((work.__name__, *args))
+    do_last = do
+    def bring(self, name, look): self.orders.append(("bring", name))
+    def set_brightness(self, level): pass
 
 
 @pytest.fixture
@@ -54,6 +60,7 @@ def bar(app, asked, monkeypatch, tmp_path):
     monkeypatch.setattr(found, "_lasts", lambda ms: 0)
     found.show_bar()
     yield found
+    bar_parts.wear("black")
     found.hide_bar()
     found.deleteLater()
     voice_meter.hush()
@@ -83,7 +90,7 @@ def test_closed_it_only_takes_the_mouse_where_it_is_drawn(bar):
     assert box.height() <= eb.TALL + 3 and box.width() < 260
     bar.open_up()
     settle(bar, lambda: bar._part == 1)
-    assert bar.mask().boundingRect().height() > eb.OPEN_H - 2
+    assert bar.mask().boundingRect().height() > eb.HEAD + eb.FOOT + eb.PAGES["home"][2] - 2
 
 
 def test_a_press_opens_it_and_esc_closes_it(bar):
@@ -163,7 +170,7 @@ def test_a_line_goes_to_her_and_shows_the_talk(bar, asked):
     bar.open_up()
     bar.line.setText("  ¿qué hora es?  ")
     QTest.keyClick(bar.line, Qt.Key.Key_Return)
-    assert asked == [("send", "¿qué hora es?")] and bar.page == 2 and bar.line.text() == ""
+    assert asked == [("send", "¿qué hora es?")] and bar.page == "chat" and bar.line.text() == ""
     QTest.keyClick(bar.line, Qt.Key.Key_Return)
     assert len(asked) == 1
     eb.heard("Tú: ¿qué hora es?")
@@ -225,7 +232,7 @@ def test_with_nothing_playing_the_card_begins_the_order(bar, monkeypatch):
 def test_tasks_and_focus_do_what_they_say(bar):
     tasks = [{"id": "t-1", "title": "Pan", "done": False}, {"id": "t-2", "title": "Luz", "done": True}]
     bar.open_up()
-    bar.turn_to(1)
+    bar.turn_to("timer")
     bar._put(facts(tasks=tasks, reminder=None, weather=None))
     rows = bar.list.findChildren(bar_parts.TaskRow)
     assert [(r.text(), r.isChecked()) for r in rows] == [("Pan", False), ("Luz", True)]
@@ -265,17 +272,228 @@ def test_alt_q_opens_the_bar_only_while_eris_is_the_bar(bar, monkeypatch):
     quick_menu.close()
 
 
-@pytest.mark.parametrize("page", range(len(eb.PAGES)))
-def test_every_page_is_drawn_with_and_without_things(bar, page):
+def of_page(page):
+    """What the desk brings for each page."""
+    volume = {"level": 26, "muted": False, "name": "Parlantes"}
+    return {"music": {"volume": volume, "words": {"timed": [(0, "Una línea " * 12), (8, "Otra"), (30, "")], "plain": []}},
+            "calendar": {"agenda": [entry("event", "", "Cumple"), entry("reminder", "15:00", "Dentista")]},
+            "controls": {"volume": volume, "light": 60, "programs": [{"name": "Discord", "level": 80, "muted": False}],
+                         "load": {"cpu": 5, "memory": 95, "disk": 40, "battery": {"level": 12, "charging": False}}},
+            "apps": {"apps": [{"id": "z", "name": "Zoom", "favourite": True}], "pictures": {}},
+            "timer": {"notes": "hola"}, "home": {"notes": "hola"}}.get(page, {})
+
+
+def entry(source, hour, title, day=None):
+    return {"source": source, "id": title, "title": title, "hour": hour, "day": (day or date.today()).isoformat()}
+
+
+@pytest.mark.parametrize("look", bar_desk.STYLES)
+@pytest.mark.parametrize("page", list(eb.PAGES))
+def test_every_page_is_drawn_with_and_without_things(bar, page, look, tmp_path):
     bar.open_up()
+    bar.dress(look)
     bar.turn_to(page)
     empty = bar.grab().toImage()
-    bar._put(facts(track=SONG, tasks=[{"id": "t-1", "title": "Pan " * 40, "done": False}], clip=True,
+    file = tmp_path / "foto.png"
+    file.write_bytes(b"no es una foto")
+    bar_keep.add_files([str(file), str(tmp_path)])
+    for text in ("#7a1fa2", "hola", "https://eris.dev", "x = {1};"):
+        bar_keep.clips().add_text(text)
+    bar.clips.fresh()
+    bar._put(facts(**of_page(page), files=bar_keep.files(), track=SONG, tasks=[{"id": "t-1", "title": "Pan " * 40, "done": False}], clip=True,
                    reminder={"text": "x" * 200, "when": "Hoy 21:30", "more": 2},
                    weather={"now": -3, "high": 1, "low": -9, "words": "Nieve", "sky": "snow", "city": "Ushuaia"}))
     bar.said(True, "Hola <b>vos</b>\n" + "palabra " * 80)
     settle(bar, lambda: True)
     assert not empty.isNull() and bar.grab().toImage() != empty
+
+
+# ── the pages ──
+
+def test_each_page_has_its_height_and_the_line_to_ask_stays_at_the_bottom(bar):
+    bar.open_up()
+    for page, (_, _, tall) in eb.PAGES.items():
+        bar.turn_to(page)
+        settle(bar, lambda tall=tall: bar._tall == eb.HEAD + tall + eb.FOOT)
+        assert bar._tall == eb.HEAD + tall + eb.FOOT <= bar.height() and bar.desk.page == page
+        assert bar._ask.geometry().bottom() < bar._tall and bar._ask.y() >= eb.HEAD + tall
+        assert [n for n, sheet in bar._pages.items() if sheet.isVisibleTo(bar._inside)] == [page]
+
+
+def test_the_calendar_shows_a_day_adds_to_it_and_takes_away(bar):
+    bar.open_up()
+    bar.turn_to("calendar")
+    today = date.today()
+    bar._put(facts(agenda=[entry("reminder", "15:00", "Dentista"), entry("event", "", "Otro día", today + timedelta(days=1))]))
+    rows = bar.agenda.rows.widget().findChildren(bar_pages.DayRow)
+    assert [r.entry["title"] for r in rows] == ["Dentista"] and today.isoformat() in bar.month.full
+    rows[0].cross.click()
+    bar.agenda.line.setText("15:00 cena")
+    QTest.keyClick(bar.agenda.line, Qt.Key.Key_Return)
+    assert bar.desk.orders == [("drop_from_day", "reminder", "Dentista"), ("add_to_day", today.isoformat(), "15:00 cena")]
+    box = bar.month.box(bar.month.days().index(today + timedelta(days=1)))
+    QTest.mouseClick(bar.month, Qt.MouseButton.LeftButton, pos=box.center().toPoint())
+    assert bar.agenda.day == today + timedelta(days=1)
+    assert [r.entry["title"] for r in bar.agenda.rows.widget().findChildren(bar_pages.DayRow)] == ["Otro día"]
+
+
+def test_turning_the_month_asks_for_its_days(bar):
+    bar.month.pick(date(2026, 12, 28))
+    bar.month._after.click()
+    assert (bar.month.year, bar.month.month) == (2027, 1) and bar.desk.month == (date(2026, 12, 28), date(2027, 2, 7))
+    bar.month._now.click()
+    assert bar.agenda.day == date.today() and bar.desk.month[0] <= date.today() <= bar.desk.month[1]
+
+
+def test_files_dropped_on_the_closed_bar_stay_at_hand(bar, tmp_path):
+    file = tmp_path / "a.pdf"
+    file.write_bytes(b"x")
+    what = QMimeData()
+    what.setUrls([QUrl.fromLocalFile(str(file)), QUrl("https://eris.dev")])
+    kind = (Qt.DropAction.CopyAction, what, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    bar.dragEnterEvent(QDragEnterEvent(QPoint(200, 10), *kind))
+    assert bar.opened and bar.page == "files" and bar.files.over
+    bar.dropEvent(QDropEvent(QPointF(200, 10), *kind))
+    name, paths = bar.desk.orders[-1]
+    assert name == "add_files" and [os.path.normcase(os.path.normpath(p)) for p in paths] == [os.path.normcase(str(file))] and not bar.files.over
+
+
+def test_a_file_can_be_opened_given_to_her_sent_or_taken_away(bar, tmp_path, monkeypatch):
+    monkeypatch.setattr(bar, "activateWindow", lambda: None)
+    file = tmp_path / "a.pdf"
+    file.write_bytes(b"x")
+    bar_keep.add_files([str(file)])
+    bar.open_up()
+    bar.turn_to("files")
+    bar._put(facts(files=bar_keep.files()))
+    tile = bar.files.tiles.widget().findChild(bar_pages.FileTile)
+    QTest.mouseClick(tile, Qt.MouseButton.LeftButton, pos=QPoint(60, 30))
+    give, phone, gone = tile._buttons
+    phone.click(), gone.click(), give.click()
+    assert bar.desk.orders == [("open_path", str(file)), ("bring", "sent"), ("drop_file", str(file))]
+    assert str(file) in bar.line.text() and bar._tabs["files"]._count == 1
+
+
+def test_what_is_copied_is_kept_shown_and_copied_again(bar):
+    from PyQt6.QtWidgets import QApplication as App
+    bar.open_up()
+    bar.turn_to("clipboard")
+    App.clipboard().setText("uno")
+    App.clipboard().setText("https://eris.dev")
+    settle(bar, lambda: len(bar.clips.items) == 2)
+    assert [i["text"] for i in bar.clips.items] == ["https://eris.dev", "uno"]
+    bar.clips._filters[3].click()
+    assert [i["kind"] for i in bar.clips.items] == ["link"]
+    bar.clips._filters[0].click()
+    tile = [t for t in bar.clips.tiles.widget().findChildren(bar_pages.ClipTile) if t.item["text"] == "uno"][0]
+    QTest.mouseClick(tile, Qt.MouseButton.LeftButton, pos=QPoint(60, 30))
+    assert App.clipboard().text() == "uno" and bar._notice == ("copied", "Copiado")
+
+
+def test_what_a_password_manager_copies_is_not_kept(bar):
+    from PyQt6.QtWidgets import QApplication as App
+    secret = QMimeData()
+    secret.setText("una clave")
+    secret.setData('application/x-qt-windows-mime;value="ExcludeClipboardContentFromMonitorProcessing"', b"1")
+    App.clipboard().setMimeData(secret)
+    settle(bar, lambda: True)
+    assert bar_keep.clips().items() == []
+
+
+def test_notes_are_kept_by_themselves_and_never_changed_under_his_fingers(bar, monkeypatch):
+    bar.open_up()
+    bar._put(facts(notes="Pan"))
+    assert bar.notes.edit.toPlainText() == "Pan" and not bar.desk.orders
+    bar.notes.edit.setPlainText("Pan y leche")
+    bar._put(facts(notes="Pan"))  # an answer from before
+    assert bar.notes.edit.toPlainText() == "Pan y leche"
+    bar.close_up()
+    assert bar.desk.orders == [("write_notes", "Pan y leche")]
+
+
+def test_the_controls_obey_and_do_not_jump_back_while_he_moves_them(bar):
+    bar.open_up()
+    bar.turn_to("controls")
+    sound = {"volume": {"level": 20, "muted": False, "name": "A"}, "light": 50, "load": {}, "programs": [{"name": "Discord", "level": 80, "muted": False}]}
+    bar._put(facts(**sound))
+    slider = bar.controls.sound.volume
+    QTest.mouseClick(slider, Qt.MouseButton.LeftButton, pos=QPoint(slider.width() - 6, 14))
+    bar._put(facts(**sound))
+    assert slider.value == 100 and bar.desk.orders == [("set_volume", 100)]
+    bar.controls.programs._ours["Discord"].slider._to(30)
+    bar.controls.sound.light._to(10)
+    bar.controls.sound.mute.click()
+    bar.controls.sound.out.click()
+    bar.controls.tiles["settings"].click()
+    assert bar.desk.orders[1:] == [("set_program", "Discord", 30), ("set_brightness", 10), ("set_mute", True), ("bring", "outputs"), ("press", "settings")]
+    bar._put({"outputs": [("id-a", "A"), ("id-b", "B")]})
+    rows = bar.controls.programs._outs.widget().findChildren(bar_pages.Row)
+    assert [(r.text(), r._on) for r in rows] == [("A", True), ("B", False)]
+    rows[1].click()
+    assert bar.desk.orders[-1] == ("set_output", "id-b") and not bar.controls.programs._outs.isVisibleTo(bar.controls)
+
+
+def test_a_program_is_found_by_its_name_and_opened(bar):
+    bar.open_up()
+    bar.turn_to("apps")
+    bar._put(facts(apps=[{"id": "z", "name": "Zoom", "favourite": False}, {"id": "s", "name": "Steam", "favourite": False}], pictures={}))
+    assert bar.desk.wanted == ["z", "s"]
+    bar.apps.line.setText("ste")
+    assert [a["id"] for a in bar.apps.shown()] == ["s"]
+    bar.apps._tiles[0]._star.click()
+    QTest.keyClick(bar.apps.line, Qt.Key.Key_Return)
+    assert bar.desk.orders == [("favourite", "s"), ("launch", "s")] and not bar.opened
+
+
+def test_the_words_follow_the_song(bar):
+    words = {"timed": [(0, "uno"), (9, "dos"), (12, "tres")], "plain": []}
+    bar._put(facts(track=SONG, words=words, volume=None))
+    assert bar.words._timed() == words["timed"] and not bar.song.volume.isVisibleTo(bar.song)
+    bar._put(facts(track=None, words=None, volume=None))
+    assert bar.words._timed() == []
+
+
+# ── its look and its notices ──
+
+def test_another_look_keeps_the_talk_and_the_page(bar):
+    bar.open_up()
+    bar.said(True, "Hola")
+    bar.turn_to("controls")
+    bar.line.setText("a medias")
+    dark = bar.grab().toImage().pixelColor(bar.width() // 2, 60).lightness()
+    bar.controls.sound._looks[2].click()
+    assert bar.desk.orders == [("wear", "light")] and bar.page == "controls" and bar.line.text() == "a medias"
+    assert bar.talk.said == [(True, "Hola")] and bar.controls.sound._looks[2].isChecked()
+    assert bar.grab().toImage().pixelColor(bar.width() // 2, 60).lightness() > dark + 150
+
+
+def test_what_she_announces_drops_as_a_notice_for_a_moment(bar):
+    eb.heard("[RECORDATORIO] Son las 15: dentista")
+    settle(bar, lambda: bar._drop == 1)
+    assert bar._notice == ("bell", "Son las 15: dentista") and bar._height() == eb.TALL + eb.NOTICE_TALL
+    eb.heard("[ALGO] interno")
+    assert not bar._notices
+    bar._told_for.stop()
+    bar._next_notice()
+    settle(bar, lambda: bar._drop == 0)
+    assert bar._notice is None and bar._height() == eb.TALL
+
+
+def test_a_new_song_and_a_program_that_listens_are_told_once(bar):
+    bar._put(facts(track=SONG, listening={"microphone": ["Discord"], "webcam": []}))  # as it was when she opened
+    assert bar._notice is None and not bar._notices
+    other = Track("Otra", "Alguien", "Spotify", True, 1, 200, "spotify", "music")
+    for _ in range(2):
+        bar._put(facts(track=other, listening={"microphone": ["Discord"], "webcam": ["Zoom"]}))
+    assert [bar._notice] + [n[:2] for n in bar._notices] == [("note", "Otra de Alguien"), ("camera", "Zoom usa tu cámara")]
+
+
+def test_glass_looks_through_what_was_behind(app):
+    from PyQt6.QtGui import QColor, QPixmap
+    picture = QPixmap(200, 100)
+    picture.fill(QColor("#336699"))
+    seen = eb.blurred(picture)
+    assert seen.size() == picture.size() and abs(seen.toImage().pixelColor(100, 50).blue() - 0x99) < 4
 
 
 @pytest.mark.parametrize("name", list(bar_parts._LINES))

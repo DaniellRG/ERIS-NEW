@@ -7841,6 +7841,22 @@ TOOL_DECLARATIONS.extend([
         }
     },
     {
+        "name": "eris_bar",
+        "description": "Tu barra flotante de arriba de la pantalla y lo que guarda: notas, archivos a mano, lo que copió, el calendario. show: abrila en una página («mostrame el calendario», «abrí mis notas», «mostrame los controles»). close: cerrala. look: cambiá su aspecto. notes: leer sus notas; note: anotar un renglón («anotá que…», «apuntá esto»); remove_note: borrar el renglón que dice text. files: archivos a mano; add_file: dejar uno ahí («dejame este archivo en la barra»); to_phone: mandarle un archivo a su teléfono por Telegram («pasame el PDF al celular»); clear_files: vaciar esa lista (no borra archivos). copied: qué copió últimamente; copy: dejar text copiado para que lo pegue. agenda: qué tiene anotado un día o la semana (recordatorios, eventos y tareas con fecha); mark_day: anotar algo un día («el 5 es el cumple de Ana»). Para avisarle a una hora también sirve reminder.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "show, close, look, notes, note, remove_note, files, add_file, to_phone, clear_files, copied, copy, agenda, mark_day"},
+                "page": {"type": "STRING", "description": "show: home, music, calendar, files, clipboard, timer (concentración, tareas y notas), controls, apps o chat"},
+                "look": {"type": "STRING", "description": "look: negro, cristal o claro"},
+                "text": {"type": "STRING", "description": "note, remove_note, copy, mark_day: el texto. En mark_day, con una hora adelante («15:00 dentista») se lo recordás"},
+                "path": {"type": "STRING", "description": "add_file, to_phone: ruta del archivo, o el nombre de uno que está en la barra"},
+                "day": {"type": "STRING", "description": "agenda, mark_day: el día, AAAA-MM-DD"},
+            },
+            "required": ["action"],
+        }
+    },
+    {
         "name": "focus_mode",
         "description": "Concentración / modo concentración / pomodoro / quiero concentrarme / voy a trabajar o estudiar tranquilo: tu dueño trabaja y vos te callás (nada de charla ni comentarios tuyos; sus recordatorios sí suenan), le avisás cada descanso y cuando toca seguir. start: empezar (minutes, topic). stop: cortarla ('terminá la concentración', 'ya está'). status: cuánto falta y cuánto lleva hoy y en la semana. quiet: 'no me hables', 'no me molestes', 'dejame tranquilo', 'quedate tranquila', 'silencio hasta que te diga' sin rondas ni reloj: no empezás charla por tu cuenta pero contestás (minutes solo si dijo cuánto). talk: 'ya podés hablar', 'volvé a hablarme'.",
         "parameters": {

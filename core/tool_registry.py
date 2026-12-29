@@ -154,6 +154,7 @@ _TOOLS = {
     "screen_alert":          ("actions.screen_alert", "screen_alert"),
     "focus_mode":            ("actions.focus_mode", "focus_mode"),
     "ai_notice":             ("actions.ai_notice", "ai_notice"),
+    "eris_bar":              ("actions.eris_bar", "eris_bar"),
     "owner_facts":           ("actions.owner_facts", "owner_facts"),
     "mini_games":            ("actions.mini_games", "mini_games"),
     "study_mode":            ("actions.study_mode", "study_mode"),

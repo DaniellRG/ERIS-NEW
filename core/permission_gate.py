@@ -647,6 +647,12 @@ class PermissionGate:
                 return True, "medium", f"Dejar que GPT trabaje solo en {where}"
             return False, "safe", ""
 
+        # ── eris_bar: a file leaves this PC only for the owner's own phone; the rest is his bar ──
+        if tool_name == "eris_bar":
+            if str(params.get("action") or "").strip().lower() == "to_phone":
+                return True, "medium", f"Mandar a tu Telegram {params.get('path') or 'un archivo'}"
+            return False, "safe", ""
+
         # ── skill_proposals: only approve installs a skill ──
         if tool_name == "skill_proposals":
             if str(params.get("action", "")).strip().lower() == "approve":
