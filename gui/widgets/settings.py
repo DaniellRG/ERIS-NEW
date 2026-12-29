@@ -365,7 +365,7 @@ class SettingsDialog(QDialog):
         keys.row("Alt + Q", "Abre a Eris para escribirle.", self._switch("quick_menu_enabled"))
         keys.row("Ctrl + Alt + R", "Graba la pantalla, y para de grabar.", self._switch("clip_hotkey_enabled"))
         keys.row("Ctrl + Alt + P", "Que no te hable si no le hablás.", self._switch("quiet_hotkey_enabled"))
-        keys.row("Ctrl + Alt + M", "Silencia tu micrófono para todos, y lo activa.", self._switch("mic_hotkey_enabled"))
+        keys.row("Ctrl + Alt + S", "Silencia tu micrófono para todos, y lo activa.", self._switch("mic_hotkey_enabled"))
         keys.put(label("Los atajos cambian cuando Eris se reinicia.", "hint"), (18, 10, 18, 12))
         return Page(alone, plays, keys)
 

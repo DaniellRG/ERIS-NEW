@@ -16,7 +16,7 @@ from core.bar_pc import _com
 
 WINDOWS = os.name == "nt"
 KEPT = Path(__file__).resolve().parents[1] / "data" / "mic_mute.json"
-HOTKEY_ID = 0xE218         # Ctrl+Alt+M
+HOTKEY_ID = 0xE218         # Ctrl+Alt+S
 SILENCED = "Micrófono silenciado: nadie te oye, Eris tampoco"
 OPEN = "Micrófono activado: ya te oyen"
 NONE = "No encuentro ningún micrófono para silenciar"
@@ -127,9 +127,9 @@ def toggle() -> str:
 
 
 def start_hotkey(on_press) -> bool:
-    """Ctrl+Alt+M, for when a game hides the bar; ``mic_hotkey_enabled: false`` turns it off."""
+    """Ctrl+Alt+S, for when a game hides the bar; ``mic_hotkey_enabled: false`` turns it off."""
     from core.bar_desk import config
     if not WINDOWS or config().get("mic_hotkey_enabled", True) is False:
         return False
     from core import hotkeys
-    return hotkeys.register(HOTKEY_ID, hotkeys.MOD_CONTROL | hotkeys.MOD_ALT | hotkeys.MOD_NOREPEAT, ord("M"), on_press, name="Ctrl+Alt+M")
+    return hotkeys.register(HOTKEY_ID, hotkeys.MOD_CONTROL | hotkeys.MOD_ALT | hotkeys.MOD_NOREPEAT, ord("S"), on_press, name="Ctrl+Alt+S")

@@ -417,12 +417,12 @@ class StartupMixin:
         except Exception as _fm_e:
             print(f"[ERIS] Focus init: {_fm_e}")
 
-        # His microphone (core.mic_mute): Ctrl+Alt+M, also inside a game
+        # His microphone (core.mic_mute): Ctrl+Alt+S, also inside a game
         try:
             from core import mic_mute
             mic_mute.start_hotkey(lambda: self.ui.write_log("[MICRÓFONO] " + mic_mute.toggle()))
             if (mic_mute.look() or {}).get("muted"):
-                self.ui.write_log("[MICRÓFONO] El micrófono sigue silenciado: nadie te oye, Eris tampoco (Ctrl+Alt+M).")
+                self.ui.write_log("[MICRÓFONO] El micrófono sigue silenciado: nadie te oye, Eris tampoco (Ctrl+Alt+S).")
         except Exception as _mm_e:
             print(f"[ERIS] Microphone init: {_mm_e}")
 

@@ -59,7 +59,7 @@ Plan of 2026-12-29, accepted by the owner ("si dale arranca con la etapa 1"); st
 - [x] T21 [S17] `SoundBars.play`/`Beat`/`lively`/`write_running` in `bar_parts.py`, `_slip_from`, `menu`, `_line` in `eris_bar.py`; inline; tests in `tests/test_eris_bar.py`
 - [ ] T22 [S17] seen on the owner's screen with ERIS running
 - [x] T23 [S18] `core/bar_jobs.py`, `turn_guard.running`, a stop for images in `flow_images`/`flow_site`, the row of jobs in Inicio, the dot; inline
-- [x] T24 [S19] `core/mic_mute.py`, Controles, menu, red mark, Ctrl+Alt+M, tool `eris_bar`; inline
+- [x] T24 [S19] `core/mic_mute.py`, Controles, menu, red mark, Ctrl+Alt+S, tool `eris_bar`; inline
 - [ ] T25 [S18, S19] seen on the owner's screen with ERIS running
 - [ ] T26 [S20] - [ ] T27 [S21] - [ ] T28 [S22] - [ ] T29 [S23] - [ ] T30 [S24]: not begun
 
@@ -82,3 +82,4 @@ Plan of 2026-12-29, accepted by the owner ("si dale arranca con la etapa 1"); st
 - L14 2026-12-29, owner, verbatim: "ok me interesa todo lo que digiste realiza un plan de tallado de cada cosa como vas ahcer he implementar para que todo salga bien"; then: "aaa otra cosa que ella peuda verme en la camara pueda detectar que hay camara en la pc y pueda verme [Image #1]  que uno pueda grabar tambie, hasta se pueda grabar un gameplay, o grabar normal, o que me pueda ver normal en la camara pero quiero que tenga esa opción agrega esta opcion en plan detallado"; then: "si dale arranca con la etapa 1".
 - L15 2026-12-29, measured with two processes that only read how loud the microphone is: `ISimpleAudioVolume.SetMute` on the capture session of one program silences the whole microphone (its `IAudioEndpointVolume` says muted and the other program gets zeros too), with MME and with WASAPI. There is no "only for Discord" on Windows. Notices of Windows can be read (access `Allowed`), the radios answer, one camera (1920x1080 at 30).
 - L16 2026-12-29, stage 1 written. The microphone drawing now means only the real microphone; Eris's own silence is the sound bars with a line across. Rendered in black, glass and light on every edge: the red mark ran into the buttons of the small player and of the docked bar, so on the player it is a badge in the corner of the cover and on the docked bar the buttons make room. The real microphone was only read, never silenced, in the tests.
+- L17 2026-12-29, first start with stage 1: another program of the owner's PC already had Ctrl+Alt+M, so the shortcut is Ctrl+Alt+S (of "silenciar"), free there.
