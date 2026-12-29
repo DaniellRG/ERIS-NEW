@@ -26,3 +26,4 @@ Branch `feature/eris-architecture-consolidation` · one commit · tests with `py
 - L2 Evidence: `tests/test_her_look.py`. The face costs about 14 % of a core at rest and 18 % while it is animated (real window, 1.75 pixels per cell).
 - L3 For whoever goes on with the body: `gui/widgets/body_view.py`, `eris_body.click` and the cards drawn inside her window served the live copy in the big window; nothing uses them now. They were left because `core/eris_body.py` had unfinished work.
 - L4 The subtitles under the face went away with the window; the bar has its own (`bar_captions`).
+- L5 2026-12-29, owner, verbatim: "se ve bien ponlo mas pequeño por que esta ocupando bastante espacion en la pantalla". Sizes are now 0.55 / 0.8 / 1.3 (were 1.15 / 1.75 / 2.6) and the wheel goes down to 0.4.

@@ -151,7 +151,7 @@ def test_the_wheel_changes_her_size_around_her_middle_and_it_is_kept(face):
     turn(200)
     assert face.unit == 4.0
     turn(-400)
-    assert face.unit == 0.9
+    assert face.unit == 0.4
 
 
 # ── the hidden window ──

@@ -13,8 +13,8 @@ import face_pixels as px
 from face_design import FaceWidget
 from gui.widgets import float_place
 
-SIZES = {"small": 1.15, "normal": 1.75, "large": 2.6}  # pixels of the screen for one of hers
-_LEAST, _MOST = 0.9, 4.0
+SIZES = {"small": 0.55, "normal": 0.8, "large": 1.3}  # pixels of the screen for one of hers
+_LEAST, _MOST = 0.4, 4.0
 _STEP = 1.08
 _KEPT_AFTER = 600  # ms after the last turn of the wheel
 
