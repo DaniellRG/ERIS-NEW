@@ -1012,7 +1012,8 @@ def dance(bars, louds):
         bars.step(at * 0.04)
 
 
-def test_what_plays_moves_the_bars_in_the_colour_of_its_cover(bar):
+def test_what_plays_moves_the_bars_in_the_colour_of_its_cover(bar, monkeypatch):
+    monkeypatch.setattr(bar_parts.bar_pc, "WINDOWS", True)  # only Windows tells how loud the PC sounds
     bars = bar._bars
     bar.set_state("LISTENING")
     bar._put(facts(track=SONG, picture=picture("#1030c0")))
@@ -1023,6 +1024,16 @@ def test_what_plays_moves_the_bars_in_the_colour_of_its_cover(bar):
     assert max(bars.heights) == 0
     bar._put(facts(track=replace(SONG, playing=False)))
     assert bars.song is None
+
+
+def test_where_the_sound_cannot_be_measured_they_wave_while_it_plays(bar, monkeypatch):
+    monkeypatch.setattr(bar_parts.bar_pc, "WINDOWS", False)
+    bar._put(facts(track=SONG))
+    dance(bar._bars, [0.0] * 20)
+    assert 0.1 < max(bar._bars.heights) < 0.7
+    bar._put(facts(track=replace(SONG, playing=False)))
+    dance(bar._bars, [0.0] * 40)
+    assert max(bar._bars.heights) == 0
 
 
 def test_soft_and_flat_music_dances_as_much_as_a_loud_one():
