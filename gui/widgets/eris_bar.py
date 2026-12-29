@@ -34,7 +34,7 @@ from PyQt6.QtCore import QBuffer, QByteArray, QEasingCurve, QEvent, QPointF, QRe
 from PyQt6.QtGui import QColor, QCursor, QDesktopServices, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap, QRegion, QTransform
 from PyQt6.QtWidgets import QApplication, QFileDialog, QGraphicsOpacityEffect, QMenu, QStyle, QWidget
 
-from core import bar_desk, bar_find, bar_jobs, bar_keep, bar_pc, camera, captions, mic_mute, screen_clip, voice_meter
+from core import bar_desk, bar_find, bar_jobs, bar_keep, bar_pc, camera, captions, mic_mute, radios, screen_clip, voice_meter
 from gui.widgets import bar_parts, quick_menu
 from gui.widgets.bar_camera import CameraPage
 from gui.widgets.bar_notices import AppNotice, NoticeFeed
@@ -389,6 +389,7 @@ class ErisBar(Sized, QWidget):
         self.controls.programs.moved.connect(lambda name, level: self.desk.do_last(bar_pc.set_program, name, level))
         self.controls.sound.worn.connect(self.dress)
         self.controls.pressed.connect(self._tile)
+        self.controls.turned.connect(lambda name, on: self.desk.answer(radios.turn, name, on))
         self.apps.opened.connect(self._launch)
         self.apps.star.connect(lambda app: self._order(bar_pc.favourite, app))
         self.apps.wanted.connect(self._want_pictures)
@@ -920,6 +921,7 @@ class ErisBar(Sized, QWidget):
         if "answered" in facts:
             self._hoped = None
             if facts["answered"]:
+                self.controls.refused()
                 self.tell_now("note", facts["answered"], 4)
             return
         if "mic_now" in facts:

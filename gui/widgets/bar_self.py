@@ -12,13 +12,12 @@ from PyQt6.QtGui import QPainter
 from PyQt6.QtWidgets import QWidget
 
 from gui.widgets.bar_pages import Tile
-from gui.widgets.bar_parts import DIM, SOFT, TEXT, Card, Sized, SoundBars, write
+from gui.widgets.bar_parts import DIM, SOFT, SURE_FOR, TEXT, Card, Sized, SoundBars, write
 from gui.widgets.form_parts import Switch
 
 STATES = {"IDLE": "Acá estoy", "LISTENING": "Te escucho", "THINKING": "Pensando", "SPEAKING": "Hablando",
           "MUTED": "En silencio", "INITIATING": "Despertando", "ERROR": "Algo falló"}
 HOLD_S = 3.0      # a switch just pressed stays so while it is saved: what comes meanwhile is older
-SURE_FOR = 4000  # ms to press again what cannot be taken back
 
 
 class HerCard(Card):

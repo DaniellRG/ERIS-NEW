@@ -538,6 +538,32 @@ def test_notes_are_kept_by_themselves_and_never_changed_under_his_fingers(bar, m
     assert bar.desk.orders == [("write_notes", "Pan y leche")]
 
 
+def test_a_radio_is_turned_off_with_a_second_press_and_on_with_one(bar):
+    bar.open_up()
+    bar.turn_to("controls")
+    wifi, blue = bar.controls.radios["wifi"], bar.controls.radios["bluetooth"]
+    assert wifi.isHidden() and blue.isHidden()
+    bar._put(facts(radios={"wifi": True, "bluetooth": False}))
+    assert not wifi.isHidden() and not blue.isHidden()
+    spots = [tile.geometry() for tile in (*bar.controls.tiles.values(), wifi, blue)]
+    assert all(bar.controls.rect().toRect().contains(a) and not any(a.intersects(b) for b in spots if b is not a) for a in spots)
+    wifi.click()
+    assert wifi.text() == "¿Seguro?" and not bar.desk.orders
+    bar._put(facts(radios={"wifi": True, "bluetooth": False}))
+    assert wifi.text() == "¿Seguro?"  # a look at the PC does not take the question away
+    blue.click()  # another one: the question about the first is over
+    assert bar.desk.orders == [("turn", "bluetooth", True)] and wifi.text() == "Wi-Fi" and blue.text() == "Prendiendo"
+    bar._put(facts(radios={"wifi": True, "bluetooth": True}))
+    assert blue.text() == "Bluetooth"
+    wifi.click()
+    wifi.click()
+    assert bar.desk.orders[-1] == ("turn", "wifi", False) and wifi.text() == "Apagando"
+    bar._put({"answered": "No pude apagar el Wi-Fi."})
+    assert wifi.text() == "Wi-Fi" and "No pude" in bar._notice[1]
+    bar._put(facts(radios={"bluetooth": True}))  # the adapter was taken out
+    assert wifi.isHidden() and not blue.isHidden()
+
+
 def test_the_controls_obey_and_do_not_jump_back_while_he_moves_them(bar):
     bar.open_up()
     bar.turn_to("controls")

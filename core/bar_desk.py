@@ -14,7 +14,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 
-from core import bar_jobs, bar_keep, bar_pc, camera, mic_mute
+from core import bar_jobs, bar_keep, bar_pc, camera, mic_mute, radios
 
 EVERY, WATCHING = 2.0, 1.0       # seconds between two looks: closed, and open
 WEATHER_FOR, WEATHER_AGAIN = 1800.0, 300.0  # how long a weather is good, and the wait after a failure
@@ -443,7 +443,8 @@ class Desk:
         if page == "calendar":
             return {"agenda": lambda: bar_keep.agenda(*self.month) if self.month else []}
         if page == "controls":
-            return {"volume": bar_pc.volume, "programs": bar_pc.programs, "light": self._brightness, "load": bar_pc.load}
+            return {"volume": bar_pc.volume, "programs": bar_pc.programs, "light": self._brightness, "load": bar_pc.load,
+                    "radios": radios.look}
         if page == "camera":
             return {"chosen": camera.choices, "record": _recorder}
         if page == "eris":

@@ -140,14 +140,14 @@ _loop: asyncio.AbstractEventLoop | None = None
 _loop_lock = threading.Lock()
 
 
-def _wait(work):
+def _wait(work, limit: float = LIMIT):
     """``work`` done in the loop these calls live in, from any thread."""
     global _loop
     with _loop_lock:
         if _loop is None:
             _loop = asyncio.new_event_loop()
             threading.Thread(target=_loop.run_forever, daemon=True, name="eris-media").start()
-    return asyncio.run_coroutine_threadsafe(asyncio.wait_for(work, LIMIT), _loop).result(LIMIT + 1)
+    return asyncio.run_coroutine_threadsafe(asyncio.wait_for(work, limit), _loop).result(limit + 1)
 
 
 async def _windows_all() -> list:

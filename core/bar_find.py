@@ -36,7 +36,7 @@ _KNOWN = (
     ("page", "files", "Archivos", "folder", "estante"),
     ("page", "clipboard", "Portapapeles", "copied", "copiado copiar"),
     ("page", "timer", "Concentración", "timer", "tareas notas pomodoro"),
-    ("page", "controls", "Controles", "sliders", "volumen brillo sonido"),
+    ("page", "controls", "Controles", "sliders", "volumen brillo sonido wifi bluetooth internet"),
     ("page", "apps", "Aplicaciones", "grid", "programas"),
     ("page", "chat", "Charla", "chat", "conversacion mensajes"),
     ("page", "camera", "Cámara", "camera", "foto video selfie filmar verme webcam grabarme juego gameplay"),

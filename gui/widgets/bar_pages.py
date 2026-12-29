@@ -16,10 +16,10 @@ from PyQt6.QtWidgets import (
     QAbstractButton, QApplication, QFileIconProvider, QGridLayout, QHBoxLayout, QPlainTextEdit, QVBoxLayout, QWidget,
 )
 
-from core import bar_jobs, bar_keep, bar_pc, lyrics, screen_text
+from core import bar_jobs, bar_keep, bar_pc, lyrics, radios, screen_text
 from gui.widgets import bar_parts as parts
 from gui.widgets.bar_parts import (
-    CARD, DIM, EDGE, FAINT, GROOVE, HOVER, INK, RAISED, SOFT, TEXT, Card, IconButton, Line, MusicCard, Scroll, Sized, WordButton,
+    CARD, DIM, EDGE, FAINT, GROOVE, HOVER, INK, RAISED, SOFT, SURE_FOR, TEXT, Card, IconButton, Line, MusicCard, Scroll, Sized, WordButton,
     accent, css, draw_cover, font, icon, letters_for, scroll_style, write, write_two,
 )
 
@@ -1102,13 +1102,13 @@ class Tile(Sized, QAbstractButton):
 
     def __init__(self, drawing: str, words: str, parent=None):
         super().__init__(parent)
-        self.drawing, self.lit = drawing, False
+        self.drawing, self.lit, self.ink = drawing, False, None
         self.setText(words)
         self.setAccessibleName(words)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
-    def look(self, drawing: str, words: str, lit: bool) -> None:
-        self.drawing, self.lit = drawing, lit
+    def look(self, drawing: str, words: str, lit: bool, ink: QColor | None = None) -> None:
+        self.drawing, self.lit, self.ink = drawing, lit, ink
         self.setText(words)
         self.update()
 
@@ -1124,7 +1124,7 @@ class Tile(Sized, QAbstractButton):
         path.addRoundedRect(self.rect(), 13, 13)
         p.fillPath(path, RAISED if self.underMouse() or self.hasFocus() else CARD)
         middle = self.width() / 2
-        icon(p, self.drawing, QRectF(middle - 10, self.height() / 2 - 20, 20, 20), QColor(255, 99, 88) if self.lit else TEXT)
+        icon(p, self.drawing, QRectF(middle - 10, self.height() / 2 - 20, 20, 20), QColor(255, 99, 88) if self.lit else self.ink or TEXT)
         write(p, self.text(), QRectF(3, self.height() / 2 + 5, self.width() - 6, 16), 11.5, DIM, align=_MIDDLE)
         p.end()
 
@@ -1184,6 +1184,9 @@ class LoadCard(Card):
 
 class ControlsPage(Sized, QWidget):
     pressed = pyqtSignal(str)
+    turned = pyqtSignal(str, bool)
+    TIPS = {"wifi": "Si lo apagás y no hay cable de red, la PC queda sin internet y Eris también",
+            "bluetooth": "Si lo apagás se desconectan los auriculares, el mouse o el control que lo usen"}
     TILES = (("capture", "camera", "Captura"), ("clip", "clip", "Grabar"), ("desktop", "screen", "Escritorio"),
              ("files", "folder", "Explorador"), ("lock", "lock", "Bloquear"), ("settings", "sliders", "Windows" if os.name == "nt" else "Sistema"))
 
@@ -1195,19 +1198,79 @@ class ControlsPage(Sized, QWidget):
             self.tiles[name] = tile = Tile(drawing, words, self)
             tile.clicked.connect(lambda _=False, n=name: self.pressed.emit(n))
         self.load.button.clicked.connect(lambda: self.pressed.emit("mic"))
+        self.radios, self._on, self._going, self._asked = {}, {}, {}, ""
+        for name, words in radios.NAMES.items():
+            self.radios[name] = tile = Tile(name, words, self)
+            tile.setToolTip(self.TIPS[name])
+            tile.hide()
+            tile.clicked.connect(lambda _=False, n=name: self._press(n))
+        self._doubt = QTimer(self)
+        self._doubt.setSingleShot(True)
+        self._doubt.timeout.connect(self._forget)
+
+    def _press(self, name: str) -> None:
+        """On with one press; off with two, because it may leave him without internet or headphones."""
+        if self._on.get(name) and self._asked != name:
+            self._asked = name
+            self._doubt.start(SURE_FOR)
+            self._draw_radios()
+            return
+        want = not self._on.get(name)
+        self._going[name] = (want, time.monotonic() + 12)
+        self._forget()
+        self.turned.emit(name, want)
+
+    def _forget(self) -> None:
+        self._doubt.stop()
+        self._asked = ""
+        self._draw_radios()
+
+    def refused(self) -> None:
+        """The order did not work: each button tells again how it is."""
+        self._going.clear()
+        self._draw_radios()
+
+    def _draw_radios(self) -> None:
+        for name, on in self._on.items():
+            want, until = self._going.get(name, (on, 0.0))
+            if want is on or time.monotonic() >= until:
+                self._going.pop(name, None)
+            words = ("¿Seguro?" if name == self._asked else ("Prendiendo" if want else "Apagando") if name in self._going
+                     else radios.NAMES[name])
+            self.radios[name].look(name if on else name + "_off", words, name == self._asked, accent() if on else FAINT)
+            self.radios[name].setAccessibleName(f"{radios.NAMES[name]}: {'prendido' if on else 'apagado'}")
+
+    def _put_radios(self, now: dict) -> None:
+        there = now.keys() != self._on.keys()
+        self._on = now
+        if self._asked and not now.get(self._asked):
+            self._forget()
+        if there:
+            for name, tile in self.radios.items():
+                tile.setVisible(name in now)
+            self._place()
+        self._draw_radios()
 
     def resizeEvent(self, _event):  # noqa: N802
+        self._place()
+
+    def _place(self) -> None:
         self.sound.setGeometry(0, 0, 240, self.height())
         self.programs.setGeometry(250, 0, 244, self.height())
         self.load.setGeometry(504, 0, self.width() - 504, 80)
-        wide, tall = (self.width() - 504 - 16) // 3, (self.height() - 80 - 10 - 8) // 2
-        for at, tile in enumerate(self.tiles.values()):
-            tile.setGeometry(504 + at % 3 * (wide + 8), 90 + at // 3 * (tall + 8), wide, tall)
+        shown = [*(self.radios[name] for name in self._on), *self.tiles.values()]
+        across = (len(shown) + 1) // 2
+        gap = 8 if across < 4 else 6
+        wide, tall = (self.width() - 504 - gap * (across - 1)) // across, (self.height() - 80 - 10 - 8) // 2
+        for at, tile in enumerate(shown):
+            tile.setGeometry(504 + at % across * (wide + gap), 90 + at // across * (tall + 8), wide, tall)
 
     def put(self, facts: dict) -> None:
         clip = bool(facts.get("clip"))
         self.tiles["clip"].look("stop" if clip else "clip", "Parar" if clip else "Grabar", clip)
         self.load.put(facts.get("load"), facts.get("listening"), facts.get("mic"))
+        if "radios" in facts:
+            self._put_radios({name: facts["radios"][name] for name in radios.NAMES if name in (facts["radios"] or {})})
         if "programs" in facts:
             self.sound.put(facts.get("volume"), facts.get("light"))
             self.programs.put(facts["programs"])

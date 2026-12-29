@@ -64,17 +64,17 @@ def pc_control(parameters: dict, player=None) -> str:
     elif action in ("monitor_off", "apagar monitor"):
         return _monitor_off()
     elif action in ("wifi_on", "encender wifi"):
-        return _wifi_toggle(True)
+        return _radio("wifi", True)
     elif action in ("wifi_off", "apagar wifi"):
-        return _wifi_toggle(False)
+        return _radio("wifi", False)
     elif action in ("wifi_status", "estado wifi"):
-        return _wifi_status()
+        return _radio_status("wifi")
     elif action in ("bluetooth_on", "encender bluetooth"):
-        return _bluetooth_toggle(True)
+        return _radio("bluetooth", True)
     elif action in ("bluetooth_off", "apagar bluetooth"):
-        return _bluetooth_toggle(False)
+        return _radio("bluetooth", False)
     elif action in ("bluetooth_status", "estado bluetooth"):
-        return _bluetooth_status()
+        return _radio_status("bluetooth")
     elif action in ("screenshot", "captura"):
         return _screenshot()
     elif action in ("brightness_get", "estado brillo"):
@@ -168,90 +168,37 @@ def _monitor_on():
     except Exception as e:
         return f"Error al encender monitor: {e}"
 
-def _wifi_toggle(enable):
-    if _IS_LINUX:
-        r = subprocess.run(["nmcli", "radio", "wifi", "on" if enable else "off"],
-                           capture_output=True, text=True, timeout=10)
-        if r.returncode == 0:
-            return f"WiFi {'encendido' if enable else 'apagado'}"
-        return f"Error: {(r.stderr or '').strip() or 'permisos requeridos (nmcli radio) '}"
-    try:
-        state = "enable" if enable else "disable"
-        result = subprocess.run(
-            ["netsh", "interface", "set", "interface", "Wi-Fi", state],
-            capture_output=True, text=True, timeout=10
-        )
-        if result.returncode == 0:
-            return f"WiFi {'encendido' if enable else 'apagado'}"
-        return f"Error: {result.stderr.strip() or 'permisos requeridos'}"
-    except Exception as e:
-        return f"Error WiFi: {e}"
+def _radio(what: str, on: bool) -> str:
+    from core import radios
+    wrong = radios.turn(what, on)
+    if wrong:
+        return wrong
+    said = f"{radios.NAMES[what]} {'encendido' if on else 'apagado'}."
+    return said + " Si no hay cable de red, la PC queda sin internet." if what == "wifi" and not on else said
 
-def _wifi_status():
-    if _IS_LINUX:
-        r = subprocess.run(["nmcli", "-t", "-f", "WIFI", "radio"],
-                           capture_output=True, text=True, timeout=10)
-        state = (r.stdout or "").strip()
-        ssid = ""
-        r2 = subprocess.run(["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"],
-                            capture_output=True, text=True, timeout=10)
-        for line in (r2.stdout or "").splitlines():
-            if line.startswith("yes:"):
-                ssid = line.split(":", 1)[-1]
-                break
-        base = f"WiFi conectado a '{ssid}'" if ssid else "WiFi conectado"
-        return (base if state in ("enabled", "yes") else "WiFi apagado") + f" (radio {state})"
-    try:
-        result = subprocess.run(["netsh", "interface", "show", "interface", "Wi-Fi"],
-                                capture_output=True, text=True, timeout=10)
-        if "Connected" in result.stdout or "Conectado" in result.stdout:
-            result2 = subprocess.run(["netsh", "wlan", "show", "interfaces"],
-                                     capture_output=True, text=True, timeout=10)
-            ssid = ""
-            for line in result2.stdout.split("\n"):
-                if "SSID" in line or "Nombre" in line:
-                    ssid = line.split(":")[-1].strip()
-                    break
-            return f"WiFi conectado a '{ssid}'" if ssid else "WiFi conectado"
-        return "WiFi desconectado"
-    except Exception as e:
-        return f"Error: {e}"
 
-def _bluetooth_toggle(enable):
-    if _IS_LINUX:
-        r = subprocess.run(["rfkill", "unblock" if enable else "block", "bluetooth"],
-                           capture_output=True, text=True, timeout=10)
-        if r.returncode == 0:
-            return f"Bluetooth {'encendido' if enable else 'apagado'}"
-        return f"Error Bluetooth: {(r.stderr or '').strip() or 'permisos requeridos (rfkill) '}"
-    try:
-        state = "enable" if enable else "disable"
-        result = subprocess.run(
-            ["powershell", "-Command", f"Get-Service bthserv | {'Start-Service' if enable else 'Stop-Service'}"],
-            capture_output=True, text=True, timeout=10
-        )
-        return f"Bluetooth {'encendido' if enable else 'apagado'}"
-    except Exception as e:
-        return f"Error Bluetooth: {e}"
+def _radio_status(what: str) -> str:
+    from core import radios
+    now = radios.look()
+    if what not in now:
+        return f"Esta PC no tiene {radios.NAMES[what]}."
+    network = _wifi_name() if what == "wifi" and now[what] else ""
+    return f"{radios.NAMES[what]} {'encendido' if now[what] else 'apagado'}" + (f", conectado a '{network}'." if network else ".")
 
-def _bluetooth_status():
-    if _IS_LINUX:
-        r = subprocess.run(["rfkill", "list", "bluetooth"],
-                           capture_output=True, text=True, timeout=10)
-        lines = (r.stdout or "").splitlines()
-        soft = "no" if any("Soft blocked: no" in line for line in lines) else "blocked"
-        hard = "no" if any("Hard blocked: no" in line for line in lines) else "blocked"
-        state = "encendido" if soft == "no" else "apagado"
-        return f"Bluetooth: {state} (soft {soft}, hard {hard})"
+
+def _wifi_name() -> str:
+    """The network it is connected to, "" when none or when the system does not tell."""
+    args = ["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"] if _IS_LINUX else ["netsh", "wlan", "show", "interfaces"]
     try:
-        result = subprocess.run(
-            ["powershell", "-Command", "(Get-Service bthserv).Status.ToString()"],
-            capture_output=True, text=True, timeout=10
-        )
-        status = result.stdout.strip()
-        return f"Bluetooth: {status}"
-    except Exception as e:
-        return f"Error: {e}"
+        out = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=10).stdout or ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    for line in out.splitlines():
+        name, _, value = line.strip().partition(":")
+        if name.strip().lower() in ("yes", "ssid"):
+            return value.strip()
+    return ""
+
 
 def _screenshot():
     from datetime import datetime

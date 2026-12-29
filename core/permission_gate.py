@@ -586,6 +586,8 @@ class PermissionGate:
             if action in ("shutdown", "reboot", "restart", "poweroff", "halt",
                           "suspend", "hibernate", "logoff"):
                 return True, "high", f"Control de energía: {action}"
+            if action in ("wifi_off", "apagar wifi", "bluetooth_off", "apagar bluetooth"):
+                return True, "medium", f"Deja la PC sin esa conexión: {action}"
             return False, "safe", ""
 
         # ── Tools whose own "confirm" the model could fill in by itself ──
