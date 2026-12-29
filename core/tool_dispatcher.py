@@ -75,12 +75,12 @@ _WRAPPED_NO_TIMEOUT = frozenset({
     "desktop_companion", "live_reactions", "screen_companion"})
 
 # A tool gets this long to answer; long work (driving the screen, agent runs,
-# tests, VMs) gets LONG_TOOL_TIMEOUT: at 60 s it could never finish from a chat.
+# tests) gets LONG_TOOL_TIMEOUT: at 60 s it could never finish from a chat.
 _TOOL_TIMEOUT = 60.0
 LONG_TOOL_TIMEOUT = 1800.0
 LONG_TOOLS = frozenset({
-    "computer_use", "use_program", "draw_picture", "agent_loop", "gui_train", "vm_practice", "run_checks",
-    "vm_snapshot_restore", "vm_exec", "video_analyzer", "code_graph", "dependency_manager",
+    "computer_use", "use_program", "draw_picture", "agent_loop", "run_checks",
+    "video_analyzer", "code_graph", "dependency_manager",
     "browser_unified", "browser_control", "web_automation", "terminal_agent", "shell_session",
     "self_modify", "self_extend", "test_runner", "study_mode", "ask_gpt", "eris_bar"})
 

@@ -249,8 +249,8 @@ def test_everything_is_selected_without_a_shortcut_that_depends_on_the_language(
     """Ctrl+A is "open" in a Spanish Notepad."""
     from core import pc_console
     sent = []
-    monkeypatch.setattr(pc_console, "press", lambda keys, vm=None: sent.append(keys))
-    monkeypatch.setattr(pc_console, "type_text", lambda text, vm=None: sent.append(("text", text)))
+    monkeypatch.setattr(pc_console, "press", lambda keys: sent.append(keys))
+    monkeypatch.setattr(pc_console, "type_text", lambda text: sent.append(("text", text)))
     monkeypatch.setattr(ui, "_run", lambda work, limit: None)
     monkeypatch.setattr(ui, "_select_all", lambda el: by_windows)
     window = ui.Window(1)

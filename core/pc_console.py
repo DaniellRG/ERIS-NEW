@@ -1,8 +1,6 @@
 """The owner's real screen, mouse and keyboard for computer_use (Windows only).
 
-Same calls as core.vbox_console (screenshot, move, click, drag, scroll,
-press, type_text, stroke; a ``vm`` keyword is accepted and ignored), with the
-safety stops the VM does not need:
+Screenshot, move, click, drag, scroll, press, type_text and stroke, with these safety stops:
 
 * the owner moves the mouse to a corner of any monitor -> stop;
 * the owner moves the mouse while ERIS drives it -> ``OwnerMoved``: he keeps it, and the
@@ -338,7 +336,7 @@ def _glide(x: float, y: float, anywhere: bool = False) -> None:
     _last_pos = (tx, ty)
 
 
-# ── public calls (same shape as core.vbox_console) ───────────────────────────
+# ── public calls ───────────────────────────────────────────────────────────
 
 def begin() -> None:
     """Start a run: wherever the owner left the cursor is fine until ERIS moves it."""
@@ -398,7 +396,7 @@ def wait_until_free(quiet: float = _QUIET, limit: float = _PATIENCE) -> None:
         _tell("Sigo con lo que estaba haciendo.")
 
 
-def screenshot(vm=None) -> tuple[bytes, int, int]:
+def screenshot() -> tuple[bytes, int, int]:
     """(png_bytes, width, height) of the primary monitor, at full size."""
     mon = _monitor()
     img = _grab(mon)
@@ -407,11 +405,11 @@ def screenshot(vm=None) -> tuple[bytes, int, int]:
     return buf.getvalue(), img.size[0], img.size[1]
 
 
-def move(x: float, y: float, vm=None) -> None:
+def move(x: float, y: float) -> None:
     _glide(x, y)
 
 
-def click(x: float, y: float, button: str = "left", double: bool = False, vm=None, anywhere: bool = False) -> None:
+def click(x: float, y: float, button: str = "left", double: bool = False, anywhere: bool = False) -> None:
     if button not in _BUTTONS:
         raise PCConsoleError(f"Botón desconocido: {button}")
     _glide(x, y, anywhere)
@@ -421,7 +419,7 @@ def click(x: float, y: float, button: str = "left", double: bool = False, vm=Non
         _sleep(0.06)
 
 
-def drag(x1: float, y1: float, x2: float, y2: float, vm=None) -> None:
+def drag(x1: float, y1: float, x2: float, y2: float) -> None:
     _glide(x1, y1)
     _button("left", True)
     try:
@@ -430,7 +428,7 @@ def drag(x1: float, y1: float, x2: float, y2: float, vm=None) -> None:
         _button("left", False)
 
 
-def stroke(points, vm=None) -> None:
+def stroke(points) -> None:
     """Draw through ``points`` in one movement, with the button held all the way."""
     global _last_pos
     monitor = _monitor()  # asked once: it is slow
@@ -459,13 +457,13 @@ def stroke(points, vm=None) -> None:
         _button("left", False)
 
 
-def scroll(x: float, y: float, amount: int, vm=None) -> None:
+def scroll(x: float, y: float, amount: int) -> None:
     """Wheel notches at (x, y); positive scrolls down, negative up."""
     _glide(x, y)
     _wheel(-int(amount))
 
 
-def press(keys: str, vm=None) -> None:
+def press(keys: str) -> None:
     """A key or combination like ``ctrl+shift+esc``: modifiers first, released in reverse."""
     names = [_KEY_ALIASES.get(k.strip().lower(), k.strip().lower()) for k in str(keys).split("+") if k.strip()]
     valid = _valid_keys()
@@ -504,7 +502,7 @@ def _writes(names: list[str]) -> bool:
     return True
 
 
-def type_text(text: str, vm=None) -> None:
+def type_text(text: str) -> None:
     """Type text into the focused field; never into a password field."""
     text = str(text)
     _guard()

@@ -62,7 +62,7 @@ def test_a_picture_is_read_by_windows(windows, tmp_path):
 
 def test_the_screen_and_a_part_of_it_are_read(windows, monkeypatch):
     from core import pc_console
-    monkeypatch.setattr(pc_console, "screenshot", lambda vm=None: (picture((200, 100)), 200, 100))
+    monkeypatch.setattr(pc_console, "screenshot", lambda: (picture((200, 100)), 200, 100))
     assert ot.ocr_tool({}) == "Hola a todos"
     ot.ocr_tool({"action": "region", "x": 20, "y": 10, "w": 50, "h": 30})
     assert [Image.open(io.BytesIO(p)).size for p in windows] == [(200, 100), (50, 30)]

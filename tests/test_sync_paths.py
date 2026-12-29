@@ -72,7 +72,6 @@ SHARED = [
     "data/skills/code-review.md",
     "skills/builtin/tdd/SKILL.md",
     "skills/user_created/review/SKILL.md",
-    "data/training/curriculum.json",
     "skills/skill_registry.py",
     "config/standing_permissions.json",
     "core/agent_registry.json",

@@ -57,11 +57,11 @@ def test_drag_has_two_points(model):
     assert act["point"] == (100, 50) and act["point2"] == (900, 450)
 
 
-def test_history_and_lessons_reach_the_model(model):
+def test_history_reaches_the_model(model):
     m = model({"action": "done"})
-    sg.next_action("g", png(), 1000, 500, ["paso 1: click -> no se vio el menú"], lessons=["usa Win"])
+    sg.next_action("g", png(), 1000, 500, ["paso 1: click -> no se vio el menú"])
     sent = " ".join(p["text"] for p in m.parts[0] if "text" in p)
-    assert "no se vio el menú" in sent and "usa Win" in sent
+    assert "no se vio el menú" in sent
 
 
 @pytest.mark.parametrize("bad", [

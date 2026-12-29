@@ -10,7 +10,6 @@ def risk(monkeypatch):
     monkeypatch.setattr(pg, "_reload_tool_risk", lambda: {})
     monkeypatch.setattr(pg, "_reload_rules", lambda: {})
     monkeypatch.setattr(pg, "_zona_desc", lambda name, params: None)
-    monkeypatch.setattr(pg, "_lab_vm_network", lambda params: None)
     gate = pg.PermissionGate()
     return lambda tool, **params: gate.assess_risk(tool, params)[1]
 

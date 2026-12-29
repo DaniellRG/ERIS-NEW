@@ -89,9 +89,8 @@ def redirect(text: str) -> str:
 
 def redirect_args(args: dict, tool: str = "") -> dict:
     """A tool's arguments with the paths pointing where the owner really looks.
-
-    The lab tools (``vm_*``) name folders inside the virtual machine: never changed."""
-    if not isinstance(args, dict) or tool.startswith("vm_"):
+"""
+    if not isinstance(args, dict):
         return args
     try:
         return {k: redirect(v) if isinstance(v, str) and k not in _NOT_PATHS and len(v) < 4000 else v

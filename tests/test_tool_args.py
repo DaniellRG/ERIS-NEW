@@ -147,12 +147,6 @@ def test_task_engine_lists_and_shows_tasks(tmp_path, monkeypatch):
     assert "agent_loop" in tw.task_engine({"action": "create"})
 
 
-def test_vm_snapshot_restore_declares_the_snapshot_it_reads():
-    from core.tool_declarations import TOOL_DECLARATIONS
-    decl = next(d for d in TOOL_DECLARATIONS if d["name"] == "vm_snapshot_restore")
-    assert "snapshot" in decl["parameters"]["properties"]
-
-
 def test_a_parameters_argument_wins_even_when_it_is_not_first():
     def agent(query=None, model="m", parameters=None, player=None):
         return query, parameters

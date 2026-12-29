@@ -59,12 +59,6 @@ def test_only_paths_are_touched_never_what_he_wrote(home):
     assert out["content"] == args["content"] and out["n"] == 3
 
 
-def test_folders_inside_the_lab_machine_are_not_his(home):
-    args = {"command": r"type %USERPROFILE%\Desktop\a.txt"}
-    assert uf.redirect_args(args, "vm_exec") == args
-    assert uf.redirect_args(args, "terminal") != args
-
-
 def test_another_home_never_gets_this_accounts_folders(monkeypatch, tmp_path):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     assert uf.folder("desktop") == tmp_path / "Desktop"

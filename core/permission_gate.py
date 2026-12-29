@@ -137,11 +137,6 @@ DANGEROUS_TOOLS = {
     "process_manager": "Gestionar procesos del sistema",
     "git_control": "Operaciones de git (push, force, etc.)",
     "shutdown_eris": "Apagar ERIS",
-    "vm_snapshot_restore": "Restaurar el snapshot de la VM (descarta su estado)",
-    "training_start": "Entrenamiento autónomo en background (ejecuta comandos en la VM)",
-    "vm_practice": "Práctica en la VM del laboratorio (restaura la VM y ejecuta comandos adentro)",
-    "gui_train": "Entrenar a ERIS manejando apps con el mouse dentro de una VM del laboratorio",
-    "computer_use": "Usar el mouse y el teclado de una VM del laboratorio mirando su pantalla (hace clic, escribe y arrastra adentro)",
     "run_checks": "Ejecutar tests, lint o compilación del workspace (corre código del proyecto)",
 }
 
@@ -152,7 +147,6 @@ _SHELL_COMMAND_TOOLS = {
     "shell_executor": (None, False),
     "terminal_commands": (None, False),
     "ssh_remote": (None, False),
-    "vm_exec": (None, False),
     "pentest_lab": (None, False),
     "auto_agent": (None, False),
     "docker_deploy": (None, False),
@@ -185,17 +179,6 @@ def _dangerous_command(cmd: str) -> str | None:
             if pattern.search(text):
                 return desc
     return None
-
-
-def _lab_vm_network(params: dict) -> str | None:
-    """"internet" or "isolated" when the lab VM cannot reach the host or the
-    home network, else None (fail-closed)."""
-    try:
-        from actions.vm_lab import lab_network
-        mode = lab_network(params.get("vm"))
-    except Exception:
-        return None
-    return mode if mode in ("internet", "isolated") else None
 
 
 def _is_safe_command(cmd: str) -> bool:
@@ -335,20 +318,6 @@ def _risky_mouse_goal(goal: str) -> bool:
     return bool(_MOUSE_SPEND.search(text) or _MOUSE_DESTROY.search(text))
 
 
-def mouse_on_pc(params: dict) -> bool:
-    """True when a ``computer_use`` call is for the owner's own PC.
-
-    That is what he means unless a lab machine is named: without this, "open the
-    calculator" went to a virtual machine that was off."""
-    target = str(params.get("target") or "").strip().lower()
-    if target:
-        return target in ("pc", "host", "mi pc", "real")
-    if str(params.get("vm") or "").strip():
-        return False
-    return not re.search(r"\b(vm|kali|laboratorio|m[aá]quina virtual|virtualbox)\b",
-                         str(params.get("goal") or ""), re.IGNORECASE)
-
-
 # Actions that destroy data, close programs or start one, by tool.
 _DESTRUCTIVE = {
     "disk_wiper": dict.fromkeys(("wipe_file", "wipe_folder", "wipe_free", "wipe_disk"), "critical"),
@@ -435,14 +404,6 @@ class PermissionGate:
         except Exception:
             return None
 
-    def _lab_call_network(self, tool_name: str, params: dict) -> str | None:
-        """The lab network mode for vm_exec on a lab VM that cannot reach the
-        host or the home network, with no owner rule (permission_rules.json)
-        asking for or denying it; else None."""
-        if tool_name != "vm_exec" or self._match_rule(tool_name, params) in ("deny", "ask"):
-            return None
-        return _lab_vm_network(params)
-
     def assess_risk(self, tool_name: str, params: dict) -> tuple[bool, str, str]:
         """
         Assess risk of a tool call.
@@ -464,20 +425,6 @@ class PermissionGate:
             config_desc = "Cambiar permisos de ERIS: no se pudo comprobar"
         if config_desc:
             return True, "high", config_desc
-
-        # ── 0.4) Lab VM that cannot reach the host or the home network (with or
-        #    without internet): the command runs inside a disposable VM, so
-        #    the host rules (zones, standing permissions, shell patterns) do not
-        #    apply. An owner deny (above or in permission_rules.json) or ask still wins;
-        #    a VM that is not isolated falls through to the host rules.
-        lab_network = self._lab_call_network(tool_name, params) if risk_rule != "ask" else None
-        if lab_network:
-            from core.lab_sources import lab_command_rule
-            cmd = params.get("cmd") or params.get("command") or ""
-            lab_rule = lab_command_rule(cmd, lab_network)
-            if lab_rule:
-                return True, "high", lab_rule
-            return False, "safe", ""
 
         # ── 0.5) ZONA (diseño §6): fail-safe, gana al "safe"/"allow" del dueño. ──
         #    SO / datos personales / red de casa → SIEMPRE pide OK. Un 'deny'
@@ -626,7 +573,7 @@ class PermissionGate:
         if tool_name == "use_program" and str(params.get("action") or "").strip().lower() in (
                 "guide", "guia", "ver", "list", "listar", "lista", "forget", "olvidar"):
             return False, "safe", ""  # only what she knows about programs
-        on_pc = tool_name == "use_program" or (tool_name == "computer_use" and mouse_on_pc(params))
+        on_pc = tool_name in ("use_program", "computer_use")
         if on_pc or tool_name == "draw_picture":
             desc = "Manejar el mouse y el teclado de tu PC real mirando tu pantalla"
             if tool_name == "use_program":
@@ -634,12 +581,6 @@ class PermissionGate:
             if is_unattended() or (on_pc and _risky_mouse_goal(str(params.get("goal") or ""))):
                 return True, "high", desc
             return True, "medium", desc
-
-        # ── gui_prepare_app: start installs an app in a lab VM; status only reads ──
-        if tool_name == "gui_prepare_app":
-            if str(params.get("action") or "start").strip().lower() == "status":
-                return False, "safe", ""
-            return True, "medium", "Instalar una app en una VM del laboratorio en segundo plano y guardarla como copia lista"
 
         # ── ask_gpt: a question changes nothing; a job writes in a folder, in Codex's sandbox ──
         if tool_name == "ask_gpt":
@@ -699,9 +640,7 @@ class PermissionGate:
         unattended = is_unattended()
         autonomous = unattended or _autonomy_enabled()
         refused = "deferred" if unattended else "deny_autonomous"
-        # A command inside the isolated lab VM never touches a host zone.
-        lab_call = self._lab_call_network(tool_name, params)
-        zona = None if lab_call else _zona_desc(tool_name, params)
+        zona = _zona_desc(tool_name, params)
         if zona:
             if autonomous:
                 self._log_decision(tool_name, params, False, "zona_protegida_autonomous")

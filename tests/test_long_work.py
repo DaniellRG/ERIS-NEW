@@ -35,7 +35,7 @@ def _slow():
     return "terminado"
 
 
-@pytest.mark.parametrize("name", ["computer_use", "draw_picture", "agent_loop", "gui_train", "vm_practice", "run_checks"])
+@pytest.mark.parametrize("name", ["computer_use", "draw_picture", "agent_loop", "run_checks"])
 def test_long_tools_are_not_cut_at_the_short_limit(monkeypatch, name):
     assert _dispatch(monkeypatch, name, _slow) == "terminado"
 

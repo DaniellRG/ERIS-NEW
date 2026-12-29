@@ -167,8 +167,7 @@ def _validate(data: dict, width: int, height: int) -> dict:
     return act
 
 
-def next_action(goal: str, screenshot_png: bytes, width: int, height: int, history: list,
-                lessons: list | None = None) -> dict:
+def next_action(goal: str, screenshot_png: bytes, width: int, height: int, history: list) -> dict:
     """The next single action toward ``goal`` as a dict with pixel points."""
     prompt = [
         "Eres los ojos y las manos de un asistente que usa una computadora como una persona.",
@@ -185,8 +184,6 @@ def next_action(goal: str, screenshot_png: bytes, width: int, height: int, histo
         "hacé clic en el resultado de tipo Aplicación, nunca en sugerencias web ni en la Store.",
         f"Responde solo JSON con este formato: {_SCHEMA}",
     ]
-    if lessons:
-        prompt.append("Lecciones previas:\n" + "\n".join(f"- {x}" for x in lessons))
     if history:
         prompt.append("Pasos anteriores (no repitas lo que no funcionó):\n" + "\n".join(str(h) for h in history))
     return _validate(_ask_json([{"text": "\n".join(prompt)}, _image_part(screenshot_png)]), width, height)

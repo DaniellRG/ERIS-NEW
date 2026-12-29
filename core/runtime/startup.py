@@ -150,15 +150,6 @@ class StartupMixin:
             start_calendar_daemon(player=ui)
         except Exception as _cal_e:
             print(f"[ERIS] Calendar daemon start: {_cal_e}")
-        # ── Training: cargar dominio de tools al contexto (P4) ──
-        try:
-            from actions.training_loop import mastery_summary
-            _mastery = mastery_summary()
-            if _mastery.get("tools_mastered"):
-                get_shared_context().set_training_mastery(_mastery)
-                print(f"[ERIS] Training: {_mastery['tools_mastered']}/{_mastery['tools_total']} tools dominadas (nivel {_mastery['level']})")
-        except Exception as _tr_e:
-            print(f"[ERIS] Training mastery load: {_tr_e}")
         # ── Telegram bot: responder mensajes del dueño en background ──
         try:
             from actions.telegram_bot import ensure_bot_started

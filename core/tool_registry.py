@@ -693,30 +693,10 @@ _TOOLS = {
     "calendar_list":           ("actions.calendar_manager", "calendar_list"),
     "calendar_delete":         ("actions.calendar_manager", "calendar_delete"),
 
-    # ── VM Lab: control de VirtualBox (P1) ──
-    "vm_snapshot_restore":     ("actions.vm_lab", "vm_snapshot_restore"),
-    "vm_exec":                 ("actions.vm_lab", "vm_exec"),
-    "vm_screenshot":           ("actions.vm_lab", "vm_screenshot"),
-    "vm_file_exists":          ("actions.vm_lab", "vm_file_exists"),
-    "vm_process_running":      ("actions.vm_lab", "vm_process_running"),
-    "vm_status":               ("actions.vm_lab", "vm_status"),
-    "vm_power_off":            ("actions.vm_lab", "vm_power_off"),
-    "vm_practice":             ("actions.vm_practice", "vm_practice"),
-    "gui_train":               ("actions.gui_train", "gui_train"),
-    "gui_training_report":     ("actions.gui_train", "gui_training_report"),
-    "gui_prepare_app":         ("actions.gui_train", "gui_prepare_app"),
+    # ── The mouse, the programs and Paint of this PC ──
     "computer_use":            ("actions.computer_use", "computer_use"),
     "use_program":             ("actions.use_program", "use_program"),
     "draw_picture":            ("actions.draw_picture", "draw_picture"),
-
-    # ── Árbitro de entrenamiento (P2b) ──
-    "arbiter_verify":         ("actions.training_arbiter", "arbiter_verify"),
-    "arbiter_feedback":       ("actions.training_arbiter", "arbiter_feedback"),
-
-    # ── Motor de entrenamiento (P3b/P4: la tool arranca el loop en background) ──
-    "training_start":         ("actions.training_daemon", "training_start_bg"),
-    "training_status":        ("actions.training_loop", "training_status"),
-    "training_next_exercise": ("actions.training_loop", "training_next_exercise"),
 
     # ── Personalidad configurable (rasgos por porcentaje) ──
     "personality_traits":    ("core.personality_traits", "personality_traits_tool"),

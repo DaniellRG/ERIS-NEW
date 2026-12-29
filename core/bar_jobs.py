@@ -10,7 +10,7 @@ _DOING = {  # what a tool is about, for who does not know its name
     "computer_use": "usando la pantalla", "use_program": "usando un programa", "draw_picture": "dibujando",
     "agent_loop": "haciendo el trabajo por pasos", "web_search": "buscando en internet", "web_research": "buscando en internet",
     "browser_control": "usando el navegador", "video_analyzer": "mirando un video", "code_sandbox": "probando un programa",
-    "terminal_agent": "usando la terminal", "vm_practice": "practicando en la máquina virtual", "gui_train": "practicando en la máquina virtual",
+    "terminal_agent": "usando la terminal",
     "study_mode": "leyendo el material", "document_handler": "trabajando con un documento", "flow_image": "preparando una imagen",
 }
 
