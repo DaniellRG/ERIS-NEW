@@ -16,12 +16,12 @@ TOOL_DECLARATIONS = [
 
     {
         "name": "show_expression",
-        "description": "Muestra una expresion en TU CARA animada (la que aparece en la interfaz). Elegi el nombre de la expresion. Expresiones disponibles: neutral, smiling, happy, grinning, laugh, wink, thinking, hmm, sleepy, astonished, in_love, loved, kiss, blush_smile, crying, sobbing, holding_tears, angry, pouting, fearful, screaming, relieved, tears_of_joy, party, cool, hot, cold, pleading, sad, yum, money, hug, devious. Usala cuando el usuario te pida que hagas una cara, muestres una emocion, o cuando quieras reaccionar con tu rostro.",
+        "description": "Muestra una expresion en TU CARA animada (la que aparece en la interfaz). Elegi el nombre de la expresion. Expresiones disponibles: neutral, smiling, happy, grinning, laugh, wink, thinking, hmm, sleepy, astonished, in_love, loved, kiss, blush_smile, crying, sobbing, holding_tears, angry, pouting, fearful, screaming, relieved, tears_of_joy, party, cool, hot, cold, pleading, sad, yum, money, hug, devious, surprised, success, idea, embarrassed, rofl, nausea. Alrededor aparecen corazones, estrellas o lagrimas segun la expresion. Usala cuando el usuario te pida que hagas una cara, muestres una emocion, o cuando quieras reaccionar con tu rostro.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "expression": {"type": "STRING", "description": "Nombre de la expresion de tu cara (ej: 'happy', 'in_love', 'thinking', 'crying')"},
-                "text": {"type": "STRING", "description": "Opcional: que se esta sintiendo con esa cara (ej: 'curiosidad')"},
+                "text": {"type": "STRING", "description": "Opcional: lo que dice tu cartelito sobre la cabeza, corto (ej: 'JIJI', '¡LO LOGRAMOS!'). Sin esto lleva una palabra propia de esa cara"},
             },
             "required": ["expression"],
         }

@@ -504,8 +504,9 @@ class TextRouterMixin:
             work_stop.request()  # the running turn stops at its next step and says so
             return ""
         self._turn_busy = True
-        from core import eris_body
+        from core import eris_body, face_cues
         eris_body.turn_started()  # her body thinks, works and celebrates with the turn
+        face_cues.heard(text)     # and her drawn face answers a greeting at once
         try:
             return self._gemini_turn(text)
         finally:

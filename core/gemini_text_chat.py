@@ -1127,7 +1127,7 @@ class GeminiTextChat:
         note = await _asyncio.to_thread(
             turn_notes.build, user_text, self._replies,
             recall=getattr(self, "_recall_memories", False))
-        from core import body_mind, eris_body, turn_guard
+        from core import body_mind, eris_body, face_cues, turn_guard
         guarded = getattr(self, "_recall_memories", False) and getattr(self, "_offer_tools", True)
         if guarded:
             learned = await _asyncio.to_thread(turn_guard.hint, user_text)
@@ -1155,7 +1155,9 @@ class GeminiTextChat:
                     first = reply
                     reply = await turn_guard.finish(user_text, reply, work, self._chat_failover, recent)
                     self._corrected = reply if reply != first else None
-                    eris_body.finished(bool(work.worked()) and not work.unfinished)
+                    proved = bool(work.worked()) and not work.unfinished
+                    eris_body.finished(proved)
+                    face_cues.finished(proved)
         finally:
             if guarded:
                 turn_guard.end(work_token)
@@ -2179,8 +2181,9 @@ class GeminiTextChat:
                 except Exception as e:
                     print(f"[GeminiText] before_long_work: {type(e).__name__}: {e}")
         if work is not None:
-            from core import eris_body
+            from core import eris_body, face_cues
             eris_body.tool_started(name)
+            face_cues.tool_started(name)
             work.doing = name
         try:
             result = await self._run_tool(name, args)

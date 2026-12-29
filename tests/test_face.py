@@ -76,33 +76,72 @@ def _pixels(img, pred):
                if pred(img.pixelColor(x, y)))
 
 
-def test_the_face_never_prints_its_expression_name(app):
-    from face_design import FaceWidget
-    face = FaceWidget("smiling", autostart=False)
-    face.resize(300, 300)
-    img = QImage(300, 300, QImage.Format.Format_ARGB32)
-    img.fill(QColor("#000000"))
-    face.render(img)
-    grey = _pixels(img, lambda c: c.saturation() < 30 and 120 < c.value() < 225)
-    assert grey == 0
+def test_she_is_a_white_helmet_with_dark_eyes_a_mouth_and_pink_cheeks(app):
+    img = _render("neutral", 400)
+    assert _pixels(img, lambda c: c.value() > 225 and c.saturation() < 40) > 4000
+    assert _pixels(img, lambda c: c.value() < 95 and c.blue() > c.red()) > 200
+    assert _pixels(img, lambda c: c.red() > 225 and c.red() > c.green() + 50) > 60
 
 
-def test_her_eyes_shine(app):
-    img = _render("neutral")
-    assert _pixels(img, lambda c: c.red() > 235 and c.green() > 235 and c.blue() > 235) > 0
-
-
-def test_she_always_has_a_soft_blush(app):
-    img = _render("neutral")
-    assert _pixels(img, lambda c: c.red() > 90 and c.red() > c.blue() + 20 and c.red() > c.green() + 30) > 0
+def test_the_background_stays_free_around_her(app):
+    img = _render("neutral", 400)
+    assert all(img.pixelColor(x, y).value() == 0 for x, y in ((2, 2), (397, 2), (2, 397), (397, 397)))
 
 
 def test_the_face_is_centered(app):
-    img = _render("neutral", 200)
-    lit = [(x, y) for x in range(200) for y in range(200)
-           if img.pixelColor(x, y).value() > 120]
-    xs = [x for x, _ in lit]
-    assert abs((min(xs) + max(xs)) / 2 - 100) <= 4
+    img = _render("neutral", 400)
+    lit = [x for x in range(400) for y in range(120, 300, 3) if img.pixelColor(x, y).value() > 120]
+    assert abs((min(lit) + max(lit)) / 2 - 200) <= 8
+
+
+def test_the_window_gives_her_its_states_and_a_fresh_feeling_stays(window, monkeypatch):
+    window._apply_central_visual("face")
+    face = window._face
+    monkeypatch.setattr(face, "isVisible", lambda: True)
+    window._apply_state("LISTENING")
+    assert face.expr == "listening"
+    window._apply_state("SPEAKING")
+    assert face.expr == "talking"
+    window.express_emotion("jajaja qué risa")
+    assert face.expr == "happy" and face.life.reaction == "laugh"
+    window._apply_state("SPEAKING")
+    assert face.expr == "happy"                   # she goes on talking with that face
+
+
+def test_a_sign_says_what_she_was_asked_to_say(app):
+    from face_design import FaceWidget
+    face = FaceWidget("neutral", autostart=False)
+    face.show_expression("happy", "¡LO LOGRAMOS!")
+    assert face.expr == "happy" and face.life.sign.text == "¡LO LOGRAMOS!"
+
+
+def test_her_lips_follow_the_sound_that_is_heard(app, monkeypatch):
+    from core import voice_meter
+    from face_design import FaceWidget
+    face = FaceWidget("neutral", autostart=False)
+    monkeypatch.setattr(voice_meter, "level", lambda at=None: 0.8)
+    for _ in range(20):
+        face._last = 0.0
+        face._tick()
+    assert face.life.lips > 0.5
+    monkeypatch.setattr(voice_meter, "level", lambda at=None: 0.0)
+    for _ in range(40):
+        face._last = 0.0
+        face._tick()
+    assert face.life.lips < 0.02
+
+
+def test_a_tool_shows_its_sign_and_a_greeting_its_face(app):
+    from core import face_cues
+    from face_design import FaceWidget
+    face_cues.take()
+    face = FaceWidget("neutral", autostart=False)
+    face_cues.tool_started("web_search")
+    face._tick()
+    assert face.life.sign.text == "BUSCANDO..."
+    face_cues.heard("¡Hola Eris!")
+    face._tick()
+    assert face.expr == "smiling" and face.life.sign.text == "¡HOLA!"
 
 
 # ── orb, face or body: "Así se ve Eris" ──

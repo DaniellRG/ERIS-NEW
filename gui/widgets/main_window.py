@@ -888,14 +888,7 @@ class MainWindow(QMainWindow):
             self._sound_bars.set_state(state)
         face = getattr(self, "_face", None)
         if face is not None and getattr(face, "isVisible", lambda: False)() and not face.isHidden():
-            expr = {
-                "IDLE": "neutral", "LISTENING": "smiling", "THINKING": "thinking",
-                "SPEAKING": "happy", "INITIATING": "neutral", "MUTED": "neutral",
-                "ERROR": "crying",
-            }.get(state, "neutral")
-            if face.music <= 0 and face.expr != expr:
-                face.set_expr(expr)
-            face.set_mood(state in ("IDLE", "LISTENING", "MUTED"))
+            face.set_state(state)
 
 
     def _handle_wheel_action(self, action):

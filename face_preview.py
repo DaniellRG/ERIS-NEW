@@ -16,9 +16,9 @@ from PyQt6.QtCore import Qt, QRectF, QTimer
 from PyQt6.QtGui import QPainter, QColor, QFont
 from PyQt6.QtWidgets import QApplication, QMainWindow, QLabel, QVBoxLayout, QWidget
 
-from face_design import FaceWidget, _EXPRESSIONS, draw_face_in
+from face_design import FaceWidget, EXPRESSIONS, draw_face_in
 
-EXPRS = list(_EXPRESSIONS.keys())
+EXPRS = list(EXPRESSIONS)
 
 
 class GridWindow(QWidget):
