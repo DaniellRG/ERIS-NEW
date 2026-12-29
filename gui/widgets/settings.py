@@ -181,13 +181,14 @@ def _strip_leading_symbols(title: str) -> str:
 
 
 def central_visual_combo(saved: str) -> QComboBox:
-    """What the main window shows: her orb, her face or (on a PC that has it) her body."""
+    """What the main window shows: her orb, her face, (on a PC that has it) her body, or only her sound bars."""
     from core import eris_body
     combo = QComboBox()
     combo.addItem("Orbe (partículas)", "orb")
     combo.addItem("Cara de ERIS", "face")
     if eris_body.installed():
         combo.addItem("Cuerpo de ERIS", "body")
+    combo.addItem("Barra de ERIS", "bar")
     combo.setCurrentIndex(max(0, combo.findData(saved)))
     return combo
 
@@ -211,6 +212,11 @@ class SettingsDialog(QDialog):
         self._fit_to_screen()
         self._switch_section(0)
         self._voice_test_finished.connect(self._on_voice_test_finished)
+
+    def _bar_everywhere(self, _index: int = 0) -> None:
+        """Who picks the bar wants only the bar: the floating Eris follows (he can still change it)."""
+        if self._central_visual.currentData() == "bar":
+            self._floating_visual.setCurrentIndex(self._floating_visual.findData("bar"))
 
     def _on_voice_test_finished(self, message: str):
         self._status_bar.setText(message)
@@ -895,11 +901,12 @@ class SettingsDialog(QDialog):
         hl_float.addWidget(lbl_float)
         self._floating_visual = QComboBox()
         for label, value in (("Orbe (partículas)", "orb"), ("Cuerpo de ERIS", "body"),
-                             ("Modelo 3D (VRM)", "vrm")):
+                             ("Modelo 3D (VRM)", "vrm"), ("Barra de ERIS", "bar")):
             self._floating_visual.addItem(label, value)
         self._floating_visual.setCurrentIndex(
             max(0, self._floating_visual.findData(self._cfg.get("floating_visual", "orb"))))
         hl_float.addWidget(self._floating_visual)
+        self._central_visual.activated.connect(self._bar_everywhere)
         hl_float.addStretch()
         gb2_layout.addLayout(hl_float)
 

@@ -1,0 +1,767 @@
+"""The pieces of Eris's bar: her sound bars, the icons, the buttons and the cards.
+
+The bars are her: quiet dots at rest, white with his voice, a slow wave while she thinks, and
+in the colour of the theme with her own voice (`core/voice_meter.py`). The same widget is in the
+closed bar, next to the line where he writes, and in the middle of the main window.
+"""
+from __future__ import annotations
+
+import math
+import time
+
+from PyQt6.QtCore import QByteArray, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
+from PyQt6.QtSvg import QSvgRenderer
+from PyQt6.QtWidgets import QAbstractButton, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
+
+from core import voice_meter
+from gui.styles import C
+
+PANEL, CARD, RAISED = QColor(0, 0, 0), QColor(24, 24, 27), QColor(40, 40, 45)
+TEXT, DIM, FAINT = QColor(245, 245, 247), QColor(156, 156, 164), QColor(92, 92, 100)
+
+
+def accent() -> QColor:
+    return QColor(C.PRI)
+
+
+_family = ""
+
+
+def font(px: float, bold: bool = False) -> QFont:
+    global _family
+    if not _family:
+        have = QFontDatabase.families()
+        _family = next((f for f in ("Segoe UI Variable Text", "Segoe UI", "Inter", "Noto Sans") if f in have), "sans-serif")
+    f = QFont(_family)
+    f.setPixelSize(round(px))
+    f.setWeight(QFont.Weight.DemiBold if bold else QFont.Weight.Normal)
+    return f
+
+
+def write(p: QPainter, text: str, box: QRectF, px: float, color: QColor, bold: bool = False,
+          align=Qt.AlignmentFlag.AlignLeft) -> None:
+    """One line, cut with an ellipsis when it does not fit."""
+    f = font(px, bold)
+    p.setFont(f)
+    p.setPen(color)
+    p.drawText(box, align | Qt.AlignmentFlag.AlignVCenter,
+               QFontMetrics(f).elidedText(text, Qt.TextElideMode.ElideRight, int(box.width()) + 1))
+
+
+def clock(seconds: float) -> str:
+    seconds = max(0, int(math.ceil(seconds)))
+    hours, rest = divmod(seconds, 3600)
+    return f"{hours}:{rest // 60:02d}:{rest % 60:02d}" if hours else f"{rest // 60}:{rest % 60:02d}"
+
+
+# ── icons: line drawings on a 24 px grid ─────────────────────────────────────
+
+_LINES = {
+    "home": '<path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>',
+    "timer": '<circle cx="12" cy="13.5" r="7"/><path d="M12 13.5V9.8M9.8 3.5h4.4"/>',
+    "chat": '<path d="M20 11.5a7.5 7 0 0 1-11 6.2L4.5 19l1.3-3.8A7.5 7 0 1 1 20 11.5z"/>',
+    "mic": '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/>',
+    "mic_off": '<path d="M15 9V6.5a3 3 0 0 0-5.6-1.5M9 10v1.5a3 3 0 0 0 4.6 2.5M5.5 11.5a6.5 6.5 0 0 0 10.2 5.3M18.3 13.2'
+               'a6.5 6.5 0 0 0 .2-1.7M12 18v2.5M4 4l16 16"/>',
+    "moon": '<path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/>',
+    "pin": '<path d="M9 4h6l-.8 6 2.8 3v1.5H7V13l2.8-3zM12 14.5V20"/>',
+    "gear": '<path d="M4 7.5h9M17.5 7.5H20M4 16.5h2.5M11 16.5h9"/><circle cx="15.2" cy="7.5" r="2.2"/><circle cx="8.8" cy="16.5" r="2.2"/>',
+    "clip": '<rect x="3.5" y="6.5" width="12" height="11" rx="2.5"/><path d="M15.5 11l5-3v8l-5-3"/>',
+    "mark": '<path d="M5.5 4.5l5.5 14.5 2.2-6 6-2.2z"/>',
+    "stop": '<rect x="7" y="7" width="10" height="10" rx="2" fill="COLOR"/>',
+    "send": '<path d="M12 19.5V5M6 11l6-6 6 6"/>',
+    "play": '<path d="M8 5.5v13l10.5-6.5z" fill="COLOR"/>',
+    "pause": '<rect x="7" y="5.5" width="3.2" height="13" rx="1" fill="COLOR"/><rect x="13.8" y="5.5" width="3.2" height="13" rx="1" fill="COLOR"/>',
+    "next": '<path d="M6 6v12l8.5-6z" fill="COLOR"/><path d="M17.5 6v12"/>',
+    "previous": '<path d="M18 6v12l-8.5-6z" fill="COLOR"/><path d="M6.5 6v12"/>',
+    "note": '<path d="M9.5 17.5V6l9-2v11.5"/><circle cx="7.2" cy="17.5" r="2.3"/><circle cx="16.2" cy="15.5" r="2.3"/>',
+    "bell": '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4"/>',
+    "check": '<path d="M6 12.5l4 4 8-9"/>',
+    "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>',
+    "cloud": '<path d="M7.5 18.5a4 4 0 0 1-.3-8 5 5 0 0 1 9.6-.8 4.4 4.4 0 0 1 .2 8.8z"/>',
+    "cloud_sun": '<path d="M8.5 19.5a3.5 3.5 0 0 1-.2-7 4.5 4.5 0 0 1 8.6-.6 3.8 3.8 0 0 1 .1 7.6z"/><path d="M5.2 9.5A4 4 0 0 1 12 6.2M8 2.5v1M2.5 8.5h1M4 4.5l.8.8"/>',
+    "rain": '<path d="M7.5 14.5a4 4 0 0 1-.3-8 5 5 0 0 1 9.6-.8 4.4 4.4 0 0 1 .2 8.8zM8.5 17.5l-1 2.5M12.5 17.5l-1 2.5M16.5 17.5l-1 2.5"/>',
+    "storm": '<path d="M7.5 14.5a4 4 0 0 1-.3-8 5 5 0 0 1 9.6-.8 4.4 4.4 0 0 1 .2 8.8M12.5 12l-2.5 4h4l-2.5 4.5"/>',
+    "snow": '<path d="M7.5 14.5a4 4 0 0 1-.3-8 5 5 0 0 1 9.6-.8 4.4 4.4 0 0 1 .2 8.8zM8 18h.01M12 18h.01M16 18h.01M10 21h.01M14 21h.01"/>',
+    "fog": '<path d="M7.5 12.5a4 4 0 0 1 .2-7 5 5 0 0 1 9.1.2 4 4 0 0 1 .7 6.8M4.5 15.5h15M7 19h10"/>',
+}
+_drawn: dict = {}
+
+
+def icon(p: QPainter, name: str, box: QRectF, color: QColor, width: float = 1.7) -> None:
+    ratio = p.device().devicePixelRatioF()
+    key = (name, color.rgba(), round(box.width() * ratio), width)
+    if key not in _drawn:
+        if len(_drawn) > 300:
+            _drawn.clear()
+        paint = color.name()
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{paint}" stroke-width="{width}" '
+               f'stroke-linecap="round" stroke-linejoin="round">{_LINES[name].replace("COLOR", paint)}</svg>')
+        picture = QPixmap(QSize(key[2], key[2]))
+        picture.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(picture)
+        QSvgRenderer(QByteArray(svg.encode())).render(painter)
+        painter.end()
+        _drawn[key] = picture
+    p.save()
+    p.setOpacity(p.opacity() * color.alphaF())
+    p.drawPixmap(box, _drawn[key], QRectF(_drawn[key].rect()))
+    p.restore()
+
+
+# ── her sound bars ───────────────────────────────────────────────────────────
+
+def _his_voice() -> float:
+    from core import mic_source
+    source = mic_source.active()
+    return source.level() if source else 0.0
+
+
+class SoundBars(QWidget):
+    """Rounded bars around the middle; ``count`` is how many there may be, the width decides how many show."""
+
+    LIVELY, CALM = 33, 90  # ms between two looks: something moves, or nothing does
+
+    def __init__(self, parent=None, count: int = 23, thick: float = 3.0, gap: float = 3.0):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._count, self._thick, self._gap = count | 1, thick, gap
+        self.state = "IDLE"
+        self.heights = [0.0] * self._count
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._look)
+
+    def set_state(self, state: str) -> None:
+        self.state = state
+        if self.isVisible():
+            self._timer.start(self.LIVELY)
+        self.update()
+
+    def showEvent(self, event):  # noqa: N802 (Qt name)
+        super().showEvent(event)
+        self._timer.start(self.CALM)
+
+    def hideEvent(self, event):  # noqa: N802
+        super().hideEvent(event)
+        self._timer.stop()
+
+    def _look(self) -> None:
+        if self.step(time.monotonic()):
+            self.update()
+        moving = self.state in ("SPEAKING", "THINKING") or max(self.heights) > 0.02
+        wanted = self.LIVELY if moving else self.CALM
+        if self._timer.interval() != wanted:
+            self._timer.start(wanted)
+
+    def goals(self, now: float) -> list:
+        middle = self._count // 2
+        if self.state == "THINKING":
+            return [0.10 + 0.34 * max(0.0, math.sin(now * 5 - i * 0.55)) ** 2 for i in range(self._count)]
+        heard = 0.0 if self.state in ("SPEAKING", "MUTED", "INITIATING") else _his_voice()
+        goals = []
+        for i in range(self._count):
+            far = abs(i - middle)
+            loud = voice_meter.level(now - far * 0.028) if self.state == "SPEAKING" else heard * 0.8
+            lean = 1 - 0.6 * (far / max(1, middle)) ** 1.4               # lower towards the ends
+            uneven = 0.72 + 0.28 * math.sin(i * 2.4 + now * (7 if loud else 0))  # no two bars alike
+            goals.append(loud * lean * uneven)
+        return goals
+
+    def step(self, now: float) -> bool:
+        """Move towards the goals: up at once, down softly. True when something changed."""
+        changed = False
+        for i, goal in enumerate(self.goals(now)):
+            old = self.heights[i]
+            new = old + (goal - old) * (0.6 if goal > old else 0.28)
+            new = 0.0 if new < 0.01 else new
+            changed = changed or abs(new - old) > 0.004
+            self.heights[i] = new
+        return changed
+
+    def color(self) -> QColor:
+        if self.state == "SPEAKING":
+            return accent()
+        if self.state == "LISTENING":
+            return TEXT
+        return DIM if self.state == "THINKING" or max(self.heights) > 0.05 else FAINT
+
+    def paintEvent(self, _event):  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(self.color())
+        middle, pitch = self._count // 2, self._thick + self._gap
+        for i, height in enumerate(self.heights):
+            x = self.width() / 2 + (i - middle) * pitch - self._thick / 2
+            if x < 0 or x + self._thick > self.width():
+                continue
+            tall = self._thick + height * (self.height() - self._thick)
+            p.drawRoundedRect(QRectF(x, (self.height() - tall) / 2, self._thick, tall), self._thick / 2, self._thick / 2)
+        p.end()
+
+
+# ── buttons ──────────────────────────────────────────────────────────────────
+
+class IconButton(QAbstractButton):
+    """A line icon; ``lit`` paints it with the colour of the theme (or ``hot``), ``solid`` gives it a white disc."""
+
+    def __init__(self, name: str, tip: str, parent=None, size: int = 30, drawing: float = 17, solid: bool = False):
+        super().__init__(parent)
+        self.name, self.lit, self.hot, self._drawing, self._solid = name, False, None, drawing, solid
+        self.setFixedSize(size, size)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.say(tip)
+
+    def say(self, tip: str) -> None:
+        self.setToolTip(tip)
+        self.setAccessibleName(tip)
+
+    def look(self, name: str = "", lit: bool | None = None, tip: str = "") -> None:
+        self.name, self.lit = name or self.name, self.lit if lit is None else lit
+        if tip:
+            self.say(tip)
+        self.update()
+
+    def enterEvent(self, event):  # noqa: N802
+        self.update()
+
+    leaveEvent = enterEvent
+
+    def paintEvent(self, _event):  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+        whole = QRectF(self.rect())
+        over = self.isEnabled() and (self.underMouse() or self.hasFocus())
+        if self._solid or over or self.isChecked():
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush((QColor(255, 255, 255) if over else TEXT) if self._solid else RAISED)
+            p.drawEllipse(whole) if self._solid else p.drawRoundedRect(whole, 9, 9)
+        color = PANEL if self._solid else (self.hot or accent()) if self.lit else TEXT if over or self.isChecked() else DIM
+        if not self.isEnabled():
+            color = FAINT
+        side = self._drawing
+        icon(p, self.name, QRectF((self.width() - side) / 2, (self.height() - side) / 2, side, side), color)
+        p.end()
+
+
+class WordButton(QAbstractButton):
+    """A small rounded button with a word; ``strong`` is the one that matters in its card."""
+
+    def __init__(self, words: str, parent=None, strong: bool = False, plain: bool = False):
+        super().__init__(parent)
+        self.setText(words)
+        self._strong, self._plain = strong, plain
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(QFontMetrics(font(12.5, True)).horizontalAdvance(self.text()) + (4 if self._plain else 28), 28)
+
+    def enterEvent(self, event):  # noqa: N802
+        self.update()
+
+    leaveEvent = enterEvent
+
+    def paintEvent(self, _event):  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        over = self.underMouse() or self.hasFocus()
+        ink = TEXT if over or self.isChecked() else DIM
+        if self._strong:
+            ink = PANEL
+        if not self._plain and (self._strong or self.isChecked() or over):
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush((accent().lighter(112) if over else accent()) if self._strong else RAISED)
+            p.drawRoundedRect(QRectF(self.rect()), self.height() / 2, self.height() / 2)
+        write(p, self.text(), QRectF(self.rect()), 12.5, ink, bold=True, align=Qt.AlignmentFlag.AlignHCenter)
+        p.end()
+
+
+class Line(QLineEdit):
+    """Where he writes: no frame, on whatever is behind."""
+
+    def __init__(self, hint: str, parent=None, px: float = 13):
+        super().__init__(parent)
+        self.setPlaceholderText(hint)
+        self.setAccessibleName(hint)
+        self.setFont(font(px))
+        self.setStyleSheet(f"QLineEdit{{background:transparent;border:none;color:{TEXT.name()};"
+                           f"selection-background-color:{accent().name()};selection-color:#000;}}")
+        palette = self.palette()
+        palette.setColor(palette.ColorRole.PlaceholderText, DIM)
+        self.setPalette(palette)
+
+
+# ── cards ────────────────────────────────────────────────────────────────────
+
+class Card(QWidget):
+    """A dark rounded surface that may be pressed whole."""
+
+    pressed = pyqtSignal()
+
+    def __init__(self, parent=None, tip: str = ""):
+        super().__init__(parent)
+        self._live = bool(tip)
+        if tip:
+            self.setToolTip(tip)
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def enterEvent(self, event):  # noqa: N802
+        self.update()
+
+    leaveEvent = enterEvent
+
+    def mouseReleaseEvent(self, event):  # noqa: N802
+        if self._live and event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.pressed.emit()
+
+    def back(self, p: QPainter) -> QPainterPath:
+        shape = QPainterPath()
+        shape.addRoundedRect(QRectF(self.rect()), 16, 16)
+        p.fillPath(shape, QColor(31, 31, 35) if self._live and self.underMouse() else CARD)
+        return shape
+
+    def paintEvent(self, _event):  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+        self.draw(p, self.back(p))
+        p.end()
+
+    def draw(self, p: QPainter, shape: QPainterPath) -> None:
+        """What the card says."""
+
+
+def squared(picture: bytes, side: int, ratio: float) -> QPixmap:
+    """The middle of a picture, as a square of ``side``."""
+    whole, real = QPixmap(), round(side * ratio)
+    if not picture or not whole.loadFromData(picture) or whole.isNull():
+        return QPixmap()
+    big = whole.scaled(real, real, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
+    cut = big.copy((big.width() - real) // 2, (big.height() - real) // 2, real, real)
+    cut.setDevicePixelRatio(ratio)
+    return cut
+
+
+def draw_cover(p: QPainter, cover: QPixmap, box: QRectF, round_: float) -> None:
+    shape = QPainterPath()
+    shape.addRoundedRect(box, round_, round_)
+    if cover.isNull():
+        p.fillPath(shape, RAISED)
+        side = box.width() * 0.5
+        icon(p, "note", QRectF(box.center().x() - side / 2, box.center().y() - side / 2, side, side), DIM)
+        return
+    p.save()
+    p.setClipPath(shape)
+    p.drawPixmap(box, cover, QRectF(cover.rect()))
+    p.restore()
+
+
+class MusicCard(Card):
+    """What plays: cover, title, time and the three buttons."""
+
+    order = pyqtSignal(str, str)     # name, program
+    moved = pyqtSignal(float, str)   # seconds, program
+    wanted = pyqtSignal()            # nothing plays and he pressed the card
+    SIDE, PAD = 88, 16
+
+    def __init__(self, parent=None):
+        super().__init__(parent, tip="")
+        self.track, self._cover, self._picture, self._seen = None, QPixmap(), None, 0.0
+        self._tint = QColor(CARD)
+        self._buttons = {"previous": IconButton("previous", "Anterior", self, 32, 18),
+                         "play": IconButton("play", "Reproducir", self, 36, 18, solid=True),
+                         "next": IconButton("next", "Siguiente", self, 32, 18)}
+        for name, button in self._buttons.items():
+            button.clicked.connect(lambda _=False, n=name: self._press(n))
+            button.hide()
+        self.pressed.connect(self.wanted)
+
+    def _press(self, name: str) -> None:
+        if self.track:
+            if name == "play" and self.track.playing:
+                name = "pause"
+            self.order.emit(name, self.track.source)
+
+    def put(self, track, picture: bytes) -> None:
+        self.track, self._seen = track, time.monotonic()
+        if picture != self._picture:
+            self._picture, self._cover = picture, squared(picture, self.SIDE, self.devicePixelRatioF())
+            tiny = self._cover.toImage().scaled(1, 1, transformMode=Qt.TransformationMode.SmoothTransformation)
+            self._tint = QColor(tiny.pixelColor(0, 0)) if not tiny.isNull() else QColor(CARD)
+        self._live = track is None
+        self.setCursor(Qt.CursorShape.PointingHandCursor if self._live else Qt.CursorShape.ArrowCursor)
+        for button in self._buttons.values():
+            button.setVisible(track is not None)
+        if track:
+            self._buttons["play"].look("pause" if track.playing else "play", tip="Pausar" if track.playing else "Reproducir")
+        self.update()
+
+    def resizeEvent(self, _event):  # noqa: N802
+        x = self.width() / 2 - 58
+        for name, wide in (("previous", 32), ("play", 36), ("next", 32)):
+            self._buttons[name].move(round(x), round(self.height() - 16 - 18 - self._buttons[name].height() / 2 + 2))
+            x += wide + 8
+
+    def bar(self) -> QRectF:
+        return QRectF(self.PAD + 40, self.height() - 68, self.width() - 2 * self.PAD - 80, 4)
+
+    def position(self) -> float:
+        passed = time.monotonic() - self._seen if self.track.playing else 0.0
+        return min(self.track.length or 1e9, self.track.position + passed)
+
+    def mouseReleaseEvent(self, event):  # noqa: N802
+        bar = self.bar()
+        if self.track and self.track.length and bar.adjusted(-4, -8, 4, 8).contains(event.position()):
+            part = (event.position().x() - bar.left()) / bar.width()
+            self.moved.emit(max(0.0, min(1.0, part)) * self.track.length, self.track.source)
+            return
+        super().mouseReleaseEvent(event)
+
+    def draw(self, p, shape):
+        if self.track is None:
+            side = 26
+            icon(p, "note", QRectF((self.width() - side) / 2, self.height() / 2 - 42, side, side), DIM)
+            write(p, "No suena nada", QRectF(0, self.height() / 2 - 6, self.width(), 20), 14, TEXT, True, Qt.AlignmentFlag.AlignHCenter)
+            write(p, "Tocá para pedirle una canción", QRectF(0, self.height() / 2 + 15, self.width(), 18), 12, DIM,
+                  align=Qt.AlignmentFlag.AlignHCenter)
+            return
+        if not self._cover.isNull():  # a little of its own light, so each song looks like itself
+            tint = QColor.fromHsvF(max(0.0, self._tint.hsvHueF()), min(0.6, self._tint.hsvSaturationF()), 0.30)
+            tint.setAlpha(170)
+            p.fillPath(shape, tint)
+        draw_cover(p, self._cover, QRectF(self.PAD, self.PAD, self.SIDE - 16, self.SIDE - 16), 10)
+        x = self.PAD + self.SIDE - 16 + 14
+        write(p, self.track.title, QRectF(x, self.PAD + 14, self.width() - x - self.PAD, 22), 15, TEXT, True)
+        write(p, self.track.artist or self.track.app, QRectF(x, self.PAD + 36, self.width() - x - self.PAD, 18), 12.5, DIM)
+        bar, at = self.bar(), self.position()
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 255, 255, 46))
+        p.drawRoundedRect(bar, 2, 2)
+        if self.track.length:
+            p.setBrush(TEXT)
+            p.drawRoundedRect(QRectF(bar.left(), bar.top(), max(4.0, bar.width() * at / self.track.length), bar.height()), 2, 2)
+            left = QRectF(self.PAD, bar.center().y() - 8, 36, 16)
+            write(p, clock(math.floor(at)), left, 11, DIM)
+            write(p, clock(self.track.length), QRectF(self.width() - self.PAD - 36, left.top(), 36, 16), 11, DIM, align=Qt.AlignmentFlag.AlignRight)
+
+
+class WeatherCard(Card):
+    def __init__(self, parent=None):
+        super().__init__(parent, tip="Preguntarle por el clima")
+        self.sky = None
+
+    def put(self, sky) -> None:
+        self.sky = sky
+        self.update()
+
+    def draw(self, p, shape):
+        wide = self.width() - 28
+        if not self.sky:
+            icon(p, "cloud", QRectF(self.width() - 42, 14, 26, 26), FAINT)
+            write(p, "Clima", QRectF(14, 14, wide, 22), 14, TEXT, True)
+            write(p, "Sin datos por ahora", QRectF(14, 52, wide, 18), 12, DIM)
+            return
+        write(p, f"{self.sky['now']}°", QRectF(14, 12, 70, 34), 28, TEXT)
+        icon(p, self.sky["sky"], QRectF(self.width() - 44, 14, 28, 28), accent() if "sun" in self.sky["sky"] else DIM)
+        write(p, self.sky["words"], QRectF(14, 45, wide, 17), 12.5, DIM)
+        write(p, f"{self.sky['low']}° a {self.sky['high']}° en {self.sky['city']}", QRectF(14, 62, wide, 15), 11, FAINT.lighter(125))
+
+
+class ReminderCard(Card):
+    def __init__(self, parent=None):
+        super().__init__(parent, tip="Pedirle un recordatorio")
+        self.entry = None
+
+    def put(self, entry) -> None:
+        self.entry = entry
+        self.update()
+
+    def draw(self, p, shape):
+        wide = self.width() - 28
+        icon(p, "bell", QRectF(self.width() - 38, 14, 20, 20), accent() if self.entry else FAINT)
+        if not self.entry:
+            write(p, "Recordatorios", QRectF(14, 13, wide - 24, 22), 14, TEXT, True)
+            write(p, "Ninguno pendiente", QRectF(14, 52, wide, 18), 12, DIM)
+            return
+        write(p, self.entry["when"], QRectF(14, 13, wide - 24, 22), 14, TEXT, True)
+        write(p, self.entry["text"], QRectF(14, 42, wide, 18), 12.5, DIM)
+        if self.entry["more"]:
+            write(p, f"y {self.entry['more']} más", QRectF(14, 60, wide, 15), 11, FAINT.lighter(125))
+
+
+def draw_ring(p: QPainter, box: QRectF, part: float, thick: float) -> None:
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(RAISED, thick))
+    p.drawEllipse(box)
+    if part > 0:
+        p.setPen(QPen(accent(), thick, cap=Qt.PenCapStyle.RoundCap))
+        p.drawArc(box, 90 * 16, -round(360 * 16 * min(1.0, part)))
+
+
+def rounds(done: int) -> str:
+    return "Ninguna ronda hoy" if not done else "1 ronda hoy" if done == 1 else f"{done} rondas hoy"
+
+
+def time_left(facts: dict) -> float:
+    return max(0.0, facts["until"] - time.time()) if facts.get("on") else 0.0
+
+
+class FocusCard(Card):
+    def __init__(self, parent=None):
+        super().__init__(parent, tip="Concentración")
+        self.facts = {"on": False, "done": 0}
+        self.button = IconButton("play", "Empezar 25 minutos", self, 32, 16, solid=True)
+
+    def resizeEvent(self, _event):  # noqa: N802
+        self.button.move(self.width() - 46, round(self.height() / 2) - 16)
+
+    def put(self, facts: dict) -> None:
+        self.facts = facts
+        self.button.look("stop" if facts["on"] else "play", tip="Terminar la concentración" if facts["on"] else "Empezar 25 minutos")
+        self.update()
+
+    def draw(self, p, shape):
+        on, wide = self.facts["on"], self.width() - 66
+        write(p, clock(time_left(self.facts)) if on else "25:00", QRectF(14, 14, wide, 32), 26, accent() if on else TEXT)
+        words = rounds(self.facts["done"]) if not on else "Concentración" if self.facts["phase"] == "work" else "Descanso"
+        write(p, words, QRectF(14, 50, wide, 18), 12, DIM)
+
+
+class TasksCard(Card):
+    def __init__(self, parent=None):
+        super().__init__(parent, tip="Ver las tareas")
+        self.tasks: list = []
+
+    def put(self, tasks: list) -> None:
+        self.tasks = tasks
+        self.update()
+
+    def draw(self, p, shape):
+        wide, left = self.width() - 28, [t for t in self.tasks if not t["done"]]
+        icon(p, "check", QRectF(self.width() - 38, 14, 20, 20), DIM if left else FAINT)
+        if not left:
+            write(p, "Tareas", QRectF(14, 13, wide - 24, 22), 14, TEXT, True)
+            write(p, "Todo hecho" if self.tasks else "Agregá la primera", QRectF(14, 52, wide, 18), 12, DIM)
+            return
+        write(p, "1 tarea" if len(left) == 1 else f"{len(left)} tareas", QRectF(14, 13, wide - 24, 22), 14, TEXT, True)
+        for row, task in enumerate(left[:2]):
+            write(p, task["title"], QRectF(14, 39 + row * 18, wide, 17), 12.5, DIM)
+
+
+# ── the page of focus and tasks ──────────────────────────────────────────────
+
+class FocusPanel(Card):
+    """The ring of the round that runs, and how to begin or end one."""
+
+    begin = pyqtSignal(int)
+    end = pyqtSignal()
+    LENGTHS = (15, 25, 50)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.facts, self.minutes = {"on": False, "done": 0}, 25
+        self._lengths = []
+        for minutes in self.LENGTHS:
+            button = WordButton(str(minutes), self)
+            button.setToolTip(f"{minutes} minutos")
+            button.setCheckable(True)
+            button.setAutoExclusive(True)
+            button.setChecked(minutes == self.minutes)
+            button.clicked.connect(lambda _=False, m=minutes: self._pick(m))
+            self._lengths.append(button)
+        self._go = WordButton("Empezar", self, strong=True)
+        self._go.clicked.connect(lambda: self.end.emit() if self.facts["on"] else self.begin.emit(self.minutes))
+
+    def _pick(self, minutes: int) -> None:
+        self.minutes = minutes
+        self.update()
+
+    def resizeEvent(self, _event):  # noqa: N802
+        x = 176
+        for button in self._lengths:
+            button.setGeometry(x, 88, 42, 28)
+            x += 46
+        self._go.setGeometry(176, 126, 134, 32)
+
+    def put(self, facts: dict) -> None:
+        self.facts = facts
+        self._go.setText("Terminar" if facts["on"] else "Empezar")
+        for button in self._lengths:
+            button.setVisible(not facts["on"])
+        self.update()
+
+    def draw(self, p, shape):
+        on = self.facts["on"]
+        left = time_left(self.facts) if on else self.minutes * 60
+        ring = QRectF(22, (self.height() - 130) / 2, 130, 130)
+        draw_ring(p, ring, 1 - left / self.facts["whole"] if on else 0.0, 7)
+        write(p, clock(left), ring, 29, TEXT, align=Qt.AlignmentFlag.AlignHCenter)
+        wide = self.width() - 176 - 14
+        if on:
+            doing = (self.facts["topic"] or "Trabajando") if self.facts["phase"] == "work" else "Descanso"
+            write(p, doing, QRectF(176, 28, wide, 22), 15, TEXT, True)
+            write(p, f"Ronda {self.facts['round']} de {self.facts['rounds']}", QRectF(176, 50, wide, 18), 12.5, DIM)
+        else:
+            write(p, "¿Cuántos minutos?", QRectF(176, 28, wide, 22), 15, TEXT, True)
+            write(p, rounds(self.facts["done"]), QRectF(176, 50, wide, 18), 12.5, DIM)
+
+
+class TaskRow(QAbstractButton):
+    def __init__(self, task: dict, parent=None):
+        super().__init__(parent)
+        self.task = task
+        self.setText(task["title"])
+        self.setCheckable(True)
+        self.setChecked(task["done"])
+        self.setFixedHeight(28)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(task["title"])
+
+    def paintEvent(self, _event):  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+        ring, done = QRectF(3, 6, 16, 16), self.isChecked()
+        p.setPen(Qt.PenStyle.NoPen if done else QPen(TEXT if self.underMouse() or self.hasFocus() else DIM, 1.5))
+        p.setBrush(accent() if done else Qt.BrushStyle.NoBrush)
+        p.drawEllipse(ring)
+        if done:
+            icon(p, "check", ring.adjusted(1, 1, -1, -1), PANEL, 3.2)
+        box = QRectF(28, 0, self.width() - 34, 28)
+        write(p, self.text(), box, 13, FAINT.lighter(125) if done else TEXT)
+        if done:
+            wide = min(box.width(), QFontMetrics(font(13)).horizontalAdvance(self.text()))
+            p.setPen(QPen(FAINT.lighter(125), 1))
+            p.drawLine(round(box.left()), 15, round(box.left() + wide), 15)
+        p.end()
+
+
+class TasksPanel(Card):
+    """His list, the same one Eris keeps when he tells her."""
+
+    added = pyqtSignal(str)
+    marked = pyqtSignal(str, bool)
+    cleared = pyqtSignal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.tasks: list | None = None
+        self._clear = WordButton("Borrar hechas", self, plain=True)
+        self._clear.clicked.connect(self.cleared)
+        self._area = QScrollArea(self)
+        self._area.setWidgetResizable(True)
+        self._area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._area.setStyleSheet(scroll_style())
+        self.line = Line("Agregar una tarea", self)
+        self.line.returnPressed.connect(self._add)
+        self.put([])
+
+    def _add(self) -> None:
+        title = self.line.text().strip()
+        if title:
+            self.line.clear()
+            self.added.emit(title)
+
+    def resizeEvent(self, _event):  # noqa: N802
+        wide = self._clear.sizeHint().width()
+        self._clear.setGeometry(self.width() - wide - 14, 11, wide, 26)
+        self._area.setGeometry(12, 42, self.width() - 20, self.height() - 42 - 42)
+        self.line.setGeometry(38, self.height() - 38, self.width() - 52, 28)
+
+    def put(self, tasks: list) -> None:
+        if tasks == self.tasks:
+            return
+        self.tasks = tasks
+        inside = QWidget()
+        inside.setStyleSheet("background:transparent;")
+        rows = QVBoxLayout(inside)
+        rows.setContentsMargins(0, 0, 4, 0)
+        rows.setSpacing(0)
+        for task in tasks:
+            row = TaskRow(task)
+            row.clicked.connect(lambda done, i=task["id"]: self.marked.emit(i, done))
+            rows.addWidget(row)
+        rows.addStretch(1)
+        self._area.setWidget(inside)
+        self._clear.setVisible(any(t["done"] for t in tasks))
+        self.update()
+
+    def draw(self, p, shape):
+        write(p, "Tareas", QRectF(16, 12, 70, 22), 15, TEXT, True)
+        if self.tasks:
+            done = sum(1 for t in self.tasks if t["done"])
+            write(p, f"{done} de {len(self.tasks)} hechas", QRectF(76, 13, 110, 22), 12, DIM)
+        else:
+            write(p, "Anotá algo o decíselo a Eris", QRectF(16, 60, self.width() - 32, 20), 12.5, DIM)
+        y = self.height() - 24
+        p.setPen(QPen(DIM, 1.6, cap=Qt.PenCapStyle.RoundCap))
+        p.drawLine(18, y, 28, y)
+        p.drawLine(23, y - 5, 23, y + 5)
+
+
+def scroll_style() -> str:
+    return ("QScrollArea{background:transparent;border:none;}"
+            "QScrollBar:vertical{background:transparent;width:6px;margin:0;}"
+            f"QScrollBar::handle:vertical{{background:{RAISED.lighter(130).name()};border-radius:3px;min-height:24px;}}"
+            "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}"
+            "QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical{background:transparent;}")
+
+
+# ── the talk ─────────────────────────────────────────────────────────────────
+
+class TalkPanel(QScrollArea):
+    """The last things they said to each other, his at the right."""
+
+    KEEP = 30
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setStyleSheet(scroll_style())
+        self.said: list = []
+        inside = QWidget()
+        inside.setStyleSheet("background:transparent;")
+        self._rows = QVBoxLayout(inside)
+        self._rows.setContentsMargins(4, 4, 8, 4)
+        self._rows.setSpacing(8)
+        self._rows.addStretch(1)
+        self.setWidget(inside)
+        bar = self.verticalScrollBar()
+        bar.rangeChanged.connect(lambda _low, high: bar.setValue(high))
+
+    def add(self, hers: bool, text: str) -> None:
+        text = text.strip()
+        if not text:
+            return
+        from PyQt6.QtWidgets import QLabel
+        self.said = (self.said + [(hers, text)])[-self.KEEP:]
+        words = QLabel(text)
+        words.setTextFormat(Qt.TextFormat.PlainText)
+        words.setWordWrap(True)
+        words.setFont(font(13.5))
+        words.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        wide = min(480, max(QFontMetrics(font(13.5)).horizontalAdvance(part) for part in text.split("\n")) + (6 if hers else 30))
+        words.setFixedWidth(wide)
+        words.setStyleSheet(f"color:{TEXT.name()};" if hers else
+                            f"color:{TEXT.name()};background:{RAISED.name()};border-radius:13px;padding:5px 12px;")
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(words) if hers else row.addStretch(1)
+        row.addStretch(1) if hers else row.addWidget(words)
+        self._rows.addLayout(row)
+        while self._rows.count() > self.KEEP + 1:
+            old = self._rows.takeAt(1).layout()
+            while old and old.count():
+                gone = old.takeAt(0).widget()
+                if gone:
+                    gone.deleteLater()
+
+    def paintEvent(self, event):  # noqa: N802
+        super().paintEvent(event)
+        if not self.said:
+            p = QPainter(self.viewport())
+            write(p, "Acá queda lo que hablan. Escribile abajo o hablale.", QRectF(self.viewport().rect()), 13, DIM,
+                  align=Qt.AlignmentFlag.AlignHCenter)
+            p.end()

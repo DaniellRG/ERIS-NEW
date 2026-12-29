@@ -38,7 +38,7 @@ from PyQt6.QtWidgets import (
     QSplitter, QSizePolicy, QRadioButton,
 )
 
-from core import focus_mode
+from core import focus_mode, voice_meter
 from core.platform import _SHELL32, _WIN32
 from gui.styles import THEMES, C, _base_dir, _load_saved_theme
 from gui.widgets.orb import WebGLOrb, ParticleOrb, _OrbBridge
@@ -512,6 +512,12 @@ class MainWindow(QMainWindow):
         self._body_view.live_changed.connect(self._sync_small_orb)
         layout.addWidget(self._body_view, 1)
         self._body_view.hide()
+
+        # Only her sound bars, for who chose Eris as a bar (gui/widgets/eris_bar.py)
+        from gui.widgets.bar_parts import SoundBars
+        self._sound_bars = SoundBars(count=41, thick=6, gap=7)
+        layout.addWidget(self._sound_bars, 1)
+        self._sound_bars.hide()
         self._apply_central_visual()  # the saved choice, also after a theme change
 
         # Subtitles with ERIS's latest words (fade when idle)
@@ -688,14 +694,20 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "_face"):
             return
         from core import eris_body
-        if mode not in ("face", "body") or (mode == "body" and not eris_body.installed()):
+        if mode not in ("face", "body", "bar") or (mode == "body" and not eris_body.installed()):
             mode = "orb"
         self._orb.setVisible(mode == "orb")
         self._face.setVisible(mode == "face")
         self._body_view.setVisible(mode == "body")
+        self._sound_bars.setVisible(mode == "bar")
         self._visual_mode = mode
         if mode == "face":
             self._apply_state(getattr(self._orb, "_state", "IDLE"))
+
+    def only_bar(self) -> bool:
+        """He chose the bar in both menus: this window opens only when he asks for it."""
+        from core import bar_desk
+        return self._visual_mode == "bar" and bar_desk.chosen()
 
     def _on_config_saved(self, cfg: dict):
         self._apply_central_visual(cfg.get("central_visual", "orb"))
@@ -760,11 +772,14 @@ class MainWindow(QMainWindow):
         big_orb = getattr(self, "_orb", None)
         if big_orb is not None and hasattr(big_orb, "set_paused"):
             big_orb.set_paused(not big_shown)  # never draw an orb nobody sees
-        from core import eris_body
+        from core import bar_desk, eris_body
+        from gui.widgets import eris_bar
+        as_bar = bar_desk.chosen()  # Eris is the bar on the edge of the screen: no orb, whatever this window does
+        eris_bar.sync(as_bar, getattr(self, "_open_settings", None), getattr(big_orb, "_state", "IDLE"))
         on_desktop = eris_body.floating()
         in_window = big_shown and getattr(self, "_visual_mode", "") == "body" and self._body_view.live
         eris_body.float_window(on_desktop and not in_window)
-        if big_shown or (on_desktop and eris_body.online()):  # her body takes the small orb's place
+        if as_bar or big_shown or (on_desktop and eris_body.online()):  # her body takes the small orb's place
             orb.hide_float()
         elif not (self._vrm_avatar and self._vrm_avatar.isVisible()):
             orb.show_float()
@@ -791,6 +806,10 @@ class MainWindow(QMainWindow):
         bar = getattr(self, "_title_bar", None)
         if bar is not None:
             bar.set_status(state)
+        from gui.widgets import eris_bar
+        eris_bar.set_state(state)
+        if getattr(self, "_sound_bars", None) is not None:
+            self._sound_bars.set_state(state)
         face = getattr(self, "_face", None)
         if face is not None and getattr(face, "isVisible", lambda: False)() and not face.isHidden():
             expr = {
@@ -947,6 +966,8 @@ class MainWindow(QMainWindow):
             return
         if text.startswith("__"):
             return
+        from gui.widgets import eris_bar
+        eris_bar.heard(text)
         clean = text.replace("SYS: ", "").replace("ERIS: ", "").replace("⚡ ", "")
         # The visible subtitle only shows ERIS's spoken words (_on_chunk);
         # system log lines go to the (hidden) transcript and terminal panel.
@@ -1010,6 +1031,7 @@ class MainWindow(QMainWindow):
         self._chunk_sig.emit("__clear__")
 
     def set_audio_level(self, level: float):
+        voice_meter.nudge(level)  # for a voice that does not go through the cascade
         face = getattr(self, "_face", None)
         if face is not None:
             face.set_audio(level)

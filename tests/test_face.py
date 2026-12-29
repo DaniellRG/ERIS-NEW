@@ -108,14 +108,14 @@ def test_the_face_is_centered(app):
 # ── orb, face or body: "Eris muestra" ──
 
 def _shown(window):
-    return [name for name in ("_orb", "_face", "_body_view") if getattr(window, name).isVisible()]
+    return [name for name in ("_orb", "_face", "_body_view", "_sound_bars") if getattr(window, name).isVisible()]
 
 
 def test_only_the_chosen_one_of_the_three_is_shown(window, monkeypatch):
     from core import eris_body
     monkeypatch.setattr(eris_body, "installed", lambda: True)
     window.show()
-    for mode, name in (("body", "_body_view"), ("face", "_face"), ("orb", "_orb"), ("body", "_body_view")):
+    for mode, name in (("body", "_body_view"), ("face", "_face"), ("bar", "_sound_bars"), ("orb", "_orb"), ("body", "_body_view")):
         window._apply_central_visual(mode)
         assert _shown(window) == [name] and window.visual_mode() == mode
 
@@ -142,12 +142,12 @@ def test_the_saved_choice_is_there_when_eris_opens(app, monkeypatch):
 
 
 @pytest.mark.parametrize("saved", ["orb", "face", "body"])
-def test_settings_offers_the_three_and_keeps_the_saved_one(app, monkeypatch, saved):
+def test_settings_offers_every_look_and_keeps_the_saved_one(app, monkeypatch, saved):
     from core import eris_body
     from gui.widgets.settings import central_visual_combo
     monkeypatch.setattr(eris_body, "installed", lambda: True)
     combo = central_visual_combo(saved)
-    assert [combo.itemData(i) for i in range(combo.count())] == ["orb", "face", "body"]
+    assert [combo.itemData(i) for i in range(combo.count())] == ["orb", "face", "body", "bar"]
     assert "Cuerpo" in combo.itemText(2) and combo.currentData() == saved
 
 

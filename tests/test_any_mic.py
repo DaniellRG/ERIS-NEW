@@ -49,6 +49,22 @@ def test_a_native_rate_becomes_16k():
     assert len(mp.to_16k(np.zeros(960, np.int16), 48000)) == 320
 
 
+def test_how_loud_he_speaks_right_now():
+    now = [10.0]
+    source = mic_source.MicSource(lambda pcm: None, clock=lambda: now[0])
+    assert source.level() == 0
+
+    def hear(rms):
+        source._heard_at = now[0]
+        for _ in range(5):
+            source._kept.append((now[0], _block(rms).tobytes()))
+        return source.level()
+    assert hear(60) == 0  # a quiet room
+    assert 0.4 < hear(1500) < hear(6000) <= 1
+    now[0] += 2  # the microphone stopped sending
+    assert source.level() == 0
+
+
 # a dead microphone -----------------------------------------------------------
 
 def _block(rms):

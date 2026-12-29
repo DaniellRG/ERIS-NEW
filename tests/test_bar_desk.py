@@ -1,0 +1,191 @@
+"""What Eris's bar shows and does, without its window (core/bar_desk.py)."""
+import json
+import threading
+import time
+from datetime import datetime
+
+import pytest
+
+from core import bar_desk as bd
+from core.now_playing import Track
+
+SONG = Track("Nightcall", "Kavinsky", "Spotify", True, 10, 200, "spotify", "music")
+VIDEO = Track("Un tutorial", "", "Chrome", True, 10, 900, "chrome", "video")
+
+
+@pytest.fixture
+def playing(monkeypatch):
+    from core import music_watch
+    now = []
+    monkeypatch.setattr(music_watch, "tracks", lambda: list(now))
+    monkeypatch.setattr(music_watch, "is_music", lambda t: t.kind == "music")
+    return now
+
+
+def paused(track):
+    from dataclasses import replace
+    return replace(track, playing=False)
+
+
+def test_a_song_comes_before_a_video_and_a_paused_song_stays(playing):
+    assert bd.track() is None
+    playing[:] = [VIDEO, SONG]
+    assert bd.track() is SONG
+    playing[:] = [VIDEO, paused(SONG)]
+    assert bd.track() is VIDEO
+    playing[:] = [paused(VIDEO), paused(SONG)]
+    assert bd.track().title == "Nightcall"
+    playing[:] = [paused(VIDEO)]  # a video he left is not something to show for ever
+    assert bd.track() is None
+
+
+def test_the_little_player_stays_away_while_the_bar_shows_the_music(monkeypatch):
+    from core import music_watch
+    shown = []
+
+    class Card:
+        def show(self, track, picture): shown.append(track.title)
+        def hide(self): shown.append("hidden")
+    monkeypatch.setattr(music_watch.now_playing, "look", lambda: [SONG])
+    monkeypatch.setattr(music_watch.now_playing, "cover", lambda source: b"x")
+    monkeypatch.setattr(music_watch, "_full_screen", lambda: False)
+    monkeypatch.setattr(music_watch, "_config", lambda: {"floating_visual": "bar"})
+    watch = music_watch.MusicWatch(Card())
+    watch.tick()
+    assert shown == []
+    monkeypatch.setattr(music_watch, "_config", lambda: {"floating_visual": "orb"})
+    watch.tick()
+    assert shown == ["Nightcall"]
+
+
+def weather(code="116"):
+    return json.dumps({"current_condition": [{"temp_C": "22", "weatherCode": code, "lang_es": [{"value": "parcialmente nublado "}]}],
+                       "weather": [{"maxtempC": "26", "mintempC": "15"}],
+                       "nearest_area": [{"areaName": [{"value": "Quito"}]}]}).encode()
+
+
+@pytest.mark.parametrize("code,sky", [("113", "sun"), ("116", "cloud_sun"), ("122", "cloud"), ("296", "rain"), ("389", "storm"),
+                                      ("338", "snow"), ("248", "fog")])
+def test_the_weather_is_read_with_its_picture(code, sky):
+    found = bd.read_weather(weather(code))
+    assert found == {"now": 22, "high": 26, "low": 15, "words": "Parcialmente nublado", "sky": sky, "city": "Quito"}
+    assert bd.read_weather(b'{"data":' + weather(code) + b"}", "Mi ciudad")["city"] == "Mi ciudad"
+
+
+def test_the_weather_is_asked_rarely_and_a_failure_waits_too(monkeypatch):
+    now, asked, answers = [0.0], [], [OSError("no net"), weather(), weather("113")]
+
+    def ask(city):
+        asked.append(city)
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    monkeypatch.setattr(bd, "_ask_weather", ask)
+    monkeypatch.setattr(bd, "config", lambda: {"openweather_city": "Quito"})
+    desk = bd.Desk(lambda facts: None, clock=lambda: now[0])
+    assert desk._safe(desk._sky_now) is None and desk._safe(desk._sky_now) is None and asked == ["Quito"]
+    now[0] = bd.WEATHER_AGAIN + 1
+    assert desk._sky_now()["sky"] == "cloud_sun"
+    now[0] += bd.WEATHER_FOR - 1
+    assert desk._sky_now()["sky"] == "cloud_sun" and len(asked) == 2
+    now[0] += 2
+    assert desk._sky_now()["sky"] == "sun"
+
+
+def test_the_next_reminder_is_the_soonest_that_did_not_pass(monkeypatch):
+    from core import reminder_engine
+    now = datetime(2026, 12, 28, 19, 0)
+    monkeypatch.setattr(reminder_engine, "active", lambda: [
+        {"text": "gimnasio", "trigger_at": "2026-12-30T08:00:00"}, {"text": "la ropa", "trigger_at": "2026-12-28T21:30:00"},
+        {"text": "vieja", "trigger_at": "2026-12-27T21:30:00"}, {"text": "rota"}])
+    assert bd.next_reminder(now) == {"text": "la ropa", "when": "Hoy 21:30", "more": 1}
+    monkeypatch.setattr(reminder_engine, "active", lambda: [])
+    assert bd.next_reminder(now) is None
+
+
+@pytest.mark.parametrize("at,said", [((2026, 12, 29, 8, 5), "Mañana 08:05"), ((2026, 12, 31, 9, 0), "Jueves 09:00"),
+                                     ((2027, 1, 20, 9, 0), "20/01 09:00")])
+def test_a_day_is_said_the_way_people_say_it(at, said):
+    assert bd.when_said(datetime(*at), datetime(2026, 12, 28, 19, 0)) == said
+
+
+@pytest.fixture
+def his_tasks(monkeypatch, tmp_path):
+    from actions import task_manager
+    monkeypatch.setattr(task_manager, "_TASKS_FILE", tmp_path / "tasks.json")
+    return task_manager
+
+
+def test_his_tasks_are_the_ones_eris_keeps(his_tasks):
+    his_tasks.task_manager({"action": "add", "title": "Llamar al taller"})  # what she does when he tells her
+    bd.add_task("  Comprar   pan ")
+    bd.add_task("   ")
+    first, second = bd.tasks()
+    assert [first["title"], second["title"]] == ["Llamar al taller", "Comprar pan"]
+    bd.mark_task(first["id"], True)
+    assert [(t["title"], t["done"]) for t in bd.tasks()] == [("Comprar pan", False), ("Llamar al taller", True)]
+    bd.mark_task(first["id"], False)
+    assert not any(t["done"] for t in bd.tasks())
+    bd.mark_task(second["id"], True)
+    bd.clear_done()
+    assert [t["title"] for t in bd.tasks()] == ["Llamar al taller"]
+
+
+def test_a_damaged_task_list_is_kept_aside_not_written_over(his_tasks, tmp_path):
+    (tmp_path / "tasks.json").write_text('[{"id": "t-1", "tit', encoding="utf-8")
+    bd.add_task("Nueva")
+    assert [t["title"] for t in bd.tasks()] == ["Nueva"]
+    assert "t-1" in (tmp_path / "tasks.broken").read_text(encoding="utf-8")
+
+
+def test_the_focus_round_says_what_is_left(monkeypatch):
+    from core import focus_mode
+    now = datetime(2026, 12, 28, 19, 0).timestamp()
+    monkeypatch.setattr(focus_mode, "rounds_since", lambda day: [{"finished": True}, {"finished": False}] if day == "2026-12-28" else [])
+    monkeypatch.setattr(focus_mode, "current", lambda: None)
+    assert bd.focus(now) == {"on": False, "done": 1}
+    monkeypatch.setattr(focus_mode, "current", lambda: {"topic": "tesis", "work": 25, "rest": 5, "rounds": 4, "round": 2, "phase": "work",
+                                                        "began": now - 600, "until": now + 900})
+    found = bd.focus(now)
+    assert (found["on"], found["left"], found["whole"], found["round"], found["topic"]) == (True, 900, 1500, 2, "tesis")
+
+
+def test_one_part_that_fails_does_not_empty_the_bar(monkeypatch):
+    def broken():
+        raise OSError("busy")
+    monkeypatch.setattr(bd, "track", broken)
+    monkeypatch.setattr(bd, "tasks", broken)
+    monkeypatch.setattr(bd, "focus", lambda: {"on": False, "done": 3})
+    monkeypatch.setattr(bd, "next_reminder", lambda: None)
+    monkeypatch.setattr(bd, "_full_screen", lambda: False)
+    desk = bd.Desk(lambda facts: None)
+    assert "tasks" not in desk.facts()  # closed: only what the pill shows
+    desk.open = True
+    found = desk.facts()
+    assert found["track"] is None and found["tasks"] == [] and found["focus"]["done"] == 3 and found["weather"] is None
+
+
+def test_the_desk_tells_until_it_is_stopped_and_starts_again(monkeypatch):
+    monkeypatch.setattr(bd.Desk, "facts", lambda self: {"n": 1})
+    told = threading.Event()
+    desk = bd.Desk(lambda facts: told.set())
+    for _ in range(2):
+        told.clear()
+        desk.start()
+        assert told.wait(3)
+        desk.stop()
+        desk._thread.join(3)
+        assert not desk._thread.is_alive()
+
+
+def test_an_order_that_fails_does_not_reach_the_window(capsys):
+    desk = bd.Desk(lambda facts: None)
+
+    def order():
+        raise OSError("no")
+    desk.do(order)
+    end = time.time() + 3
+    while not desk._wake.is_set() and time.time() < end:
+        time.sleep(0.01)
+    assert "[BARRA] order: OSError" in capsys.readouterr().out

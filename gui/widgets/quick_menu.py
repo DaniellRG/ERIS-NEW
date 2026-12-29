@@ -235,6 +235,9 @@ def current():
 def toggle() -> None:
     """Open the panel, or close it when it is open (Qt thread only)."""
     global _menu
+    from gui.widgets import eris_bar
+    if eris_bar.toggle():  # Eris is the bar: everything of this panel is there
+        return
     menu = current()
     if menu is not None:
         menu.dismiss()

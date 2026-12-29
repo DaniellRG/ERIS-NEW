@@ -118,6 +118,9 @@ def _no_live_llm(monkeypatch):
     import core.openai_brain as brain
     monkeypatch.setattr(brain, "_rest_until", 0.0)
     monkeypatch.setattr(brain, "_told", "")
+    import core.bar_desk as desk
+    monkeypatch.setattr(desk, "config", lambda: {})  # not the look the owner chose on this PC
+    monkeypatch.setattr(desk, "_ask_weather", lambda city: b"")
     import core.gemini_quota as quota
     monkeypatch.setattr(quota, "_until", {})
     import core.model_router as mr

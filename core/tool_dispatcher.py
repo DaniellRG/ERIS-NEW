@@ -1081,6 +1081,8 @@ class ToolDispatcher:
             return f"Listo: puse cara de '{expr}' en mi cuerpo. {text}".strip()
         if mode == "face":
             return f"Listo: mostré '{expr}' en mi cara. {text}".strip()
+        if mode == "bar":
+            return f"Ahora soy una barra con ondas de sonido, sin cara: '{expr}' se nota solo en lo que digo. {text}".strip()
         return f"Ahora estoy en forma de orbe de partículas; mi expresión se refleja en la energía del orbe. {text}".strip()
 
     def _handle_ui_control(self, args):

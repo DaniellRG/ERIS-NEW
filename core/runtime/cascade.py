@@ -91,7 +91,7 @@ class CascadeMixin:
         from core.cascade_voice import (PAID_AHEAD_S, VOICE_BLOCK_CHARS, open_speaker, play_blocks,
                                         split_for_voice)
         from core.audio_config import resolve_speaker
-        from core import eris_body
+        from core import eris_body, voice_meter
 
         hush = self._cascade_hush
         hush.clear()
@@ -105,6 +105,7 @@ class CascadeMixin:
                 delay = float(delay) if isinstance(delay, (int, float)) else 0.0
                 for chunk in chunks:
                     eris_body.voice(chunk, 24000, delay)  # her lips
+                    voice_meter.voice(chunk, 24000, delay)  # her sound bars
                     arr = np.frombuffer(chunk, dtype=np.int16)
                     if arr.size:
                         rms = float(np.sqrt(np.mean((arr.astype(np.float32) / 32768.0) ** 2)))
@@ -124,6 +125,7 @@ class CascadeMixin:
                         ahead=PAID_AHEAD_S if eleven_voice.usable() else None)
         finally:
             eris_body.hush()
+            voice_meter.hush()
             self.ui.set_audio_level(0)
             self.set_speaking(False)
 

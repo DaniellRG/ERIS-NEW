@@ -423,6 +423,31 @@ def test_interrupting_her_skips_the_rest_of_the_reply(monkeypatch):
     assert spoken[-1] == "Otra respuesta."
 
 
+def test_her_sound_bars_get_each_piece_before_it_is_heard_and_stop_with_her(monkeypatch):
+    main = _import_main()
+    import core.audio_config as audio_config
+    from core import voice_clone_client, voice_meter
+    did = []
+
+    class _Out:
+        latency = 0.2
+        def __init__(self, **kw): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def write(self, chunk): did.append("heard")
+
+    eris = object.__new__(main.ErisLive)
+    eris.ui = type("UI", (), {"set_audio_level": lambda self, level: None})()
+    monkeypatch.setattr(eris, "set_speaking", lambda on: None, raising=False)
+    monkeypatch.setattr(voice_clone_client, "feed_queue", lambda block, put: put(b"\x00\x10" * 2400) or True)
+    monkeypatch.setattr(main.sd, "RawOutputStream", _Out)
+    monkeypatch.setattr(audio_config, "resolve_speaker", lambda: None)
+    monkeypatch.setattr(voice_meter, "voice", lambda pcm, rate, delay: did.append((len(pcm), rate, delay)))
+    monkeypatch.setattr(voice_meter, "hush", lambda: did.append("quiet"))
+    eris._cascade_speak("Hola.")
+    assert did == [(4800, 24000, 0.2), "heard", "quiet"]
+
+
 def test_cascade_passes_barge_in_to_the_voice():
     src = _eris_source()
     body = src.split("async def _run_cascade_voice", 1)[1].split("\n    def ", 1)[0]

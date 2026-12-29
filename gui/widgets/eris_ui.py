@@ -92,9 +92,10 @@ class ErisUI:
         self._app.processEvents()
         if not server_mode:
             from core.eris_autostart import start_minimized
-            if start_minimized():
-                # Started with Windows: stay in the tray, only the orb shows.
+            if start_minimized() or self._win.only_bar():
+                # Started with Windows, or Eris is only the bar: this window stays in the tray.
                 self._splash.close()
+                self._win.hide()
             else:
                 self._splash.finish(self._win)
                 self._win.show()

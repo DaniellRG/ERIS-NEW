@@ -15,11 +15,11 @@ Storage: data/tasks.json
 """
 from __future__ import annotations
 
-import json
-import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from core import safe_json
 
 _TASKS_FILE = Path(__file__).resolve().parent.parent / "data" / "tasks.json"
 
@@ -28,17 +28,11 @@ VALID_PRIORITIES = ["low", "medium", "high", "urgent"]
 
 
 def _load() -> list[dict]:
-    if _TASKS_FILE.exists():
-        try:
-            return json.loads(_TASKS_FILE.read_text(encoding="utf-8"))
-        except Exception:
-            return []
-    return []
+    return safe_json.load(_TASKS_FILE, list)  # a file somebody holds is not an empty list
 
 
 def _save(tasks: list[dict]):
-    _TASKS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    _TASKS_FILE.write_text(json.dumps(tasks, ensure_ascii=False, indent=2), encoding="utf-8")
+    safe_json.save(_TASKS_FILE, tasks, indent=2)
 
 
 def _find(tasks: list[dict], task_id: str) -> dict | None:

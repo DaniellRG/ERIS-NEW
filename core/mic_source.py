@@ -8,13 +8,17 @@ in memory only (``clip``): ``core/owner_mic.py`` uses it in Discord calls.
 from __future__ import annotations
 
 import collections
+import itertools
 import json
+import math
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
 from typing import Callable, Optional
+
+import numpy as np
 
 from core import mic_process
 
@@ -72,6 +76,15 @@ class MicSource:
         """What the microphone heard between two moments of the clock."""
         with self._lock:
             return b"".join(block for at, block in self._kept if start <= at <= end)
+
+    def level(self) -> float:
+        """How loud the last instant was (0..1): a room at night is 0, someone speaking 0.4 or more."""
+        with self._lock:
+            fresh = self._clock() - self._heard_at < 0.5
+            last = [block for _at, block in itertools.islice(reversed(self._kept), 5)] if fresh else []
+        sound = np.frombuffer(b"".join(last), dtype=np.int16).astype(np.float32)
+        rms = float(np.sqrt(np.mean(sound * sound))) if sound.size else 0.0
+        return max(0.0, min(1.0, (20 * math.log10(rms) - 46) / 30)) if rms > 1 else 0.0
 
     # ── inside ──
 

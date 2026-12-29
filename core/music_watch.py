@@ -111,7 +111,8 @@ class MusicWatch:
             self._sounded = now
         elif now - self._sounded > PAUSED_FOR:
             return None
-        if not self._asked and _config().get("music_card_enabled", True) is False:
+        config = {} if self._asked else _config()
+        if config.get("music_card_enabled", True) is False or config.get("floating_visual") == "bar":  # the bar has it
             return None
         return None if _full_screen() else fitting[0]
 
@@ -171,6 +172,16 @@ def dismiss() -> None:
     """The cross of the card."""
     if _watch:
         _watch.close()
+
+
+def tracks() -> list:
+    """Everything that plays or was left paused, as of a moment ago."""
+    return list(_watch.tracks) if _watch else []
+
+
+def look_now() -> None:
+    if _watch:
+        _watch.look_now()
 
 
 def now() -> Track | None:
