@@ -13,9 +13,9 @@ Objective: close what the security audit of 2026-12-29 found, then build a watch
 ## Tasks
 - [x] T1 (S1) inline, `fdcf50f7`
 - [x] T2 (S2) inline: `core/change_guard.py`, `tests/test_change_guard.py`
-- [ ] T3 (S3) inline
-- [ ] T4 (S4) inline
-- [ ] T5 (S5) inline
+- [x] T3 (S3) inline: `core/shell_text.py`, `tests/test_no_shell_injection.py`
+- [x] T4 (S4) inline: `core/secret_box.py`, `tests/test_encryption.py`
+- [x] T5 (S5) inline: `core/security/local_web.py`, `core/security/safe_get.py`, `core/updater.py`, `tests/test_local_servers.py`, `tests/test_downloads_checked.py`
 - [ ] T6 (S6) after this branch and `fix/permission-gate-fail-closed` are joined
 
 ## Log
