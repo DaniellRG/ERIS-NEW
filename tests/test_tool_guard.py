@@ -112,6 +112,9 @@ def test_excepcion_de_la_tool_sube(monkeypatch):
     monkeypatch.setattr(tool_registry, "get_tool",
                         lambda n: boom if n == "tool_que_revienta" else None)
     monkeypatch.setattr(tda, "get_dispatcher", _fake_dispatcher)
+    # The gate asks for a tool it does not know: here the owner marked it as safe.
+    from core import permission_gate as pg
+    monkeypatch.setattr(pg, "_reload_tool_risk", lambda: {"tool_que_revienta": "safe"})
 
     with pytest.raises(RuntimeError, match="revento de verdad"):
         tda.dispatch_tool("tool_que_revienta", {}, source="test")

@@ -116,10 +116,12 @@ class AgentOrchestrator:
             print("[AgentOrchestrator] ⚠️  Sin LLM: los agentes producirán resultados simulados.")
         targets = agent_ids or list(self.agents.keys())
         threads = []
+        from core.permission_gate import carry_mode
+        run_agent = carry_mode(self._run_agent)
         for aid in targets:
             agent = self.agents.get(aid)
             if agent and agent.status == "pending":
-                t = threading.Thread(target=self._run_agent, args=(aid,), daemon=True)
+                t = threading.Thread(target=run_agent, args=(aid,), daemon=True)
                 threads.append(t)
                 t.start()
 

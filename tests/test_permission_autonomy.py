@@ -234,9 +234,16 @@ def test_read_only_or_commandless_calls_stay_safe(cfg, name, params):
 
 
 @pytest.mark.parametrize("action", ["git_reset", "git_merge"])
-def test_devops_git_rewrites_are_medium(cfg, action):
+def test_devops_git_rewrites_are_medium_in_another_repository(cfg, action, monkeypatch, tmp_path):
+    monkeypatch.setenv("ERIS_WORKSPACE", str(tmp_path))
     needs, risk, _ = _risk(cfg, "devops_pipeline", {"action": action})
     assert needs and risk == "medium"
+
+
+def test_devops_git_merge_in_her_repository_is_high(cfg, monkeypatch):
+    monkeypatch.delenv("ERIS_WORKSPACE", raising=False)
+    assert _risk(cfg, "devops_pipeline", {"action": "git_merge"})[:2] == (True, "high")
+    assert _risk(cfg, "devops_pipeline", {"action": "git_reset"})[:2] == (True, "medium")  # it only unstages
 
 
 def test_autonomy_denies_scheduled_command(cfg):

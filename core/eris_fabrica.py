@@ -311,6 +311,9 @@ def crear_tool(name: str, description: str, funciones: list = None) -> dict:
     """Crea una tool nueva: módulo real en actions/custom/, registrada en
     runtime (usable YA) y con declaración persistida para el reinicio."""
     safe = _safe_name(name) or "mi_tool"
+    from core.tool_registry import is_reserved
+    if is_reserved(safe):
+        return {"error": f"'{safe}' es el nombre de una tool conocida: elegí otro."}
     file_path = _CUSTOM_ACTIONS / (safe + ".py")
     _CUSTOM_ACTIONS.mkdir(parents=True, exist_ok=True)
     if file_path.exists():

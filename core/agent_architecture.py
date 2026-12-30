@@ -666,6 +666,11 @@ def _run_tool(name: str, args: dict, player=None, *, gated: bool = True) -> str:
     # "~/Desktop" -> the Desktop the owner really sees (OneDrive), before the gate.
     from core.user_folders import redirect_args
     args = redirect_args(args, name)
+    from core.known_actions import KNOWN
+    from core.tool_registry import get_tool
+    if name not in KNOWN and get_tool(name) is None:
+        # Nothing would run: do not ask the owner about a tool that does not exist.
+        return f"[ERROR] Herramienta '{name}' no disponible."
     if gated:
         # Gate exactly what the tool will receive (no `or {}`: falsy
         # non-dict params would be assessed as an empty call).
@@ -673,7 +678,6 @@ def _run_tool(name: str, args: dict, player=None, *, gated: bool = True) -> str:
         if denied:
             return denied
     try:
-        from core.tool_registry import get_tool
         func = get_tool(name)
         if func is None:
             return f"[ERROR] Herramienta '{name}' no disponible."

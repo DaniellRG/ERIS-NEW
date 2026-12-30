@@ -432,6 +432,9 @@ def dispatch_tool(tool_name: str, params: Optional[dict] = None, *,
     name = str(tool_name or "").strip()
     args = dict(params or {})
 
+    # Old name of a merged tool -> the tool that really runs, before the gate.
+    from core.tool_aliases import resolve as resolve_alias
+    name, args = resolve_alias(name, args)
     tool = get_tool(name)
     if tool is None:
         # Fallar ruidoso y útil: esto antes pasaba por un try/except que

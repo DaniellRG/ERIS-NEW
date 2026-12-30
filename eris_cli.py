@@ -286,10 +286,11 @@ class CLIStub:
             return False
         print(f"  {question}")
         try:
-            ans = input("  [s/n]: ").strip().lower()
+            ans = input("  [s/n]: ")
         except (EOFError, KeyboardInterrupt):
             return False
-        return ans in ("s", "si", "sí", "y", "yes")
+        from core.consent import is_yes
+        return is_yes(ans)
 
     # speak stub
     def speak(self, text: str, **kwargs):
