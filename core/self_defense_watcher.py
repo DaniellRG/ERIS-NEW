@@ -83,7 +83,9 @@ def _default_unblock(ip: str) -> tuple[bool, str]:
     try:
         from actions.active_firewall import active_firewall
         out = active_firewall({"action": "unblock_ip", "ip": ip, "name": "ERIS_SelfDefense"})
-        return True, str(out)
+        out_s = str(out).lower()
+        ok = "desbloqueada" in out_s and not out_s.startswith("error")
+        return ok, str(out)
     except Exception as exc:
         return False, f"{type(exc).__name__}: {exc}"
 
@@ -189,14 +191,15 @@ def _pause_tool(tool_name: str, reason: str, incident_id: str) -> tuple[bool, st
         return False, "skipped", "Empty tool name"
     if name in UNPAUSABLE_TOOLS:
         return False, "skipped", f"Safety tool '{name}' cannot be paused"
-    paused = _load_dict(PAUSED_FILE, {"tools": {}})
-    tools = paused.setdefault("tools", {})
-    tools[name] = {
-        "reason": str(reason)[:240],
-        "incident_id": incident_id,
-        "paused_at": _now(),
-    }
-    _save_dict(PAUSED_FILE, paused)
+    with _LOCK:
+        paused = _load_dict(PAUSED_FILE, {"tools": {}})
+        tools = paused.setdefault("tools", {})
+        tools[name] = {
+            "reason": str(reason)[:240],
+            "incident_id": incident_id,
+            "paused_at": _now(),
+        }
+        _save_dict(PAUSED_FILE, paused)
     return True, "applied", f"Paused tool '{name}'"
 
 
@@ -229,21 +232,23 @@ def is_tool_paused(tool_name: str) -> tuple[bool, str]:
 
 
 def _record_block(ip: str, incident_id: str, detail: str) -> None:
-    blocks = _load_dict(BLOCKS_FILE, {"ips": {}})
-    blocks.setdefault("ips", {})[ip] = {
-        "incident_id": incident_id,
-        "blocked_at": _now(),
-        "detail": str(detail)[:240],
-    }
-    _save_dict(BLOCKS_FILE, blocks)
+    with _LOCK:
+        blocks = _load_dict(BLOCKS_FILE, {"ips": {}})
+        blocks.setdefault("ips", {})[ip] = {
+            "incident_id": incident_id,
+            "blocked_at": _now(),
+            "detail": str(detail)[:240],
+        }
+        _save_dict(BLOCKS_FILE, blocks)
 
 
 def _remove_block(ip: str) -> None:
-    blocks = _load_dict(BLOCKS_FILE, {"ips": {}})
-    ips = blocks.get("ips") or {}
-    if ip in ips:
-        ips.pop(ip, None)
-        _save_dict(BLOCKS_FILE, blocks)
+    with _LOCK:
+        blocks = _load_dict(BLOCKS_FILE, {"ips": {}})
+        ips = blocks.get("ips") or {}
+        if ip in ips:
+            ips.pop(ip, None)
+            _save_dict(BLOCKS_FILE, blocks)
 
 
 def _execute_reversible(action: dict, incident_id: str, summary: str) -> dict:
@@ -344,8 +349,9 @@ def handle_detection(
         store["next"] = inc_num + 1
 
         suppressed = _is_auto_suppressed(pat_key, sev)
-        applied_records: list[dict] = []
+        initial_records: list[dict] = []
         pending_owner: list[dict] = []
+        to_execute: list[dict] = []
 
         for req in requested:
             action_kind = str(req.get("kind", "")).strip().lower()
@@ -359,7 +365,7 @@ def handle_detection(
                 })
                 continue
             if suppressed:
-                applied_records.append({
+                initial_records.append({
                     "action_id": f"{incident_id}-{secrets.token_hex(3)}",
                     "kind": action_kind,
                     "target": target,
@@ -370,20 +376,7 @@ def handle_detection(
                     "at": _now(),
                 })
                 continue
-            applied_records.append(_execute_reversible(req, incident_id, summary))
-
-        has_applied = any(r["status"] == "applied" for r in applied_records)
-        has_failed = any(r["status"] == "failed" for r in applied_records)
-        if pending_owner and not has_applied:
-            outcome = "awaiting_owner"
-        elif has_applied:
-            outcome = "contained"
-        elif has_failed:
-            outcome = "failed"
-        else:
-            outcome = "observed"
-
-        _record_lesson(kind, pat_key, outcome, summary, severity=sev, undone=False)
+            to_execute.append(req)
 
         incident = {
             "id": incident_id,
@@ -394,14 +387,41 @@ def handle_detection(
             "pattern_key": pat_key,
             "summary": summary or f"{kind} ({sev})",
             "evidence": list(evidence or [])[:50],
-            "responses": applied_records,
+            "responses": list(initial_records),
             "pending_owner_approval": pending_owner,
-            "outcome": outcome,
+            "outcome": "pending" if to_execute else ("awaiting_owner" if pending_owner else "observed"),
             "reported": False,
         }
         incidents = store.setdefault("incidents", [])
         incidents.append(incident)
         store["incidents"] = incidents[-MAX_INCIDENTS:]
+        _save_dict(INCIDENTS_FILE, store)
+
+    # Execute slow or external containment actions outside _LOCK so queries/undo stay responsive.
+    executed_records = [_execute_reversible(req, incident_id, summary) for req in to_execute]
+
+    with _LOCK:
+        store = _load_dict(INCIDENTS_FILE, {"next": inc_num + 1, "incidents": []})
+        all_records = initial_records + executed_records
+        has_applied = any(r["status"] == "applied" for r in all_records)
+        has_failed = any(r["status"] == "failed" for r in all_records)
+        if pending_owner and not has_applied:
+            outcome = "awaiting_owner"
+        elif has_applied:
+            outcome = "contained"
+        elif has_failed:
+            outcome = "failed"
+        else:
+            outcome = "observed"
+
+        _record_lesson(kind, pat_key, outcome, summary, severity=sev, undone=False)
+        for item in store.get("incidents", []):
+            if item.get("id") == incident_id:
+                item["responses"] = all_records
+                item["outcome"] = outcome
+                item["updated_at"] = _now()
+                incident = dict(item)
+                break
         _save_dict(INCIDENTS_FILE, store)
 
     msg = _format_report(incident)
@@ -424,10 +444,9 @@ def undo_incident(target_id: str) -> dict:
         return {"ok": False, "error": "Missing incident or action id"}
     with _LOCK:
         store = _load_dict(INCIDENTS_FILE, {"next": 1, "incidents": []})
-        incidents = store.get("incidents", [])
         target_inc = None
         only_action_id = None
-        for inc in incidents:
+        for inc in store.get("incidents", []):
             if inc.get("id") == tid:
                 target_inc = inc
                 break
@@ -440,22 +459,36 @@ def undo_incident(target_id: str) -> dict:
                 break
         if target_inc is None:
             return {"ok": False, "error": f"Incident or action not found: {tid}"}
+        incident_id = target_inc["id"]
+        to_undo = [
+            dict(resp)
+            for resp in target_inc.get("responses", [])
+            if (not only_action_id or resp.get("action_id") == only_action_id)
+            and resp.get("status") == "applied"
+        ]
 
-        results = []
-        any_undone = False
+    # Run undo handlers outside _LOCK so slow firewall calls never stall other callers.
+    outcomes: dict[str, tuple[bool, str]] = {}
+    results = []
+    for resp in to_undo:
+        ok, detail = _undo_action_record(resp)
+        outcomes[resp["action_id"]] = (ok, detail)
+        results.append({"action_id": resp["action_id"], "kind": resp["kind"], "ok": ok, "detail": detail})
+
+    any_undone = any(ok for ok, _ in outcomes.values())
+    with _LOCK:
+        store = _load_dict(INCIDENTS_FILE, {"next": 1, "incidents": []})
+        target_inc = next((i for i in store.get("incidents", []) if i.get("id") == incident_id), None)
+        if target_inc is None:
+            return {"ok": False, "error": f"Incident not found during update: {incident_id}"}
         for resp in target_inc.get("responses", []):
-            if only_action_id and resp.get("action_id") != only_action_id:
+            if resp.get("action_id") not in outcomes:
                 continue
-            if resp.get("status") != "applied":
-                continue
-            ok, detail = _undo_action_record(resp)
+            ok, detail = outcomes[resp["action_id"]]
             if ok:
                 resp["status"] = "undone"
                 resp["undone_at"] = _now()
-                any_undone = True
             resp["undo_detail"] = detail
-            results.append({"action_id": resp["action_id"], "kind": resp["kind"], "ok": ok, "detail": detail})
-
         if any_undone:
             still_applied = any(r.get("status") == "applied" for r in target_inc.get("responses", []))
             target_inc["outcome"] = "contained" if still_applied else "undone"

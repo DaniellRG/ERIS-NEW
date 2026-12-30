@@ -604,6 +604,10 @@ def restore_quarantined(target: str = "") -> dict:
                     entry = candidate
                     break
         if entry is None:
+            if needle:
+                for candidate in reversed(entries):
+                    if candidate.get("status") == "restored" and candidate.get("id") == needle:
+                        return {"ok": True, "already_restored": True, **candidate}
             return {"ok": False, "error": f"No hay archivo en cuarentena que coincida con: {needle or 'último'}"}
 
         qpath = Path(entry["quarantine_path"])
@@ -623,7 +627,17 @@ def restore_quarantined(target: str = "") -> dict:
         entry["status"] = "restored"
         entry["restored_to"] = str(restored)
         entry["restored_at"] = datetime.now().isoformat(timespec="seconds")
-        _save_manifest(manifest)
+        try:
+            _save_manifest(manifest)
+        except Exception as exc:
+            entry["status"] = "quarantined"
+            entry.pop("restored_to", None)
+            entry.pop("restored_at", None)
+            try:
+                move_no_clobber(restored, qpath)
+            except Exception:
+                pass
+            return {"ok": False, "error": f"No pude guardar el manifiesto al restaurar: {exc}"}
         return {"ok": True, **entry}
 
 

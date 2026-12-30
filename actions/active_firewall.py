@@ -73,9 +73,11 @@ def _unblock_ip(ip, rules, name):
         result = subprocess.run(["netsh", "advfirewall", "firewall", "delete", "rule",
                                  f"name={name}_{ip}"],
                                 capture_output=True, text=True, timeout=10)
-        rules["blocked_ips"] = [r for r in rules["blocked_ips"] if r["ip"] != ip]
-        _save_rules(rules)
-        return f"✅ IP {ip} desbloqueada"
+        if result.returncode == 0:
+            rules["blocked_ips"] = [r for r in rules["blocked_ips"] if r["ip"] != ip]
+            _save_rules(rules)
+            return f"✅ IP {ip} desbloqueada"
+        return f"Error: {result.stderr.strip() or 'permisos de admin requeridos'}"
     except Exception as e:
         return f"Error: {e}"
 

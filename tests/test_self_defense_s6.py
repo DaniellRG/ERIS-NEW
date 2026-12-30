@@ -456,3 +456,112 @@ def test_critical_pattern_is_not_suppressed_by_prior_undos(watcher_env):
     )
     assert sdw.is_tool_paused("crit_tool")[0] is True
     assert inc3["outcome"] == "contained"
+
+
+def test_default_unblock_reports_firewall_failure(monkeypatch):
+    from actions import active_firewall as af
+    from core import self_defense_watcher as sdw
+
+    monkeypatch.setattr(af, "active_firewall", lambda _params: "Error: permisos de admin requeridos")
+    ok, detail = sdw._default_unblock("203.0.113.9")
+    assert ok is False
+    assert "error" in detail.lower()
+
+
+def test_undo_retries_after_incident_save_failure(watcher_env, tmp_path, monkeypatch):
+    from core import safe_json
+
+    sdw, _ss, _notes, _blocked, _unblocked = watcher_env
+    sus = tmp_path / "retry.bin"
+    sus.write_bytes(b"restore-me")
+    inc = sdw.handle_detection(
+        kind="quarantine_retry",
+        severity="high",
+        summary="Retry test",
+        responses=[{"kind": "quarantine_file", "target": str(sus)}],
+    )
+    assert not sus.exists()
+
+    real_save = safe_json.save
+    failed_once = {"done": False}
+
+    def fail_incident_once(path, data, indent=1):
+        if Path(path) == sdw.INCIDENTS_FILE and not failed_once["done"]:
+            failed_once["done"] = True
+            raise OSError("transient incident write failure")
+        return real_save(path, data, indent=indent)
+
+    monkeypatch.setattr(safe_json, "save", fail_incident_once)
+    with pytest.raises(OSError):
+        sdw.undo_incident(inc["id"])
+
+    # File was restored, incident still recorded as applied; retry must reconcile cleanly.
+    assert sus.exists()
+    assert sus.read_bytes() == b"restore-me"
+    retried = sdw.undo_incident(inc["id"])
+    assert retried["ok"] is True
+    assert retried["incident"]["outcome"] == "undone"
+
+
+def test_restore_quarantined_rolls_back_on_manifest_write_failure(isolated_quarantine, tmp_path, monkeypatch):
+    from core import safe_json
+
+    ss, qdir = isolated_quarantine
+    orig = tmp_path / "rollback.bin"
+    orig.write_bytes(b"stay-quarantined")
+    entry = ss.quarantine_file(str(orig), reason="manifest-fail")
+    assert entry["ok"] is True
+
+    real_save = safe_json.save
+
+    def fail_manifest(path, data, indent=1):
+        if Path(path) == qdir / "manifest.json":
+            raise OSError("manifest full")
+        return real_save(path, data, indent=indent)
+
+    monkeypatch.setattr(safe_json, "save", fail_manifest)
+    res = ss.restore_quarantined(entry["id"])
+    assert res["ok"] is False
+    assert Path(entry["quarantine_path"]).exists()
+    assert not orig.exists()
+
+
+def test_slow_block_does_not_stall_watcher_queries(watcher_env, monkeypatch):
+    import threading
+
+    sdw, _ss, _notes, _blocked, _unblocked = watcher_env
+    entered = threading.Event()
+    release = threading.Event()
+
+    def slow_block(ip):
+        entered.set()
+        release.wait(timeout=5)
+        return True, f"blocked {ip}"
+
+    monkeypatch.setattr(sdw, "_block_fn", slow_block)
+    worker = threading.Thread(
+        target=lambda: sdw.handle_detection(
+            kind="slow_net",
+            severity="high",
+            summary="Slow firewall test",
+            responses=[{"kind": "block_connection", "target": "203.0.113.55"}],
+        )
+    )
+    worker.start()
+    try:
+        assert entered.wait(timeout=2)
+        # Must return promptly while slow_block is still running.
+        result = {"done": False}
+
+        def query():
+            sdw.list_incidents()
+            sdw.is_tool_paused("weather_report")
+            result["done"] = True
+
+        qt = threading.Thread(target=query)
+        qt.start()
+        qt.join(timeout=1.5)
+        assert result["done"] is True
+    finally:
+        release.set()
+        worker.join(timeout=5)
