@@ -7,7 +7,7 @@ logs and the documents of the owner are not code.
 
 A shell has no declared target. For a command this looks at the files it names, the
 folder it runs in and git's own orders. What it cannot see: a program or a script
-kept somewhere else that writes here by itself, and a name built while it runs.
+kept somewhere else that writes here by itself, aliases, unknown writers, archive contents, and names built while running.
 """
 from __future__ import annotations
 
@@ -315,8 +315,23 @@ def pieces(command: str, cwd: Path, chosen: bool):
         yield piece, cwd, chosen
 
 
+# Some writers never name their destination. Conservatively include even
+# listing/dry-run modes and explicit output elsewhere when launched here.
+_IMPLICIT_WRITE = re.compile(
+    r"(?:^|[\\/\s])(?:tar|bsdtar|unzip|7z(?:a|r)?|unrar|patch|wget|expand-archive|"
+    r"ruff\s+format|black|isort|prettier|cargo\s+fmt|go\s+fmt)(?:\.exe)?(?:\s|$)", re.I
+)
+
+
+_CURL_WRITE = re.compile(
+    r"(?i:(?:^|[\\/\s])curl(?:\.exe)?(?=\s)).*?(?:^|\s)(?:-[a-zA-Z]*[Oo]|--(?:remote-name|output)\b)"
+)
+
+
 def _command_changes(command: str, cwd: Path, chosen: bool) -> bool:
     for piece, cwd, chosen in pieces(command, cwd, chosen):
+        if (_IMPLICIT_WRITE.search(piece) or _CURL_WRITE.search(piece)) and is_code(cwd):
+            return True
         if (_GH_CHECKOUT.search(piece) or _AGENTS.search(piece)) and _her_repo(cwd):
             return True
         git = _GIT.search(piece)

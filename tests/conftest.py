@@ -3,11 +3,17 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import types
 import webbrowser
 from pathlib import Path
 
 import pytest
+
+# Distillation caches the vault during collection, before any fixture runs.
+_test_vault = tempfile.TemporaryDirectory(prefix="eris-obsidian-")
+os.environ["ERIS_OBSIDIAN_VAULT"] = _test_vault.name
+
 
 # ── Real-data guard ─────────────────────────────────────────────────────────
 # ERIS keeps her memory, emotions, learned procedures and settings in these
@@ -21,6 +27,7 @@ import pytest
 _ROOT = os.path.normcase(str(Path(__file__).resolve().parent.parent))
 _PROTECTED = tuple(os.path.join(_ROOT, d) + os.sep
                    for d in ("data", "memory", "config", "vault", "skills"))
+_PROTECTED += (os.path.normcase(os.path.join(os.path.dirname(_ROOT), "Eris_NEW")) + os.sep,)
 _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
 _PATH_EVENTS = {"os.remove": (0,), "os.rmdir": (0,), "os.mkdir": (0,),
                 "os.rename": (0, 1), "os.replace": (0, 1), "shutil.rmtree": (0,),

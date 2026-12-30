@@ -55,3 +55,43 @@ def test_a_kind_it_does_not_open_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("ran"))
     (tmp_path / "a.exe").write_bytes(b"1")
     assert office.to_pdf(tmp_path / "a.exe", tmp_path / "a.pdf") is False
+
+
+# ── what is there already is never written over ──
+
+@pytest.mark.parametrize("libre", [True, False])
+def test_a_pdf_that_is_there_is_kept(tmp_path, monkeypatch, libre):
+    def run(command, **kw):
+        out = Path(command[command.index("--outdir") + 1])
+        out.mkdir(exist_ok=True)
+        (out / "carta.pdf").write_bytes(b"%PDF new")
+    monkeypatch.setattr(office, "program", lambda: "soffice" if libre else None)
+    monkeypatch.setattr(subprocess, "run", run)
+    (tmp_path / "carta.pdf").write_bytes(b"his")
+    said = dh._convert_to_pdf({"path": str(_word(tmp_path / "carta.docx"))})
+    assert (tmp_path / "carta.pdf").read_bytes() == b"his"
+    assert (tmp_path / "carta (1).pdf").exists() and "carta (1).pdf" in said
+
+
+def test_joining_pdfs_keeps_the_one_made_before(tmp_path, monkeypatch):
+    from pypdf import PdfWriter
+    for name in ("a.pdf", "b.pdf"):
+        writer = PdfWriter()
+        writer.add_blank_page(100, 100)
+        writer.write(str(tmp_path / name))
+    monkeypatch.setattr(dh, "_DOCS_DIR", tmp_path)
+    (tmp_path / "merged.pdf").write_bytes(b"his")
+    said = dh._merge_pdfs({"paths": [str(tmp_path / "a.pdf"), str(tmp_path / "b.pdf")]})
+    assert (tmp_path / "merged.pdf").read_bytes() == b"his" and "merged (1).pdf" in said
+
+
+@pytest.mark.parametrize("output", ["", "salida"])
+def test_the_generator_keeps_it_too(tmp_path, monkeypatch, output):
+    from actions import document_generator as dg
+    asked = []
+    monkeypatch.setattr(dg, "_do_convert_to_pdf", lambda src, folder, name="": asked.append(folder / name) or "ok")
+    folder = tmp_path / output
+    folder.mkdir(exist_ok=True)
+    (folder / "carta.pdf").write_bytes(b"his")
+    dg._convert_to_pdf({"path": str(_word(tmp_path / "carta.docx")), "output": str(folder) if output else ""})
+    assert asked == [folder / "carta (1).pdf"]

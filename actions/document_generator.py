@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from datetime import datetime
 
-from core.user_folders import folder as user_folder
+from core.user_folders import folder as user_folder, free_path
 
 try:
     from docx import Document
@@ -334,7 +334,7 @@ def _convert_to_pdf(parameters: dict) -> str:
         return f"Error: Solo soporto .docx, no {src.suffix}"
     output_dir = Path(output) if output else src.parent
     output_dir.mkdir(parents=True, exist_ok=True)
-    pdf_path = output_dir / (src.stem + ".pdf")
+    pdf_path = free_path(output_dir / (src.stem + ".pdf"))
     return _do_convert_to_pdf(src, output_dir, pdf_path.name)
 
 

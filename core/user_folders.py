@@ -30,6 +30,15 @@ _NOT_PATHS = frozenset({"content", "text", "message", "goal", "body", "prompt", 
                         "subject", "details", "new_text", "old_text", "caption"})
 
 
+def free_path(path: Path) -> Path:
+    """The same path, or 'name (1)' when something is there already: nothing is ever written over."""
+    n, free = 0, path
+    while free.exists():
+        n += 1
+        free = path.with_name(f"{path.stem} ({n}){path.suffix}")
+    return free
+
+
 def _csidl(number: int) -> Path | None:
     import ctypes
     buf = ctypes.create_unicode_buffer(260)

@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from datetime import datetime
 
-from core.user_folders import folder as user_folder
+from core.user_folders import folder as user_folder, free_path
 
 _DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 _DOCS_DIR = _DATA_DIR / "documents"
@@ -464,7 +464,8 @@ def _convert_to_pdf(params: dict) -> str:
     if not p.exists():
         return "Archivo no encontrado: '{}'".format(path)
     ext = p.suffix.lower()
-    save_path = params.get("output", str(p.with_suffix(".pdf")))
+    # A name he did not choose never takes the place of a file that is there.
+    save_path = params.get("output") or str(free_path(p.with_suffix(".pdf")))
     if ext == ".pdf":
         return "Ya es PDF"
     from core import office
@@ -592,7 +593,7 @@ def _convert_xlsx_to_pdf(src: Path, save_path: str) -> str:
 
 def _merge_pdfs(params: dict) -> str:
     paths = params.get("paths", [])
-    save_path = params.get("output", str(_DOCS_DIR / "merged.pdf"))
+    save_path = params.get("output") or str(free_path(_DOCS_DIR / "merged.pdf"))
     if not paths or len(paths) < 2:
         return "Error: especifica 'paths' con al menos 2 PDFs"
     try:

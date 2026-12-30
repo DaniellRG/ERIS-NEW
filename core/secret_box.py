@@ -9,6 +9,8 @@ The key of this PC is never written in clear: Windows keeps it for the owner's a
 """
 from __future__ import annotations
 
+from core.user_folders import free_path
+
 import base64
 import json
 import os
@@ -48,15 +50,6 @@ def unseal(sealed: bytes, key: bytes, about: bytes = b"") -> bytes:
         return AESGCM(key).decrypt(sealed[:12], sealed[12:], about)
     except (InvalidTag, ValueError) as exc:
         raise Wrong("la contraseña no es la correcta o los datos fueron cambiados") from exc
-
-
-def free_path(path: Path) -> Path:
-    """The same path, or 'name (1)' when something is there already: nothing is ever written over."""
-    n, free = 0, path
-    while free.exists():
-        n += 1
-        free = path.with_name(f"{path.stem} ({n}){path.suffix}")
-    return free
 
 
 def is_sealed_file(path: Path) -> bool:

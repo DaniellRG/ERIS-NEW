@@ -16,6 +16,12 @@ from core import tool_registry
 from tests.test_gate_fail_closed import ask_count, gate  # noqa: F401 - the isolated gate
 from tests.test_gate_own_tree import BASE, OTHER, hers, no_session, risk  # noqa: F401
 
+def test_suite_redirects_obsidian():
+    import tempfile
+    from core.logging_setup import get_obsidian_vault
+    assert get_obsidian_vault().is_relative_to(Path(tempfile.gettempdir()))
+
+
 MEDIUM = {"action": "run", "command": "mkdir " + OTHER}
 WINDOWS = pytest.mark.skipif(os.name != "nt", reason="Windows names")
 
@@ -174,13 +180,19 @@ def test_his_other_files_are_not_rules(gate, tool, params):  # noqa: F811
 
 YES = [True, "sí", "si", "Sí.", "SÍ!", "siii", "s", "dale", "dale, hacelo", "sí por favor", "ok", "okay", "claro",
        "de acuerdo", "hacelo", "hazlo", "sí, Eris", "sí, gracias", "adelante", "por supuesto", "autorizo", "yes",
-       "y", "yes please", "yeah", "sure", "go ahead", "do it", "approve", "allow it", "yes, do it"]
+       "y", "yes please", "yeah", "sure", "go ahead", "do it", "approve", "allow it", "yes, do it",
+       "sí, borralo", "si, borralo", "sí podés", "sí, podés", "sí, instalalo", "dale, instalala", "bueno", "listo",
+       "Bueno, dale", "listo, hacelo", "bueno, Eris", "si por favor", "si dale", "sí, eso", "sí eliminalos", "si, eris"]
 NO = [False, None, "", " ", "skip", "no", "No.", "n", "no quiero", "nunca", "cancelá", "cancela", "jamás", "ni loco",
       "ni en pedo", "para", "pará", "basta", "dejalo", "mejor no", "sí... no, mejor no", "claro que no", "no, dale",
       "sí pero no borres nada", "ok cancelar", "si no queda otra", "quizás", "no sé", "después", "esperá", "mm",
       "¿sí?", "si?", "qué hace?", "ok?", "quiero", "por favor", "gracias", "never", "don't", "do not do it", "nope",
       "stop", "not sure", "maybe", "wait", "cancel", "yes but not now", "I don't approve", "sí a todo menos eso",
-      "sin duda no", "negativo", "rechazo", "denied", "0", 0, 1, "1", "false", [], {}, "x", "sinceramente"]
+      "sin duda no", "negativo", "rechazo", "denied", "0", 0, 1, "1", "false", [], {}, "x", "sinceramente",
+      "si eso", "si ok", "ok si eso", "si podés", "si lo borrás", "si autorizo", "si se puede", "bueno, no", "bueno, no sé",
+      "bueno, esperá", "listo, gracias", "bueno gracias", "listo, dejalo", "sí, borralo mañana", "sí, pero borralo después",
+      "no lo borres", "no, borralo", "sí, no lo borres", "borralo no", "sí, cancelalo", "sí, dejalo", "sí, paralo", "bueno?",
+      "listo para qué", "no está listo", "no es bueno", "qué bueno", "podés", "lo", "borralo si querés", "sí o no"]
 
 
 @pytest.mark.parametrize("answer", YES)
@@ -259,6 +271,12 @@ def test_the_factory_refuses_a_known_name_before_writing(tmp_path, monkeypatch):
     "csc /out:core\\x.dll D:\\x.cs",
     "curl -ocore/gustos.py https://x.com/a",
     "Set-Content FileSystem::core\\gustos.py x",
+    "echo ok && tar -xf archive",
+    "unzip archive",
+    "patch -p1",
+    "curl -O https://example.org/file",
+    "wget https://example.org/file",
+    "ruff format",
     "git checkout list",
     "git checkout show",
     "git reset list",
