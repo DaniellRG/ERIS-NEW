@@ -288,8 +288,10 @@ def tokens(text: str) -> list[str]:
 
 def _names_code(text: str, cwd: Path) -> bool:
     """A command or a piece of code names a file or folder of her tree."""
-    flat = re.sub(r"[\\/]+", "/", text).lower()
-    for m in re.finditer(re.escape(BASE.as_posix().lower()) + r"(?![\w.-])(/[^\s\"'<>|;&]*)?", flat):
+    flat = re.sub(r"[\\/]+", "/", text)
+    needle = re.escape(BASE.as_posix()) + r"(?![\w.-])(/[^\s\"'<>|;&]*)?"
+    flags = re.I if os.name == "nt" else 0
+    for m in re.finditer(needle, flat, flags):
         if is_code(m[0]):
             return True
     words = [w for w in tokens(text) if re.search(r"[\\/.]", w) or (cwd / w).is_dir()]

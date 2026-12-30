@@ -1,6 +1,9 @@
 """ERIS asks before changing her own code, a call cannot choose who makes it, and a
 trusted session covers only what the gate knows. Nothing is executed: the gate only judges."""
 
+import os
+from pathlib import PurePosixPath
+
 import pytest
 
 from core import permission_gate as pg
@@ -94,7 +97,7 @@ def test_a_trusted_session_still_asks_for_the_unknown_and_her_code(gate, tool, p
     ("process_manager", {"action": "terminate", "pid": 1}),
     ("git_control", {"action": "commit", "message": "x"}),
     ("app_installer", {"action": "install", "app_name": "x"}),
-    ("file_editor", {"action": "edit", "path": "C:/otro/proyecto/core/x.py"}),
+    ("file_editor", {"action": "edit", "path": ("C:/otro/proyecto" if os.name == "nt" else "/srv/otro/proyecto") + "/core/x.py"}),
     ("file_editor", {"action": "edit", "path": str(pg._BASE / "data" / "nota.md")}),
 ], ids=lambda v: str(v)[:50])
 def test_a_trusted_session_is_the_same_for_what_is_known(gate, tool, params):  # noqa: F811
@@ -116,3 +119,22 @@ def test_a_check_that_breaks_is_not_covered_by_trust(gate, monkeypatch):  # noqa
 def test_a_tool_the_owner_marked_is_known(gate, tmp_path):  # noqa: F811
     (tmp_path / "tool_risk.json").write_text('{"a_new_tool": "ask"}', encoding="utf-8")
     assert trusted(gate, "a_new_tool", {})[0].allowed
+
+
+def test_names_code_preserves_case_on_posix_with_mixed_separators(monkeypatch):
+    from core import own_code
+
+    posix_base = PurePosixPath("/home/runner/work/ERIS-NEW/ERIS-NEW")
+    seen = []
+    monkeypatch.setattr(own_code, "BASE", posix_base)
+    monkeypatch.setattr(own_code.os, "name", "posix")
+    monkeypatch.setattr(
+        own_code,
+        "is_code",
+        lambda place, cwd=None: seen.append(str(place)) or str(place).startswith(posix_base.as_posix()),
+    )
+
+    assert own_code._names_code(r'del "/home/runner/work/ERIS-NEW/ERIS-NEW\main.py"', pg._BASE)
+    assert own_code._names_code(r'Set-Content -Path "/home/runner/work/ERIS-NEW/ERIS-NEW\ui.py" -Value 1', pg._BASE)
+    assert f"{posix_base.as_posix()}/main.py" in seen
+    assert f"{posix_base.as_posix()}/ui.py" in seen
