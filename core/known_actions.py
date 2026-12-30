@@ -48,7 +48,7 @@ user_profile: - get_profile update add_preference get_habits get_stats
 code_review: - review security style history stats quick review_diff pr
 codebase: - stats tree functions classes imports search glob grep deps duplicates structure unused summary
 dev_agent: - explore status / implement test git_flow github_push full_pipeline verify_all fix_errors restart / rewrite_git_history
-git_control: - status log diff show reflog worktree_list / add commit push pull branch checkout merge remote init tag push_tags gc rm stash stash_pop reset clean worktree_add worktree_remove github_create_repo github_set_remote / force_push filter_branch credential
+git_control: - status log diff show reflog worktree_list / add commit push pull branch checkout merge remote init tag push_tags gc rm stash stash_pop reset reset_hard clean subir worktree_add worktree_remove github_create_repo github_set_remote / force_push filter_branch credential
 github_pr: - pr_list pr_view pr_checks / pr_create / pr_merge
 todowrite: - add list update delete clear in_progress completed cancelled count
 tool_creator: / / *
@@ -86,7 +86,7 @@ self_awareness: - analyze_code analyze_prompts analyze_conversations status repo
 self_edit: read_file list_files list_backups journal / edit_file append_file create_file restore_backup
 self_improvement_loop: - scan list_suggestions list_applied report
 undo: list stats / - undo
-self_modify: - read_first apply modify add_function add_import rollback status analyze self_improve
+self_modify: - read_first status analyze self_improve / / apply modify add_function add_import rollback
 visual_click: / *
 document_rag: index query agentic_query stats list ingest index_episodic compact_episodic index_vault / delete clear
 game_companion: - analyze help
@@ -229,7 +229,7 @@ pc_control: volume_up volume_down volume_set mute unmute monitor_on monitor_off 
 pdf_editor: - read merge split fill_form extract_images
 pdf_manager: - read info merge split create watermark compress / encrypt
 presentation_generator: - create list_templates
-process_manager: - list memory cpu info / startup priority cleanup / kill
+process_manager: - list memory cpu info / startup priority cleanup / kill killall terminate stop end
 quick_actions: / / *
 ransomware_shield: - status scan monitor log / stop whitelist / quarantine
 real_time_tts: - speak stop pause resume speed voice queue status

@@ -387,6 +387,7 @@ _SECRET_KEY = re.compile(r"pass|contrase|clave|secret|token|master|credential|ap
 _RUNNABLE = {".exe", ".com", ".scr", ".pif", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse",
              ".wsf", ".wsh", ".hta", ".msi", ".msix", ".appx", ".reg", ".lnk", ".url", ".cpl", ".dll", ".jar",
              ".py", ".pyw", ".sh", ".desktop", ".appimage", ".scf", ".inf", ".msc"}
+_UNCHECKED = "No pude comprobar"  # how the description of a check that broke begins
 _OUTPUT_KEYS = ("output", "output_path", "output_file", "out", "save_path", "dest", "destination")
 _PLACE_KEYS = ("path", "file_path", "file", "filename", "source", "src", "target", "app_path", "url")
 
@@ -397,6 +398,92 @@ _SHELL_BUILT = {"changelog_generator", "docker_manager", "docker_deploy", "dep_v
                 "ci_cd", "test_runner", "coverage_reporter", "contextual_control", "security_shield",
                 "self_protection", "app_installer"}
 _SHELL_WORDS = re.compile(r"[;&|<>`$\"'^%(){}\r\n]|^\s*-")
+
+
+# Tools that change ERIS's own code without naming a file, and the actions that do.
+_OWN_CODE = {
+    "self_modify": {"apply", "modify", "add_function", "add_import", "rollback"},
+    "self_edit": {"edit_file", "append_file", "create_file", "restore_backup"},
+    "self_extend": {"implement", "register", "extend", "revert"},
+    "tool_creator": None,  # whatever the action
+    "tool_creation": {"create", "delete"},
+    "auto_programmer": {"create_tool", "fix_tool"},
+    "fabrica": {"crear_tool", "crear_libreria"},
+    "dev_agent": {"implement", "full_pipeline", "verify_all", "fix_errors", "rewrite_git_history"},
+    "self_heal": {"auto_fix"},
+    "self_healing": {"fix_syntax"},
+    "self_healing_loop": {"fix_file", "rollback"},
+    "auto_healer": {"fix_imports", "auto_fix"},
+    "code_guard": {"fix", "fix_w"},
+    "refactoring_engine": {"rename", "bulk_rename", "move", "extract"},  # works on this repo
+    "evolucion": {"rectify", "sync", "evolve", "care", "autocare"},
+    "agi_self_improve": {"apply"},
+    "eris_guardian": {"fix"},
+    "guardiana": {"repair"},
+    "self_protection": {"heal", "restore"},
+    "training_pipeline": {"heal"},
+    "eris_updater": {"update", "rollback"},
+}
+# Tools that take a file of hers without changing it: they check it or send it.
+_READS_OWN_CODE = {"run_checks", "test_runner", "coverage_reporter", "code_graph", "ci_cd", "send_message",
+                   "telegram_bot", "eris_bar", "whatsapp_web", "kde_connect", "gmail_control", "email_manager",
+                   "send_sms", "unified_communications"}
+# Folders of the repo that hold data of this PC, not code.
+_NOT_CODE = {"data", "memory", "vault", "logs", "backups", "graphify-out", "__pycache__", ".pytest_cache"}
+_CHECK_COMMAND = re.compile(r"\s*\S*python\S*\s+-m\s+(pytest|py_compile)\b[^;&|<>`$()\r\n]*", re.I)
+
+
+def _places(value, key: str = ""):
+    """The short texts of a call that may be a path, also inside lists (`edits`)."""
+    from core.user_folders import _NOT_PATHS
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield from _places(v, str(k))
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from _places(v, key)
+    elif isinstance(value, str) and value.strip() and len(value) < 500 and key not in _NOT_PATHS:
+        yield value.strip()
+
+
+def _names_own_code(text: str, relative: bool) -> bool:
+    """The text names a file or folder of ERIS's code: by its full path or, with
+    ``relative``, as written from the repo (`core/x.py`, `main.py`)."""
+    text = re.sub(r"/+", "/", text.replace("\\", "/")).lower()
+    base = _BASE.as_posix().lower()
+    for m in re.finditer(re.escape(base) + r"(?![\w.-])/?([^/\s\"']*)", text):
+        if m[1] not in _NOT_CODE:
+            return True
+    if not relative:
+        return False
+    names = [re.escape(e.name.lower()) + ("/" if e.is_dir() else r"(?![\w.-])") for e in _BASE.iterdir()
+             if e.name.lower() not in _NOT_CODE and (e.is_dir() or e.suffix in (".py", ".sh", ".bat"))]
+    return bool(re.search(r"(?<![\w/:.~-])(?:\./)*(?:" + "|".join(names) + ")", text))
+
+
+def _changes_own_code(tool_name: str, action: str, params: dict) -> bool:
+    """A call the gate already holds for risky would change ERIS's own code."""
+    if tool_name in _OWN_CODE:
+        actions = _OWN_CODE[tool_name]
+        if actions is None or action.replace(" ", "_") in actions:
+            return True
+    if tool_name in _READS_OWN_CODE:
+        return False
+    for place in _places(params):
+        try:
+            inside = (_BASE / place).resolve().relative_to(_BASE.resolve())
+        except (OSError, ValueError):
+            continue  # somewhere else
+        if inside == Path("."):  # the whole repo; git's own actions are not an edit
+            if not tool_name.startswith("git") and tool_name != "devops_pipeline":
+                return True
+        elif _names_own_code(inside.as_posix(), True) or (
+                Path(place).is_absolute() and inside.parts[0].lower() not in _NOT_CODE):
+            return True
+    command, _ = _shell_text(params)
+    if command and not _CHECK_COMMAND.fullmatch(command):
+        return _names_own_code(command, True)
+    return False
 
 
 def _target(params: dict) -> str:
@@ -511,6 +598,21 @@ class PermissionGate:
         self._trusted_sessions.pop(user, None)
         return False
 
+    def _trust_covers(self, tool_name: str, params: dict, desc: str) -> bool:
+        """A trusted session is for what the gate knows: it covers neither an unknown
+        tool or action, nor a check that broke, nor a change to ERIS's own code."""
+        try:
+            if desc.startswith(_UNCHECKED):
+                return False
+            if known.level_of(tool_name, params) == known.UNKNOWN:
+                legacy = tool_name in DANGEROUS_TOOLS and tool_name not in known.KNOWN
+                owner = {**_reload_rules(), **_reload_tool_risk()}
+                if not legacy and not any(key in owner for key in (tool_name, *self._action_keys(tool_name, params))):
+                    return False
+            return not _changes_own_code(tool_name, known.action_of(tool_name, params), params)
+        except Exception:
+            return False
+
     def _match_rule(self, tool_name: str, params: dict) -> str | None:
         """Resuelve la regla explícita más específica para esta llamada."""
         rules = _reload_rules()
@@ -550,7 +652,7 @@ class PermissionGate:
         try:
             return self._assess(tool_name, params, known.action_of(tool_name, params))
         except Exception as exc:
-            return True, "high", f"No pude comprobar el riesgo de {tool_name} ({type(exc).__name__}: {exc})"
+            return True, "high", f"{_UNCHECKED} el riesgo de {tool_name} ({type(exc).__name__}: {exc})"
 
     def _assess(self, tool_name: str, params: dict, action: str) -> tuple[bool, str, str]:
         # ── 0) Override del dueño (config/tool_risk.json): MÁXIMA prioridad. ──
@@ -673,6 +775,11 @@ class PermissionGate:
                 return True, "high", f"Control de energía: {action}"
             if level == known.ASK:
                 return True, "medium", f"Deja la PC sin esa conexión: {action}"
+
+        # ── Her own code: the owner decides each change (dry_run writes and runs it too) ──
+        if tool_name == "self_modify" and level == known.HIGH:
+            why = f" ({' '.join(str(params['reason']).split())[:120]})" if params.get("reason") else ""
+            return True, "high", f"Cambiar el código de ERIS: {action} {params.get('file') or 'el último cambio'}{why}"
 
         # ── Tools whose own "confirm" the model could fill in by itself ──
         destroys = _DESTRUCTIVE.get(tool_name, {}).get(action)
@@ -814,7 +921,7 @@ class PermissionGate:
             return PermissionResult(False, "denied_by_policy")
 
         # A remote channel (``ask`` given) never inherits the desktop's trust.
-        if ask is None and self.is_trusted(user):
+        if ask is None and self.is_trusted(user) and self._trust_covers(tool_name, params, desc):
             self._log_decision(tool_name, params, True, "trusted_session")
             return PermissionResult(True, "trusted_session")
 
@@ -1178,8 +1285,11 @@ def _check_with_capabilities(
     user: str = "default",
     ask: Callable | None = None,
 ) -> PermissionResult:
-    """Wrap check() con verificación de capabilities RBAC."""
-    agent_id = params.get("agent_id") or user or "default"
+    """Wrap check() con verificación de capabilities RBAC.
+
+    ``user`` is who makes the call, as the runtime knows it. An ``agent_id`` among
+    the parameters is written by the model and never decides anything here."""
+    agent_id = user or "default"
 
     # Verificar capability requerida para esta tool
     required_caps = canonical_tool_capabilities(tool_name)

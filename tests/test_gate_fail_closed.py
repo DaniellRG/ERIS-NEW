@@ -112,7 +112,7 @@ def test_with_nobody_to_ask_the_unknown_does_not_run(gate):
     ("weather_report", {"city": "Lima"}), ("web_search", {"query": "x"}),
     ("reminder", {"message": "x", "time": "a las 5"}), ("music_player", {"query": "x"}),
     ("open_app", {"app_name": "calculadora"}), ("system_volume", {"action": "up"}),
-    ("goals", {"action": " LIST "}), ("screen_vision", {}), ("self_modify", {"action": "apply"}),
+    ("goals", {"action": " LIST "}), ("screen_vision", {}), ("self_modify", {"action": "read_first", "file": "core/x.py"}),
     ("file_controller", {"action": "read", "path": "x"}), ("git_control", {"action": "status"}),
     ("terminal_agent", {"command": "git status"}), ("search_info", {"query": "x"}),
     ("memory_search", {"query": "x"}),
