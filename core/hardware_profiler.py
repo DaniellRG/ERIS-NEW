@@ -109,9 +109,9 @@ class HardwareProfiler:
         if tier == "HIGH":
             return "Equipo con GPU dedicada potente. Puedes procesar vision, embeddings y modelos locales pesados en este equipo."
         elif tier == "MEDIUM":
-            return "Equipo de rendimiento medio. Renderizado ligero local; delega inferencias pesadas de LLM o vision a ZimaOS."
+            return "Equipo de rendimiento medio. Renderizado ligero local; delega inferencias pesadas de LLM o vision a la nube."
         else:
-            return "Equipo limitado a CPU/Integrada. Mantiene la interfaz ligera. Toda la carga de IA, embeddings y scraping debe enviarse a ZimaOS."
+            return "Equipo limitado a CPU/Integrada. Mantiene la interfaz ligera. Toda la carga de IA, embeddings y scraping debe enviarse a la nube."
 
 
 def build_hardware_context(hw_profile: dict) -> str:
@@ -131,8 +131,8 @@ def build_hardware_context(hw_profile: dict) -> str:
 
 REGLAS DE AUTOGESTION:
 1. Si el perfil es 'LOW' o 'MEDIUM', NO intentes procesar modelos pesados, scraping en vivo con navegador visible o tareas de alta carga en esta laptop para evitar que la interfaz grafica se congele o se cierre.
-2. Delega todas las tareas pesadas al servidor ZimaOS mediante la API remota.
-3. Informa al usuario amablemente si te pide una tarea demasiado pesada y explicale que la procesaras a traves del servidor para proteger los recursos de su PC local.
+2. Para las tareas pesadas usa los modelos de la nube que ya tenes configurados.
+3. Informa al usuario amablemente si te pide una tarea demasiado pesada y explicale que usaras la nube para proteger los recursos de su PC local.
 ================================================
 """
     return hardware_context

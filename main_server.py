@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-ERIS SERVER MODE — headless deployment for ZimaOS/Docker.
+ERIS SERVER MODE — headless deployment for Docker.
 
 Runs Eris without Qt event loop block (no app.exec_).
 All interaction via HTTP API (8080), WebSocket chat (8765),
@@ -72,7 +72,7 @@ def main():
     from actions.api_server import api_server
     from actions.mobile_server import start as mobile_start
 
-    # API REST server (port 8081 on server to avoid ZimaOS conflict on 8080)
+    # API REST server (port 8081 on a server)
     if api_server:
         server_port = int(os.environ.get("ERIS_API_PORT", "8081"))
         try:
