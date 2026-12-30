@@ -1,7 +1,10 @@
 """Shared test isolation: keep the suite from writing ERIS's real data files."""
 import os
+import re
 import shutil
 import sys
+import types
+import webbrowser
 from pathlib import Path
 
 import pytest
@@ -51,6 +54,67 @@ def _real_data_guard(event, args):
 
 if os.environ.get("ERIS_TESTS_ALLOW_REAL_DATA") != "1":
     sys.addaudithook(_real_data_guard)
+
+
+# ── Real-desktop guard ──────────────────────────────────────────────────────
+# A test once opened a page in the owner's browser. The `desktop` fixture below
+# replaces the usual launchers for every test; this hook stops the rest: a
+# program with a window, a notice or a sound raises PermissionError.
+_REAL_BROWSER_OPEN = webbrowser.open
+_WINDOWED = {"explorer", "notepad", "mspaint", "calc", "wscript", "mshta", "code", "wt", "firefox", "chrome",
+             "msedge", "brave", "opera", "vlc", "wmplayer", "xdg-open", "notify-send", "open", "spotify", "discord"}
+_LAUNCHES = re.compile(r"start-process|invoke-item|toastnotification|notifyicon|messagebox|soundplayer|"
+                       r"speechsynthesizer|\[console\]::beep|new-burnttoast", re.I)
+_CMD_START = re.compile(r"\bcmd(\.exe)?[\"']?\s+/[ck]\s+[\"']*start\b|^\s*start\s", re.I)
+
+
+def _reaches_desktop(command) -> bool:
+    """Whether this command opens a window, a notice or a sound."""
+    if isinstance(command, (str, bytes, os.PathLike)):
+        line = os.fsdecode(command)
+        first = re.match(r'\s*(?:"([^"]+)"|(\S+))', line)
+        program = (first[1] or first[2]) if first else ""
+    else:
+        words = [os.fsdecode(w) for w in command]
+        program, line = (words or [""])[0], " ".join(words)
+    name = re.split(r"[\\/]", program)[-1].lower()
+    name = re.sub(r"\.(exe|cmd|bat)$", "", name)
+    return (name in _WINDOWED or bool(_CMD_START.search(line))
+            or name in ("powershell", "pwsh") and bool(_LAUNCHES.search(line)))
+
+
+def _desktop_guard(event, args):
+    if event == "subprocess.Popen":
+        if not _reaches_desktop(args[1] or args[0]):
+            return
+    elif event == "os.system":
+        if not _reaches_desktop(args[0]):
+            return
+    elif event not in ("webbrowser.open", "os.startfile", "os.startfile/2") and not event.startswith("winsound."):
+        return
+    raise PermissionError(f"test tried to reach the real desktop: {event} {args[:2]}")
+
+
+sys.addaudithook(_desktop_guard)
+
+
+@pytest.fixture(autouse=True)
+def desktop(monkeypatch):
+    """What a test tried to open, noted here instead of shown on the owner's desktop."""
+    opened = []
+
+    def note(what="", *args, **kwargs):
+        opened.append(str(what))
+        return True
+    for name in ("open", "open_new", "open_new_tab"):
+        monkeypatch.setattr(webbrowser, name, note)
+    monkeypatch.setattr(webbrowser, "get", lambda *a, **k: types.SimpleNamespace(open=note, open_new=note, open_new_tab=note))
+    if os.name == "nt":
+        import winsound
+        monkeypatch.setattr(os, "startfile", note)
+        for name in ("PlaySound", "Beep", "MessageBeep"):
+            monkeypatch.setattr(winsound, name, note)
+    return opened
 
 
 @pytest.fixture(autouse=True)

@@ -148,3 +148,9 @@ def test_what_the_lab_runs_has_no_shell(ran, monkeypatch, tmp_path):
     pentest_lab._sniff("192.168.56.5", 1)
     assert len(ran) == 3 and all(isinstance(cmd, list) and not shell for cmd, shell in ran)
     assert "80 & calc" in ran[0][0] and str(words) in ran[1][0]
+
+
+def test_the_preview_only_asks_for_the_browser_once(ran, desktop):
+    from actions import vscode_controller
+    vscode_controller._start_live_server("a folder", 5511)
+    assert desktop == ["http://localhost:5511"] and len(ran) == 1
