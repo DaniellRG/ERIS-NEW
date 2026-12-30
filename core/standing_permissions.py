@@ -80,8 +80,6 @@ _SHELL_DELETE = re.compile(
 _DEV_AGENT_PUSH = {"git_flow", "flujo_git", "github_push", "subir_github"}
 _READ_ACTIONS = {"read", "view", "list", "get", "exists", "info", "stat", "search",
                  "find", "open", "cat", "leer", "ver", "listar", "buscar", "status", "diff"}
-PERMISSION_FILES = ("standing_permissions.json", "tool_risk.json", "permission_rules.json",
-                    "zone_policy.json")
 
 _cache: dict = {"mtime": None, "rules": None}
 
@@ -128,20 +126,11 @@ def _strings(value):
 
 
 def permission_config_change(tool_name: str, params) -> str | None:
-    """A description when a non-read call touches ERIS's permission files.
-
-    The model must never loosen its own permissions, unattended or not.
-    """
-    params = params if isinstance(params, dict) else {}
-    action = str(params.get("action") or "").strip().lower()
-    if action in _READ_ACTIONS:
-        return None
-    for text in _strings(params):
-        lowered = text.lower()
-        for name in PERMISSION_FILES:
-            if name in lowered:
-                return f"Cambiar permisos de ERIS: {tool_name} sobre {name}"
-    return None
+    """A description when a call would change the rules ERIS works under
+    (`core/rule_files.py`): she must never loosen them, unattended or not."""
+    from core.rule_files import changed_by
+    what = changed_by(tool_name, params)
+    return f"Cambiar permisos de ERIS: {what}" if what else None
 
 
 def classify_effect(tool_name: str, params) -> dict | None:

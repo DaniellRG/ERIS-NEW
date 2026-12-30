@@ -95,7 +95,7 @@ morning_brief: - brief weather news tasks
 screen_vision: - describe find read
 security_scanner: - status estado scan quick_scan rapido full_scan full completo scan_file scan_folder folder usb threats amenazas analyze analizar heuristic scan_usb check_threats / / quarantine cuarentena delete eliminar
 vision_guardian: - enable disable status check_now analyze monitor
-eris_guardian: - status scan monitor start stop journal propose updates / fix
+eris_guardian: - status scan stop journal propose updates / / monitor start fix
 emotional_state: - status adjust
 image_generation: - generate list get upscale variations batch gallery download / delete
 personality: - status joke opinion save_opinion interest save_interest fact save_fact suggest react
@@ -156,7 +156,7 @@ federated_learning: - status train predict patterns evaluate history export_mode
 flow_recorder: - list start stop save info status duplicate / play add_step edit delete
 multi_user: - list create switch current info update preferences export stats / delete merge import
 screenshot_history: - capture search list tag compare / delete
-skill_marketplace: - search list info featured my_skills status rate / install publish update remove
+skill_marketplace: - search list info featured my_skills status rate / / install publish update remove
 smart_notifications: - send schedule cancel list history clear mute unmute stats categories status
 usage_analytics: - summary log report top_tools timeline errors goals session health export
 voice_cloning_new: - compare analyze list status / train synthesize delete
@@ -168,7 +168,7 @@ data_viz: - bar line pie scatter histogram table interactive status
 docker_deploy: - status logs compose_status / init build run stop restart compose_up compose_down
 i18n: - status set_language get_string add_string translate_batch languages
 i18n_ui: - status set_language translate translate_batch languages missing import export
-plugin_marketplace: - list search / uninstall / install
+plugin_marketplace: - list search / / uninstall install
 proactive_ia: - status add_task complete_task list_tasks add_reminder check_reminders suggest dismiss watch_file unwatch_file check_files analyze clear_completed export
 voice_cloning_real: - speak voices set_voice set_rate set_pitch set_volume batch history status
 voice_enhanced: - status profiles create_profile set_profile set_wake_word enable_wake disable_wake set_speed set_pitch set_language / delete_profile
@@ -260,7 +260,7 @@ web_navigation: navigate youtube search back forward refresh / close
 webfetch: *
 whatsapp_web: - open_chat search / send_message send_file
 agent_task: - run status
-ask_opencode: / - ask
+ask_opencode: / / - ask
 conversation_search: *
 curiosity_fact: *
 curiosity_fun: *
@@ -296,15 +296,15 @@ task_queue: - add list run_next run_all remove clear stats
 roadmap: - show plateau update init
 emotional_core: - status feel trigger tastes person expectations / reset
 observer: - status feel focus apps windows mirar ver mirar_leer leer mirar_ok vista glimpses summary resumen config / reset
-code_guard: - status scan config / fix fix_w reset
+code_guard: - status scan / reset / config fix fix_w
 mission: - start plan explore read verify learn step status list resume close / edit
-evolucion: - status health inventory tick learn log / rectify sync evolve care autocare
+evolucion: - status health inventory learn log / / tick rectify sync evolve care autocare
 diagnostico: - probar state logs config health reporte
 auto_salud: - status check
-fabrica: - listar detalle / usar_libreria reconciliar borrar crear_skill / crear_libreria crear_tool
+fabrica: - listar detalle / usar_libreria crear_skill / reconciliar borrar crear_libreria crear_tool
 procedimientos: - guardar listar buscar obtener usar / borrar
-auto_fabrica: - estado / scan
-barreras: - abrir scan listar estado diagnosticar investigar planificar decidir verificar escalar cerrar anotar tick zona rechazar / crear usar bucle / aprobar
+auto_fabrica: - estado / / scan
+barreras: - abrir scan listar estado diagnosticar investigar planificar decidir verificar escalar cerrar anotar tick zona rechazar / usar / crear bucle aprobar
 crecimiento: - estado maestra tabla dominio registrar actualizar ruta
 rea: - estado doctor capacidades comandos evidencia analizar js go rust sqlite layout web decompilar abrir / mcp comando
 server_forge: - estado health parar / crear levantar borrar
@@ -446,7 +446,7 @@ voice_translator: - translate_speak translate_text detect_language speak_in
 curar_memoria: - status record recall as_of changed_since sweep expire restore conflicts resolve policy snapshot
 code_patcher: quick_scan full_scan review generate / fix
 sandbox_python: validate history limits examples status / - run_python run_js run_snippet
-skill_system: search list info my_skills list_plugins rate / install update remove publish unload_plugin / load_plugin reload_plugin
+skill_system: search list info my_skills list_plugins rate / unload_plugin / install update remove publish load_plugin reload_plugin
 memory_system: store get search list / delete
 workflow_engine: - create run list toggle logs / delete
 auto_healer: - analyze error_journal suggest status / fix_imports auto_fix
@@ -554,7 +554,7 @@ bienestar: - estado registrar inyecta
 cuadernos: - estado abrir estudiar anotar cerrar inyecta
 despedidas: - cierre nota estado inyecta
 todo_yo: - estado novedades registrar esencia
-opencode_bridge: - status poll conocimiento estado_real sesion ab send reply / setup
+opencode_bridge: - status poll conocimiento estado_real sesion reply / / ab send setup
 pentest_lab: - status report learn leccion escalada info snaps / setup start stop reset snap restore scan vuln exploit brute sniff
 escalada: - estado registrar dominios
 agente_sub: - listar iniciar plan proyectar mensaje resolver stats disponibles delegar ejecutar

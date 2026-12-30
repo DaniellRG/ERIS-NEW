@@ -34,6 +34,7 @@ from enum import Enum
 from dataclasses import dataclass, field
 
 from core import known_actions as known
+from core import consent
 from core import own_code
 
 _BASE = Path(__file__).resolve().parent.parent
@@ -239,17 +240,8 @@ def _is_safe_command(cmd: str) -> bool:
 
 
 def _coerce_allowed(resp) -> bool:
-    """Convierte la respuesta del diálogo de permiso en un bool real.
-
-    Fail-closed: un timeout/cancelación ('skip') o una respuesta vacía cuentan
-    como NO permitido. (Antes 'skip' era un string truthy y una operación de
-    riesgo alta podía pasar sola si nadie respondía a tiempo.)
-    """
-    if isinstance(resp, bool):
-        return resp
-    s = str(resp or "").strip().lower()
-    return s not in ("", "skip", "no", "n", "false", "0", "cancel", "cancelar",
-                     "denied", "deny", "rechazado", "rechazar")
+    """The answer of the permission dialog as a real bool: only a clear yes allows."""
+    return consent.is_yes(resp)
 
 
 def _zona_desc(tool_name: str, params: dict) -> str | None:
@@ -389,7 +381,6 @@ _RUNNABLE = {".exe", ".com", ".scr", ".pif", ".bat", ".cmd", ".ps1", ".psm1", ".
              ".wsf", ".wsh", ".hta", ".msi", ".msix", ".appx", ".reg", ".lnk", ".url", ".cpl", ".dll", ".jar",
              ".py", ".pyw", ".sh", ".desktop", ".appimage", ".scf", ".inf", ".msc"}
 _UNCHECKED = "No pude comprobar"  # how the description of a check that broke begins
-_OUTPUT_KEYS = ("output", "output_path", "output_file", "out", "save_path", "dest", "destination")
 _PLACE_KEYS = ("path", "file_path", "file", "filename", "source", "src", "target", "app_path", "url")
 
 
@@ -410,15 +401,21 @@ def _runnable(place) -> bool:
     return Path(str(place).strip(" \t\r\n\"'").rstrip(" .")).suffix.lower() in _RUNNABLE
 
 
+_ADDED = (".docx", ".pptx", ".xlsx", ".pdf", ".txt", ".md", ".csv", ".json", ".html", ".png", ".jpg", ".svg",
+          ".wav", ".mp3", ".mp4")
+
+
 def _exists(place) -> bool:
     """The file is there already, wherever a tool would look for it; in doubt, yes."""
     try:
         from actions.file_controller import resolve_path
         from core.user_folders import folder
         text = str(place).strip()
-        if Path(resolve_path(text)).exists():
-            return True
-        return any((folder(kind) / text).exists() for kind in ("desktop", "documents", "downloads", "pictures"))
+        # A name without an extension gets one from the tool that writes it.
+        names = [text] if Path(text).suffix else [text, *(text + end for end in _ADDED)]
+        folders = [folder(kind) for kind in ("desktop", "documents", "downloads", "pictures")]
+        return any(Path(resolve_path(name)).exists() or any((there / name).exists() for there in folders)
+                   for name in names)
     except Exception:
         return True
 
@@ -437,12 +434,9 @@ def _hidden_risk(tool_name: str, action: str, params: dict) -> tuple[str, str] |
         for key in _PLACE_KEYS:
             if params.get(key) and _runnable(params[key]):
                 return "medium", f"Abrir un programa: {params[key]}"
-    creates = action.startswith(("create", "write", "generate", "make", "export", "excel_create", "word_create",
-                                 "pptx_create")) or action in ("word", "excel", "powerpoint", "text")
-    keys = _OUTPUT_KEYS + (("path", "file_path", "filename") if creates else ())
-    for key in keys:
-        place = params.get(key)
-        if not isinstance(place, str) or not place.strip():
+    writes = action.startswith((*own_code._WRITES, "excel_create", "word_create", "pptx_create"))
+    for key, place in own_code._named_places(params):
+        if not (own_code.is_output(key) or (writes and own_code._PLACE.search(key) and not own_code._INPUT.search(key))):
             continue
         if _runnable(place):
             return "medium", f"Escribir un archivo que se puede ejecutar: {place}"
@@ -515,7 +509,7 @@ class PermissionGate:
 
     def _trust_covers(self, tool_name: str, params: dict, desc: str) -> bool:
         """A trusted session is for what the gate knows: it covers neither an unknown
-        tool or action, nor a check that broke, nor a change to ERIS's own code."""
+        tool or action, nor a check that broke, nor a change to ERIS's own code or rules."""
         try:
             if desc.startswith(_UNCHECKED):
                 return False
@@ -524,6 +518,9 @@ class PermissionGate:
                 owner = {**_reload_rules(), **_reload_tool_risk()}
                 if not legacy and not any(key in owner for key in (tool_name, *self._action_keys(tool_name, params))):
                     return False
+            from core.rule_files import changed_by
+            if changed_by(tool_name, params):
+                return False
             return not self._changes_own_code(tool_name, known.action_of(tool_name, params), params)
         except Exception:
             return False
@@ -829,7 +826,7 @@ class PermissionGate:
             if callback:
                 try:
                     allowed = _coerce_allowed(callback(
-                        f"[ZONA PROTEGIDA] {zona}\n\nTool: {tool_name}\n¿Ejecutar?"))
+                        f"[ZONA PROTEGIDA] {zona}\n\nTool: {tool_name}\n¿Ejecutar? (sí / no)"))
                     self._log_decision(tool_name, params, allowed,
                                        "zona_protegida_user" if allowed else "zona_protegida_denied")
                     return PermissionResult(allowed, "user" if allowed else "denied_by_user")
@@ -869,7 +866,7 @@ class PermissionGate:
         # Solo bajo (safe) se auto-aprueba sin diálogo.
         if callback and risk in ("medium", "high", "critical"):
             try:
-                question = f"[RIESGO {risk.upper()}] {desc}\n\nTool: {tool_name}\n¿Ejecutar?"
+                question = f"[RIESGO {risk.upper()}] {desc}\n\nTool: {tool_name}\n¿Ejecutar? (sí / no)"
                 resp = callback(question)
                 ok = _coerce_allowed(resp)
                 self._log_decision(tool_name, params, ok, "user" if ok else "user_no")

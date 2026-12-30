@@ -22,7 +22,9 @@ BASE = Path(__file__).resolve().parent.parent
 _NOT_CODE = {"data", "memory", "vault", "logs", "backups", "graphify-out", "__pycache__", ".pytest_cache",
              "desktop", "documents", "eris_workspace", "eris_scripts", "snapshots", "build", "dist"}
 _PER_PC = re.compile(r"(config/[^/]+\.json|skills/(evolution_learning|synced)(/.*)?|core/sub_agent_registry\.json|"
-                     r"actions/(custom_[^/]*\.json|data(/.*)?)|.*\.log(\.\d+)?|(.*/)?__pycache__(/.*)?)")
+                     r"actions/(custom_(?!registry|tools)[^/]*\.json|data(/.*)?)|.*\.log(\.\d+)?|(.*/)?__pycache__(/.*)?)")
+# A new one of these in docs/ is a document, whatever wrote it.
+_PLAIN = {".txt", ".md", ".rst", ".doc", ".docx", ".odt", ".pdf", ".csv", ".xls", ".xlsx", ".ods", ".ppt", ".pptx"}
 _CODE_SUFFIXES = {".py", ".pyw", ".pyi", ".pyd", ".pth", ".sh", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".js",
                   ".dll", ".exe", ".so", ".toml", ".cfg", ".ini", ".yml", ".yaml"}
 
@@ -34,16 +36,24 @@ OWN_TOOLS = {
     "tool_creator": None,
     "tool_creation": {"create", "delete"},
     "auto_programmer": {"create_tool", "fix_tool"},
-    "fabrica": {"crear_tool", "crear_libreria"},
+    "fabrica": {"crear_tool", "crear_libreria", "borrar", "restaurar", "reconciliar"},
+    "auto_fabrica": {"scan", "crear", "run"},
+    "barreras": {"crear", "bucle"},
+    "skill_marketplace": {"install", "publish", "update", "remove"},
+    "skill_system": {"install", "publish", "update", "remove", "load_plugin", "reload_plugin"},
+    "plugin_marketplace": {"install", "uninstall"},
+    # A coding agent working in her repository.
+    "opencode_bridge": {"send", "ab", "setup"},
+    "ask_opencode": None,
     "dev_agent": {"implement", "full_pipeline", "verify_all", "fix_errors", "rewrite_git_history"},
     "self_heal": {"auto_fix"},
     "self_healing": {"fix_syntax"},
     "self_healing_loop": {"fix_file", "rollback"},
     "auto_healer": {"fix_imports", "auto_fix"},
-    "code_guard": {"fix", "fix_w"},
-    "evolucion": {"rectify", "sync", "evolve", "care", "autocare"},
+    "code_guard": {"fix", "fix_w", "config"},  # config names the files that it fixes later
+    "evolucion": {"tick", "rectify", "sync", "evolve", "care", "autocare"},
     "agi_self_improve": {"apply"},
-    "eris_guardian": {"fix"},
+    "eris_guardian": {"fix", "monitor", "start", "scan"},  # scan with a target repairs it
     "guardiana": {"repair"},
     "self_protection": {"heal", "restore"},
     "training_pipeline": {"heal"},
@@ -59,14 +69,19 @@ _HERE_BY_DEFAULT = {
 _READERS = {"run_checks", "test_runner", "coverage_reporter", "code_graph", "ci_cd", "send_message",
             "telegram_bot", "eris_bar", "whatsapp_web", "kde_connect", "gmail_control", "email_manager",
             "send_sms", "unified_communications"}
+_UNDOES = {"undo": None, "file_api": {"deshacer", "undo", "restore_undo"}}  # None: every action
 # Actions that open, run, read or send what they name.
 _LOOKS = ("open", "read", "run", "test", "explain", "analy", "send", "upload", "list", "find", "search", "show",
           "view", "play", "start", "watch", "status", "get", "diff", "check", "scan", "preview", "launch")
 _COPIES = ("copy", "backup", "compress", "zip", "export", "convert", "duplicate")
-_WRITES = ("create", "write", "generate", "make", "export", "new_file", "word", "excel", "powerpoint", "text", "pptx")
-_OUTPUTS = {"output", "output_path", "output_file", "output_dir", "out", "save_path", "dest", "destination"}
+_WRITES = ("create", "write", "generate", "make", "export", "new_file", "word", "excel", "powerpoint", "text", "pptx",
+           "screenshot", "pdf", "record", "save", "audio_record")
+_OUTPUT = re.compile(r"^out($|_|put|file|dir)|output|^dest|destin|^dst|^save($|_)|salida|guardar|^to_(folder|dir|file)|"
+                     r"^(export|target)_(path|file|dir)", re.I)
+_INPUT = re.compile(r"source|^src|input|origen|template|^image|_input$", re.I)
 
-_PLACE = re.compile(r"path|file|dir|folder|carpeta|archivo|source|src|dest|target|output|^out$|location", re.I)
+_PLACE = re.compile(r"path|file|dir|folder|carpeta|archivo|source|src|dest|dst|target|output|^out$|location|"
+                    r"^rutas?$|^ruta_|salida|save_as", re.I)
 _NOT_PLACES = {"workspace", "cwd", "repo", "repo_path"}  # where a job runs; each of its own calls is judged
 _REMOTE = {"ssh_remote", "pentest_lab"}  # their commands run on another computer
 _TERMINALS = {"terminal_agent", "shell_session", "shell_executor"}
@@ -91,7 +106,17 @@ _GIT = re.compile(r"(?:^|[\s\"'(])(?:\S*[\\/])?git(?:\.exe)?\s+((?:-\S+\s+(?:(?<
 _GH_CHECKOUT = re.compile(r"\bgh(?:\.exe)?\s+(pr\s+checkout|repo\s+sync)\b", re.I)
 _HERE = re.compile(r"%cd%|\$\{?pwd\}?|\$\(pwd\)", re.I)
 
-_CHECKS = re.compile(r"\S*python\S*\s+-m\s+(pytest|py_compile)\b[^<>`$()]*", re.I)
+# A check of her code, as long as every option is one that writes nothing.
+_PYTEST_ARG = (r"(?:-[qvxsl]+|-r\w+|-(?:k|m|n)\s+(?:\"[^\"]*\"|'[^']*'|[^\s\"'-]\S*)|-p\s+no:\w+|"
+               r"--(?:lf|ff|sw|nf|co|quiet|verbose|exitfirst|last-failed|failed-first|collect-only|no-header|no-summary)|"
+               r"--(?:tb|maxfail|durations|timeout|color|ignore|deselect)=\S+|[^\s-]\S*)")
+_CHECKS = re.compile(rf"(?![^\0]*[<>`$()])\S*python\S*\s+-m\s+(?:pytest|py_compile)(?:\s+{_PYTEST_ARG})*\s*", re.I)
+_REPORT = re.compile(r"\s--(?:junit-?xml|log-file|report-log|html)=([^\s\"'<>`$()]+)(?=\s|$)", re.I)
+# Another AI that writes code, started in her repository.
+_AGENTS = re.compile(r"^(?!\s*(?:where|which|gcm|get-command|winget|scoop|choco|npm|pip|uv|echo|mkdir)\b).*?(?:^|[\s\"'\\/])(opencode|claude|codex|aider|gemini|cursor-agent|copilot|goose)(?:\.(?:exe|cmd|ps1))?"
+                     r"[\"']?(?!\s+(?:--?(?:version|help)|-[vh]|login|logout|auth|status|models)\b)(?=\s|$)", re.I | re.S)
+_GIT_PLANTS = re.compile(r"\b(core\.(hookspath|fsmonitor|editor|pager|sshcommand)|alias\.|filter\.|include|"
+                         r"diff\.\S*(command|textconv|external))", re.I)
 _READS = re.compile(r"(type|dir|findstr|rg|gc|gci|sls|get-content|get-childitem|select-string|select-object|"
                     r"measure-object)\b[^<>`$(){}]*", re.I)
 _QUIET = re.compile(r"\d?>\s*&\d|[\d&]?>\s*(/dev/null|\$null|nul)\b", re.I)
@@ -147,16 +172,26 @@ def inside(place: str | Path, cwd: Path | None = None) -> Path | None:
     return None
 
 
+def clean_parts(rel: Path) -> list[str]:
+    """Windows ignores dots and spaces at the end of a name, and `x.py::$DATA` is x.py."""
+    return [p.split(":")[0].rstrip(" .").lower() if os.name == "nt" else p for p in rel.parts]
+
+
+def is_output(key: str) -> bool:
+    return bool(_OUTPUT.search(key))
+
+
 def is_code(place: str | Path, cwd: Path | None = None) -> bool:
     """A file or folder of her source tree, there already or not."""
     rel = inside(place, cwd)
     if rel is None:
         return False
-    # Windows ignores dots and spaces at the end of a name, and `x.py::$DATA` is x.py.
-    parts = [p.split(":")[0].rstrip(" .").lower() if os.name == "nt" else p for p in rel.parts]
+    parts = clean_parts(rel)
     if not parts:
         return True
     if parts[0].lower() in _NOT_CODE or _PER_PC.fullmatch("/".join(parts)):
+        return False
+    if parts[0].lower() == "docs" and Path(parts[-1]).suffix.lower() in _PLAIN and not (BASE / rel).exists():
         return False
     if len(parts) > 1 and (parts[0] == ".git" or (BASE / parts[0]).is_dir()):
         return True
@@ -211,35 +246,63 @@ def _her_repo(where: str | Path, cwd: Path | None = None) -> bool:
     return not any((BASE / part / ".git").exists() for part in (rel, *rel.parents) if part != Path("."))
 
 
+def tokens(text: str) -> list[str]:
+    """The words of a command that may be a place, also glued to their option
+    (`-Path:core\\x`, `/out:core\\x`, `-ocore/x`)."""
+    words = set()
+    for word in _WORDS.split(text):
+        word = re.sub(r"^[\w.\\]*filesystem::", "", word, flags=re.I)
+        option = re.match(r"(?:--?|/)[A-Za-z][\w-]*:(.+)", word) or re.match(r"-[A-Za-z](.*[\\/.].*)", word)
+        if option:
+            words.add(option[1])
+        value = re.match(r"[A-Za-z][\w-]+:(.+)", word)  # `html:core`; one letter is a disk
+        if value:
+            words.add(value[1])
+        if not word.startswith("-"):
+            words.add(word)
+    return sorted(words - {""})
+
+
 def _names_code(text: str, cwd: Path) -> bool:
     """A command or a piece of code names a file or folder of her tree."""
     flat = re.sub(r"[\\/]+", "/", text).lower()
     for m in re.finditer(re.escape(BASE.as_posix().lower()) + r"(?![\w.-])(/[^\s\"'<>|;&]*)?", flat):
         if is_code(m[0]):
             return True
-    words = {w for w in _WORDS.split(text) if re.search(r"[\\/.]", w) or (cwd / w).is_dir()}
-    return any(is_code(w, cwd) for w in sorted(words)[:300] if not w.startswith("-"))
+    words = [w for w in tokens(text) if re.search(r"[\\/.]", w) or (cwd / w).is_dir()]
+    return any(is_code(w, cwd) for w in words[:300])
 
 
-def _command_changes(command: str, cwd: Path, chosen: bool) -> bool:
-    """``chosen``: somebody took the command to that folder, it is not just where she starts."""
+def pieces(command: str, cwd: Path, chosen: bool):
+    """(order, folder it runs in, chosen) of each order of a command that does more than
+    read. ``chosen``: somebody took it to that folder, it is not just where she starts."""
     from core.permission_gate import _is_safe_command
+    def report(found):
+        from core.rule_files import is_rule
+        return found[0] if is_code(found[1], cwd) or is_rule(found[1], cwd) else " "
     command = _HERE.sub(".", _QUIET.sub(" ", command))
     for piece in re.split(r"&&|\|\||[;|&\r\n]", command):
         piece = piece.strip().strip("\"'").strip()
-        if not piece or _is_safe_command(piece) or _READS.fullmatch(piece) or _CHECKS.fullmatch(piece):
+        if not piece or _is_safe_command(piece) or _READS.fullmatch(piece) or _CHECKS.fullmatch(_REPORT.sub(report, piece)):
             continue
         moved = _CD.match(piece)
         if moved:
             cwd, chosen = _full(moved[1], cwd) or cwd, True
             continue
-        if _GH_CHECKOUT.search(piece) and _her_repo(cwd):
+        yield piece, cwd, chosen
+
+
+def _command_changes(command: str, cwd: Path, chosen: bool) -> bool:
+    for piece, cwd, chosen in pieces(command, cwd, chosen):
+        if (_GH_CHECKOUT.search(piece) or _AGENTS.search(piece)) and _her_repo(cwd):
             return True
         git = _GIT.search(piece)
         if git:
             order = git[2].lower()
             place = re.search(r"-C\s+(\S+)|--work-tree[=\s](\S+)", git[1])
-            if order in _GIT_CHANGES and not re.match(r"\s+(list|show)\b", git[3]):
+            if _GIT_PLANTS.search(git[1]) or (order == "config" and _GIT_PLANTS.search(git[3])):
+                return True  # a command that git will run later
+            if order in _GIT_CHANGES and not (order == "stash" and re.match(r"\s+(list|show)\b[^<>`$(]*$", git[3])):
                 if _her_repo((place[1] or place[2]) if place else cwd, cwd):
                     return True
                 continue
@@ -264,13 +327,17 @@ def _runs_in(tool: str, params: dict) -> tuple[Path, bool]:
     return start, inside(start) not in (None, Path("."))
 
 
+def command_texts(tool: str, params: dict) -> list[str]:
+    keys = ("command", "cmd", "script") + (("target",) if tool in _TERMINALS else ())
+    return [" ".join(map(str, v)) if isinstance(v, (list, tuple)) else str(v)
+            for v in (params.get(k) for k in keys) if v]
+
+
 def _shell_changes(tool: str, params: dict) -> bool:
     from core.shell_unmask import variants
     if tool in _REMOTE:
         return False
-    keys = ("command", "cmd", "script") + (("target",) if tool in _TERMINALS else ())
-    texts = [" ".join(map(str, v)) if isinstance(v, (list, tuple)) else str(v)
-             for v in (params.get(k) for k in keys) if v]
+    texts = command_texts(tool, params)
     if texts:
         cwd, chosen = _runs_in(tool, params)
         if any(_command_changes(text, cwd, chosen) for raw in texts for text in variants(raw)):
@@ -286,8 +353,11 @@ def changes(tool: str, action: str, params: dict, harmless: bool = False) -> boo
     """The call would change her source tree. ``harmless``: the gate knows the action
     as one that only reads or makes something new, so only what it writes counts."""
     action = action.replace(" ", "_")
-    if tool == "undo":
-        return not harmless and _undoes_code(params)
+    if tool in _UNDOES and (tool == "undo" or action in _UNDOES[tool]):
+        place = undone_place(tool, action, params)
+        return not harmless and bool(place) and is_code(place)
+    if tool == "eris_guardian" and action == "scan":
+        return bool(params.get("target")) and bool(params.get("repair", True))  # as the tool reads it
     if tool in _GIT_TOOLS:
         key, orders = _GIT_TOOLS[tool]
         where = params.get(key) or params.get("path") or (_workspace() if tool == "devops_pipeline" else BASE)
@@ -306,19 +376,21 @@ def changes(tool: str, action: str, params: dict, harmless: bool = False) -> boo
     if _shell_changes(tool, params):
         return True
     if harmless:
-        places = [(k, v) for k, v in places if k in _OUTPUTS or action.startswith(_WRITES)]
+        places = [(k, v) for k, v in places if is_output(k) or (action.startswith(_WRITES) and not _INPUT.search(k))]
     elif action.startswith(_LOOKS):
-        places = [(k, v) for k, v in places if k in _OUTPUTS]
-    elif action.startswith(_COPIES) and any(k in _OUTPUTS for k, _ in places):
-        places = [(k, v) for k, v in places if k in _OUTPUTS]
+        places = [(k, v) for k, v in places if is_output(k)]
+    elif action.startswith(_COPIES) and any(is_output(k) for k, _ in places):
+        places = [(k, v) for k, v in places if is_output(k)]
     if tool == "obsidian_note":  # a name there is a note of her vault
         places = [(k, v) for k, v in places if Path(v).is_absolute() or ".." in v]
     return any(is_code(text) for _, text in places)
 
 
-def _undoes_code(params: dict) -> bool:
-    """The change that `undo` would take back is one of her code."""
+def undone_place(tool: str, action: str, params: dict) -> str:
+    """The file whose last change this call would take back; "" when it is not an undo."""
+    if tool not in _UNDOES or (tool != "undo" and action not in _UNDOES[tool]):
+        return ""
     from core import file_undo
     log = file_undo._load_log()
     n = max(1, int(params.get("n") or 1))
-    return n <= len(log) and is_code(log[-n].get("path") or "")
+    return str(log[-n].get("path") or "") if n <= len(log) else ""

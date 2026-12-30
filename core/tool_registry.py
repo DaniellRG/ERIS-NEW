@@ -774,10 +774,22 @@ def get_all_tool_names() -> list[str]:
 
 def register_tool(tool_name: str, func: Callable):
     """Register a tool function dynamically at runtime.
-    Used by PluginManager to make plugin tools discoverable."""
+    Used by PluginManager to make plugin tools discoverable. A name that is taken
+    raises ValueError: the permission gate judges a tool by its name, so one made
+    later would inherit what is allowed to the known one."""
+    if is_reserved(tool_name):
+        raise ValueError(f"'{tool_name}' es el nombre de una tool conocida: elegí otro.")
     with _lock:
         _cache[tool_name] = func
         _failed.pop(tool_name, None)
+
+
+def is_reserved(name: str) -> bool:
+    """The name of a core tool, an old name of one, or a name the gate has rules for."""
+    from core import permission_gate as pg
+    from core.known_actions import KNOWN
+    taken = _TOOLS.keys() | _alias_names() | KNOWN.keys() | pg.ALWAYS_SAFE | pg.ALWAYS_CONFIRM | set(pg.DANGEROUS_TOOLS)
+    return str(name).strip().lower() in taken
 
 
 def _alias_names() -> set:
@@ -801,7 +813,7 @@ def _install_registered_tools(BASE_DIR) -> None:
     if not isinstance(entries, dict):
         return
     for name, entry in entries.items():
-        if name in _TOOLS or name in _alias_names() or not isinstance(entry, dict):
+        if is_reserved(name) or not isinstance(entry, dict):
             continue
         module, func = str(entry.get("module", "")), str(entry.get("func", ""))
         if not (module == "actions" or module.startswith("actions.")):
@@ -831,6 +843,8 @@ def install_custom_tools(BASE_DIR):
         if f.suffix != ".py" or f.name.startswith("_"):
             continue
         mod_name = f.stem
+        if is_reserved(mod_name):  # not even imported: its code would run
+            continue
         try:
             spec = importlib.util.spec_from_file_location(f"actions.custom.{mod_name}", f)
             if spec is None or spec.loader is None:
