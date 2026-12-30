@@ -146,7 +146,7 @@ autonomous_learner: learn_topic detect_gaps auto_expand log_gap assess status
 curiosity_engine: *
 task_planner: - plan status
 training_pipeline: - status learn lessons session_eval check prompt_check vision / heal
-eris_update: *
+eris_update: - check status / / update rollback
 api_server: - status list_keys log stats test stop / start revoke_key / create_key config
 browser_extension: - status start stop tabs active_tab open_url navigate get_page screenshot_tab highlight / close_tab get_history search_history bookmarks execute_js
 calendar_manager: - list today tomorrow week create update search reminders export status / delete

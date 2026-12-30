@@ -34,6 +34,7 @@ from enum import Enum
 from dataclasses import dataclass, field
 
 from core import known_actions as known
+from core import own_code
 
 _BASE = Path(__file__).resolve().parent.parent
 _DATA_DIR = _BASE / "data"
@@ -400,92 +401,6 @@ _SHELL_BUILT = {"changelog_generator", "docker_manager", "docker_deploy", "dep_v
 _SHELL_WORDS = re.compile(r"[;&|<>`$\"'^%(){}\r\n]|^\s*-")
 
 
-# Tools that change ERIS's own code without naming a file, and the actions that do.
-_OWN_CODE = {
-    "self_modify": {"apply", "modify", "add_function", "add_import", "rollback"},
-    "self_edit": {"edit_file", "append_file", "create_file", "restore_backup"},
-    "self_extend": {"implement", "register", "extend", "revert"},
-    "tool_creator": None,  # whatever the action
-    "tool_creation": {"create", "delete"},
-    "auto_programmer": {"create_tool", "fix_tool"},
-    "fabrica": {"crear_tool", "crear_libreria"},
-    "dev_agent": {"implement", "full_pipeline", "verify_all", "fix_errors", "rewrite_git_history"},
-    "self_heal": {"auto_fix"},
-    "self_healing": {"fix_syntax"},
-    "self_healing_loop": {"fix_file", "rollback"},
-    "auto_healer": {"fix_imports", "auto_fix"},
-    "code_guard": {"fix", "fix_w"},
-    "refactoring_engine": {"rename", "bulk_rename", "move", "extract"},  # works on this repo
-    "evolucion": {"rectify", "sync", "evolve", "care", "autocare"},
-    "agi_self_improve": {"apply"},
-    "eris_guardian": {"fix"},
-    "guardiana": {"repair"},
-    "self_protection": {"heal", "restore"},
-    "training_pipeline": {"heal"},
-    "eris_updater": {"update", "rollback"},
-}
-# Tools that take a file of hers without changing it: they check it or send it.
-_READS_OWN_CODE = {"run_checks", "test_runner", "coverage_reporter", "code_graph", "ci_cd", "send_message",
-                   "telegram_bot", "eris_bar", "whatsapp_web", "kde_connect", "gmail_control", "email_manager",
-                   "send_sms", "unified_communications"}
-# Folders of the repo that hold data of this PC, not code.
-_NOT_CODE = {"data", "memory", "vault", "logs", "backups", "graphify-out", "__pycache__", ".pytest_cache"}
-_CHECK_COMMAND = re.compile(r"\s*\S*python\S*\s+-m\s+(pytest|py_compile)\b[^;&|<>`$()\r\n]*", re.I)
-
-
-def _places(value, key: str = ""):
-    """The short texts of a call that may be a path, also inside lists (`edits`)."""
-    from core.user_folders import _NOT_PATHS
-    if isinstance(value, dict):
-        for k, v in value.items():
-            yield from _places(v, str(k))
-    elif isinstance(value, (list, tuple)):
-        for v in value:
-            yield from _places(v, key)
-    elif isinstance(value, str) and value.strip() and len(value) < 500 and key not in _NOT_PATHS:
-        yield value.strip()
-
-
-def _names_own_code(text: str, relative: bool) -> bool:
-    """The text names a file or folder of ERIS's code: by its full path or, with
-    ``relative``, as written from the repo (`core/x.py`, `main.py`)."""
-    text = re.sub(r"/+", "/", text.replace("\\", "/")).lower()
-    base = _BASE.as_posix().lower()
-    for m in re.finditer(re.escape(base) + r"(?![\w.-])/?([^/\s\"']*)", text):
-        if m[1] not in _NOT_CODE:
-            return True
-    if not relative:
-        return False
-    names = [re.escape(e.name.lower()) + ("/" if e.is_dir() else r"(?![\w.-])") for e in _BASE.iterdir()
-             if e.name.lower() not in _NOT_CODE and (e.is_dir() or e.suffix in (".py", ".sh", ".bat"))]
-    return bool(re.search(r"(?<![\w/:.~-])(?:\./)*(?:" + "|".join(names) + ")", text))
-
-
-def _changes_own_code(tool_name: str, action: str, params: dict) -> bool:
-    """A call the gate already holds for risky would change ERIS's own code."""
-    if tool_name in _OWN_CODE:
-        actions = _OWN_CODE[tool_name]
-        if actions is None or action.replace(" ", "_") in actions:
-            return True
-    if tool_name in _READS_OWN_CODE:
-        return False
-    for place in _places(params):
-        try:
-            inside = (_BASE / place).resolve().relative_to(_BASE.resolve())
-        except (OSError, ValueError):
-            continue  # somewhere else
-        if inside == Path("."):  # the whole repo; git's own actions are not an edit
-            if not tool_name.startswith("git") and tool_name != "devops_pipeline":
-                return True
-        elif _names_own_code(inside.as_posix(), True) or (
-                Path(place).is_absolute() and inside.parts[0].lower() not in _NOT_CODE):
-            return True
-    command, _ = _shell_text(params)
-    if command and not _CHECK_COMMAND.fullmatch(command):
-        return _names_own_code(command, True)
-    return False
-
-
 def _target(params: dict) -> str:
     return next((" ".join(str(params[k]).split())[:120] for k in _TARGET_KEYS if params.get(k)), "")
 
@@ -609,7 +524,7 @@ class PermissionGate:
                 owner = {**_reload_rules(), **_reload_tool_risk()}
                 if not legacy and not any(key in owner for key in (tool_name, *self._action_keys(tool_name, params))):
                     return False
-            return not _changes_own_code(tool_name, known.action_of(tool_name, params), params)
+            return not self._changes_own_code(tool_name, known.action_of(tool_name, params), params)
         except Exception:
             return False
 
@@ -650,9 +565,24 @@ class PermissionGate:
         from core.tool_aliases import resolve as resolve_alias
         tool_name, params = resolve_alias(tool_name, params)
         try:
-            return self._assess(tool_name, params, known.action_of(tool_name, params))
+            action = known.action_of(tool_name, params)
+            result = self._assess(tool_name, params, action)
+            # Her own code: the owner says yes each time, whatever tool writes it.
+            if result[1] in ("safe", "medium") and not self._freed_by_the_owner(tool_name, params) and \
+                    self._changes_own_code(tool_name, action, params):
+                return True, "high", f"Cambiar el código de ERIS: {tool_name} {action} {_target(params)}".rstrip()
+            return result
         except Exception as exc:
             return True, "high", f"{_UNCHECKED} el riesgo de {tool_name} ({type(exc).__name__}: {exc})"
+
+    @staticmethod
+    def _changes_own_code(tool_name: str, action: str, params: dict) -> bool:
+        return own_code.changes(tool_name, action, params, known.level_of(tool_name, params) == known.SAFE)
+
+    def _freed_by_the_owner(self, tool_name: str, params: dict) -> bool:
+        """He wrote in config/tool_risk.json that a tool about her code is safe. A "safe"
+        for a general tool (an editor, the terminal) says nothing about her code."""
+        return tool_name in own_code.OWN_TOOLS and self._match_tool_risk(tool_name, params) in ("safe", "allow")
 
     def _assess(self, tool_name: str, params: dict, action: str) -> tuple[bool, str, str]:
         # ── 0) Override del dueño (config/tool_risk.json): MÁXIMA prioridad. ──
