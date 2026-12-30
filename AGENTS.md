@@ -36,7 +36,7 @@ Windows desktop assistant (Python 3.12.10 in `.venv`, PyQt6). **555 tools**, Neu
 | `core/agent_router.py` | Intent classification (`classify_intent()`, threshold ≥3) |
 | `actions/` | 334 action modules (one tool per file) |
 | `agents/` | 14 specialist agents + 29 sub-agents (`core/sub_agent_crew.py`) |
-| `skills/` | Builtin + user_created skills (77 SKILL.md; 25 from addyosmani/agent-skills, see `skills/builtin/THIRD_PARTY_AGENT_SKILLS.md`) |
+| `skills/` | Builtin + user_created skills (78 SKILL.md; 25 from addyosmani/agent-skills, 1 from cloudflare/security-audit-skill, see `skills/builtin/THIRD_PARTY_AGENT_SKILLS.md`) |
 | `config/api_keys.json` | All API keys and settings (UTF-8 without BOM) |
 | `data/knowledge/` | 81 knowledge .md files |
 | `memory/` | Semantic, episodic, working memory + NeuroSpheres state |
