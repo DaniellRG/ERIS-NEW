@@ -1334,13 +1334,14 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "security_scanner",
-        "description": "Escaneo de seguridad de archivos, carpetas y USB en busca de malware y amenazas. Acciones: status, quick_scan (rápido), full_scan (completo), scan_file (path), scan_folder (path), scan_usb, check_threats (amenazas encontradas), quarantine (aislar path), delete (borrar path, con confirm). Params: action, confirm, path.",
+        "description": "Escaneo de seguridad de archivos, carpetas y USB en busca de malware y amenazas. Acciones: status, quick_scan (rápido), full_scan (completo), scan_file (path), scan_folder (path), scan_usb, check_threats (amenazas encontradas), quarantine (aislar path), restore/undo (restaurar desde cuarentena), list_quarantine (listar cuarentena), delete (borrar path, con confirm). Params: action, confirm, path, id.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, quick_scan, full_scan, scan_file, scan_folder, scan_usb, check_threats, quarantine, delete"},
+                "action": {"type": "STRING", "description": "status, quick_scan, full_scan, scan_file, scan_folder, scan_usb, check_threats, quarantine, restore, undo, list_quarantine, delete"},
                 "confirm": {"type": "BOOLEAN", "description": "Confirmacion del usuario para acciones que modifican el sistema"},
                 "path": {"type": "STRING", "description": "Ruta o directorio a escanear"},
+                "id": {"type": "STRING", "description": "ID de cuarentena para restaurar"},
             },
             "required": ["action"],
         }
@@ -3564,13 +3565,16 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "ransomware_shield",
-        "description": "Escudo contra ransomware de ERIS: protege archivos, monitorea procesos sospechosos y analiza actividad. Acciones: status, scan, monitor, stop, quarantine, log, whitelist.",
+        "description": "Escudo contra ransomware de ERIS: protege archivos, monitorea procesos sospechosos y analiza actividad. Acciones: status, scan, monitor, stop, quarantine, log, whitelist, incidents, lessons, undo, resume.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "status, scan, monitor, stop, quarantine, log, whitelist"},
+                "action": {"type": "STRING", "description": "status, scan, monitor, stop, quarantine, log, whitelist, incidents, lessons, undo, resume"},
                 "interval": {"type": "INTEGER", "description": "Intervalo de monitoreo en segundos (default 30)"},
-                "pid": {"type": "INTEGER", "description": "PID del proceso (para scan)"},
+                "pid": {"type": "INTEGER", "description": "PID del proceso (requiere aprobacion del dueno para terminar)"},
+                "path": {"type": "STRING", "description": "Ruta del archivo a poner en cuarentena reversible"},
+                "id": {"type": "STRING", "description": "ID del incidente o accion a deshacer (para undo)"},
+                "tool": {"type": "STRING", "description": "Nombre de la tool a reanudar (para resume)"},
                 "process": {"type": "STRING", "description": "Nombre del proceso (para whitelist/scan)"},
                 "limit": {"type": "INTEGER", "description": "Maximo de entradas del reporte (default 20)"},
                 "sub_action": {"type": "STRING", "description": "Sub-accion de whitelist: add, remove, list (default list)"},

@@ -854,6 +854,14 @@ class PermissionGate:
         from core.tool_aliases import resolve as resolve_alias
         change_guard.take_yes()  # a yes that nobody used is not for this call
         tool_name, params = resolve_alias(tool_name, params)
+        try:
+            from core.self_defense_watcher import is_tool_paused
+            paused, pause_why = is_tool_paused(tool_name)
+        except Exception:
+            paused, pause_why = False, ""
+        if paused:
+            self._log_decision(tool_name, params, False, "paused_by_self_defense")
+            return PermissionResult(False, f"paused_by_self_defense: {pause_why}")
         callback = ask or self._ui_callback
         # Zona protegida (F4, diseño §6): SIEMPRE pide OK, ni la sesión de
         # confianza la evade. Sin UI → fail-closed.

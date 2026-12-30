@@ -211,7 +211,35 @@ def auto_defensa(parameters: dict = None, player=None) -> str:
         return "\n".join(lines)
     if action in ("cves", "cves_lab"):
         return "\n".join("· " + c for c in _cves_lab())
-    return "Acciones: tick | status | cves"
+    if action in ("incidents", "incidentes"):
+        from core import self_defense_watcher as sdw
+        items = sdw.list_incidents(int(p.get("limit", 20)))
+        if not items:
+            return "Sin incidentes correlacionados."
+        return "\n".join(
+            f"  [{i['severity'].upper()}] {i['id']} ({i['outcome']}) {i['kind']}: {i['summary']}"
+            for i in reversed(items)
+        )
+    if action in ("lessons", "lecciones"):
+        from core import self_defense_watcher as sdw
+        lessons = sdw.list_lessons()
+        if not lessons:
+            return "Sin lecciones de auto-defensa registradas."
+        return "\n".join(
+            f"  · {l['pattern_key']} ({l['kind']}): count={l['count']}, undone={l['undone_count']}, suppress_auto={l['suppress_auto']}"
+            for l in lessons
+        )
+    if action == "undo":
+        from core import self_defense_watcher as sdw
+        res = sdw.undo_incident(str(p.get("id") or ""))
+        if res.get("ok"):
+            return f"Deshecho: {res['incident']['id']} ({len([r for r in res.get('results', []) if r.get('ok')])} acción(es) revertida(s))."
+        return f"No se pudo deshacer: {res.get('error', 'sin acciones reversibles')}"
+    if action in ("resume", "reanudar"):
+        from core import self_defense_watcher as sdw
+        tool = str(p.get("tool") or "").strip()
+        return f"Tool reanudada: {tool}" if sdw.resume_tool(tool) else f"La tool '{tool}' no estaba pausada."
+    return "Acciones: tick | status | cves | incidents | lessons | undo | resume"
 
 
 if __name__ == "__main__":

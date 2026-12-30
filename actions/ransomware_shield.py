@@ -13,6 +13,8 @@ LOG_FILE = os.path.join(DATA_DIR, "ransomware_log.json")
 
 _monitoring = False
 _monitor_thread = None
+_RANSOM_EXTS = frozenset({".encrypted", ".locked", ".crypto", ".crypt", ".enc"})
+_MASS_RENAME_THRESHOLD = 3
 _watch_dirs = [
     str(user_folder("documents")),
     str(user_folder("desktop")),
@@ -80,8 +82,38 @@ def ransomware_shield(parameters: dict, player=None) -> str:
         return _detection_log(parameters)
     elif action == "whitelist":
         return _manage_whitelist(parameters)
+    elif action in ("incidents", "incidentes"):
+        from core import self_defense_watcher as sdw
+        items = sdw.list_incidents(int(parameters.get("limit", 20)))
+        if not items:
+            return "No correlated self-defense incidents recorded."
+        return "\n".join(
+            f"  [{i['severity'].upper()}] {i['id']} ({i['outcome']}) {i['kind']}: {i['summary']}"
+            for i in reversed(items)
+        )
+    elif action in ("lessons", "lecciones"):
+        from core import self_defense_watcher as sdw
+        lessons = sdw.list_lessons()
+        if not lessons:
+            return "No self-defense lessons recorded."
+        return "\n".join(
+            f"  - {l['pattern_key']} (count={l['count']}, undone={l['undone_count']}, suppress_auto={l['suppress_auto']})"
+            for l in lessons
+        )
+    elif action == "undo":
+        from core import self_defense_watcher as sdw
+        res = sdw.undo_incident(str(parameters.get("id") or ""))
+        if res.get("ok"):
+            return f"Deshecho: {res['incident']['id']} ({len(res.get('results', []))} acción(es))."
+        return f"No se pudo deshacer: {res.get('error', 'sin acciones reversibles')}"
+    elif action in ("resume", "reanudar"):
+        from core import self_defense_watcher as sdw
+        tool = str(parameters.get("tool") or parameters.get("process") or "").strip()
+        if sdw.resume_tool(tool):
+            return f"Tool reanudada: {tool}"
+        return f"La tool '{tool}' no estaba pausada."
     else:
-        return f"Unknown action: {action}. Valid: status, scan, monitor, stop, quarantine, log, whitelist"
+        return f"Unknown action: {action}. Valid: status, scan, monitor, stop, quarantine, log, whitelist, incidents, lessons, undo, resume"
 
 
 def _protection_status():
@@ -177,6 +209,126 @@ def _scan_system():
     return "Scan complete. No ransomware indicators detected."
 
 
+def _scan_watch_dir(watch_dir: str, prev: dict) -> tuple[dict, dict]:
+    """Snapshot a directory and detect modifications, renames, and ransomware extensions."""
+    current_files = {}
+    for root, _dirs, files in os.walk(watch_dir):
+        for name in files:
+            fp = os.path.join(root, name)
+            try:
+                stat = os.stat(fp)
+                current_files[fp] = {
+                    "mtime": stat.st_mtime,
+                    "size": stat.st_size,
+                    "ino": getattr(stat, "st_ino", 0),
+                    "dev": getattr(stat, "st_dev", 0),
+                }
+            except OSError:
+                pass
+
+    modifications = 0
+    rename_events = []
+    suspicious_new = []
+
+    if prev:
+        disappeared = {fp: info for fp, info in prev.items() if fp not in current_files}
+        appeared = {fp: info for fp, info in current_files.items() if fp not in prev}
+
+        # Match renames by OS file identity (dev, ino) first.
+        by_id: dict[tuple[int, int], list[str]] = {}
+        for old_fp, info in disappeared.items():
+            ino = info.get("ino", 0)
+            if ino:
+                by_id.setdefault((info.get("dev", 0), ino), []).append(old_fp)
+
+        matched_old = set()
+        matched_new = set()
+        for new_fp, info in appeared.items():
+            ino = info.get("ino", 0)
+            if not ino:
+                continue
+            candidates = [p for p in by_id.get((info.get("dev", 0), ino), []) if p not in matched_old]
+            if candidates:
+                old_fp = candidates[0]
+                matched_old.add(old_fp)
+                matched_new.add(new_fp)
+                ext = os.path.splitext(new_fp)[1].lower()
+                rename_events.append({
+                    "event": "rename",
+                    "old_path": old_fp,
+                    "new_path": new_fp,
+                    "suspicious_ext": ext in _RANSOM_EXTS,
+                })
+
+        # Fallback for filesystems without stable inode numbers: match exact (size, mtime).
+        by_meta: dict[tuple[int, float], list[str]] = {}
+        for old_fp, info in disappeared.items():
+            if old_fp not in matched_old:
+                by_meta.setdefault((info.get("size", -1), info.get("mtime", -1.0)), []).append(old_fp)
+
+        for new_fp, info in appeared.items():
+            if new_fp in matched_new:
+                continue
+            candidates = [p for p in by_meta.get((info.get("size", -1), info.get("mtime", -1.0)), []) if p not in matched_old]
+            if candidates:
+                old_fp = candidates[0]
+                matched_old.add(old_fp)
+                matched_new.add(new_fp)
+                ext = os.path.splitext(new_fp)[1].lower()
+                rename_events.append({
+                    "event": "rename",
+                    "old_path": old_fp,
+                    "new_path": new_fp,
+                    "suspicious_ext": ext in _RANSOM_EXTS,
+                })
+
+        for fp, info in current_files.items():
+            if fp in prev:
+                if info["mtime"] != prev[fp]["mtime"]:
+                    modifications += 1
+            elif fp not in matched_new:
+                ext = os.path.splitext(fp)[1].lower()
+                if ext in _RANSOM_EXTS:
+                    suspicious_new.append(fp)
+                    _record_event("new_encrypted_file", fp, "critical")
+
+    renames = len(rename_events)
+    if prev and (renames or modifications):
+        data = _load_log()
+        data["stats"]["files_renamed"] = data["stats"].get("files_renamed", 0) + renames
+        data["stats"]["files_modified"] = data["stats"].get("files_modified", 0) + modifications
+        _save_log(data)
+
+    for ev in rename_events:
+        _record_event(
+            "file_renamed",
+            f"{ev['old_path']} -> {ev['new_path']}",
+            "high" if ev["suspicious_ext"] else "low",
+        )
+
+    suspicious_renames = [e for e in rename_events if e["suspicious_ext"]]
+    if suspicious_renames or renames >= _MASS_RENAME_THRESHOLD or suspicious_new:
+        from core import self_defense_watcher as sdw
+        kind = "ransomware_extension" if (suspicious_renames or suspicious_new) else "mass_rename"
+        severity = "critical" if (suspicious_renames and renames >= _MASS_RENAME_THRESHOLD) else "high"
+        evidence = list(rename_events) + [{"event": "new_encrypted_file", "path": p} for p in suspicious_new]
+        sdw.handle_detection(
+            kind=kind,
+            severity=severity,
+            pattern_key=f"{kind}:{watch_dir}",
+            summary=f"{renames} rename(s) and {len(suspicious_new)} encrypted file(s) detected in {watch_dir}",
+            evidence=evidence,
+            responses=[],
+        )
+
+    return current_files, {
+        "renames": renames,
+        "modifications": modifications,
+        "rename_events": rename_events,
+        "suspicious_new": suspicious_new,
+    }
+
+
 def _start_monitor(parameters: dict):
     global _monitoring, _monitor_thread
     if _monitoring:
@@ -192,37 +344,8 @@ def _start_monitor(parameters: dict):
                 if not os.path.exists(watch_dir):
                     continue
                 try:
-                    current_files = {}
-                    for root, dirs, files in os.walk(watch_dir):
-                        for f in files:
-                            fp = os.path.join(root, f)
-                            try:
-                                stat = os.stat(fp)
-                                current_files[fp] = {
-                                    "mtime": stat.st_mtime,
-                                    "size": stat.st_size
-                                }
-                            except OSError:
-                                pass
-
                     prev = file_snapshots.get(watch_dir, {})
-                    renames = 0
-                    modifications = 0
-
-                    for fp, info in current_files.items():
-                        if fp in prev:
-                            if info["mtime"] != prev[fp]["mtime"]:
-                                modifications += 1
-                        else:
-                            ext = os.path.splitext(fp)[1].lower()
-                            if ext in [".encrypted", ".locked", ".crypto", ".crypt", ".enc"]:
-                                _record_event("new_encrypted_file", fp, "critical")
-
-                    data = _load_log()
-                    data["stats"]["files_renamed"] = data["stats"].get("files_renamed", 0) + renames
-                    data["stats"]["files_modified"] = data["stats"].get("files_modified", 0) + modifications
-                    _save_log(data)
-
+                    current_files, _ = _scan_watch_dir(watch_dir, prev)
                     file_snapshots[watch_dir] = current_files
                 except Exception:
                     pass
@@ -251,31 +374,50 @@ def _stop_monitor():
 
 
 def _quarantine(parameters: dict):
+    """Apply reversible file quarantine, or request owner approval for process termination."""
+    path = parameters.get("path", "")
     pid = parameters.get("pid", "")
+
+    if path and not pid:
+        from actions import security_scanner as ss
+        result = ss.quarantine_file(str(path), reason="ransomware_shield")
+        if result.get("ok"):
+            _record_event("quarantine_file", f"{path} -> {result['quarantine_path']}", "high")
+            return f"Archivo movido a cuarentena reversible ({result['id']}): {result['quarantine_path']}"
+        return f"Error moviendo a cuarentena: {result.get('error', 'desconocido')}"
+
     if not pid:
-        return "'pid' parameter required."
+        return "'path' or 'pid' parameter required."
     if not str(pid).strip().isdigit():
         return "Error: 'pid' tiene que ser un número."
     pid = int(pid)
 
-    ps_cmd = (
-        f"Stop-Process -Id {pid} -Force -ErrorAction SilentlyContinue; "
-        f"if ($?) {{ 'killed' }} else {{ 'failed' }}"
+    # Owner policy: never terminate processes autonomously; record a pending approval request.
+    from core import self_defense_watcher as sdw
+    incident = sdw.handle_detection(
+        kind="process_termination_request",
+        severity="high",
+        pattern_key=f"kill_process:{pid}",
+        summary=f"Solicitud de terminar el proceso {pid}; requiere aprobación explícita del dueño",
+        evidence=[{"event": "process_quarantine_request", "pid": pid}],
+        responses=[{"kind": "kill_process", "target": str(pid)}],
     )
-    out, err, rc = _run_ps(ps_cmd)
 
     data = _load_log()
     data["quarantined"].append({
         "pid": pid,
         "timestamp": datetime.now().isoformat(),
-        "result": out
+        "result": "awaiting_owner_approval",
+        "incident_id": incident["id"],
     })
     _save_log(data)
 
-    if "killed" in out:
-        _record_event("quarantine", f"Process {pid} terminated", "high")
-        return f"Process {pid} terminated and quarantined."
-    return f"Failed to terminate process {pid}. Error: {err}"
+    _record_event("quarantine_requested", f"Process {pid} termination awaiting owner approval ({incident['id']})", "high")
+    return (
+        f"No terminé el proceso {pid}: terminar procesos requiere aprobación explícita del dueño "
+        f"(incidente {incident['id']}). Usá contención reversible (quarantine con path, bloquear conexión o pausar tool) "
+        f"mientras esperás su confirmación."
+    )
 
 
 def _detection_log(parameters: dict):

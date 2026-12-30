@@ -7,8 +7,11 @@ Linux) and ``redirect_args`` fixes the paths a model writes before a tool runs.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
+import secrets
+import shutil
 from pathlib import Path
 
 # kind: (Windows CSIDL, default name, other names people and models write, XDG key)
@@ -31,12 +34,99 @@ _NOT_PATHS = frozenset({"content", "text", "message", "goal", "body", "prompt", 
 
 
 def free_path(path: Path) -> Path:
-    """The same path, or 'name (1)' when something is there already: nothing is ever written over."""
+    """The same path, or 'name (1)' when something is there already: nothing is ever written over.
+
+    For concurrent callers that need an atomic reservation on disk, use ``reserve_free_path``
+    or ``move_no_clobber``.
+    """
     n, free = 0, path
     while free.exists():
         n += 1
         free = path.with_name(f"{path.stem} ({n}){path.suffix}")
     return free
+
+
+def _candidate(path: Path, index: int) -> Path:
+    return path if index == 0 else path.with_name(f"{path.stem} ({index}){path.suffix}")
+
+
+def reserve_free_path(path: Path, mode: int = 0o600) -> Path:
+    """Atomically reserve and create a unique empty file at ``path`` or ``name (n).ext``."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    index = 0
+    while True:
+        candidate = _candidate(path, index)
+        try:
+            fd = os.open(str(candidate), os.O_CREAT | os.O_EXCL | os.O_WRONLY, mode)
+        except FileExistsError:
+            index += 1
+            continue
+        os.close(fd)
+        return candidate
+
+
+def _file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def move_no_clobber(src: Path, desired: Path) -> Path:
+    """Move a regular non-symlink file to ``desired`` or ``name (n).ext`` without ever clobbering."""
+    src = Path(src)
+    desired = Path(desired)
+    if src.is_symlink() or not src.is_file():
+        raise ValueError(f"Only regular non-symlink files can be moved: {src}")
+    desired.parent.mkdir(parents=True, exist_ok=True)
+
+    # Same-filesystem atomic no-clobber move using hardlink + unlink.
+    index = 0
+    while True:
+        candidate = _candidate(desired, index)
+        try:
+            os.link(src, candidate)
+        except FileExistsError:
+            index += 1
+            continue
+        except OSError:
+            break
+        try:
+            os.unlink(src)
+        except OSError:
+            try:
+                os.unlink(candidate)
+            except OSError:
+                pass
+            raise
+        return candidate
+
+    # Cross-device or hardlink-unavailable fallback: atomic reservation + verified replace.
+    reserved = reserve_free_path(desired)
+    tmp = reserved.with_name(f".{reserved.name}.{secrets.token_hex(4)}.part")
+    replaced = False
+    try:
+        src_hash = _file_sha256(src)
+        shutil.copy2(src, tmp)
+        if _file_sha256(tmp) != src_hash:
+            raise OSError("Copied file hash mismatch during no-clobber move")
+        os.replace(tmp, reserved)
+        replaced = True
+        os.unlink(src)
+        return reserved
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+        if not replaced and reserved.exists():
+            try:
+                reserved.unlink()
+            except OSError:
+                pass
 
 
 def _csidl(number: int) -> Path | None:

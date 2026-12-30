@@ -93,7 +93,7 @@ game_companion: - analyze help
 image_analyzer: - analyze compare
 morning_brief: - brief weather news tasks
 screen_vision: - describe find read
-security_scanner: - status estado scan quick_scan rapido full_scan full completo scan_file scan_folder folder usb threats amenazas analyze analizar heuristic scan_usb check_threats / / quarantine cuarentena delete eliminar
+security_scanner: - status estado scan quick_scan rapido full_scan full completo scan_file scan_folder folder usb threats amenazas analyze analizar heuristic scan_usb check_threats list_quarantine quarantine_list cuarentena_lista / restore restaurar undo / quarantine cuarentena delete eliminar
 vision_guardian: - enable disable status check_now analyze monitor
 eris_guardian: - status scan stop journal propose updates / / monitor start fix
 emotional_state: - status adjust
@@ -231,7 +231,7 @@ pdf_manager: - read info merge split create watermark compress / encrypt
 presentation_generator: - create list_templates
 process_manager: - list memory cpu info / startup priority cleanup / kill killall terminate stop end
 quick_actions: / / *
-ransomware_shield: - status scan monitor log / stop whitelist / quarantine
+ransomware_shield: - status scan monitor log incidents incidentes lessons lecciones / stop whitelist undo resume reanudar / quarantine
 real_time_tts: - speak stop pause resume speed voice queue status
 reminders: - add list remove pause resume
 research: - topic suggest auto status

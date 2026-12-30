@@ -14,14 +14,19 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import secrets
 import subprocess
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from core import safe_json
 from core.shell_text import ps as _text
 
-from core.user_folders import folder as user_folder
+from core.user_folders import folder as user_folder, move_no_clobber
+
+_QUARANTINE_LOCK = threading.RLock()
 
 # ── Suspicious patterns ───────────────────────────────────────────────────────
 
@@ -506,21 +511,143 @@ def _quick_scan() -> dict:
 
 # ── Quarantine ───────────────────────────────────────────────────────────────
 
-def _quarantine_file(path: str) -> str:
-    """Move file to quarantine folder."""
+def _quarantine_dir() -> Path:
+    return Path.home() / "ERIS_Quarantine"
+
+
+def _manifest_path() -> Path:
+    return _quarantine_dir() / "manifest.json"
+
+
+def _load_manifest() -> dict:
+    path = _manifest_path()
+    data = safe_json.load(path, dict)
+    if not isinstance(data.get("entries"), list):
+        return {"entries": []}
+    return data
+
+
+def _save_manifest(data: dict) -> None:
+    safe_json.save(_manifest_path(), data)
+
+
+def quarantine_file(path: str, reason: str = "manual") -> dict:
+    """Atomically move a file to quarantine without clobber and record a restorable manifest entry."""
+    src = Path(path)
+    if not path or src.is_symlink() or not src.is_file():
+        return {"ok": False, "error": f"Archivo regular no encontrado: {path}"}
+
+    qdir = _quarantine_dir()
+    qdir.mkdir(parents=True, exist_ok=True)
+    file_hash = _calculate_hash(str(src))
+    if not file_hash:
+        return {"ok": False, "error": f"No pude calcular SHA256 de: {path}"}
+    size = src.stat().st_size
+    orig_resolved = str(src.resolve())
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    entry_id = f"q_{timestamp}_{secrets.token_hex(4)}"
+    desired = qdir / f"{timestamp}_{src.name}"
+
     try:
-        quarantine_dir = Path.home() / "ERIS_Quarantine"
-        quarantine_dir.mkdir(exist_ok=True)
-        
-        p = Path(path)
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        new_name = f"{timestamp}_{p.name}"
-        new_path = quarantine_dir / new_name
-        
-        p.rename(new_path)
-        return f"✅ Archivo movido a cuarentena: {new_path}"
-    except Exception as e:
-        return f"Error moviendo a cuarentena: {e}"
+        moved = move_no_clobber(src, desired)
+    except Exception as exc:
+        return {"ok": False, "error": f"Error moviendo a cuarentena: {exc}"}
+
+    entry = {
+        "id": entry_id,
+        "original_path": orig_resolved,
+        "quarantine_path": str(moved),
+        "sha256": file_hash,
+        "size": size,
+        "reason": str(reason)[:240],
+        "status": "quarantined",
+        "quarantined_at": datetime.now().isoformat(timespec="seconds"),
+    }
+    try:
+        with _QUARANTINE_LOCK:
+            manifest = _load_manifest()
+            manifest["entries"].append(entry)
+            _save_manifest(manifest)
+    except Exception as exc:
+        try:
+            move_no_clobber(moved, Path(orig_resolved))
+        except Exception:
+            pass
+        return {"ok": False, "error": f"No pude guardar el manifiesto de cuarentena: {exc}"}
+
+    return {"ok": True, **entry}
+
+
+def restore_quarantined(target: str = "") -> dict:
+    """Restore a quarantined file by ID, path, or latest active entry without clobbering."""
+    needle = str(target or "").strip()
+    with _QUARANTINE_LOCK:
+        manifest = _load_manifest()
+        entries = manifest.get("entries", [])
+        entry = None
+        if not needle or needle.lower() in ("last", "latest", "ultimo", "último"):
+            for candidate in reversed(entries):
+                if candidate.get("status") == "quarantined":
+                    entry = candidate
+                    break
+        else:
+            for candidate in reversed(entries):
+                if candidate.get("status") != "quarantined":
+                    continue
+                qpath = candidate.get("quarantine_path", "")
+                if (
+                    candidate.get("id") == needle
+                    or qpath == needle
+                    or Path(qpath).name == needle
+                    or candidate.get("original_path") == needle
+                ):
+                    entry = candidate
+                    break
+        if entry is None:
+            return {"ok": False, "error": f"No hay archivo en cuarentena que coincida con: {needle or 'último'}"}
+
+        qpath = Path(entry["quarantine_path"])
+        if qpath.is_symlink() or not qpath.is_file():
+            return {"ok": False, "error": f"Archivo en cuarentena no encontrado: {qpath}"}
+
+        actual_hash = _calculate_hash(str(qpath))
+        if entry.get("sha256") and actual_hash != entry["sha256"]:
+            return {"ok": False, "error": f"Integridad modificada en cuarentena ({entry['id']}); no restaurado"}
+
+        orig = Path(entry["original_path"])
+        try:
+            restored = move_no_clobber(qpath, orig)
+        except Exception as exc:
+            return {"ok": False, "error": f"Error restaurando desde cuarentena: {exc}"}
+
+        entry["status"] = "restored"
+        entry["restored_to"] = str(restored)
+        entry["restored_at"] = datetime.now().isoformat(timespec="seconds")
+        _save_manifest(manifest)
+        return {"ok": True, **entry}
+
+
+def _quarantine_file(path: str, reason: str = "manual") -> str:
+    """Move file to quarantine folder safely with manifest."""
+    result = quarantine_file(path, reason=reason)
+    if result.get("ok"):
+        return f"✅ Archivo movido a cuarentena ({result['id']}): {result['quarantine_path']}"
+    return f"Error moviendo a cuarentena: {result.get('error', 'desconocido')}"
+
+
+def _list_quarantine() -> str:
+    with _QUARANTINE_LOCK:
+        entries = _load_manifest().get("entries", [])
+    if not entries:
+        return "La cuarentena está vacía."
+    lines = [f"Cuarentena ({len(entries)} registro(s)):"]
+    for entry in reversed(entries[-30:]):
+        lines.append(
+            f"  [{entry.get('status', '?')}] {entry.get('id', '?')} — "
+            f"{entry.get('original_path', '?')} -> {entry.get('quarantine_path', '?')} "
+            f"(sha256:{str(entry.get('sha256', ''))[:12]})"
+        )
+    return "\n".join(lines)
 
 def _delete_file(path: str) -> str:
     """Delete file permanently."""
@@ -782,6 +909,18 @@ def security_scanner(parameters: dict, player=None, **kwargs) -> str:
             )
         
         return _quarantine_file(path)
+
+    # ── RESTORE / UNDO QUARANTINE ─────────────────────────────────────────────
+    elif action in ("restore", "restaurar", "undo"):
+        target = str(params.get("id") or path or "").strip()
+        result = restore_quarantined(target)
+        if result.get("ok"):
+            return f"✅ Archivo restaurado ({result['id']}): {result['restored_to']}"
+        return f"Error restaurando desde cuarentena: {result.get('error', 'desconocido')}"
+
+    # ── LIST QUARANTINE ───────────────────────────────────────────────────────
+    elif action in ("list_quarantine", "quarantine_list", "cuarentena_lista"):
+        return _list_quarantine()
     
     # ── DELETE ────────────────────────────────────────────────────────────────
     elif action in ("delete", "eliminar"):
@@ -799,4 +938,4 @@ def security_scanner(parameters: dict, player=None, **kwargs) -> str:
         return _delete_file(path)
     
     else:
-        return f"Acción '{action}' desconocida. Opciones: scan_file, scan_folder, quick_scan, full_scan, scan_usb, check_threats, analyze, quarantine, delete, status."
+        return f"Acción '{action}' desconocida. Opciones: scan_file, scan_folder, quick_scan, full_scan, scan_usb, check_threats, analyze, quarantine, restore, undo, list_quarantine, delete, status."
