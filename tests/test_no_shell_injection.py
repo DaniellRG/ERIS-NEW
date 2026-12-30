@@ -127,3 +127,24 @@ def test_the_steps_of_a_plan_ask_the_gate(ran, monkeypatch):
     for step in ({"tool_to_use": "shell", "parameters": {"command": "calc"}}, {"tool_to_use": "python", "parameters": {"code": "1"}}):
         assert auto_agent._run_step(step) == {"success": False, "output": "[DENEGADO]"}
     assert len(asked) == 2 and ran == []
+
+
+@pytest.mark.parametrize("target", ["192.168.56.5 & calc", "192.168.56.5;calc", "192.168.56.evil.example", "192.168.560.1", "-iL", ""])
+def test_the_lab_only_takes_a_machine_of_the_lab(ran, target):
+    from core import pentest_exploit, pentest_lab
+    assert not pentest_lab._scope_check(target) and not pentest_exploit._scope_ok(target)
+    assert "DENEGADO" in pentest_lab._scan(target) and ran == []
+
+
+def test_what_the_lab_runs_has_no_shell(ran, monkeypatch, tmp_path):
+    from core import pentest_lab
+    monkeypatch.setattr(pentest_lab, "_save_config", lambda cfg: None)
+    monkeypatch.setattr(pentest_lab, "_save_report", lambda *a: "")
+    monkeypatch.setattr(pentest_lab.shutil, "which", lambda name: name)
+    words = tmp_path / "words & calc.txt"
+    words.write_text("a")
+    pentest_lab._scan("192.168.56.5", "80 & calc")
+    pentest_lab._brute_force("192.168.56.5", "ssh & calc", str(words), "root & calc")
+    pentest_lab._sniff("192.168.56.5", 1)
+    assert len(ran) == 3 and all(isinstance(cmd, list) and not shell for cmd, shell in ran)
+    assert "80 & calc" in ran[0][0] and str(words) in ran[1][0]
