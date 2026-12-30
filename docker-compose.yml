@@ -6,9 +6,9 @@ services:
     container_name: eris
     restart: unless-stopped
     ports:
-      - "8080:8080"
-      - "8765:8765"
-      - "8888:8888"
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8765:8765"
+      - "127.0.0.1:8888:8888"
     volumes:
       - ./data:/eris/data
       - ./config:/eris/config
@@ -28,7 +28,7 @@ services:
     container_name: eris-ollama
     restart: unless-stopped
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"
     volumes:
       - ollama_data:/root/.ollama
     deploy:

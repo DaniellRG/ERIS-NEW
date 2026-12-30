@@ -8,14 +8,32 @@ import threading
 import uuid
 from pathlib import Path
 from datetime import datetime
-from flask import Flask, request, jsonify, render_template_string
+from flask import Flask, abort, redirect, request, jsonify, render_template_string
 from collections import deque
+
+from core.security.local_web import LOOPBACK, host_ok, new_token, origin_ok, same_token
 
 app = Flask(__name__)
 
 JOBS_FILE = Path(__file__).resolve().parent.parent / "config" / "eris_web_jobs.json"
 MAX_PENDING = 30
 JOB_QUEUE = deque()
+_TOKEN = new_token()  # a new one each time ERIS starts; only the address she gives has it
+_COOKIE = "eris_jobs"
+
+
+@app.before_request
+def _only_the_owner():
+    """What arrives here is work for her: only the page opened with her address, or whoever has the token."""
+    if not host_ok(request.host) or not origin_ok(request.headers.get("Origin"), request.host):
+        abort(403)
+    if request.method == "GET" and request.path == "/" and same_token(request.args.get("t"), _TOKEN):
+        answer = redirect("/")
+        answer.set_cookie(_COOKIE, _TOKEN, httponly=True, samesite="Strict")
+        return answer
+    if not (same_token(request.cookies.get(_COOKIE), _TOKEN) or same_token(request.headers.get("X-ERIS-Token"), _TOKEN)):
+        abort(401)
+    return None
 
 # HTML template for the job panel
 PANEL_HTML = r'''
@@ -160,7 +178,7 @@ def list_jobs():
     jobs = _load_jobs()
     return jsonify(jobs)
 
-@app.route("/api/jobs/next", methods=["GET"])
+@app.route("/api/jobs/next", methods=["POST"])
 def get_next_job():
     """Eris (Python) calls this to get the next job to execute."""
     jobs = _load_jobs()
@@ -212,7 +230,7 @@ def stats():
         "total": jobs["total_completed"] + jobs["total_failed"]
     })
 
-def start_server(host="127.0.0.1", port=5555):
+def start_server(host=LOOPBACK, port=5555):
     """Inicia el servidor web en un hilo separado."""
     thread = threading.Thread(target=app.run, kwargs={
         "host": host, "port": port, "debug": False, "use_reloader": False
@@ -237,7 +255,7 @@ def web_jobs(parameters: dict, player=None) -> str:
     if action == "start":
         port = int(parameters.get("port", 5555))
         url = start_server(port=port)
-        return f"🌐 Servidor web iniciado en {url}\nPanel de trabajos: {url}"
+        return f"🌐 Servidor web iniciado en {url}, solo para esta PC.\nPanel de trabajos (esta dirección es la llave, no la compartas): {url}/?t={_TOKEN}"
     
     elif action == "status":
         jobs = _load_jobs()

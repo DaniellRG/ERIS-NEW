@@ -88,7 +88,7 @@ def main():
     # Mobile server (port 8765, chat + health)
     try:
         mobile_start(port=8765)
-        print("[MAIN] Health/Chat endpoint in http://0.0.0.0:8765")
+        print("[MAIN] Health/Chat endpoint in http://127.0.0.1:8765")
     except Exception as e:
         print(f"[MAIN] Mobile server error: {e}")
 
@@ -190,9 +190,10 @@ def main():
         async def _ws_serve():
             async with _ws_lib.serve(
                 handle_client, "127.0.0.1", 8766,
-                ping_interval=20, ping_timeout=10
+                ping_interval=20, ping_timeout=10,
+                origins=[None],  # her agents, never a page of the browser
             ):
-                print("[MAIN-SERVER] WebSocket server en :8766 (ws://0.0.0.0:8766)")
+                print("[MAIN-SERVER] WebSocket server en :8766 (ws://127.0.0.1:8766)")
                 async def _audio_broadcaster():
                     while True:
                         try:
