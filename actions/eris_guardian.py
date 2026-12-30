@@ -35,6 +35,8 @@ from datetime import datetime
 from pathlib import Path
 
 from core.platform_compat import run_flags
+from core import change_guard
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 BACKUP_DIR = BASE_DIR / "backups"
@@ -332,6 +334,10 @@ def _deterministic_fix(fp: Path) -> tuple[bool, str]:
 
     if not fixed:
         return False, "Sin arreglos deterministicos aplicables"
+    if change_guard.is_own_code(fp) and not change_guard.allowed():
+        if not _validate_candidate(content)[0]:
+            return False, "Sin arreglos deterministicos aplicables"
+        return False, change_guard.propose_edit(fp, content, "cerrar lo que quedó abierto (no compilaba)")
 
     backup = _backup(fp)
     try:
@@ -413,6 +419,8 @@ def _apply_candidate(fp: Path, candidate: str) -> tuple[bool, str]:
     ok, msg = _validate_candidate(candidate)
     if not ok:
         return False, f"Rechazado: {msg}"
+    if change_guard.is_own_code(fp) and not change_guard.allowed():
+        return False, change_guard.propose_edit(fp, candidate, "corregir los problemas que encontré al revisarlo")
     backup = _backup(fp)
     try:
         fp.write_text(candidate, encoding="utf-8")
@@ -443,6 +451,8 @@ def _fix_file(file_ref: str, use_llm: bool = True) -> str:
 
     # 1) Intento deterministico
     det_ok, det_msg = _deterministic_fix(fp)
+    if change_guard.MARK in det_msg:
+        return det_msg
     if det_ok:
         ok2, _ = _syntax_check(fp)
         if ok2:
@@ -644,8 +654,8 @@ def guardian_tick(repair: bool = True) -> dict:
             if _syntax_check(BASE_DIR / rel)[0]:
                 continue
             try:
-                _fix_file(rel, use_llm=False)
-                tick["fixed"] += 1
+                if _fix_file(rel, use_llm=False).startswith("REPARADO"):
+                    tick["fixed"] += 1
             except Exception:
                 pass
 

@@ -730,7 +730,8 @@ def get_tool(tool_name: str) -> Callable | None:
 
             try:
                 mod = importlib.import_module(module_path)
-                func = getattr(mod, func_name, None)
+                from core import change_guard
+                func = change_guard.answered(tool_name, getattr(mod, func_name, None))
                 _cache[tool_name] = func
                 _failed.pop(tool_name, None)  # Clear failure tracking on success
                 return func
@@ -758,6 +759,8 @@ def get_tool(tool_name: str) -> Callable | None:
             pm = get_plugin_manager()
             pfunc = pm.get_tool(tool_name)
             if pfunc is not None:
+                from core import change_guard
+                pfunc = change_guard.answered(tool_name, pfunc)
                 _cache[tool_name] = pfunc
                 return pfunc
         except Exception:

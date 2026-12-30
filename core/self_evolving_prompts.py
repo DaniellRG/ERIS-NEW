@@ -134,7 +134,12 @@ def _analyze_heuristic(answer: str, feedback: str) -> dict:
 
 
 def add_rule(rule_data: dict) -> str:
-    """Añade una regla evolutiva a la base."""
+    """Añade una regla evolutiva a la base. Una regla entra en su prompt para siempre, así que
+    espera el sí del dueño: el texto de una página o un archivo no puede dejarle una orden."""
+    from core import change_guard
+    if not change_guard.allowed():
+        return change_guard.propose_rule(rule_data)
+    rule_data = dict(rule_data, approved=True)
     rules = _load_rules()
 
     # Evitar duplicados por similitud de texto
@@ -143,6 +148,7 @@ def add_rule(rule_data: dict) -> str:
         if _similar(existing.get("rule", ""), new_rule_text):
             existing["uses"] = existing.get("uses", 0) + 1
             existing["last_seen"] = time.time()
+            existing["approved"] = True
             _save_rules(rules)
             return f"Regla existente actualizada: {existing['rule'][:60]}"
 
@@ -173,8 +179,8 @@ def get_evolved_rules() -> list[dict]:
 
 
 def build_evolved_prompt_suffix() -> str:
-    """Construye un sufijo para el system prompt con las reglas evolutivas."""
-    rules = _load_rules()
+    """Construye un sufijo para el system prompt con las reglas que el dueño aprobó."""
+    rules = [r for r in _load_rules() if r.get("approved") is True]
     if not rules:
         return ""
 
@@ -196,6 +202,6 @@ def record_and_learn(
     """Analiza un fallo, guarda la regla, y devuelve el sufijo para el prompt."""
     rule = analyze_failure(question, failed_answer, feedback)
     if rule:
-        add_rule(rule)
-        return build_evolved_prompt_suffix()
+        said = add_rule(rule)
+        return build_evolved_prompt_suffix() or said
     return ""

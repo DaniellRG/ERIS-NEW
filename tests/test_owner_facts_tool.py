@@ -148,6 +148,6 @@ def test_the_tool_is_offered_in_every_turn():
     from core import gemini_text_chat, tool_registry
     from core.tool_declarations import TOOL_DECLARATIONS
     declared = next(d for d in TOOL_DECLARATIONS if d["name"] == "owner_facts")
-    assert "owner_facts" in gemini_text_chat._CORE_TOOLS and tool_registry.get_tool("owner_facts") is tool
+    assert "owner_facts" in gemini_text_chat._CORE_TOOLS and tool_registry.get_tool("owner_facts").__wrapped__ is tool
     for words in ("qué sabés de mí", "acordate de que", "olvidate de"):
         assert words in declared["description"]

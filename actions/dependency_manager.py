@@ -72,6 +72,10 @@ def _missing(pkgs: set) -> list:
 def _pip_install(pkgs: list) -> str:
     if not pkgs:
         return "Sin paquetes que instalar."
+    from core import change_guard
+    waits = change_guard.packages_need_yes(pkgs)
+    if waits:
+        return waits
     cmd = [sys.executable, "-m", "pip", "install"]
     cmd.extend(pkgs)
     try:

@@ -497,6 +497,13 @@ def build_system_prompt(host=None, max_chars: int = MAX_SYSTEM_CHARS) -> str:
         _proposals = pending_hint()
     except Exception:
         _proposals = ""
+    try:
+        from core import change_guard
+        _changes = change_guard.note()
+    except Exception:
+        _changes = ""
+    if _changes:
+        parts.append(_changes)
     if _proposals:
         parts.append(_proposals)
     # ── Contexto de conversación reciente (sobrevive a reconexiones) ──

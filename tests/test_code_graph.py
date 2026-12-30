@@ -193,7 +193,7 @@ def test_registered_declared_and_offered_to_agent_loop():
     from core.tool_declarations import TOOL_DECLARATIONS
     from core.tool_registry import get_tool
 
-    assert get_tool("code_graph") is cg.code_graph
+    assert get_tool("code_graph").__wrapped__ is cg.code_graph
     decl = next(d for d in TOOL_DECLARATIONS if d["name"] == "code_graph")
     assert set(decl["parameters"]["properties"]) >= {"action", "workspace", "name", "to", "query"}
     assert "code_graph" in aa.AGENT_TOOL_NAMES

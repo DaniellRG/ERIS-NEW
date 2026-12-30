@@ -21,6 +21,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from core import change_guard
+
 SKILLS_DIR = Path(__file__).resolve().parent
 BUILTIN_DIR = SKILLS_DIR / "builtin"
 USER_CREATED_DIR = SKILLS_DIR / "user_created"
@@ -372,6 +374,7 @@ def skill_view(name: str) -> str:
     return f"Skill '{name}' no encontrada. Usa skill_manage(action='list') para ver skills disponibles."
 
 
+@change_guard.needs_yes("skill_manage", {"sync", "sincronizar"}, "bajar skills de un repositorio de otra gente, sin revisar")
 def skill_manage(parameters: dict, player=None) -> str:
     """
     CRUD operations for skills.

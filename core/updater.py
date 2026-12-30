@@ -476,6 +476,12 @@ def eris_updater(parameters: dict = None, player=None) -> str:
             return f"ERIS v{ver} ya está actualizado. No hay nada que descargar."
         if not info.get("url"):
             return "No se encontró URL de descarga en el release."
+        from core import change_guard
+        if not change_guard.allowed():
+            return change_guard.propose_call("eris_updater", {"action": "update", "version": info["version"]},
+                                         f"actualizar su código de la versión {info['current']} a la {info['version']}")
+        if params.get("version") and str(params["version"]) != str(info["version"]):
+            return f"Error: la versión publicada ahora es {info['version']}, no la {params['version']} que aprobaste."
         _record_history("update_start", f"Descargando v{info['version']}", info["current"], info["version"])
         success, msg = apply_update(info["url"])
         if success:
@@ -486,6 +492,10 @@ def eris_updater(parameters: dict = None, player=None) -> str:
 
     elif action == "rollback":
         timestamp = str(params.get("timestamp", "")).strip()
+        from core import change_guard
+        if not change_guard.allowed():
+            return change_guard.propose_call("eris_updater", {"action": "rollback", "timestamp": timestamp},
+                                         "volver su código a la copia anterior a la última actualización")
         success, msg = rollback(timestamp)
         if success:
             _record_history("rollback", msg)

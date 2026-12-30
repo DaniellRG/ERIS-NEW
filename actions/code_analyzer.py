@@ -33,7 +33,12 @@ def _ensure_tool(name: str, install_cmd: list) -> bool:
             return True
     except Exception:
         pass
-    # Try installing
+    # Installing it needs the owner's yes
+    from core import change_guard
+    if change_guard.command_needs(install_cmd):
+        if "pip" in install_cmd:
+            change_guard.propose_packages([name], "para revisar código")
+        return False
     try:
         subprocess.run(
             install_cmd, capture_output=True, timeout=120,

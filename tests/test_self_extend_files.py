@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 import actions.self_extend as se
+from core import change_guard
 from core import tool_registry as tr
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -17,6 +18,13 @@ CORE_FILES = [ROOT / "core" / f for f in ("tool_registry.py", "tool_declarations
 
 def _digest():
     return [hashlib.sha256(p.read_bytes()).hexdigest() for p in CORE_FILES]
+
+
+@pytest.fixture(autouse=True)
+def his_yes():
+    """What these tests check happens after the owner approved the change (tests/test_own_code.py checks the yes)."""
+    with change_guard.approved("test"):
+        yield
 
 
 @pytest.fixture
@@ -96,7 +104,7 @@ def test_startup_loads_the_tools_she_registered(tmp_path, monkeypatch):
     tr.install_custom_tools(tmp_path)
     from actions.flow_recorder import flow_recorder
     assert tr.get_tool("eco_arranque") is flow_recorder
-    assert tr.get_tool("web_search") is not flow_recorder  # a core tool is never replaced
+    assert tr.get_tool("web_search").__wrapped__ is not flow_recorder  # a core tool is never replaced
     assert "malo" not in tr._cache
 
 

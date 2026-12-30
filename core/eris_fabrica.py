@@ -19,6 +19,8 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
+from core import change_guard
+
 _BASE = Path(__file__).resolve().parent.parent
 _LIB_BASE = _BASE / "libraries"
 _CUSTOM_ACTIONS = _BASE / "actions" / "custom"
@@ -714,6 +716,10 @@ def borrar(name: str) -> dict:
 # ─────────────────────────────────────────────────────────────────────
 # TOOL ENTRYPOINT
 # ─────────────────────────────────────────────────────────────────────
+@change_guard.needs_yes("eris_fabrica", lambda p: str(p.get("action") or "").strip().lower() in {
+    "crear_tool", "crear_libreria", "borrar", "restaurar", "rollback"} or str(p.get("action") or "").strip().lower() in {
+    "reconciliar", "reconstruir", "sincronizar"} and str(p.get("aplicar", "true")).strip().lower() not in ("0", "false", "no"),
+    "cambiar las herramientas que creó ella")
 def eris_fabrica(parameters=None, player=None) -> str:
     """Tool fábrica de Eris: crear y usar sus propias librerías/tools/skills."""
     params = parameters or {}

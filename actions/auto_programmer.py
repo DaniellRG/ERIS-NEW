@@ -6,6 +6,8 @@ import subprocess
 import traceback
 from pathlib import Path
 
+from core import change_guard
+
 def run_in_sandbox(tool_name: str, test_params: dict) -> tuple[bool, str]:
     """Ejecuta de manera segura la herramienta recién creada en un subproceso sandbox con timeout."""
     python_exe = sys.executable or ".venv/Scripts/python.exe"
@@ -53,6 +55,7 @@ except Exception as e:
     except Exception as e:
         return False, f"Fallo al ejecutar en el sandbox: {e}"
 
+@change_guard.needs_yes("auto_programmer", {"create_tool", "fix_tool"}, "escribir una herramienta nueva en su código", "create_tool")
 def auto_programmer(parameters: dict, player=None) -> str:
     """
     Desarrollo y Auto-Programación autónoma. Permite escribir herramientas nuevas,

@@ -128,7 +128,8 @@ def _ruff_installed() -> bool:
     py = _venv_python()
     code, _ = _run([py, "-m", "ruff", "--version"], timeout=30)
     _ruff_ok = code == 0
-    if not _ruff_ok:
+    from core import change_guard
+    if not _ruff_ok and not change_guard.packages_need_yes(["ruff"], "para revisar código"):
         # instalar en el venv (el cache de pip suele estar corrupto → sin cache)
         for _ in range(2):
             code, _ = _run([py, "-m", "pip", "install", "ruff",
@@ -476,6 +477,9 @@ def fix_file(path, diags=None, dry_run: bool = True) -> str:
     if dry_run:
         return (f"Propuesto para {p.name}: toca ~{int(frac*100)}% del archivo "
                 f"({problems.splitlines()[0] if problems else ''}).")
+    from core import change_guard
+    if change_guard.is_own_code(p) and not change_guard.allowed():
+        return change_guard.propose_edit(p, new, f"corregir {problems.splitlines()[0]}")
     # aplicar con backup + validación + rollback
     backup = _backup(p, "fix")
     tmp = p.with_name(p.stem + ".guard_tmp" + p.suffix)
@@ -610,6 +614,9 @@ def _fix_all(tgt: Path, dry_run: bool) -> str:
         return f"[GUARDIÁN] Rechazo: {reason}."
     if dry_run:
         return f"[GUARDIÁN] Listo para corregir {p.name}: toca ~{int(frac*100)}%."
+    from core import change_guard
+    if change_guard.is_own_code(p) and not change_guard.allowed():
+        return "[GUARDIÁN] " + change_guard.propose_edit(p, new.strip(), f"corregir {len(diags)} aviso(s) del revisor")
     backup = _backup(p, "fixw")
     tmp = p.with_name(p.stem + ".guard_tmp" + p.suffix)
     try:

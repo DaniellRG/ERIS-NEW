@@ -79,6 +79,8 @@ def _isolate_runtime_files(tmp_path_factory, monkeypatch):
     # memory/learning/: every chat reply, gate answer and tool result is logged.
     from core import learning_log
     monkeypatch.setattr(learning_log, "LOG_DIR", tmp / "learning")
+    from core import change_guard
+    monkeypatch.setattr(change_guard, "STORE", tmp / "change_proposals.json")
     learning_log.reset()
     from core import call_mind  # what the calls taught her
     monkeypatch.setattr(call_mind, "WORDS_PATH", tmp / "discord_words.json")

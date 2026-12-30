@@ -194,8 +194,12 @@ def _rectify_counts() -> list:
         text = p.read_text(encoding="utf-8")
         new = _VERSION_PATTERN.sub(lambda m: f"{actual} tools", text)
         if new != text:
-            p.write_text(new, encoding="utf-8")
-            touched.append(rel)
+            from core import change_guard
+            if change_guard.allowed():
+                p.write_text(new, encoding="utf-8")
+                touched.append(rel)
+            else:
+                change_guard.propose_edit(p, new, f"poner el número real de herramientas ({actual})")
     return touched
 
 
@@ -304,6 +308,13 @@ def run_micro_fix(path: Path) -> str:
         original = path.read_text(encoding="utf-8")
     except Exception as e:
         return f"No pude leer {rel}: {e}"
+    from core import change_guard
+    if not change_guard.allowed():
+        kept = original.splitlines()
+        if lineno > len(kept):
+            return f"No válido {rel}: línea {lineno} fuera de rango."
+        unused = kept.pop(lineno - 1).strip()
+        return change_guard.propose_edit(path, "\n".join(kept) + "\n", f"quitar un import que no se usa ({unused})")
     _BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     tag = datetime.now().strftime("%Y%m%d_%H%M%S")
     (_BACKUP_DIR / f"{tag}_{path.name}").write_bytes(path.read_bytes())
@@ -373,7 +384,12 @@ def evolve(dry_run: bool = False, targets: list | None = None) -> str:
     if not dry_run:
         for p in srcs:
             if p.exists() and _fixable_f401(p):
-                return run_micro_fix(p)
+                from core import change_guard
+                waiting = len(change_guard.pending())
+                done = run_micro_fix(p)
+                if change_guard.allowed() or len(change_guard.pending()) > waiting:
+                    return done
+                # Proposed before, or he said no: it does not keep her from the rest.
     else:
         pending = [str(p) for p in srcs if p.exists() and _fixable_f401(p)]
         if pending:
@@ -736,6 +752,11 @@ def _fix_sync():
 
 
 def _fix_deps():
+    from core import change_guard
+    missing = [pkg for mod, pkg in _CARE_DEP_ALLOWLIST.items() if importlib.util.find_spec(mod) is None]
+    why = change_guard.packages_need_yes(missing, "faltan para que algunas partes anden") if missing else ""
+    if why:
+        return why
     hechos = []
     for mod, pkg in _CARE_DEP_ALLOWLIST.items():
         if importlib.util.find_spec(mod) is not None:
@@ -794,8 +815,8 @@ def _run_care(deep: bool, audit_only: bool) -> list:
             entry["skipped"] = True
         elif not audit_only and fix is not None:
             try:
-                entry["fixed"] = True
                 entry["fix"] = fix()
+                entry["fixed"] = "[NECESITA TU SÍ]" not in str(entry["fix"])
             except Exception as e:
                 entry["fix_error"] = f"{type(e).__name__}: {e}"
         if not entry.get("fixed") and fix is None:

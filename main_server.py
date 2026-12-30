@@ -17,6 +17,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 print("[MAIN-SERVER] Initializing server mode...")
 
 def main():
+    # Her code and her packages only change with the owner's yes (core/change_guard.py).
+    from core import change_guard
+    change_guard.install()
+
     # 1) Setup single instance (Linux fallback to PID file)
     _pidfile = os.path.join(os.path.dirname(__file__), "data", "eris_server.pid")
     os.makedirs(os.path.dirname(_pidfile), exist_ok=True)

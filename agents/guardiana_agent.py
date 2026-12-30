@@ -163,7 +163,7 @@ def _repair(targets: list[str] | None = None) -> str:
     lines.append("")
     if not done:
         lines.append("No corrí ninguna reparación automática (nada señalado como crítico).")
-    lines.append("🛡️ GUARDIANA: reparación ejecutada. Todo quedó verificado. ERIS sana y estable.")
+    lines.append("🛡️ GUARDIANA: terminé. Lo que toca su propio código queda propuesto hasta que el dueño diga que sí.")
     return "\n".join(lines)
 
 
@@ -180,10 +180,9 @@ def _supervise(interval: int = 900, run_once: bool = True) -> str:
         h = _tool("evolucion", {"action": "health"})
         log.append(f"chequeo {checks}: {h[:80]}")
         if "SIN RESOLVER" in h:
-            fixes += 1
             try:
                 r = _tool("evolucion", {"action": "rectify"})
-                log.append(f"  → reparado: {r[:60]}")
+                log.append(f"  → intento de reparación: {r[:60]}")
                 _tool("evolucion", {"action": "tick"})
             except Exception as e:
                 log.append(f"  → al reparar: {e}")
@@ -191,9 +190,9 @@ def _supervise(interval: int = 900, run_once: bool = True) -> str:
         cg = _tool("code_guard", {"action": "status"})
         if "rojo" in cg.lower() or "error" in cg.lower():
             try:
-                _tool("code_guard", {"action": "fix"})
-                fixes += 1
-                log.append("  → code_guard corrigió errores del archivo en foco")
+                r = _tool("code_guard", {"action": "fix"})
+                fixes += "Corregí" in r
+                log.append(f"  → code_guard: {r[:160]}")
             except Exception:
                 pass
         # registro del ciclo en auto_healer
@@ -229,7 +228,7 @@ def _guardian_watch():
                     if "SIN RESOLVER" in r:
                         # fallback: intentar un tick de auto-reparación
                         _tool("evolucion", {"action": "evolve", "targets": "core"})
-                    print(f"[GUARDIANA] reparado ciclo {cycle}: {r[:140]}")
+                    print(f"[GUARDIANA] ciclo {cycle}, qué hice: {r[:140]}")
                 except Exception as e:
                     print(f"[GUARDIANA] al intentar reparar: {e}")
         except Exception as e:

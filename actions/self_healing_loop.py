@@ -18,6 +18,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from core import change_guard
 from core.platform_compat import run_flags
 BASE_DIR = Path(__file__).resolve().parent.parent
 BACKUP_DIR = BASE_DIR / "backups"
@@ -356,6 +357,8 @@ INSTRUCTIONS:
 # MAIN FUNCTION
 # ═══════════════════════════════════════════════════════════════
 
+@change_guard.needs_yes("self_healing_loop", lambda p: str(p.get("action", "")).lower() == "rollback"
+                    or str(p.get("action", "")).lower() == "fix_file" and bool(p.get("code")), "reparar su propio código")
 def self_healing_loop(parameters: dict, player=None) -> str:
     """
     Self-Healing Loop orchestrator for ERIS.

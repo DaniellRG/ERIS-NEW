@@ -832,6 +832,10 @@ Estás operando en modo terminal de texto (sin interfaz gráfica, sin cámara, s
 
 # ── Punto de entrada ──
 def main():
+    # Her code and her packages only change with the owner's yes (core/change_guard.py).
+    from core import change_guard
+    change_guard.install()
+
     # Manejar Ctrl+C graciosamente
     signal.signal(signal.SIGINT, lambda *_: None)
 

@@ -1215,11 +1215,12 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "self_modify",
-        "description": "Cambia tu propio codigo de forma segura. Primero read_first (lee el archivo y te dice que pruebas lo cubren), despues probá con dry_run=true, y recién ahí aplicá. Cada cambio necesita 'reason', solo toca archivos dentro de ERIS y se revisa solo: tiene que compilar, importar y no romper sus pruebas; si algo empeora se deshace al instante y te devuelve el error para que lo corrijas. Acciones: read_first, apply (o modify), add_function, add_import, rollback (deshace el ultimo cambio), status, analyze (busca problemas en un archivo), self_improve (analiza core/*.py).",
+        "description": "Cambia tu propio codigo, siempre con el sí del dueño. Primero read_first (lee el archivo y te dice que pruebas lo cubren), después apply con 'reason': no cambia nada, lo deja propuesto con un número. Contale qué cambia y por qué. Solo cuando él dice «aprobá el cambio 4» usá approve con ese número: ahí se aplica, se prueba y se deshace si algo empeora. Sirve para todo lo que quedó esperando su sí (código, herramientas nuevas, paquetes). Acciones: read_first, apply (o modify), add_function, add_import, rollback (deshace el ultimo cambio), proposals (cambios que esperan), approve, reject, status, analyze (busca problemas en un archivo), self_improve (analiza core/*.py).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "read_first, apply, modify, add_function, add_import, rollback, status, analyze, self_improve"},
+                "action": {"type": "STRING", "description": "read_first, apply, modify, add_function, add_import, rollback, proposals, approve, reject, status, analyze, self_improve"},
+                "id": {"type": "STRING", "description": "Número del cambio (approve, reject; con proposals lo muestra entero)"},
                 "file": {"type": "STRING", "description": "Ruta relativa al proyecto. Ej: 'actions/gustos.py'"},
                 "old_code": {"type": "STRING", "description": "Texto exacto a reemplazar (apply/modify)"},
                 "new_code": {"type": "STRING", "description": "Texto nuevo (apply/modify)"},

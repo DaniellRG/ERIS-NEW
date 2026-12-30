@@ -333,6 +333,18 @@ class StartupMixin:
                 _self._tray_message(text)
             return tell
 
+        # A change of her own code, or a package, that waits for his yes (core.change_guard).
+        # Never aloud: her background checks prepare them at any hour.
+        try:
+            from core import change_guard
+
+            def _change_waits(text, _self=self):
+                _self.ui.write_log(f"[PROPUESTA] {text}")
+                _self._tray_message(text)
+            change_guard.set_notifier(_change_waits)
+        except Exception as _oc_e:
+            print(f"[ERIS] Own code notice init: {_oc_e}")
+
         # ElevenLabs stopped speaking for a cause that lasts: no credits, a wrong key (core.eleven_voice)
         try:
             from core import eleven_voice
