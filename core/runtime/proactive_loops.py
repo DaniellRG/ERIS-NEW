@@ -60,6 +60,10 @@ class ProactiveMixin:
             events = observer.poll()
         except Exception:
             return
+        # "Concentración": he is working, so nothing she starts on her own
+        from core import focus_mode
+        if focus_mode.quiet():
+            return
 
         try:
             from core.emotional_core import get_sentience
@@ -236,6 +240,9 @@ class ProactiveMixin:
             pass
         busy = busy or getattr(self, "_is_speaking", False)
         self.ui.write_log("[GUARDIÁN] " + text)
+        from core import focus_mode
+        if focus_mode.quiet():
+            return
         if not busy and not getattr(self.ui, "muted", False):
             self._announce(text)
         else:
@@ -679,16 +686,11 @@ class ProactiveMixin:
         except Exception as _pc:
             _safe_log("[COMMS] Error: {}".format(str(_pc)[:60]))
 
-        # 7. Identity Persistence: backup cada 6 horas
+        # 7. Identity Persistence: una copia por día
         try:
-            from core.identity_persistence import identity_persistence_tool
-            import json as _cjson
-            result = identity_persistence_tool({"action": "status"})
-            data = _cjson.loads(result)
-            last = data.get("last_backup")
-            if not last:
-                identity_persistence_tool({"action": "save"})
-                _safe_log("[IDENTITY] Backup inicial creado")
+            from core.identity_persistence import backup_if_due
+            if backup_if_due():
+                _safe_log("[IDENTITY] Copia del día guardada")
         except Exception as _ip:
             _safe_log("[IDENTITY] Error: {}".format(str(_ip)[:60]))
 
@@ -724,7 +726,7 @@ class ProactiveMixin:
             import json as _cjson
             result = crash_recovery_tool({"action": "check"})
             data = _cjson.loads(result)
-            if not data.get("running"):
+            if data.get("running") is False:  # None: could not look
                 _safe_log("[CRASH-RECOVERY] Eris no detectada, reiniciando...")
                 crash_recovery_tool({"action": "restart"})
         except Exception as _cr:

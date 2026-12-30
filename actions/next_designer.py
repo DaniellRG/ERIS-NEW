@@ -1003,7 +1003,7 @@ def _dev(folder, port=3000):
             return inst
     try:
         proc = subprocess.Popen(
-            ["cmd", "/c", "set NEXT_TELEMETRY_DISABLED=1&&npx next dev -p {} -H 0.0.0.0".format(port)],
+            ["cmd", "/c", "set NEXT_TELEMETRY_DISABLED=1&&npx next dev -p {} -H 127.0.0.1".format(port)],
             cwd=folder,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

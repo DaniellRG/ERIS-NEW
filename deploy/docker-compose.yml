@@ -10,10 +10,10 @@ services:
       dockerfile: deploy/docker/Dockerfile
     container_name: eris
     ports:
-      - "8080:8080"   # API REST
-      - "8765:8765"   # Chat
-      - "8888:8888"   # Web dashboard
-      - "8766:8766"   # WebSocket
+      - "127.0.0.1:8080:8080"   # API REST
+      - "127.0.0.1:8765:8765"   # Chat
+      - "127.0.0.1:8888:8888"   # Web dashboard
+      - "127.0.0.1:8766:8766"   # WebSocket
     environment:
       - ERIS_ENVIRONMENT=production
       - ERIS_LOG_LEVEL=info

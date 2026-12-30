@@ -94,3 +94,14 @@ def test_the_nightly_task_is_registered_and_runs_at_night(monkeypatch, tmp_path)
     assert ms._due(task, now=0 + 40 * 3600, hour=15) is True   # PC off at night for 36 h+
     task["last_run"] = 10 * 3600
     assert ms._due(task, now=12 * 3600, hour=3) is False       # already ran tonight
+
+
+def test_reset_brings_back_her_first_tastes_and_leaves_his_alone():
+    first = _eris()
+    g.gustos({"action": "user_add", "categoria": "musica", "valor": "salsa"})
+    g.gustos({"action": "eris_add", "categoria": "musica", "valor": "jazz"})
+    g.evolve_tastes(max_changes=1, today="2026-12-22")
+    assert _eris() != first
+    assert "restablecidos" in g.gustos({"action": "reset"})
+    assert _eris() == first
+    assert "salsa" in g.gustos({"action": "list_all"})

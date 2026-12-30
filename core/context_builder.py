@@ -95,7 +95,10 @@ def build_system_prompt(host=None, max_chars: int = MAX_SYSTEM_CHARS) -> str:
     from core.time_utils import get_time_context
     from memory.memory_manager import load_memory, format_memory_for_prompt
 
-    memory     = load_memory()
+    try:
+        memory = load_memory()
+    except OSError:      # the file is held by somebody else at this moment
+        memory = {}
     mem_str    = format_memory_for_prompt(memory)
     sys_prompt = _prompt_loader.load_system_prompt()
 
@@ -494,15 +497,15 @@ def build_system_prompt(host=None, max_chars: int = MAX_SYSTEM_CHARS) -> str:
         _proposals = pending_hint()
     except Exception:
         _proposals = ""
+    try:
+        from core import change_guard
+        _changes = change_guard.note()
+    except Exception:
+        _changes = ""
+    if _changes:
+        parts.append(_changes)
     if _proposals:
         parts.append(_proposals)
-    try:
-        from core.gui_prepare import pending_hint as _prep_hint
-        _prepared = _prep_hint()
-    except Exception:
-        _prepared = ""
-    if _prepared:
-        parts.append(_prepared)
     # ── Contexto de conversación reciente (sobrevive a reconexiones) ──
     _convo_ctx = _g(host, "_convo_ctx", None)
     if _convo_ctx:

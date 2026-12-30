@@ -18,6 +18,13 @@ win10toast; platform_system == "Windows"
 send2trash
 youtube-transcript-api
 pywinauto; platform_system == "Windows"
+winrt-runtime; platform_system == "Windows"
+winrt-Windows.Foundation; platform_system == "Windows"
+winrt-Windows.Foundation.Collections; platform_system == "Windows"
+winrt-Windows.Media; platform_system == "Windows"
+winrt-Windows.Media.Control; platform_system == "Windows"
+winrt-Windows.Devices.Radios; platform_system == "Windows"
+winrt-Windows.Storage.Streams; platform_system == "Windows"
 python-pptx
 pyqt6
 pyqt6-webengine
@@ -29,12 +36,20 @@ flask
 flask-socketio
 gtts
 edge-tts
+websockets
 cryptography
 eventlet
 vosk
 qtawesome
 python-docx
+pypdf
+reportlab
+fpdf2
 openpyxl
+# Charts, news feeds and the translator
+matplotlib
+feedparser
+deep-translator
 # Scraping IA (sub_agent_crew WebExtractor: SmartScraperGraph/SearchGraph)
 scrapegraphai
 sentence-transformers>=3.0.0

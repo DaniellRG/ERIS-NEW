@@ -10,6 +10,8 @@ import time
 from pathlib import Path
 from datetime import datetime
 
+from core.user_folders import folder as user_folder, free_path
+
 _DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 _DOCS_DIR = _DATA_DIR / "documents"
 _CREATED_FILE = _DATA_DIR / "documents_created.json"
@@ -419,7 +421,7 @@ def _read_pdf(params: dict) -> str:
         return result[:8000]
     except Exception as e:
         try:
-            from PyPDF2 import PdfReader
+            from pypdf import PdfReader
             reader = PdfReader(path)
             lines = []
             for i, page in enumerate(reader.pages):
@@ -462,9 +464,14 @@ def _convert_to_pdf(params: dict) -> str:
     if not p.exists():
         return "Archivo no encontrado: '{}'".format(path)
     ext = p.suffix.lower()
-    save_path = params.get("output", str(p.with_suffix(".pdf")))
+    # A name he did not choose never takes the place of a file that is there.
+    save_path = params.get("output") or str(free_path(p.with_suffix(".pdf")))
     if ext == ".pdf":
         return "Ya es PDF"
+    from core import office
+    if office.to_pdf(p, Path(save_path)):  # as it looks, with its tables and pictures
+        _track_created("PDF (convertido)", Path(save_path), p.name)
+        return "Convertido a PDF: '{}'".format(save_path)
     if ext == ".txt" or ext == ".md" or ext == ".csv" or ext == ".json" or ext == ".py":
         return _convert_text_to_pdf(p, save_path)
     elif ext == ".docx":
@@ -586,12 +593,12 @@ def _convert_xlsx_to_pdf(src: Path, save_path: str) -> str:
 
 def _merge_pdfs(params: dict) -> str:
     paths = params.get("paths", [])
-    save_path = params.get("output", str(_DOCS_DIR / "merged.pdf"))
+    save_path = params.get("output") or str(free_path(_DOCS_DIR / "merged.pdf"))
     if not paths or len(paths) < 2:
         return "Error: especifica 'paths' con al menos 2 PDFs"
     try:
-        from PyPDF2 import PdfMerger
-        merger = PdfMerger()
+        from pypdf import PdfWriter
+        merger = PdfWriter()
         for p in paths:
             if Path(p).exists():
                 merger.append(p)
@@ -608,7 +615,7 @@ def _split_pdf(params: dict) -> str:
     if not path:
         return "Error: especifica 'path'"
     try:
-        from PyPDF2 import PdfReader, PdfWriter
+        from pypdf import PdfReader, PdfWriter
         reader = PdfReader(path)
         out_dir = Path(params.get("output_dir", str(_DOCS_DIR / "split")))
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -880,7 +887,7 @@ def _resolve_path(path_str: str, default_ext: str) -> Path:
             from actions.path_helper import get_desktop_path
             desk = Path(get_desktop_path())
         except Exception:
-            desk = Path.home() / "Desktop"
+            desk = user_folder("desktop")
         p = desk / "ERIS_Documentos" / "doc_{}{}".format(datetime.now().strftime("%Y%m%d_%H%M%S"), default_ext)
     p.parent.mkdir(parents=True, exist_ok=True)
     return p

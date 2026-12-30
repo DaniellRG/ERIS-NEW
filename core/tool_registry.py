@@ -151,6 +151,18 @@ _TOOLS = {
     "run_checks":            ("actions.run_checks", "run_checks"),
     "code_graph":            ("actions.code_graph", "code_graph"),
     "skill_proposals":       ("actions.skill_proposals", "skill_proposals"),
+    "screen_alert":          ("actions.screen_alert", "screen_alert"),
+    "focus_mode":            ("actions.focus_mode", "focus_mode"),
+    "ai_notice":             ("actions.ai_notice", "ai_notice"),
+    "eris_bar":              ("actions.eris_bar", "eris_bar"),
+    "owner_facts":           ("actions.owner_facts", "owner_facts"),
+    "mini_games":            ("actions.mini_games", "mini_games"),
+    "study_mode":            ("actions.study_mode", "study_mode"),
+    "ask_gpt":               ("actions.ask_gpt", "ask_gpt"),
+    "screen_mark":           ("core.screen_mark", "screen_mark"),
+    "screen_clip":           ("actions.screen_clip", "screen_clip"),
+    "flow_image":            ("actions.flow_image", "flow_image"),
+    "eris_body":             ("actions.eris_body", "eris_body"),
     "unattended_tasks":      ("actions.unattended_tasks", "unattended_tasks"),
     "parallel_agents":       ("actions.parallel_agents", "parallel_agents"),
     "workflow_runner":       ("actions.workflow_runner", "workflow_runner"),
@@ -273,7 +285,7 @@ _TOOLS = {
     "anomaly_detector":      ("core.superinteligencia", "anomaly_detector"),
     "confidence_scorer":     ("core.superinteligencia", "confidence_scorer"),
     "mistake_learner":       ("core.superinteligencia", "mistake_learner"),
-    "task_scheduler":        ("core.superinteligencia", "task_scheduler"),
+    "task_scheduler":        ("actions.task_scheduler", "task_scheduler"),
     "context_bridge":        ("core.superinteligencia", "context_bridge"),
     "file_profiler":         ("core.superinteligencia", "file_profiler"),
 
@@ -564,7 +576,7 @@ _TOOLS = {
     "desktop_companion":     ("core.tool_wrappers", "desktop_companion"),
     "screen_companion":      ("core.tool_wrappers", "screen_companion"),
     "live_reactions":       ("core.tool_wrappers", "live_reactions"),
-    "call_mode":            ("actions.call_mode", "call_mode_status"),
+    "call_mode":            ("actions.call_mode", "call_mode"),
     "stt_transcribe":       ("core.tool_wrappers", "stt_transcribe"),
     "browser_navigate":      ("core.tool_wrappers", "browser_navigate"),
     "browser_search":        ("core.tool_wrappers", "browser_search"),
@@ -617,7 +629,7 @@ _TOOLS = {
     "knowledge_graph":       ("core.knowledge_graph", "knowledge_graph"),
     "test_generator":        ("core.test_generator", "test_generator"),
     # ── Mappings for renamed declarations ──
-    "file_organizer":        ("actions.smart_file_organizer", "smart_file_organizer"),
+    "file_organizer":        ("actions.file_organizer", "tool_file_organizer"),
 
     # ── CEREBRO de ERIS (homúnculo + expresión humana) ──
     "cerebro":               ("core.cerebro", "cerebro_tool"),
@@ -681,28 +693,10 @@ _TOOLS = {
     "calendar_list":           ("actions.calendar_manager", "calendar_list"),
     "calendar_delete":         ("actions.calendar_manager", "calendar_delete"),
 
-    # ── VM Lab: control de VirtualBox (P1) ──
-    "vm_snapshot_restore":     ("actions.vm_lab", "vm_snapshot_restore"),
-    "vm_exec":                 ("actions.vm_lab", "vm_exec"),
-    "vm_screenshot":           ("actions.vm_lab", "vm_screenshot"),
-    "vm_file_exists":          ("actions.vm_lab", "vm_file_exists"),
-    "vm_process_running":      ("actions.vm_lab", "vm_process_running"),
-    "vm_status":               ("actions.vm_lab", "vm_status"),
-    "vm_power_off":            ("actions.vm_lab", "vm_power_off"),
-    "vm_practice":             ("actions.vm_practice", "vm_practice"),
-    "gui_train":               ("actions.gui_train", "gui_train"),
-    "gui_training_report":     ("actions.gui_train", "gui_training_report"),
-    "gui_prepare_app":         ("actions.gui_train", "gui_prepare_app"),
+    # ── The mouse, the programs and Paint of this PC ──
     "computer_use":            ("actions.computer_use", "computer_use"),
-
-    # ── Árbitro de entrenamiento (P2b) ──
-    "arbiter_verify":         ("actions.training_arbiter", "arbiter_verify"),
-    "arbiter_feedback":       ("actions.training_arbiter", "arbiter_feedback"),
-
-    # ── Motor de entrenamiento (P3b/P4: la tool arranca el loop en background) ──
-    "training_start":         ("actions.training_daemon", "training_start_bg"),
-    "training_status":        ("actions.training_loop", "training_status"),
-    "training_next_exercise": ("actions.training_loop", "training_next_exercise"),
+    "use_program":             ("actions.use_program", "use_program"),
+    "draw_picture":            ("actions.draw_picture", "draw_picture"),
 
     # ── Personalidad configurable (rasgos por porcentaje) ──
     "personality_traits":    ("core.personality_traits", "personality_traits_tool"),
@@ -736,7 +730,8 @@ def get_tool(tool_name: str) -> Callable | None:
 
             try:
                 mod = importlib.import_module(module_path)
-                func = getattr(mod, func_name, None)
+                from core import change_guard
+                func = change_guard.answered(tool_name, getattr(mod, func_name, None))
                 _cache[tool_name] = func
                 _failed.pop(tool_name, None)  # Clear failure tracking on success
                 return func
@@ -764,6 +759,8 @@ def get_tool(tool_name: str) -> Callable | None:
             pm = get_plugin_manager()
             pfunc = pm.get_tool(tool_name)
             if pfunc is not None:
+                from core import change_guard
+                pfunc = change_guard.answered(tool_name, pfunc)
                 _cache[tool_name] = pfunc
                 return pfunc
         except Exception:
@@ -780,10 +777,22 @@ def get_all_tool_names() -> list[str]:
 
 def register_tool(tool_name: str, func: Callable):
     """Register a tool function dynamically at runtime.
-    Used by PluginManager to make plugin tools discoverable."""
+    Used by PluginManager to make plugin tools discoverable. A name that is taken
+    raises ValueError: the permission gate judges a tool by its name, so one made
+    later would inherit what is allowed to the known one."""
+    if is_reserved(tool_name):
+        raise ValueError(f"'{tool_name}' es el nombre de una tool conocida: elegí otro.")
     with _lock:
         _cache[tool_name] = func
         _failed.pop(tool_name, None)
+
+
+def is_reserved(name: str) -> bool:
+    """The name of a core tool, an old name of one, or a name the gate has rules for."""
+    from core import permission_gate as pg
+    from core.known_actions import KNOWN
+    taken = _TOOLS.keys() | _alias_names() | KNOWN.keys() | pg.ALWAYS_SAFE | pg.ALWAYS_CONFIRM | set(pg.DANGEROUS_TOOLS)
+    return str(name).strip().lower() in taken
 
 
 def _alias_names() -> set:
@@ -807,7 +816,7 @@ def _install_registered_tools(BASE_DIR) -> None:
     if not isinstance(entries, dict):
         return
     for name, entry in entries.items():
-        if name in _TOOLS or name in _alias_names() or not isinstance(entry, dict):
+        if is_reserved(name) or not isinstance(entry, dict):
             continue
         module, func = str(entry.get("module", "")), str(entry.get("func", ""))
         if not (module == "actions" or module.startswith("actions.")):
@@ -837,6 +846,8 @@ def install_custom_tools(BASE_DIR):
         if f.suffix != ".py" or f.name.startswith("_"):
             continue
         mod_name = f.stem
+        if is_reserved(mod_name):  # not even imported: its code would run
+            continue
         try:
             spec = importlib.util.spec_from_file_location(f"actions.custom.{mod_name}", f)
             if spec is None or spec.loader is None:

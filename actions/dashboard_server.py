@@ -7,6 +7,8 @@ import threading
 import time
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
+from core.security.local_web import LOOPBACK, host_ok
+
 
 DASHBOARD_PORT = 8766
 _server = None
@@ -48,6 +50,9 @@ td:last-child{text-align:right;font-family:monospace}
 <div class="card"><h3>Procesos Top</h3><table id="top"></table></div>
 <div class="refresh">Actualizando cada 5s</div>
 <script>
+function rows(id,list){  // names come from other programs: text, never HTML
+  document.getElementById(id).replaceChildren(...list.map(cells=>{const tr=document.createElement('tr');
+    cells.forEach(c=>{tr.insertCell().textContent=c});return tr}))}
 async function load(){try{
   const r=await fetch('/api/stats'),d=await r.json();
   document.getElementById('cpu').textContent=d.cpu+'%';
@@ -59,10 +64,8 @@ async function load(){try{
   document.getElementById('net-detail').textContent='RX: '+d.net_rx_raw+' | TX: '+d.net_tx_raw;
   document.getElementById('procs').textContent=d.procs;
   document.getElementById('uptime').textContent=d.uptime;
-  var st='';for(var k in d.sysinfo)st+='<tr><td>'+k+'</td><td>'+d.sysinfo[k]+'</td></tr>';
-  document.getElementById('sysinfo').innerHTML=st;
-  var tp='';d.top.forEach(function(p){tp+='<tr><td>'+p.name+'</td><td>'+p.cpu+'%</td></tr>'});
-  document.getElementById('top').innerHTML=tp;
+  rows('sysinfo',Object.entries(d.sysinfo));
+  rows('top',d.top.map(p=>[p.name,p.cpu+'%']));
 }catch(e){}
 setTimeout(load,5000)}
 load();
@@ -112,11 +115,13 @@ def _get_stats() -> dict:
 
 class _Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if not host_ok(self.headers.get("Host")):
+            self.send_error(403)
+            return
         if self.path == "/api/stats":
             data = json.dumps(_get_stats()).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -141,7 +146,7 @@ def start_dashboard(parameters: dict = None, player=None) -> str:
     if _server:
         return f"Dashboard ya activo en http://localhost:{DASHBOARD_PORT}"
 
-    _server = HTTPServer(("0.0.0.0", DASHBOARD_PORT), _Handler)
+    _server = HTTPServer((LOOPBACK, DASHBOARD_PORT), _Handler)
     _thread = threading.Thread(target=_server.serve_forever, daemon=True)
     _thread.start()
     return f"Dashboard iniciado: http://localhost:{DASHBOARD_PORT}"

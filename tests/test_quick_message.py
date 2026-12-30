@@ -56,7 +56,9 @@ def test_it_opens_next_to_the_small_orb(app):
 
 class _Win:
     on_text_command = None
-    _float_orb = None
+
+    def _floating_one(self):
+        return None
 
 
 def test_the_chat_petal_opens_the_bar_once(app):

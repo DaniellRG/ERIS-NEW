@@ -15,8 +15,8 @@ def changelog_generator_tool(parameters: dict = None, player=None) -> str:
         since = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
         try:
             r = subprocess.run(
-                "git log --since='{}' --pretty=format:'%h|%s|%an|%ad' --date=short".format(since),
-                shell=True, capture_output=True, text=True, cwd=path, timeout=15
+                ["git", "log", f"--since={since}", "--pretty=format:%h|%s|%an|%ad", "--date=short"],
+                capture_output=True, text=True, cwd=path, timeout=15
             )
             if not r.stdout.strip():
                 return json.dumps({"note": "No commits found", "path": path})
@@ -61,8 +61,8 @@ def changelog_generator_tool(parameters: dict = None, player=None) -> str:
             return json.dumps({"error": "Tag required"})
         try:
             r = subprocess.run(
-                "git log {}..HEAD --pretty=format:'%h|%s|%an|%ad' --date=short".format(tag),
-                shell=True, capture_output=True, text=True, cwd=path, timeout=15
+                ["git", "log", "--pretty=format:%h|%s|%an|%ad", "--date=short", "--end-of-options", f"{tag}..HEAD"],
+                capture_output=True, text=True, cwd=path, timeout=15
             )
             lines = r.stdout.strip().split("\n") if r.stdout.strip() else []
             commits = []

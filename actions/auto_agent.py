@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 import uuid
@@ -112,27 +113,32 @@ def _run_step(step: dict[str, Any]) -> dict[str, Any]:
     params = step.get("parameters", {})
     result: dict[str, Any] = {"success": False, "output": ""}
 
-    if tool == "shell":
-        cmd = params.get("command", "echo no command")
-        try:
-            proc = subprocess.run(
-                cmd, shell=True, capture_output=True, text=True, timeout=60,
+    if tool in ("shell", "python"):
+        # The steps of a plan are written by a model or kept in a file: the same gate as her terminal.
+        from core import change_guard
+        from core.agent_architecture import _permission_denied
+        code = str(params.get("code", "print('no code')"))
+        command = params.get("command", "echo no command") if tool == "shell" else [sys.executable, "-c", code]
+        judged = {"action": "run", "command": str(command) if tool == "shell" else f"python -c {shlex.quote(code)}"}
+        denied = _permission_denied("shell_session", judged)
+        if denied:
+            result["output"] = denied
+            return result
+
+        def run(parameters):
+            return subprocess.run(
+                command, shell=tool == "shell", capture_output=True, text=True, timeout=60,
                 creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
             )
+        try:
+            proc = change_guard.answered("shell_session", run)(judged)
+            if isinstance(proc, str):  # it needs his yes, and stays as a proposal
+                result["output"] = proc
+                return result
             result["success"] = proc.returncode == 0
             result["output"] = proc.stdout[:2000] if proc.stdout else proc.stderr[:2000]
         except subprocess.TimeoutExpired:
             result["output"] = "Command timed out after 60s"
-        except Exception as e:
-            result["output"] = str(e)
-    elif tool == "python":
-        code = params.get("code", "print('no code')")
-        try:
-            proc = subprocess.run(
-                [sys.executable, "-c", code], capture_output=True, text=True, timeout=60,
-            )
-            result["success"] = proc.returncode == 0
-            result["output"] = proc.stdout[:2000] if proc.stdout else proc.stderr[:2000]
         except Exception as e:
             result["output"] = str(e)
     else:

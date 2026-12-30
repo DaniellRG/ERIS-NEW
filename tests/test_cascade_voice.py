@@ -423,6 +423,31 @@ def test_interrupting_her_skips_the_rest_of_the_reply(monkeypatch):
     assert spoken[-1] == "Otra respuesta."
 
 
+def test_her_sound_bars_get_each_piece_before_it_is_heard_and_stop_with_her(monkeypatch):
+    main = _import_main()
+    import core.audio_config as audio_config
+    from core import voice_clone_client, voice_meter
+    did = []
+
+    class _Out:
+        latency = 0.2
+        def __init__(self, **kw): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def write(self, chunk): did.append("heard")
+
+    eris = object.__new__(main.ErisLive)
+    eris.ui = type("UI", (), {"set_audio_level": lambda self, level: None})()
+    monkeypatch.setattr(eris, "set_speaking", lambda on: None, raising=False)
+    monkeypatch.setattr(voice_clone_client, "feed_queue", lambda block, put: put(b"\x00\x10" * 2400) or True)
+    monkeypatch.setattr(main.sd, "RawOutputStream", _Out)
+    monkeypatch.setattr(audio_config, "resolve_speaker", lambda: None)
+    monkeypatch.setattr(voice_meter, "voice", lambda pcm, rate, delay: did.append((len(pcm), rate, delay)))
+    monkeypatch.setattr(voice_meter, "hush", lambda: did.append("quiet"))
+    eris._cascade_speak("Hola.")
+    assert did == [(4800, 24000, 0.2), "heard", "quiet"]
+
+
 def test_cascade_passes_barge_in_to_the_voice():
     src = _eris_source()
     body = src.split("async def _run_cascade_voice", 1)[1].split("\n    def ", 1)[0]
@@ -453,7 +478,7 @@ def test_a_stop_before_the_live_turn_ends_cancels_the_cloned_voice():
     src = _eris_source()
     turn = src.split("if sc.turn_complete:", 1)[1]
     assert turn.index("_stopped_turn = self._stop_requested.is_set()") < turn.index("self._stop_requested.clear()")
-    branch = turn.split('elif _cached_tts_backend == "qwen_clone" and _stopped_turn:', 1)[1].split("elif ", 1)[0]
+    branch = turn.split('elif _cached_tts_backend in HER_VOICES and _stopped_turn:', 1)[1].split("elif ", 1)[0]
     assert "_clone_spk.cancel()" in branch and "finish(" not in branch
 
 
@@ -597,9 +622,289 @@ def test_transcriber_tells_whisper_to_expect_the_name_eris(monkeypatch):
 
     monkeypatch.setitem(sys.modules, "faster_whisper",
                         types.SimpleNamespace(WhisperModel=FakeModel))
+    from core import discord_ear
+    monkeypatch.setitem(discord_ear._WHISPER, "model", None)
     mixin = next(v for v in vars(runtime).values()
                  if isinstance(v, type) and hasattr(v, "_cascade_transcriber"))
     transcribe = mixin._cascade_transcriber(None)
     assert transcribe(_tone(300)) == "Eris, hola"
-    assert calls[0]["hotwords"] == "Eris"
-    assert calls[0]["language"] == "es"
+    assert calls[-1]["hotwords"] == "Eris"
+    assert calls[-1]["language"] == "es"
+
+
+# ── A quick "ajá" or a laugh while she speaks is not a cut (idea: Capri desktop) ──
+
+from core.cascade_voice import is_backchannel  # noqa: E402
+
+
+def test_short_agreement_and_laughter_are_backchannels():
+    for text in ("Ajá.", "sí", "Sí, sí.", "claro", "Mhm", "jajaja", "Jaja, sí", "dale dale",
+                 "(risas)", "ah, ok", "exacto"):
+        assert is_backchannel(text), text
+
+
+def test_a_real_request_or_a_stop_phrase_is_not_a_backchannel():
+    for text in ("sí, abrí la calculadora", "para", "no, eso no", "qué hora es",
+                 "sí sí sí sí", ""):
+        assert not is_backchannel(text), text
+
+
+def _speaking(heard, *, reply=None, spoke_for=2.0):
+    cut = []
+    voice = CascadeVoice(transcribe=lambda audio: heard, respond=lambda t: "",
+                         speak=lambda t: None, interrupt=lambda: cut.append(True))
+    reply = reply or ("Hoy hace un día soleado en Buenos Aires, con veinte grados y "
+                      "algo de viento del sur que va a seguir toda la tarde y la noche.")
+    voice._speaking = reply
+    voice._spoke_at = time.monotonic() - spoke_for
+    return voice, reply, cut
+
+
+def _queued(voice):
+    out = []
+    while not voice._queue.empty():
+        out.append(voice._queue.get_nowait())
+    return out
+
+
+def test_an_aja_in_the_middle_of_her_reply_neither_cuts_her_nor_becomes_a_turn():
+    voice, reply, cut = _speaking("Ajá.")
+    voice._barge(b"\x00" * 3200, reply)
+    assert cut == []
+    assert _queued(voice) == []
+
+
+def test_a_si_at_the_end_of_her_reply_is_answered_without_cutting_her():
+    voice, reply, cut = _speaking("sí", reply="¿Querés que lo abra?", spoke_for=3.0)
+    voice._barge(b"\x00" * 3200, reply)
+    assert cut == []
+    assert _queued(voice) == ["sí"]
+
+
+def test_a_real_request_over_her_still_cuts_her():
+    voice, reply, cut = _speaking("Qué hora es en Madrid")
+    voice._barge(b"\x00" * 3200, reply)
+    assert cut == [True]
+    assert _queued(voice) == ["Qué hora es en Madrid"]
+
+
+def test_the_learning_log_keeps_the_backchannel_and_no_cut(monkeypatch, tmp_path):
+    from core import learning_log
+    monkeypatch.setattr(learning_log, "_enabled_cache", (float("inf"), True))
+    did = learning_log.decision("cascade", user_text="contame del clima", reply_text="Hoy...")
+    voice, reply, cut = _speaking("jajaja")
+    voice._barge(b"\x00" * 3200, reply)
+    sigs = [(e["kind"], e["decision_id"]) for e in learning_log.read_events()
+            if e["type"] == "signal"]
+    assert sigs == [("backchannel", did)]
+
+
+def test_a_no_at_the_end_of_her_question_is_answered_like_a_si():
+    voice, reply, cut = _speaking("No.", reply="¿Querés que lo abra?", spoke_for=3.0)
+    voice._barge(b"\x00" * 3200, reply)
+    assert cut == []
+    assert _queued(voice) == ["No."]
+
+
+def test_a_no_in_the_middle_of_her_reply_is_still_ignored_as_before():
+    voice, reply, cut = _speaking("no")
+    voice._barge(b"\x00" * 3200, reply)
+    assert cut == [] and _queued(voice) == []
+
+
+# ── She can speak on her own in cascade mode (small talk, alerts) ──
+
+def test_announce_speaks_on_the_worker_after_the_turn_in_progress():
+    spoken, order = [], []
+    gate = threading.Event()
+
+    def speak(text):
+        order.append(text)
+        if text == "Respuesta larga.":
+            gate.wait(2)
+        spoken.append(text)
+
+    voice = CascadeVoice(transcribe=lambda a: "", respond=lambda t: "Respuesta larga.",
+                         speak=speak)
+    voice.start()
+    try:
+        voice._queue.put("contame algo")  # a turn is being answered
+        time.sleep(0.2)
+        assert voice.announce("¡Terminó la descarga!") is True
+        time.sleep(0.2)
+        assert order == ["Respuesta larga."]  # never over her own reply
+        gate.set()
+        deadline = time.time() + 3
+        while len(spoken) < 2 and time.time() < deadline:
+            time.sleep(0.05)
+        assert spoken == ["Respuesta larga.", "¡Terminó la descarga!"]
+    finally:
+        gate.set()
+        voice.stop()
+
+
+def test_announce_is_refused_when_the_voice_is_not_running():
+    voice = CascadeVoice(transcribe=lambda a: "", respond=lambda t: "", speak=lambda t: None)
+    assert voice.announce("hola") is False
+
+
+def test_an_announcement_can_be_cut_like_a_reply():
+    voice = CascadeVoice(transcribe=lambda a: "para", respond=lambda t: "",
+                         speak=lambda t: None)
+    seen = []
+    voice._speak = lambda text: seen.append(voice._speaking)
+    voice._say("¡Terminó la descarga!")
+    assert seen == ["¡Terminó la descarga!"]
+    assert voice._speaking is None
+
+
+def test_the_runtime_announce_uses_the_cascade_voice_when_it_runs():
+    from core.runtime.speech import SpeechMixin
+
+    class Voice:
+        def __init__(self):
+            self.said = []
+
+        def announce(self, text):
+            self.said.append(text)
+            return True
+
+    class UI:
+        def express_emotion(self, text):
+            pass
+
+    class Host(SpeechMixin):
+        pass
+
+    host = Host()
+    host.ui = UI()
+    host._cascade_voice_obj = Voice()
+    host.audio_in_queue = None
+    host._announce("¡Terminó la descarga!")
+    assert host._cascade_voice_obj.said == ["¡Terminó la descarga!"]
+
+
+def test_a_speaker_that_vanishes_for_a_moment_gets_another_try():
+    import sounddevice as sd
+    from core.cascade_voice import open_speaker
+    tries = []
+
+    def opener(device):
+        tries.append(device)
+        if len(tries) == 1:
+            raise sd.PortAudioError("Unanticipated host error: no driver installed [MME error 6]")
+        return "stream"
+    assert open_speaker(opener, 5, sleep=lambda s: None) == "stream"
+    assert tries == [5, 5]
+
+
+def test_a_speaker_that_stays_gone_falls_back_to_the_default_output():
+    import sounddevice as sd
+    from core.cascade_voice import open_speaker
+    tries = []
+
+    def opener(device):
+        tries.append(device)
+        if device is not None:
+            raise sd.PortAudioError("Unanticipated host error [MME error 6]")
+        return "default"
+    assert open_speaker(opener, 5, sleep=lambda s: None) == "default"
+    assert tries == [5, 5, None]
+
+
+def test_other_speaker_errors_are_not_hidden():
+    from core.cascade_voice import open_speaker
+    tries = []
+
+    def opener(device):
+        tries.append(device)
+        raise ValueError("bad sample rate")
+    with pytest.raises(ValueError):
+        open_speaker(opener, 5, sleep=lambda s: None)
+    assert tries == [5]
+
+
+def test_her_reply_still_plays_after_a_speaker_hiccup(monkeypatch):
+    import sounddevice as sd
+    main = _import_main()
+    from core import voice_clone_client
+    import core.cascade_voice as cv
+
+    class _UI:
+        def set_audio_level(self, level): pass
+
+    eris = object.__new__(main.ErisLive)
+    eris.ui = _UI()
+    monkeypatch.setattr(eris, "set_speaking", lambda on: None, raising=False)
+    played, opened = [], []
+
+    class _Out:
+        def __init__(self, **kw):
+            opened.append(kw.get("device"))
+            if len(opened) == 1:
+                raise sd.PortAudioError("Unanticipated host error [MME error 6]")
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def write(self, chunk): played.append(chunk)
+
+    import core.audio_config as audio_config
+    monkeypatch.setattr(voice_clone_client, "feed_queue", lambda block, put: put(b"\x01\x00" * 10) or True)
+    monkeypatch.setattr(main.sd, "RawOutputStream", _Out)
+    monkeypatch.setattr(audio_config, "resolve_speaker", lambda: 7)
+    monkeypatch.setattr(cv, "SPEAKER_RETRY_WAIT", 0)
+    eris._cascade_speak("Hola, acá estoy.")
+    assert opened == [7, 7] and played
+
+
+# stop her while she works (odd/tasks/eris-real-agent.md S2) ------------------
+
+def _working_voice(second):
+    heard = iter(["Dibujá una casa", second])
+    responded, stopped, working, free = [], threading.Event(), threading.Event(), threading.Event()
+
+    def respond(text):
+        responded.append(text)
+        if len(responded) == 1:
+            working.set()
+            free.wait(3)
+        return "Listo, paré."
+
+    voice = CascadeVoice(transcribe=lambda audio: next(heard, second), respond=respond, speak=lambda t: None,
+                         interrupt=lambda: None, detector=UtteranceDetector(end_silence_ms=300), echo_tail=0.1,
+                         stop_work=stopped.set)
+    return voice, responded, stopped, working, free
+
+
+def test_a_stop_phrase_while_she_works_stops_the_work_and_is_not_a_question():
+    voice, responded, stopped, working, free = _working_voice("Para.")
+    voice.start()
+    try:
+        _say(voice)
+        assert working.wait(3)
+        _say(voice)
+        assert stopped.wait(3)
+        free.set()
+        time.sleep(0.4)
+        assert responded == ["Dibujá una casa"]
+    finally:
+        free.set()
+        voice.stop()
+
+
+def test_anything_else_said_while_she_works_does_not_stop_it():
+    voice, responded, stopped, working, free = _working_voice("Con un árbol al lado")
+    voice.start()
+    try:
+        _say(voice)
+        assert working.wait(3)
+        _say(voice)
+        time.sleep(0.3)
+        assert not stopped.is_set()
+        free.set()
+        deadline = time.time() + 3
+        while len(responded) < 2 and time.time() < deadline:
+            time.sleep(0.05)
+        assert responded == ["Dibujá una casa", "Con un árbol al lado"]
+    finally:
+        free.set()
+        voice.stop()

@@ -235,9 +235,9 @@ def test_controller_knows_the_backend():
 
 
 def test_settings_menus_offer_the_cloned_voice():
-    # A settings save writes the combo's text: a missing item would reset tts_backend.
-    source = (ROOT / "gui/widgets/settings.py").read_text(encoding="utf-8")
-    assert '"qwen_clone"' in source.split("self._tts.addItems(", 1)[1].split(")", 1)[0]
+    # A settings save writes the chosen engine: a missing one could not be chosen.
+    from gui.widgets.settings import ENGINES
+    assert {value for _, value in ENGINES} == {"elevenlabs", "qwen_clone", "gemini", "edge"}
 
 
 def test_ensure_server_does_not_relaunch_a_server_that_is_still_loading(monkeypatch, tmp_path):
@@ -579,3 +579,17 @@ def test_feed_queue_that_failed_after_audio_counts_as_spoken(monkeypatch):
 def test_feed_queue_that_failed_before_any_audio_asks_for_the_fallback(monkeypatch):
     monkeypatch.setattr(vc, "stream_pcm", _stream_then_fail(0))
     assert vc.feed_queue("Hola, soy Eris.", lambda c: None) is False
+
+
+def test_a_refused_request_is_read_before_the_answer(server):
+    """Unread bytes at close cut the connection on Windows (2 of 3000 answers were lost)."""
+    import socket
+    srv, _ = server
+    with socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=5) as s:
+        s.sendall(b"POST /speak HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n")
+        s.settimeout(0.3)
+        with pytest.raises(TimeoutError):
+            s.recv(100)
+        s.settimeout(5)
+        s.sendall(b"0123456789")
+        assert b" 401 " in s.recv(100)

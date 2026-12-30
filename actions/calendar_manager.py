@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 from datetime import datetime, timedelta
 
+from core import safe_json
+
 _BASE = Path(__file__).resolve().parent.parent
 _CALENDAR_FILE = _BASE / "data" / "calendar_events.json"
 _CREDENTIALS_FILE = _BASE / "config" / "google_credentials.json"
@@ -56,17 +58,11 @@ def calendar_manager(parameters: dict = None, player=None) -> str:
 
 
 def _load_events() -> list:
-    if _CALENDAR_FILE.exists():
-        try:
-            return json.loads(_CALENDAR_FILE.read_text(encoding="utf-8"))
-        except Exception:
-            pass
-    return []
+    return safe_json.load(_CALENDAR_FILE, list)  # a file somebody holds is not an empty calendar
 
 
 def _save_events(events: list):
-    _CALENDAR_FILE.parent.mkdir(parents=True, exist_ok=True)
-    _CALENDAR_FILE.write_text(json.dumps(events, indent=2, ensure_ascii=False), encoding="utf-8")
+    safe_json.save(_CALENDAR_FILE, events, indent=2)
 
 
 def _create_event(params: dict) -> str:
@@ -375,19 +371,11 @@ _MONTHS_ES = {
 
 
 def _load_reminders() -> list:
-    if _REMINDERS_FILE.exists():
-        try:
-            return json.loads(_REMINDERS_FILE.read_text(encoding="utf-8"))
-        except Exception:
-            pass
-    return []
+    return safe_json.load(_REMINDERS_FILE, list)
 
 
 def _save_reminders(events: list) -> None:
-    _REMINDERS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    _REMINDERS_FILE.write_text(
-        json.dumps(events, indent=2, ensure_ascii=False), encoding="utf-8"
-    )
+    safe_json.save(_REMINDERS_FILE, events, indent=2)
 
 
 def _parse_datetime_natural(text: str) -> datetime:
@@ -509,7 +497,7 @@ def calendar_list(parameters: dict = None, player=None) -> str:
     now = datetime.now()
     futures = [
         e for e in events
-        if datetime.fromisoformat(e["datetime_iso"]) >= now
+        if e.get("datetime_iso") and datetime.fromisoformat(e["datetime_iso"]) >= now
     ]
     futures.sort(key=lambda e: e["datetime_iso"])
 

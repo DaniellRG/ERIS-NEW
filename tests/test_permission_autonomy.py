@@ -18,9 +18,6 @@ def cfg(monkeypatch):
     monkeypatch.setattr(pg, "_reload_rules", lambda: {})
     monkeypatch.setattr(pg, "_zona_desc", lambda name, params: None)
     monkeypatch.setattr(pg.PermissionGate, "_log_decision", lambda *a, **k: None)
-    # Never read the real VirtualBox: a lab VM counts as not isolated here
-    # (tests/test_vm_lab_isolation.py covers the isolated case).
-    monkeypatch.setattr(pg, "_lab_vm_network", lambda params: None)
     return state
 
 
@@ -212,7 +209,6 @@ def test_scheduling_a_shell_command_is_high_risk(cfg, name, params):
     ("shell_executor", {"command": "rm -rf /"}),
     ("terminal_commands", {"command": "format C:"}),
     ("ssh_remote", {"command": "rm -rf /"}),
-    ("vm_exec", {"command": "rm -rf /"}),
     ("pentest_lab", {"action": "run", "command": "rm -rf /"}),
     ("auto_agent", {"action": "run", "command": "rm -rf /"}),
     ("docker_deploy", {"action": "run", "cmd": "rm -rf /"}),
@@ -238,9 +234,16 @@ def test_read_only_or_commandless_calls_stay_safe(cfg, name, params):
 
 
 @pytest.mark.parametrize("action", ["git_reset", "git_merge"])
-def test_devops_git_rewrites_are_medium(cfg, action):
+def test_devops_git_rewrites_are_medium_in_another_repository(cfg, action, monkeypatch, tmp_path):
+    monkeypatch.setenv("ERIS_WORKSPACE", str(tmp_path))
     needs, risk, _ = _risk(cfg, "devops_pipeline", {"action": action})
     assert needs and risk == "medium"
+
+
+def test_devops_git_merge_in_her_repository_is_high(cfg, monkeypatch):
+    monkeypatch.delenv("ERIS_WORKSPACE", raising=False)
+    assert _risk(cfg, "devops_pipeline", {"action": "git_merge"})[:2] == (True, "high")
+    assert _risk(cfg, "devops_pipeline", {"action": "git_reset"})[:2] == (True, "medium")  # it only unstages
 
 
 def test_autonomy_denies_scheduled_command(cfg):
@@ -249,29 +252,33 @@ def test_autonomy_denies_scheduled_command(cfg):
     assert not r.allowed
 
 
-@pytest.mark.parametrize("tool", ["vm_snapshot_restore", "training_start", "vm_practice", "computer_use", "gui_train"])
-def test_vm_state_and_background_training_need_medium_risk(tool):
-    """Restoring the VM snapshot discards its state; training_start runs unattended VM commands."""
-    from core.permission_gate import PermissionGate
-    needs, risk, _ = PermissionGate().assess_risk(tool, {})
-    assert needs and risk == "medium"
-
-
-def test_gui_prepare_app_start_is_medium_and_status_is_safe():
-    from core.permission_gate import PermissionGate
-    gate = PermissionGate()
-    assert gate.assess_risk("gui_prepare_app", {"exercise": "win-dificil-writer"})[:2] == (True, "medium")
-    assert gate.assess_risk("gui_prepare_app", {"action": "status"})[1] == "safe"
-
-
-@pytest.mark.parametrize("tool", ["vm_status", "vm_screenshot", "training_status"])
-def test_vm_read_only_tools_stay_safe(tool):
-    from core.permission_gate import PermissionGate
-    assert PermissionGate().assess_risk(tool, {})[1] == "safe"
-
-
-def test_computer_use_on_the_real_pc_is_high_risk():
+def test_computer_use_on_the_real_pc_is_medium_risk():
     gate = pg.PermissionGate()
-    needs, risk, reason = gate.assess_risk("computer_use", {"goal": "g", "target": "pc"})
-    assert needs and risk == "high" and "tu PC" in reason
-    assert gate.assess_risk("computer_use", {"goal": "g", "vm": "windows"})[1] == "medium"
+    needs, risk, reason = gate.assess_risk("computer_use", {"goal": "dibujar una casa", "target": "pc"})
+    assert needs and risk == "medium" and "tu PC" in reason
+    assert gate.assess_risk("computer_use", {"goal": "g"})[1] == "medium"
+
+
+def test_autonomy_lets_her_use_the_pc_mouse_without_asking(cfg):
+    cfg["ask_user_enabled"] = False
+    r = _gate(_never_ask).check("computer_use", {"goal": "dibujar una casa en Paint", "target": "pc"})
+    assert r.allowed
+
+
+@pytest.mark.parametrize("goal", ["comprar el teclado del carrito", "pagá la factura", "borrar las fotos del disco",
+                                  "cambiar la contraseña de Google", "formatear el pendrive",
+                                  "transferir plata a Juan", "desinstalar Steam"])
+def test_mouse_goals_that_spend_or_destroy_stay_high_risk(cfg, goal):
+    cfg["ask_user_enabled"] = False
+    assert pg.PermissionGate().assess_risk("computer_use", {"goal": goal, "target": "pc"})[1] == "high"
+    assert not _gate(_never_ask).check("computer_use", {"goal": goal, "target": "pc"}).allowed
+
+
+def test_unattended_work_never_takes_the_owners_mouse(cfg):
+    with pg.unattended_mode():
+        assert pg.PermissionGate().assess_risk("computer_use", {"goal": "g", "target": "pc"})[1] == "high"
+        assert pg.PermissionGate().assess_risk("draw_picture", {"subject": "una casa"})[1] == "high"
+
+
+def test_drawing_with_the_mouse_is_medium_risk():
+    assert pg.PermissionGate().assess_risk("draw_picture", {"subject": "una casa"})[:2] == (True, "medium")

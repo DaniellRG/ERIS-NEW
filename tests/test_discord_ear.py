@@ -442,6 +442,31 @@ def test_every_song_her_brain_tags_is_queued():
     assert ran == [("play", "A - 1|B - 2")]
 
 
+def _brain_plays(phrases, reply="[MUSICA: Dua Lipa - Houdini]"):
+    said, ran, phrases = [], [], list(phrases)
+    w = ear.Listener(transcribe=lambda pcm: phrases.pop(0), brain=lambda t: reply,
+                     say=said.append, humans=lambda: 3, log=lambda *_: None,
+                     music=lambda text: False, music_do=ran.append)
+    while phrases:
+        w.handle(7, "Juan", b"\x00" * 3200)
+    return ran, said
+
+
+def test_music_nobody_asked_for_is_not_played():
+    ran, said = _brain_plays(["Eris, ¿qué te pareció el avatar que le hice?"])
+    assert ran == []
+    assert said  # and she does not stay silent
+
+
+@pytest.mark.parametrize("phrases", [
+    ["Eris, colocatiti me preguntó de Bad Bunny"], ["Eris, ponme algo de Feid"],
+    ["Eris, reproduce la de Karol G"], ["Eris, pon música", "Eris, la de Shakira"],
+])
+def test_music_asked_in_other_words_still_plays(phrases):
+    ran, _ = _brain_plays(phrases)
+    assert ("play", "Dua Lipa - Houdini") in ran
+
+
 # odd/tasks/eris-discord-talk.md S3-S5 -----------------------------------------
 
 class Clock:
@@ -597,3 +622,66 @@ def test_the_first_spoken_piece_is_short_so_she_starts_sooner():
 
 def test_a_short_reply_is_spoken_whole():
     assert ear.voice_parts("¿Qué onda, Juan?") == ["¿Qué onda, Juan?"]
+
+
+# ── packets the library cannot open ───────────
+
+def _reader(opened=None):
+    got = []
+
+    def decrypt(packet):
+        if opened is not None:
+            raise opened
+        return b"opus"
+    return NS(voice_client=_vc(Session()), decryptor=NS(decrypt_rtp=decrypt), callback=got.append), got
+
+
+def test_connection_reports_are_not_taken_for_voice():
+    """RTCP goes from 192 to 223 in the second byte; the library only knows 200-204, so it tried to
+    open 205 and 206 (quality of the connection, no sound) as audio: hundreds of CryptoError lines."""
+    ear.STATS.clear()
+    reader, got = _reader()
+    ear.attach_dave(reader)
+    for kind in (205, 206, 207):
+        reader.callback(bytes([0x81, kind]) + b"\x00" * 30)
+    assert got == [] and ear.STATS["feedback"] == 3
+    voice, known = bytes([0x90, 0x78]) + b"\x00" * 30, bytes([0x81, 201]) + b"\x00" * 30
+    reader.callback(voice)
+    reader.callback(known)
+    reader.callback(b"\x01")
+    assert got == [voice, known, b"\x01"]
+
+
+def test_a_packet_mixed_by_the_server_keeps_its_sources_in_the_header():
+    from discord.ext.voice_recv.rtp import RTPPacket
+    raw = bytes([0x82, 0x78]) + b"\x00\x01" + b"\x00" * 4 + b"\x00\x00\x00\x05" + b"AAAABBBB" + b"voicenonc"
+    seen = []
+    reader, _ = _reader()
+    reader.decryptor.decrypt_rtp = lambda p: seen.append(bytes(p.header)) or b"opus"
+    ear.attach_dave(reader)
+    reader.decryptor.decrypt_rtp(RTPPacket(raw))
+    assert seen == [raw[:20]]
+
+
+def test_a_packet_that_does_not_open_says_its_shape_once_and_never_its_content(capsys):
+    import pytest
+    ear.STATS.clear()
+    reader, _ = _reader(ValueError("Decryption failed"))
+    ear.attach_dave(reader)
+    packet = NS(ssrc=5, padding=True, extended=True, cc=0, csrcs=(), marker=False, payload=120,
+                header=bytearray(12), data=bytearray(b"secret voice"))
+    for _ in range(3):
+        with pytest.raises(ValueError):
+            reader.decryptor.decrypt_rtp(packet)
+    out = capsys.readouterr().out
+    assert out.count("no pude abrir") == 1 and "120" in out and "secret" not in out
+    assert ear.STATS["transport_fail"] == 3
+
+
+def test_the_library_does_not_fill_the_log_with_each_one():
+    import logging
+    ear.install_dave()
+    log = logging.getLogger("discord.ext.voice_recv.reader")
+    record = log.makeRecord(log.name, logging.ERROR, "f", 1, "CryptoError decoding packet data", (), None)
+    other = log.makeRecord(log.name, logging.ERROR, "f", 1, "Error unpacking packet", (), None)
+    assert not log.filter(record) and log.filter(other)

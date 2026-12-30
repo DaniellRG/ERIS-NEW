@@ -9,6 +9,8 @@ import tempfile
 import traceback
 from pathlib import Path
 
+from core.user_folders import folder as user_folder
+
 
 def code_helper(parameters: dict, player=None) -> str:
     action = parameters.get("action", "auto").lower().strip()
@@ -113,7 +115,7 @@ def _generate_and_save(description: str, language: str, output_path: str) -> str
             from actions.path_helper import get_desktop_path
             desk = Path(get_desktop_path())
         except Exception:
-            desk = Path.home() / "Desktop"
+            desk = user_folder("desktop")
         output_path = str(desk / "ERIS_Codigo" / f"code_{ts}{ext}")
 
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)

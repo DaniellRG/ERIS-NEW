@@ -676,6 +676,27 @@ def appraise_user_text(text: str = "", person: str | None = None):
         _save(data)
 
 
+_touch_at = 0.0
+
+
+def appraise_touch(reaction: str) -> None:
+    """He touched her body: a pat warms her, being bothered annoys her. At most once every 8 s."""
+    global _touch_at
+    kinds = {
+        ("pat", "carried", "tickle"): (("alegria", 0.08, "me hizo un mimo"), ("amor", 0.05, "me trata con cariño")),
+        ("shy", "poke"): (("alegria", 0.04, "me buscó"),),
+        ("shoo", "guard", "hold", "dodge", "sign", "lifted"): (("frustracion", 0.06, "me tocó sin mi permiso"),),
+    }
+    pairs = next((p for names, p in kinds.items() if reaction in names), None)
+    if pairs is None or time.monotonic() - _touch_at < 8.0:
+        return
+    _touch_at = time.monotonic()
+    with _LOCK:
+        data = _state()
+        _apply(pairs, data)
+        _save(data)
+
+
 def appraise_success(module: str = ""):
     with _LOCK:
         data = _state()

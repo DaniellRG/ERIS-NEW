@@ -56,7 +56,7 @@ _PKG_TEMPLATE = {
     "version": "1.0.0",
     "scripts": {
         "ng": "ng",
-        "start": "ng serve --host 0.0.0.0",
+        "start": "ng serve --host 127.0.0.1",
         "build": "ng build",
         "watch": "ng build --watch --configuration development",
     },

@@ -11,7 +11,7 @@ from datetime import datetime
 
 def _get_pypdf():
     try:
-        from PyPDF2 import PdfReader, PdfWriter
+        from pypdf import PdfReader, PdfWriter
         return "pypdf2"
     except ImportError:
         pass
@@ -33,7 +33,7 @@ def _get_reportlab():
 
 
 def _read_pdf_pypdf2(file_path: str) -> str:
-    from PyPDF2 import PdfReader
+    from pypdf import PdfReader
     reader = PdfReader(file_path)
     text_parts = []
     for i, page in enumerate(reader.pages):
@@ -61,7 +61,7 @@ def _read_pdf_pikepdf(file_path: str) -> str:
 
 
 def _info_pypdf2(file_path: str) -> dict:
-    from PyPDF2 import PdfReader
+    from pypdf import PdfReader
     reader = PdfReader(file_path)
     meta = reader.metadata or {}
     return {
@@ -106,7 +106,7 @@ def pdf_manager(parameters: dict, player=None) -> str:
         elif lib == "pikepdf":
             text = _read_pdf_pikepdf(file_path)
         else:
-            return "Error: No PDF library available. Install PyPDF2 or pikepdf."
+            return "Error: No PDF library available. Install pypdf or pikepdf."
 
         return f"PDF Text ({os.path.basename(file_path)}):\n{'=' * 60}\n{text}"
 
@@ -143,7 +143,7 @@ def pdf_manager(parameters: dict, player=None) -> str:
             return f"Error: Files not found: {', '.join(missing)}"
 
         if lib == "pypdf2":
-            from PyPDF2 import PdfWriter, PdfReader
+            from pypdf import PdfWriter, PdfReader
             writer = PdfWriter()
             total_pages = 0
             for fp in files:
@@ -189,7 +189,7 @@ def pdf_manager(parameters: dict, player=None) -> str:
         base_name = Path(file_path).stem
 
         if lib == "pypdf2":
-            from PyPDF2 import PdfReader, PdfWriter
+            from pypdf import PdfReader, PdfWriter
             reader = PdfReader(file_path)
             for i, page in enumerate(reader.pages):
                 writer = PdfWriter()
@@ -274,7 +274,7 @@ def pdf_manager(parameters: dict, player=None) -> str:
         os.makedirs(os.path.dirname(output) or ".", exist_ok=True)
 
         if lib == "pypdf2":
-            from PyPDF2 import PdfReader, PdfWriter
+            from pypdf import PdfReader, PdfWriter
             reader = PdfReader(file_path)
             writer = PdfWriter()
             for page in reader.pages:
@@ -284,7 +284,7 @@ def pdf_manager(parameters: dict, player=None) -> str:
                 writer.write(f)
             return f"Encrypted PDF -> {output}"
 
-        return "Error: PDF encryption requires PyPDF2."
+        return "Error: PDF encryption requires pypdf."
 
     elif action == "watermark":
         if not file_path:
@@ -298,7 +298,7 @@ def pdf_manager(parameters: dict, player=None) -> str:
         os.makedirs(os.path.dirname(output) or ".", exist_ok=True)
 
         if lib == "pypdf2" and _get_reportlab():
-            from PyPDF2 import PdfReader, PdfWriter
+            from pypdf import PdfReader, PdfWriter
             from reportlab.lib.pagesizes import letter
             from reportlab.pdfgen import canvas as rl_canvas
             import io
@@ -327,7 +327,7 @@ def pdf_manager(parameters: dict, player=None) -> str:
                 writer.write(f)
             return f"Watermarked PDF with '{watermark_text}' -> {output}"
 
-        return "Error: Watermarking requires PyPDF2 and reportlab."
+        return "Error: Watermarking requires pypdf and reportlab."
 
     elif action == "compress":
         if not file_path:
@@ -351,7 +351,7 @@ def pdf_manager(parameters: dict, player=None) -> str:
             return f"Compressed: {orig_size:,} -> {new_size:,} bytes ({ratio:.1f}% reduction) -> {output}"
 
         elif lib == "pypdf2":
-            from PyPDF2 import PdfReader, PdfWriter
+            from pypdf import PdfReader, PdfWriter
             reader = PdfReader(file_path)
             writer = PdfWriter()
             for page in reader.pages:

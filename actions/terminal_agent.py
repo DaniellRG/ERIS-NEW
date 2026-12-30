@@ -20,6 +20,7 @@ IS_WIN = os.name == "nt"
 from core.shell_session import get_session, close_session
 
 from core.platform_compat import run_flags
+from core.shell_text import ps as _text
 # ── SendInput helpers for Win+R simulation ──
 user32 = ctypes.windll.user32 if IS_WIN else None
 INPUT_KEYBOARD = 1
@@ -123,7 +124,7 @@ def _open_with_start_process(target: str) -> str:
             return _open_linux(target)
         result = subprocess.run(
             ["powershell", "-NoProfile", "-Command",
-             f'Start-Process "{target}" -ErrorAction Stop'],
+             f'Start-Process -FilePath {_text(target)} -ErrorAction Stop'],
             capture_output=True, text=True, timeout=15,
             creationflags=run_flags()
         )
@@ -341,7 +342,7 @@ def terminal_agent(parameters: dict, player=None) -> str:
         try:
             result = subprocess.run(
                 ["powershell", "-NoProfile", "-Command",
-                 f'(New-Object -ComObject Shell.Application).ShellExecute("{target}")'],
+                 f'(New-Object -ComObject Shell.Application).ShellExecute({_text(target)})'],
                 capture_output=True, text=True, timeout=15,
                 creationflags=run_flags()
             )

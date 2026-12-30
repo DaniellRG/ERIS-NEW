@@ -29,8 +29,9 @@ class VoiceIdleWatcher:
         self._thread: Optional[threading.Thread] = None
 
     def tick(self) -> None:
+        from core import voice_clone_client
         cfg = self._config()
-        if cfg.get("tts_backend") != "qwen_clone":
+        if cfg.get("tts_backend") not in voice_clone_client.HER_VOICES:
             return
         minutes = cfg.get("voice_clone_idle_minutes", DEFAULT_MINUTES)
         try:
@@ -39,7 +40,6 @@ class VoiceIdleWatcher:
             minutes = DEFAULT_MINUTES
         if minutes <= 0:
             return
-        from core import voice_clone_client
         result = voice_clone_client.stop_if_idle(minutes * 60)
         if result:
             print(f"[ERIS] {int(minutes)} min without speaking: {result}")

@@ -33,11 +33,6 @@ from gui.widgets.transcript import (  # noqa: F401
 from gui.widgets.floating import (  # noqa: F401
     FloatingOrb,
 )
-from gui.widgets.vrm import (  # noqa: F401
-    _VrmBridge,
-    VrmAvatar,
-    VrmAnimStudio,
-)
 from gui.widgets.options import (  # noqa: F401
     _OptionCard,
     OptionDialog,

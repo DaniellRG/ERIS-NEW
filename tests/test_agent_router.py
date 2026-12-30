@@ -122,3 +122,16 @@ def test_no_duplicate_keywords_across_agents():
         own_kws = set(kw.lower() for kw in agent["keywords"])
         overlap = penalties & own_kws
         assert not overlap, f"{key} has overlapping penalty/own keywords: {overlap}"
+
+
+def test_chat_with_her_never_goes_to_a_specialist():
+    """"contame…" is talk with ERIS, and a keyword inside another word is not that keyword."""
+    from core.agent_router import AgentRouter
+    from core.runtime.helpers import _looks_like_domain_query
+    router = AgentRouter()
+    for talk in ("Eris, saludame con tu cuerpo nuevo y contame en dos frases qué te parece tenerlo.",
+                 "contame un chiste", "sentate y descansá un rato"):
+        assert router.classify_intent(talk) is None, talk
+    assert not _looks_like_domain_query("contame un chiste")
+    assert router.classify_intent("explicame las derivadas") == "study"
+    assert router.classify_intent("ayudame a estudiar para el examen") == "study"

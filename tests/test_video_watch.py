@@ -204,6 +204,44 @@ def test_vision_key_travels_in_a_header_not_the_url(vision_http):
     assert calls[0]["headers"] == {"x-goog-api-key": "test-key"}
 
 
+@pytest.fixture(params=["watch", "grounding"])
+def eye(request):
+    """Both ways she looks at an image: describing it and deciding a click."""
+    from core import screen_grounding as sg
+    return va._gemini_vision_remote if request.param == "watch" else sg._ask_gemini
+
+
+def test_a_vision_model_that_hangs_hands_the_turn_on_and_rests(vision_http, eye, monkeypatch):
+    import requests
+    calls = []
+
+    def post(url, json=None, timeout=None, headers=None):
+        calls.append(url)
+        if "m1" in url:
+            raise requests.exceptions.ReadTimeout("slow")
+        return _Resp(200, "ok")
+    monkeypatch.setattr(requests, "post", post)
+    assert eye([{"text": "x"}]) == ("ok", None)
+    assert eye([{"text": "x"}]) == ("ok", None)
+    assert ["m1" in c for c in calls] == [True, False, False]
+
+
+def test_a_busy_vision_model_is_not_asked_again_at_once(vision_http, eye):
+    calls, script = vision_http
+    script(_Resp(503), _Resp(200, "uno"), _Resp(200, "dos"))
+    assert eye([{"text": "x"}]) == ("uno", None)
+    assert eye([{"text": "x"}]) == ("dos", None)
+    assert ["m1" in c["url"] for c in calls] == [True, False, False]
+
+
+def test_with_every_vision_model_resting_nobody_is_asked(vision_http, eye):
+    calls, script = vision_http
+    script(_Resp(503), _Resp(503), _Resp(429))
+    eye([{"text": "x"}])
+    answer, why = eye([{"text": "x"}])
+    assert answer is None and "ningún modelo de visión" in why and len(calls) == 3
+
+
 # ── verifier advisories (L5) ───────────────────────────────────────────────────
 
 def test_info_without_duration_does_not_crash(store, monkeypatch):

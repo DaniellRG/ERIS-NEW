@@ -6,6 +6,7 @@ Inspired by OpenAI Agents SDK handoff pattern.
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -171,9 +172,10 @@ class AgentRouter:
                 kw_norm = _norm(kw_lower)
                 matched = False
                 # Try normalized match first (handles accents: creá → crear)
-                if kw_norm in text_norm:
+                # from the start of a word: "scan" is not in "descansá"
+                if re.search(r"(?<!\w)" + re.escape(kw_norm), text_norm):
                     matched = True
-                elif kw_lower in text_lower:
+                elif re.search(r"(?<!\w)" + re.escape(kw_lower), text_lower):
                     matched = True
 
                 if matched:

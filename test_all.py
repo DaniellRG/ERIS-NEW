@@ -2,6 +2,12 @@
 import json, os, sys, py_compile
 from pathlib import Path
 
+import tempfile
+
+# Imports cache this location. Keep it alive through the last system test.
+_test_vault = tempfile.TemporaryDirectory(prefix="eris-system-vault-")
+os.environ["ERIS_OBSIDIAN_VAULT"] = _test_vault.name
+
 PASS = 0
 FAIL = 0
 WARN = 0
@@ -268,11 +274,6 @@ except Exception as e:
 # ── [16] RESÚMENES DE SESIÓN (ítem 8) ──
 print("\n[16] RESÚMENES DE SESIÓN")
 try:
-    import tempfile, shutil
-    from pathlib import Path
-    _tmp_sv = Path(tempfile.mkdtemp(prefix="eris_test_vault_"))
-    import os as _os
-    _os.environ["ERIS_OBSIDIAN_VAULT"] = str(_tmp_sv)
     for _m in [m for m in list(sys.modules) if "session_summaries" in m]:
         del sys.modules[_m]
     from core import session_summaries as _ss
@@ -293,7 +294,6 @@ try:
         ok("resumen", "buffer se limpia tras finalizar")
     else:
         fail("resumen", f"buffer no limpio tras finalize ({len(_ss._buffer)})")
-    shutil.rmtree(_tmp_sv, ignore_errors=True)
 except Exception as e:
     fail("resumen", str(e))
 

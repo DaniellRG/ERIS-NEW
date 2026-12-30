@@ -4,6 +4,7 @@ Build, run, manage Docker containers for ERIS.
 """
 import json
 import os
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -75,9 +76,9 @@ volumes:
 """
 
 
-def _run_cmd(cmd):
+def _run_cmd(cmd: list):
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60, shell=True)
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         return result.stdout.strip(), result.stderr.strip(), result.returncode
     except subprocess.TimeoutExpired:
         return "", "Command timed out", 1
@@ -90,8 +91,8 @@ def docker_deploy(parameters: dict = None, player=None) -> str:
     action = params.get("action", "status").lower()
 
     if action == "status":
-        stdout, stderr, code = _run_cmd("docker ps --filter name=eris --format {{.Names}} {{.Status}}")
-        ollama_out, _, _ = _run_cmd("docker ps --filter name=eris-ollama --format {{.Names}} {{.Status}}")
+        stdout, stderr, code = _run_cmd(["docker", "ps", "--filter", "name=eris", "--format", "{{.Names}} {{.Status}}"])
+        ollama_out, _, _ = _run_cmd(["docker", "ps", "--filter", "name=eris-ollama", "--format", "{{.Names}} {{.Status}}"])
         lines = ["Docker Status:"]
         lines.append(f"  ERIS: {stdout if stdout else 'Not running'}")
         lines.append(f"  Ollama: {ollama_out if ollama_out else 'Not running'}")
@@ -107,73 +108,75 @@ def docker_deploy(parameters: dict = None, player=None) -> str:
     elif action == "build":
         if not _DOCKERFILE.exists():
             return "No Dockerfile. Run 'action=init' first."
-        stdout, stderr, code = _run_cmd("docker build -t eris:latest .")
+        stdout, stderr, code = _run_cmd(["docker", "build", "-t", "eris:latest", "."])
         if code == 0:
             return f"Build successful!\n{stdout[-200:] if stdout else 'OK'}"
         return f"Build failed:\n{stderr[-300:] if stderr else 'Unknown error'}"
 
     elif action == "run":
         detach = params.get("detach", "true")
-        flag = "-d" if detach.lower() in ("true", "1", "yes") else ""
-        stdout, stderr, code = _run_cmd(f"docker run {flag} --name eris -p 8080:8080 -p 8765:8765 -p 8888:8888 -v {_BASE}/data:/eris/data -v {_BASE}/config:/eris/config eris:latest")
+        flag = ["-d"] if str(detach).lower() in ("true", "1", "yes") else []
+        stdout, stderr, code = _run_cmd(["docker", "run", *flag, "--name", "eris", "-p", "127.0.0.1:8080:8080", "-p", "127.0.0.1:8765:8765",
+                                         "-p", "127.0.0.1:8888:8888", "-v", f"{_BASE}/data:/eris/data", "-v", f"{_BASE}/config:/eris/config",
+                                         "eris:latest"])
         if code == 0:
             return f"ERIS container started!\n{stdout}"
         return f"Failed to start:\n{stderr[-300:]}"
 
     elif action == "stop":
-        stdout, stderr, code = _run_cmd("docker stop eris")
+        stdout, stderr, code = _run_cmd(["docker", "stop", "eris"])
         if code == 0:
             return "ERIS container stopped."
         return f"Failed: {stderr}"
 
     elif action == "restart":
-        stdout, stderr, code = _run_cmd("docker restart eris")
+        stdout, stderr, code = _run_cmd(["docker", "restart", "eris"])
         if code == 0:
             return "ERIS container restarted."
         return f"Failed: {stderr}"
 
     elif action == "rm":
-        stdout, stderr, code = _run_cmd("docker rm -f eris")
+        stdout, stderr, code = _run_cmd(["docker", "rm", "-f", "eris"])
         if code == 0:
             return "ERIS container removed."
         return f"Failed: {stderr}"
 
     elif action == "logs":
         lines = int(params.get("lines", "50"))
-        stdout, stderr, code = _run_cmd(f"docker logs --tail {lines} eris")
+        stdout, stderr, code = _run_cmd(["docker", "logs", "--tail", str(lines), "eris"])
         return stdout if stdout else stderr if stderr else "No logs."
 
     elif action == "compose_up":
         if not _COMPOSE_FILE.exists():
             return "No docker-compose.yml. Run 'action=init' first."
-        stdout, stderr, code = _run_cmd("docker compose up -d")
+        stdout, stderr, code = _run_cmd(["docker", "compose", "up", "-d"])
         if code == 0:
             return f"Compose up successful!\n{stdout[-200:]}"
         return f"Failed:\n{stderr[-300:]}"
 
     elif action == "compose_down":
-        stdout, stderr, code = _run_cmd("docker compose down")
+        stdout, stderr, code = _run_cmd(["docker", "compose", "down"])
         if code == 0:
             return "Compose down."
         return f"Failed: {stderr}"
 
     elif action == "compose_status":
-        stdout, stderr, code = _run_cmd("docker compose ps")
+        stdout, stderr, code = _run_cmd(["docker", "compose", "ps"])
         return stdout if stdout else "No compose services running."
 
     elif action == "shell":
-        stdout, stderr, code = _run_cmd("docker exec -it eris bash -c 'python --version && pip list | wc -l'")
+        stdout, stderr, code = _run_cmd(["docker", "exec", "eris", "bash", "-c", "python --version && pip list | wc -l"])
         return stdout if stdout else stderr
 
     elif action == "pull_ollama":
-        stdout, stderr, code = _run_cmd("docker pull ollama/ollama:latest")
+        stdout, stderr, code = _run_cmd(["docker", "pull", "ollama/ollama:latest"])
         if code == 0:
             return "Ollama image pulled."
         return f"Failed: {stderr[-200:]}"
 
     elif action == "exec":
         cmd = params.get("cmd", "ls")
-        stdout, stderr, code = _run_cmd(f"docker exec eris {cmd}")
+        stdout, stderr, code = _run_cmd(["docker", "exec", "eris", *shlex.split(str(cmd))])
         return stdout if stdout else stderr
 
     return "Actions: status, init, build, run, stop, restart, rm, logs, compose_up, compose_down, compose_status, shell, pull_ollama, exec"

@@ -286,10 +286,11 @@ class CLIStub:
             return False
         print(f"  {question}")
         try:
-            ans = input("  [s/n]: ").strip().lower()
+            ans = input("  [s/n]: ")
         except (EOFError, KeyboardInterrupt):
             return False
-        return ans in ("s", "si", "sí", "y", "yes")
+        from core.consent import is_yes
+        return is_yes(ans)
 
     # speak stub
     def speak(self, text: str, **kwargs):
@@ -372,7 +373,7 @@ def _intent_system(chat, text: str, shared):
 # ── Chat principal ──
 async def chat_loop():
     """Loop principal de chat por terminal."""
-    from core.gemini_text_chat import GeminiTextChat
+    from core.gemini_text_chat import GeminiTextChat, in_plain_words
     from core.tool_dispatcher import ToolDispatcher
 
     # Cargar tools custom (fábrica) para que estén disponibles en el CLI
@@ -391,7 +392,7 @@ async def chat_loop():
 
     try:
         dispatcher = ToolDispatcher(stub)
-        chat = GeminiTextChat(tool_dispatcher=dispatcher, recall_memories=True)
+        chat = GeminiTextChat(tool_dispatcher=dispatcher, recall_memories=True, learning_channel="cli")
     except Exception as e:
         print(f"{C.RED}Error inicializando: {e}{C.RESET}")
         print(f"{C.DIM}{traceback.format_exc()}{C.RESET}")
@@ -685,7 +686,7 @@ Estás operando en modo terminal de texto (sin interfaz gráfica, sin cámara, s
                                 chat.stream_chat("", on_token=_printer),
                                 timeout=120.0
                             )
-                        return resp
+                        return in_plain_words(resp)
                 finally:
                     thinking["on"] = False
 
@@ -752,7 +753,7 @@ Estás operando en modo terminal de texto (sin interfaz gráfica, sin cámara, s
                                 chat.stream_chat("", on_token=_printer),
                                 timeout=120.0
                             )
-                            return resp
+                            return in_plain_words(resp)
                     finally:
                         thinking["on"] = False
 
@@ -832,6 +833,10 @@ Estás operando en modo terminal de texto (sin interfaz gráfica, sin cámara, s
 
 # ── Punto de entrada ──
 def main():
+    # Her code and her packages only change with the owner's yes (core/change_guard.py).
+    from core import change_guard
+    change_guard.install()
+
     # Manejar Ctrl+C graciosamente
     signal.signal(signal.SIGINT, lambda *_: None)
 

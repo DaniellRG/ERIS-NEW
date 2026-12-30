@@ -62,7 +62,8 @@ def small_talk_line(hour: int, rng: random.Random | None = None) -> str:
 
 
 def next_small_talk(hour: int) -> str:
-    """A question she kept for later (`core.memory_tags`), asked once, or a line for the hour."""
+    """A question she kept for later (`core.memory_tags`), asked once; something he told her
+    days ago (`core.old_moments`); or a line for the hour."""
     try:
         from core import memory_tags
         item = memory_tags.due_followup()
@@ -71,6 +72,14 @@ def next_small_talk(hour: int) -> str:
             return item["text"]
     except Exception as e:
         print(f"[ERIS] Seguimiento no disponible: {e}")
+    try:
+        from core import old_moments
+        line = old_moments.take()
+        if line:
+            return line
+        old_moments.prepare_later()     # for the next quiet moment
+    except Exception as e:
+        print(f"[ERIS] Old moments: {type(e).__name__}")
     return small_talk_line(hour)
 
 

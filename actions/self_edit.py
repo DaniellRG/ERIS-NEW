@@ -9,6 +9,7 @@ import difflib
 from pathlib import Path
 from datetime import datetime
 
+from core import change_guard
 from core.edit_journal import log as _journal_log
 
 # Raíz del proyecto ERIS
@@ -57,6 +58,7 @@ def _resolve_path(file_ref: str) -> Path:
     return resolved
 
 
+@change_guard.needs_yes("self_edit", {"edit_file", "append_file", "create_file", "restore_backup"}, "editar su propio código")
 def self_edit(parameters: dict, player=None) -> str:
     """
     Auto-edición de código de ERIS.
@@ -292,6 +294,7 @@ def _verify_syntax(file_path: Path) -> str:
         return f"❌ Syntax error: {e}"
 
 
+@change_guard.needs_yes("self_modify", {"modify", "add_function", "add_import"}, "editar su propio código")
 def self_modify(parameters: dict, player=None) -> str:
     action = parameters.get("action", "").lower()
     file_ref = parameters.get("file", "")

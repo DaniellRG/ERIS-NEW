@@ -15,6 +15,7 @@ Gemini's own presence/frequency penalties fail on the newest models, so this
 is done in the prompt.
 """
 import re
+import time
 from collections import Counter, deque
 
 RECENT = 6          # replies remembered per chat
@@ -123,6 +124,85 @@ def _recall(text: str) -> str:
     return rag_engine.recall_for_chat(text)
 
 
+def _body() -> str:
+    from core import eris_body
+    return eris_body.note()
+
+
+_BY_VOICE = (
+    "[TE HABLA POR VOZ] Lo que sigue lo escribió un programa que oye el micrófono y a veces "
+    "escribe otra palabra parecida. Leelo por cómo suena y por lo que venían hablando, y respondé "
+    "a lo que quiso decir. Si aun así no tiene sentido, no inventes un tema ni comentes esas "
+    "palabras: pedile en una frase corta que lo repita. Nunca uses una herramienta por algo que "
+    "no entendiste.")
+
+
+def _by_voice() -> str:
+    from core import learning_log
+    return _BY_VOICE if learning_log.current_channel() == "cascade" else ""
+
+
+def _his_words() -> str:
+    """How he talks, learned in the Discord calls: only words he said himself."""
+    from core import call_mind, discord_bot
+    owner = discord_bot.owner_id()
+    return call_mind.Words().note(only=owner, lessons=False) if owner else ""
+
+
+def _focus() -> str:
+    from core import focus_mode
+    return focus_mode.note()
+
+
+def _music() -> str:
+    from core import music_watch
+    return music_watch.note()
+
+
+def _bar() -> str:
+    from core import bar_desk
+    return bar_desk.note()
+
+
+OWN_S = 600.0       # what she said by herself is what he answers for this long
+_OWN: list = []     # (when, line), the last ones
+
+
+def said_alone(text: str) -> None:
+    """A line she started by herself: small talk, an alert, a comment."""
+    text = " ".join(str(text or "").split())
+    if text:
+        _OWN[:] = [*_OWN[-1:], (time.monotonic(), text[:300])]
+
+
+def _own_lines() -> str:
+    lines = [text for when, text in list(_OWN) if time.monotonic() - when < OWN_S]
+    if not lines:
+        return ""
+    return ("[LO QUE DIJISTE RECIÉN] Lo dijiste vos por tu cuenta, en voz alta, y puede que te esté contestando a eso: "
+            + " / ".join(f"«{line}»" for line in lines) + ". Si no tiene que ver, no lo menciones.")
+
+
+def _game() -> str:
+    from core import game_buddy
+    return game_buddy.note()
+
+
+def _mini_games() -> str:
+    from core import mini_games
+    return mini_games.note()
+
+
+def _study() -> str:
+    from core import study
+    return study.note()
+
+
+def _about_them(user_text: str) -> str:
+    from core import owner_facts
+    return owner_facts.note(user_text)
+
+
 def build(user_text: str, memory: ReplyMemory, recall: bool = False) -> str:
     """All the notes for this turn; a part that fails is left out.
 
@@ -131,7 +211,10 @@ def build(user_text: str, memory: ReplyMemory, recall: bool = False) -> str:
     server anyone could ask about them.
     """
     parts = []
-    makers = (mood_line, (lambda: _recall(user_text)) if recall else (lambda: ""), memory.note)
+    makers = (mood_line, (lambda: _about_them(user_text)) if recall else (lambda: ""), (lambda: _recall(user_text)) if recall else (lambda: ""),
+              _body if recall else (lambda: ""), _focus if recall else (lambda: ""),
+              _study if recall else (lambda: ""), _bar if recall else (lambda: ""), _music if recall else (lambda: ""), _own_lines if recall else (lambda: ""), _game if recall else (lambda: ""), _mini_games if recall else (lambda: ""), _his_words if recall else (lambda: ""),
+              memory.note, _by_voice)
     for make in makers:
         try:
             part = make()

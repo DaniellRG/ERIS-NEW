@@ -4,6 +4,9 @@ core/self_modify.py — Auto-mejora de codigo para Eris
 Eris analiza su propio codigo, detecta mejoras, y las aplica
 con backup automatico y rollback si falla.
 
+A change of her own code is only prepared: it waits for the owner's yes (``proposals``,
+``approve``, ``reject``; core/change_guard.py) and is applied and checked after it.
+
 Every change (apply/modify, add_function, add_import) needs a reason, stays
 inside the ERIS folder, and is checked before it is kept: the file must compile,
 its module must import, and the tests that cover it (named after it or importing
@@ -18,6 +21,8 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
+
+from core import change_guard
 
 _BASE = Path(__file__).resolve().parent.parent
 _MEMORY = _BASE / "memory"
@@ -283,7 +288,18 @@ def _truthy(value) -> bool:
 
 def _write_checked(path: Path, content: str, new_content: str, reason: str,
                    action: str, dry_run: bool = False) -> dict:
-    """Write new_content, check it, keep it only when nothing got worse."""
+    """Write new_content, check it, keep it only when nothing got worse. Her own code waits
+    for the owner's yes first (core/change_guard.py): until then nothing is written, not even to try it."""
+    if change_guard.is_own_code(path) and not change_guard.allowed():
+        if path.suffix == ".py":
+            try:
+                compile(new_content, str(path), "exec")
+            except (SyntaxError, ValueError) as e:
+                return {"status": "fallaria", "file": path.name, "why": "no compila: {}".format(e)}
+        if dry_run:
+            return {"status": "compila", "file": path.name,
+                    "hint": "Las pruebas se corren cuando el dueño aprueba el cambio; si algo empeora, se deshace solo."}
+        return {"status": "necesita_aprobacion", "file": path.name, "detail": change_guard.propose_edit(path, new_content, reason)}
     tests = _related_tests(path)
     rel_tests = [str(t.relative_to(_BASE)).replace("\\", "/") for t in tests]
     before = _check(path, tests)
@@ -409,6 +425,15 @@ def self_modify_tool(parameters: dict = None, player=None) -> str:
             "files_modified": len(state.get("files_modified", [])),
         }, indent=2)
 
+    elif action == "proposals":
+        return change_guard.listing(params.get("id"))
+
+    elif action == "approve":
+        return change_guard.approve(params.get("id"))
+
+    elif action == "reject":
+        return change_guard.reject(params.get("id"))
+
     elif action == "analyze":
         file_path = params.get("file", "")
         if not file_path:
@@ -460,6 +485,8 @@ def self_modify_tool(parameters: dict = None, player=None) -> str:
         backup, original = _BACKUPS / last["backup"], Path(last["file"])
         if not backup.exists():
             return json.dumps({"error": "Backup perdido: {}".format(last["backup"])})
+        if change_guard.is_own_code(original) and not change_guard.allowed():
+            return change_guard.propose_edit(original, backup.read_text(encoding="utf-8"), "volver a la copia anterior")
         _rollback_file(original, backup)
         index.write_text(json.dumps(entries[:-1], indent=2, ensure_ascii=False), encoding="utf-8")
         _log("rollback", "Restaurado: {}".format(original.name))

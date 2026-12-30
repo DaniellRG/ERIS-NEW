@@ -1060,57 +1060,6 @@ def mistake_learner(parameters: dict = None) -> str:
     return "Acción desconocida"
 
 
-def task_scheduler(parameters: dict = None) -> str:
-    """Programación de tareas y recordatorios."""
-    params = parameters or {}
-    action = params.get("action", "active")
-
-    if action == "create":
-        from core.scheduler import create_task
-        task = create_task(
-            params.get("description", ""),
-            params.get("task_type", "once"),
-        )
-        return json.dumps(task, ensure_ascii=False, indent=2)
-    elif action == "reminder":
-        from core.scheduler import create_reminder
-        task = create_reminder(params.get("description", ""), params.get("minutes", 60))
-        return "Recordatorio creado: %s (en %d min)" % (params.get("description", "")[:40], params.get("minutes", 60))
-    elif action == "recurring":
-        from core.scheduler import create_recurring
-        task = create_recurring(
-            params.get("description", ""),
-            params.get("interval_seconds", 3600),
-            params.get("max_runs", 10),
-        )
-        return json.dumps(task, ensure_ascii=False, indent=2)
-    elif action == "due":
-        from core.scheduler import get_due_tasks
-        due = get_due_tasks()
-        if not due:
-            return "Sin tareas pendientes de ejecutar"
-        return json.dumps(due, ensure_ascii=False, indent=2)
-    elif action == "active":
-        from core.scheduler import format_schedule
-        return format_schedule()
-    elif action == "cancel":
-        from core.scheduler import cancel_task
-        ok = cancel_task(params.get("task_id", ""))
-        return "Tarea cancelada" if ok else "Tarea no encontrada"
-    elif action == "delete":
-        from core.scheduler import delete_task
-        ok = delete_task(params.get("task_id", ""))
-        return "Tarea eliminada" if ok else "Tarea no encontrada"
-    elif action == "mark_done":
-        from core.scheduler import mark_executed
-        ok = mark_executed(params.get("task_id", ""))
-        return "Tarea marcada como ejecutada" if ok else "Tarea no encontrada"
-    elif action == "history":
-        from core.scheduler import get_history
-        return json.dumps(get_history(), ensure_ascii=False, indent=2)
-    return "Acción desconocida"
-
-
 def context_bridge(parameters: dict = None) -> str:
     """Puente de contexto entre sesiones."""
     params = parameters or {}

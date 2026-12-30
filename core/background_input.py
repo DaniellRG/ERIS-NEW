@@ -15,6 +15,7 @@ Order of attempts:
 from __future__ import annotations
 
 import os
+import re
 import time
 from typing import Optional
 
@@ -180,6 +181,58 @@ def click(window, el) -> tuple:
     return True, "front"
 
 
+def _is_paint(window) -> bool:
+    try:
+        return re.search(r"(^|[-–] )Paint$", window.window_text() or "") is not None
+    except Exception:
+        return False
+
+
+# Text there is a command the permission gate never judged.
+_TERMINALS = ("CASCADIA_HOSTING_WINDOW_CLASS", "ConsoleWindowClass", "mintty", "PuTTY")
+
+
+def _press_keys(window, title: str, text: str) -> tuple:
+    """(ok, how) typing into a program without a text box (Calculator, a game):
+    in front, checked, and only when the owner is not using the PC."""
+    if getattr(window.element_info, "class_name", "") in _TERMINALS:
+        return False, "'{}' es una terminal: los comandos van con la herramienta shell".format(title)
+    from core import pc_console
+    hwnd, left = window_handle(window), text
+    try:
+        pc_console.wait_until_free(quiet=2)
+        while True:
+            if not bring_to_front(hwnd):
+                return False, "Windows no dejó traer '{}' al frente; no escribí nada".format(title)
+            time.sleep(0.3)
+            pc_console.begin()
+            if not is_foreground(hwnd):
+                return False, "'{}' dejó de estar al frente; no escribí nada".format(title)
+            try:
+                pc_console.type_text(left)
+                break
+            except pc_console.OwnerMoved as e:  # he needs the PC: wait, then only what is left
+                left = left[e.typed:]
+                pc_console.wait_until_free()
+    except pc_console.PCConsoleError as e:
+        return False, str(e)
+    _log("[ERIS] Escribí en '{}' (teclas)".format(title))
+    return True, "keys"
+
+
+def window_says(title: str, limit: int = 300) -> str:
+    """What a window shows now, as Windows reads it aloud: proof of what the keys did."""
+    from actions.uia_control import _find_window, _get_desktop, _walk
+    try:
+        time.sleep(0.4)
+        window = _find_window(_get_desktop(), title)
+        names = [e.element_info.name.strip() for e in _walk(window)
+                 if e.element_info.control_type == "Text" and (e.element_info.name or "").strip()]
+    except Exception:
+        return ""
+    return " · ".join(dict.fromkeys(names))[:limit]
+
+
 def write_to_window(title: str, text: str, append: bool = True) -> tuple:
     """Find a window by (part of) its title and write into its text area."""
     if os.name != "nt":
@@ -188,9 +241,13 @@ def write_to_window(title: str, text: str, append: bool = True) -> tuple:
     window = _find_window(_get_desktop(), title)
     if window is None:
         return False, "no encontré la ventana '{}'".format(title)
+    if _is_paint(window):
+        # Its only text boxes are toolbar fields: text there draws nothing.
+        return False, ("en Paint se dibuja, no se escribe; no dibujé ni escribí nada (no digas que "
+                       "dibujaste). Para dibujar ahí de verdad usá draw_picture")
     el = editable_element(_walk(window))
     if el is None:
-        return False, "la ventana '{}' no tiene un área de texto que pueda usar".format(title)
+        return _press_keys(window, title, text)
     ok, how = write(window, el, text, append)
     if ok:
         try:

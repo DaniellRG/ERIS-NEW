@@ -111,12 +111,18 @@ def _generar_tool_desde_patron(pattern: dict) -> dict:
     desc = ("Auto-fábrica ERIS: ejecuta la secuencia repetida " +
             pattern.get("pattern", "") + " (x" + str(pattern.get("count", "?")) + ") "
             "y reporta el resultado de cada paso.")
-    res = f.crear_tool(nombre, desc, funciones=[{
+    funciones = [{
         "action": "run",
         "fn_name": "run_" + nombre,
         "description": "Ejecuta la secuencia completa",
         "code": body,
-    }])
+    }]
+    from core import change_guard
+    if not change_guard.allowed():
+        return {"error": change_guard.propose_call(
+            "eris_fabrica", {"action": "crear_tool", "name": nombre, "description": desc, "funciones": funciones},
+            f"crear la herramienta {nombre}, que repite {pattern.get('pattern', '')} ({pattern.get('count', '?')} veces)")}
+    res = f.crear_tool(nombre, desc, funciones=funciones)
     if res.get("error"):
         return {"error": res["error"]}
     return {"status": "tool creada", "nombre": nombre, "pasos": tools,

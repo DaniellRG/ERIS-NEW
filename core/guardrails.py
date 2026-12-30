@@ -84,10 +84,10 @@ _SECRET_PATTERNS: list[tuple[re.Pattern, str, str, str]] = [
         "Posible clave API, token o contraseña expuesta",
     ),
     (
-        re.compile(r"(?i)\bsk-[A-Za-z0-9]{20,}\b"),
+        re.compile(r"(?i)\bsk[-_][A-Za-z0-9]{20,}\b"),
         "openai_style_key",
         "high",
-        "Clave estilo OpenAI (sk-...)",
+        "Clave estilo OpenAI (sk-...) o ElevenLabs (sk_...)",
     ),
     (
         re.compile(r"(?i)\b[A-Za-z0-9]{32,}\b"),

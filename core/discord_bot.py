@@ -20,6 +20,7 @@ import threading
 import unicodedata
 from pathlib import Path
 
+from core import call_mind, call_orders, discord_music
 from core.discord_music import Mixer, MusicPlayer, music_command, split_music_tags
 from core.discord_voice import Speaker, voice_actions, voice_command
 
@@ -45,14 +46,23 @@ _CALLS = (
     "con otras palabras ('colocá una cualquiera', 'poné algo', 'usá Jockie'), la ponés VOS: "
     "escribí en tu respuesta la etiqueta [MUSICA: artista - canción] con una canción concreta "
     "que elijas (para controlarla: [MUSICA: pausa], [MUSICA: siguiente], [MUSICA: parar], "
-    "[MUSICA: volumen 30], [MUSICA: seguir]); para varias canciones, una etiqueta por canción, "
+    "[MUSICA: volumen 30], [MUSICA: seguir], [MUSICA: otra vez], [MUSICA: borrar cola], "
+    "[MUSICA: quitar 2] o [MUSICA: quitar <nombre>] para sacar una de la cola); [MUSICA: canción] "
+    "la agrega al final de la cola, [MUSICA SIGUE: canción] la pone justo después de la que suena "
+    "y [MUSICA YA: canción] la pone en el acto; para varias canciones, una etiqueta por canción, "
     "y se ponen en cola una detrás de otra. Antes del mensaje te puede llegar "
     "[MÚSICA EN LA LLAMADA: ...] con lo que suena, si está en pausa y la cola: es la verdad, "
     "contá solo eso cuando pregunten qué suena (sin ese aviso no suena nada), "
     "y si la música está en pausa y quieren escucharla, escribí [MUSICA: seguir]. "
-    "El sistema ejecuta las etiquetas y nadie las ve. No usás otros bots "
+    "El sistema ejecuta las etiquetas y nadie las ve: SIN etiqueta no pasa nada, así que cada vez "
+    "que te pidan algo con la música (poner, quitar, parar, borrar, repetir) va la etiqueta en esa "
+    "misma respuesta, a la primera, sin preguntar si están seguros ni quejarte de que cambien de "
+    "idea. No usás otros bots "
     "de música como Jockie: Discord no deja que un bot le dé órdenes a otro. Nunca digas que "
     "pusiste música sin escribir la etiqueta, y nunca digas que no podés poner música. "
+    "Si nombran una canción que no conocés, puede ser nueva o venir mal transcrita: escribí en la "
+    "etiqueta el artista y el título como los dijeron, que el sistema la busca por el sonido; nunca "
+    "la cambies por otra que sí conozcas. "
     "En Discord no podés ver transmisiones en vivo, pantallas compartidas ni cámaras: Discord "
     "no le pasa video a los bots. Sí ves las imágenes que te mandan al chat. Si te piden ver "
     "una transmisión, decilo con gracia y ofrecé que te manden una captura; nunca finjas "
@@ -85,6 +95,14 @@ _ADDITION = (
     "no tiene sentido o trae palabras raras, no la analices ni hagas chistes con esas "
     "palabras ni con acertijos: pedí corto que te lo repitan ('¿cómo?', 'no te escuché "
     "bien') o seguí la charla. Si alguien habla con otra persona y no con vos, no te metas. "
+    "[EN LA LLAMADA: ...] dice quiénes están y quién te habla ahora: Discord reconoce de quién es "
+    "cada voz, así que es seguro; si te preguntan quién habla o quiénes están, contestá con eso, "
+    "llamá a cada uno por su nombre o apodo y nunca confundas a uno con otro. "
+    "[LO QUE SE DIJO RECIÉN...] es para que entiendas de qué vienen hablando ('la que te está "
+    "pidiendo', 'esa', 'ponle eso'): no lo comentes. Cumplí lo que te piden a la primera y con pocas "
+    "palabras; si suena música, una sola frase corta. Cuando cantan la letra de una canción no les "
+    "contestes. Hablá como ellos: agarrá sus palabras, su forma de joder y su acento de barrio, "
+    "y mamales gallo igual que ellos a vos. "
     + _CALLS
 )
 
@@ -245,6 +263,9 @@ class NoTools:
             "result": "En Discord no uso herramientas: solo converso."})
 
 
+CALL_PATIENCE = 6.0  # seconds: an answer takes ~1.3 s, a hung model used to leave her deaf for 60
+
+
 class Brain:
     """One conversation (a channel, a call or the owner's DMs) on its own event
     loop. Only ``tools=True`` (the owner's private chat) runs tools, through the
@@ -265,22 +286,42 @@ class Brain:
                 from core.telegram_channel import RemoteHost
                 from core.tool_dispatcher import ToolDispatcher
                 host = RemoteHost(ask=self.ask, session="discord")
-                self._chat = GeminiTextChat(tool_dispatcher=ToolDispatcher(host), recall_memories=True)
+                self._chat = GeminiTextChat(tool_dispatcher=ToolDispatcher(host), recall_memories=True,
+                                            learning_channel="discord_owner")
                 extra = _OWNER_ADDITION
             else:
                 self._chat = GeminiTextChat(tool_dispatcher=NoTools(), offer_tools=False)
+                self._chat.patience = CALL_PATIENCE
+                self._chat.light_first = True
                 extra = _ADDITION
+            self._extra = extra
+            self._load_prompt()
+
+    def _load_prompt(self) -> None:
+        extra = self._extra
+        try:
+            from core.discord_style import inject
+            style = inject()
+            if style:  # what she picked up from the group, both in servers and DMs
+                extra = f"{extra}\n\n{style}"
+        except Exception:
+            pass
+        if not self.tools:  # how her friends talk; her owner's chats get his own words
             try:
-                from core.discord_style import inject
-                style = inject()
-                if style:  # what she picked up from the group, both in servers and DMs
-                    extra = f"{extra}\n\n{style}"
+                words = call_mind.Words().note()
+                extra = f"{extra}\n\n{words}" if words else extra
             except Exception:
                 pass
-            try:
-                self._chat.refresh_system_prompt(extra=extra)
-            except Exception:
-                pass
+        try:
+            self._chat.refresh_system_prompt(extra=extra)
+        except Exception:
+            pass
+
+    def refresh(self) -> None:
+        """Talk with what she just learned, in the same conversation. Building the
+        prompt takes seconds, so nobody waits for it: the old one serves meanwhile."""
+        if self._chat is not None:
+            self._load_prompt()
 
     def warm(self) -> None:
         """Build the prompt ahead of time so the first answer is not slow."""
@@ -642,6 +683,11 @@ class DesktopMute:
             self._saved = None
 
 
+MEANT_WAIT = 8.0  # seconds to work out a misheard song title
+RESCUE_FROM = int(2.5 * 32000)  # bytes of 16 kHz audio
+JOIN_RETRY_WAIT = 4.0  # seconds before the second try to enter a call
+
+
 class VoiceManager:
     """Carries out the voice decisions of core.discord_voice on a live client."""
 
@@ -653,6 +699,8 @@ class VoiceManager:
         self._listeners: dict = {}
         self._mixers: dict = {}
         self._players: dict = {}
+        self._students: dict = {}
+        self.songs = call_mind.Songs()
 
     def _vc(self, guild):
         return getattr(guild, "voice_client", None)
@@ -708,7 +756,7 @@ class VoiceManager:
         player = self._players.get(guild.id)
         if player is None:
             player = MusicPlayer(self._mixer(guild), kick=lambda g=guild: self._kick(g),
-                                 log=self.log)
+                                 log=self.log, verdict=self.songs.verdict)
             self._players[guild.id] = player
         return player
 
@@ -726,16 +774,25 @@ class VoiceManager:
         return player.state() if player is not None else ""
 
     def _takes(self, guild, command) -> bool:
-        """Controls only count while there is music; a song request always does."""
-        if command is None:
+        """Controls only count while there is music; a song request always does.
+        "Otra vez" also works when the song has just ended."""
+        if command is None or command[0] in ("hush", "unhush"):
             return False
         player = self._players.get(guild.id)
-        return command[0] == "play" or (player is not None and player.busy)
+        return command[0] in (*discord_music.PLAYS, "refine") or (player is not None and (
+            player.busy or command[0] in ("stop", "clear")  # said twice: she says there is nothing left
+            or (command[0] == "again" and player.has_last())))
+
+    @staticmethod
+    def _written(text: str):
+        """The order of a typed message: read whole first, then the loose patterns."""
+        orders = [o for o in call_orders.understand(text) if o[0] not in ("hush", "unhush")]
+        return orders[0] if len(orders) == 1 else music_command(text)
 
     async def music(self, guild, member, text: str, command=None) -> str | None:
         """A music request written in a server's chat (or one her brain asked
         for); None when it is not one."""
-        command = command or music_command(text)
+        command = command or self._written(text)
         if not self._takes(guild, command):
             return None
         vc = self._vc(guild)
@@ -748,7 +805,7 @@ class VoiceManager:
 
     async def music_owner(self, text: str, command=None) -> str | None:
         """A music request from the owner's private chat: the call she is in, or his."""
-        command = command or music_command(text)
+        command = command or self._written(text)
         if command is None:
             return None
         guilds = [g for g in getattr(self.client, "guilds", []) or [] if self.core.allowed_guild(g)]
@@ -762,15 +819,35 @@ class VoiceManager:
         return await self.music(target, target.get_member(self.core.owner_id), text, command)
 
     def _voice_music(self, guild, text: str, loop, command=None) -> bool:
-        """A music request heard in the call (runs on the ear's thread)."""
-        command = command or music_command(text)
-        if not self._takes(guild, command):
+        """Music orders heard in the call, or one her brain asked for (runs on the
+        ear's thread). True when it took the phrase."""
+        heard = command is None or command[0] == "refine"  # said aloud: written as it sounded
+        orders = [command] if command is not None else call_orders.understand(text)
+        orders = [o for o in orders if self._takes(guild, o)]
+        if not orders:
             return False
 
+        async def meant(song: str) -> str:
+            try:
+                title = await asyncio.wait_for(
+                    asyncio.to_thread(discord_music.song_as_meant, song, songs=self.songs), MEANT_WAIT)
+            except Exception:
+                return song
+            if title != song:
+                self.log(f"[Discord] song heard as '{song}', meant '{title}'")
+            return title
+
         async def run():
-            reply = await self._player(guild).handle(command)
-            if reply:
-                self._speaker(guild).say(reply)
+            for verb, arg in orders:
+                asked = ""
+                if heard and verb in discord_music.PLAYS:
+                    asked, arg = arg, await meant(arg)
+                elif verb == "refine":
+                    asked, arg = arg[1], (arg[0], await meant(arg[1]))
+                reply = await self._player(guild).handle((verb, arg), asked=asked)
+                self.log(f"[Discord] música {verb}: {reply or '(nada que decir)'}")
+                if reply:
+                    self._speaker(guild).say(reply)
         asyncio.run_coroutine_threadsafe(run(), loop)
         return True
 
@@ -795,7 +872,12 @@ class VoiceManager:
                 from core import discord_ear
                 from discord.ext import voice_recv
                 discord_ear.install_dave()
-                vc = await channel.connect(cls=voice_recv.VoiceRecvClient)
+                try:
+                    vc = await channel.connect(cls=voice_recv.VoiceRecvClient)
+                except OSError as e:  # Windows out of resources for a moment
+                    self.log(f"[Discord] call failed ({type(e).__name__} {getattr(e, 'winerror', '')}); trying again")
+                    await asyncio.sleep(JOIN_RETRY_WAIT)
+                    vc = await channel.connect(cls=voice_recv.VoiceRecvClient)
             except ImportError:
                 vc = await channel.connect()  # speaks, but cannot listen
         self._listen(channel.guild)
@@ -824,21 +906,44 @@ class VoiceManager:
             return
         from discord.ext import voice_recv
 
-        from core import discord_ear
+        from core import discord_ear, owner_mic
         loop = asyncio.get_running_loop()
         speaker = self._speaker(guild)
         brain = self.core._brain(("voice", guild.id))
         if hasattr(brain, "warm"):  # ready before the first question
             loop.run_in_executor(None, brain.warm)
 
-        def humans() -> int:
+        def people() -> list:
             ch = getattr(self._vc(guild), "channel", None)
-            return sum(1 for m in getattr(ch, "members", []) if not m.bot)
+            return [m for m in getattr(ch, "members", []) or [] if not m.bot]
+
+        def humans() -> int:
+            return len(people())
+
+        def roster(user_id) -> str:
+            return call_mind.roster_note([(m.id, m.display_name, m.id == self.core.owner_id)
+                                          for m in people()], user_id, self.core.people)
+
+        def others(user_id) -> list:
+            return [n for m in people() if m.id != user_id
+                    for n in (m.display_name, self.core.people.nickname(m.id)) if n]
+
+        def hear(pcm16: bytes) -> str:
+            # a second try with Whisper blocks everyone for seconds: not for a short
+            # noise, and never over a song
+            player = self._players.get(guild.id)
+            calm = player is None or player.now is None
+            return discord_ear.whisper_transcribe(pcm16, rescue=calm and len(pcm16) >= RESCUE_FROM)
+
+        journal = call_mind.Journal()
+        student = call_mind.Student(journal, call_mind.Words(), people=self.core.people,
+                                    learned=getattr(brain, "refresh", None), log=self.log)
+        self._students[guild.id] = student
 
         listener = discord_ear.Listener(
-            transcribe=discord_ear.whisper_transcribe, brain=brain,
+            transcribe=hear, brain=brain,
             say=lambda text: loop.call_soon_threadsafe(speaker.say, text),
-            humans=humans, log=self.log,
+            humans=humans, log=self.log, journal=journal, roster=roster, others=others,
             note=lambda uid, key=("voice", guild.id): self.core.memory_note(key, uid),
             remember=self.core.remember,
             command=lambda verb: verb == "leave" and asyncio.run_coroutine_threadsafe(
@@ -875,7 +980,17 @@ class VoiceManager:
                     listener.barged()
                     loop.call_soon_threadsafe(manager.interrupt, guild)
                 for uid, name, utt in ear.feed(user.id, user.display_name, data.pcm):
+                    if uid == manager.core.owner_id:
+                        try:
+                            better = owner_mic.clean(utt)
+                        except Exception as e:  # never deaf because of this
+                            log(f"[Discord] real microphone not used: {type(e).__name__}: {e}")
+                            better = utt
+                        if better is not utt:
+                            log("[Discord] (lo tomé de su micrófono real)")
+                            utt = better
                     listener.submit(uid, name, utt)
+                    student.tick()
 
             def cleanup(self) -> None:
                 pass
@@ -916,6 +1031,9 @@ class VoiceManager:
         listener = self._listeners.pop(guild.id, None)
         if listener is not None:
             listener.stop()
+        student = self._students.pop(guild.id, None)
+        if student is not None:
+            student.tick(ending=True)
         vc = self._vc(guild)
         if vc is not None and hasattr(vc, "stop_listening"):
             try:
@@ -1012,6 +1130,41 @@ def start(log=print) -> str:
     _BOT["thread"] = th
     th.start()
     return "Discord iniciado."
+
+
+_CALL_LEAD = r"^\W*(?:(?:eris|eres|oye|ey|hey|dale|bueno|ahora|por favor|porfa)\W+)*"
+_CALL_PLACE = (r"\W+(?:(?:a|al|en|de|del|el|la|mi)\W+)*(?:discord|llamada|call|canal de voz)"
+               r"(?:\W+(?:de|del|en)\W+(?:el\W+)?discord)?(?:\W+(?:conmigo|ya|ahora|por favor|porfa))*\W*$")
+_CALL_JOIN = re.compile(_CALL_LEAD + r"(?:veni|ven|vente|entra|entre|entrar|unite|unete|metete|conectate|"
+                        r"sumate|subite|subete)" + _CALL_PLACE)
+_CALL_LEAVE = re.compile(_CALL_LEAD + r"(?:sal|sali|salite|salte|salga|salir|andate|vete|desconectate)"
+                         + _CALL_PLACE)
+
+
+def call_request(text: str) -> str | None:
+    """'join' or 'leave' when the whole phrase asks only that; anything longer goes
+    to the brain ("entrá al Discord y mandale..." has a second part)."""
+    plain = _plain(text)
+    return "join" if _CALL_JOIN.match(plain) else "leave" if _CALL_LEAVE.match(plain) else None
+
+
+def desktop_call(text: str) -> str | None:
+    """"Eris, entrá al Discord" said on the PC: she joins the owner's call (she used
+    to open the Discord app). None when it is something else or the bot is not up."""
+    verb = call_request(text)
+    client, loop = _BOT.get("client"), _BOT.get("loop")
+    voice = getattr(getattr(client, "core", None), "voice", None)
+    if verb is None or voice is None or loop is None or loop.is_closed():
+        return None
+    try:
+        done = asyncio.run_coroutine_threadsafe(
+            voice.join_owner() if verb == "join" else voice.leave_all(), loop).result(timeout=25)
+    except Exception as e:
+        print(f"[Discord] call request failed: {type(e).__name__}")
+        return "No pude con la llamada de Discord. Probá de nuevo en un ratito."
+    if verb == "leave":
+        return "Listo, me salí de la llamada."
+    return "¡Voy para allá!" if done else _NOT_IN_CALL
 
 
 def stop() -> str:

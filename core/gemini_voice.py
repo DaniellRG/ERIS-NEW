@@ -24,14 +24,15 @@ import wave
 import numpy as np
 import requests
 
+from core import gemini_quota
+
 SAMPLE_RATE = 24000
 DEFAULT_MODELS = ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-2.5-flash-preview-tts")
 DEFAULT_VOICE = "Kore"
 TIMEOUT = 30
 MAX_TEXT_CHARS = 1800
 _URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-# A model out of quota (429) waits an hour; one that does not exist (404) a day.
-_WAIT = {429: 3600.0, 404: 86400.0}
+_NOT_THERE = 86400.0  # a model that does not exist (404) is asked again in a day
 
 _COOLDOWN: dict[str, float] = {}
 _LOCK = threading.Lock()
@@ -92,7 +93,7 @@ def synthesize_pcm(text: str) -> bytes:
     }
     for model in _models(cfg):
         with _LOCK:
-            if _COOLDOWN.get(model, 0.0) > time.time():
+            if _COOLDOWN.get(model, 0.0) > time.time() or gemini_quota.resting(model):
                 continue
         try:
             resp = requests.post(_URL.format(model=model), json=body,
@@ -102,12 +103,12 @@ def synthesize_pcm(text: str) -> bytes:
             return b""
         if resp.status_code != 200:
             print(f"[voice] Gemini voice {model} answered {resp.status_code}")
-            wait = _WAIT.get(resp.status_code)
-            if wait:
+            if resp.status_code == 429:
+                gemini_quota.spent(model, getattr(resp, "text", ""))
+            elif resp.status_code == 404:
                 with _LOCK:
-                    _COOLDOWN[model] = time.time() + wait
-                continue
-            if resp.status_code >= 500:
+                    _COOLDOWN[model] = time.time() + _NOT_THERE
+            if resp.status_code in (404, 429) or resp.status_code >= 500:
                 continue
             return b""
         try:

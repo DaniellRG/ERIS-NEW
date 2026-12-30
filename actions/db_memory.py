@@ -29,7 +29,9 @@ def db_memory(parameters: dict = None, player=None) -> str:
             return "No encontre '{}' en mi memoria.".format(key)
 
         elif action == "search":
-            query = key.lower()
+            query = str(parameters.get("query") or key).strip().lower()
+            if not query:
+                return "Error: hace falta query (qué buscar)."
             memory = load_memory()
             results = []
             for cat, keys in memory.items():

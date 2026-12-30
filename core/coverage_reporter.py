@@ -1,6 +1,7 @@
 """Coverage reporter for Eris."""
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 def coverage_reporter_tool(parameters: dict = None, player=None) -> str:
@@ -13,8 +14,9 @@ def coverage_reporter_tool(parameters: dict = None, player=None) -> str:
         test_path = params.get("test_path", "tests/")
         try:
             r = subprocess.run(
-                "python -m pytest {} --cov={} --cov-report=json --cov-report=term --no-header -q".format(test_path, path),
-                shell=True, capture_output=True, text=True, timeout=120
+                [sys.executable, "-m", "pytest", f"--cov={path}", "--cov-report=json", "--cov-report=term", "--no-header", "-q",
+                 "--", test_path],
+                capture_output=True, text=True, timeout=120
             )
             output = r.stdout + r.stderr
             cov_json = Path("coverage.json")

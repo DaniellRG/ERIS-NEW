@@ -16,17 +16,14 @@ This module provides a single interface with:
 """
 from __future__ import annotations
 
-import json
 import time
 import threading
 from pathlib import Path
-from typing import Optional
 
 _BASE = Path(__file__).resolve().parent.parent
 _MEMORY_DIR = _BASE / "memory"
 _MEMORY_DIR.mkdir(parents=True, exist_ok=True)
 
-_LONG_TERM_FILE = _MEMORY_DIR / "long_term.json"
 _EPISODIC_FILE = _MEMORY_DIR / "episodic.json"
 _WORKING_FILE = _MEMORY_DIR / "working.json"
 _FACTS_FILE = _MEMORY_DIR / "facts.json"
@@ -78,29 +75,14 @@ def working_context(max_chars: int = 4000) -> str:
 # ── Long-Term: Persistent Memory ─────────────────────────────────────────────
 
 def _load_long_term() -> dict:
-    if _LONG_TERM_FILE.exists():
-        try:
-            return json.loads(_LONG_TERM_FILE.read_text(encoding="utf-8"))
-        except Exception:
-            pass
-    return {"notes": {}, "habits": {}, "preferences": {}, "context": {}, "facts": {}}
-
-
-def _save_long_term(data: dict):
-    _LONG_TERM_FILE.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    from memory import memory_manager  # the only one that writes long_term.json
+    return memory_manager.load_memory()
 
 
 def long_term_set(category: str, key: str, value: str):
     """Store a long-term memory entry."""
-    with _lock:
-        mem = _load_long_term()
-        if category not in mem:
-            mem[category] = {}
-        mem[category][key] = {
-            "value": value[:500],
-            "updated": time.strftime("%Y-%m-%d %H:%M:%S"),
-        }
-        _save_long_term(mem)
+    from memory import memory_manager
+    memory_manager.remember(category, key, value)
 
 
 def long_term_get(category: str, key: str = "") -> str | dict:
@@ -130,20 +112,16 @@ def long_term_search(query: str) -> list[dict]:
 # ── Episodic: What happened, when ────────────────────────────────────────────
 
 def _load_episodic() -> list[dict]:
-    if _EPISODIC_FILE.exists():
-        try:
-            data = json.loads(_EPISODIC_FILE.read_text(encoding="utf-8"))
-            return data if isinstance(data, list) else []
-        except Exception:
-            pass
-    return []
+    from core import safe_json
+    return safe_json.load(_EPISODIC_FILE, list)
 
 
 def _save_episodic(data: list):
     # Keep last 500 episodes
     if len(data) > 500:
         data = data[-500:]
-    _EPISODIC_FILE.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    from core import safe_json
+    safe_json.save(_EPISODIC_FILE, data, indent=2)
 
 
 def episodic_add(event: str, context: str = "", importance: float = 0.5):
@@ -176,19 +154,15 @@ def episodic_search(query: str, n: int = 5) -> list[dict]:
 # ── Facts: Extracted knowledge ───────────────────────────────────────────────
 
 def _load_facts() -> list[dict]:
-    if _FACTS_FILE.exists():
-        try:
-            data = json.loads(_FACTS_FILE.read_text(encoding="utf-8"))
-            return data if isinstance(data, list) else []
-        except Exception:
-            pass
-    return []
+    from core import safe_json
+    return safe_json.load(_FACTS_FILE, list)
 
 
 def _save_facts(data: list):
     if len(data) > 1000:
         data = data[-1000:]
-    _FACTS_FILE.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    from core import safe_json
+    safe_json.save(_FACTS_FILE, data, indent=2)
 
 
 def fact_add(statement: str, source: str = "", confidence: float = 1.0):

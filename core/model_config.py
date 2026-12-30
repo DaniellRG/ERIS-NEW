@@ -74,6 +74,21 @@ def chain(role: str) -> list[str]:
     return base
 
 
+def gemini_client(api_key: str, timeout_ms: int | None = None):
+    """The one way to build a Gemini SDK client.
+
+    google-genai 3.x talks to the v1 API by default, where the `*-latest`
+    aliases at the head of every chain do not exist (404): each call wasted two
+    requests before reaching a model that answered. v1beta has them all.
+    """
+    from google import genai
+
+    options: dict = {"api_version": "v1beta"}
+    if timeout_ms:
+        options["timeout"] = timeout_ms
+    return genai.Client(api_key=api_key, http_options=options)
+
+
 def get_model(role: str = "chat") -> str:
     """Nombre del modelo preferido para la API directa de Gemini (sin prefijo)."""
     return chain(role)[0]

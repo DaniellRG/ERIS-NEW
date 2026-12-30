@@ -7,11 +7,12 @@ prompt para que ERIS hable con continuidad, cariño y memoria de relación.
 """
 from __future__ import annotations
 
-import json
 import copy
 import threading
 from datetime import datetime
 from pathlib import Path
+
+from core import safe_json
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 RELATIONSHIP_FILE = BASE_DIR / "data" / "relationship.json"
@@ -29,23 +30,14 @@ DEFAULT_STATE = {
 
 
 def _load() -> dict:
-    try:
-        if RELATIONSHIP_FILE.exists():
-            data = json.loads(RELATIONSHIP_FILE.read_text("utf-8"))
-            for k, v in DEFAULT_STATE.items():
-                data.setdefault(k, v)
-            return data
-    except Exception:
-        pass
-    state = copy.deepcopy(DEFAULT_STATE)
-    state["created"] = datetime.now().isoformat()
+    state = {**copy.deepcopy(DEFAULT_STATE), **safe_json.load(RELATIONSHIP_FILE)}
+    state["created"] = state["created"] or datetime.now().isoformat()
     return state
 
 
 def _save(state: dict):
-    RELATIONSHIP_FILE.parent.mkdir(parents=True, exist_ok=True)
     state["last_updated"] = datetime.now().isoformat()
-    RELATIONSHIP_FILE.write_text(json.dumps(state, indent=2, ensure_ascii=False), "utf-8")
+    safe_json.save(RELATIONSHIP_FILE, state, indent=2)
 
 
 def set_apodo(apodo: str):
@@ -190,6 +182,14 @@ def relationship(parameters: dict = None, player=None) -> str:
         add_note(key, value)
         return f"Nota guardada: {key}: {value}"
 
+    elif action in ("bond", "vinculo", "vínculo"):
+        from core import bond
+        return bond.told()
+
+    elif action == "bond_window":
+        from gui.widgets import bond_window
+        return "Abrí la ventana «Eris y vos»." if bond_window.show() else "No pude abrir la ventana: ERIS no está abierta."
+
     elif action in ("remember", "momento"):
         text = params.get("text", "").strip()
         if not text:
@@ -205,5 +205,6 @@ def relationship(parameters: dict = None, player=None) -> str:
             "- set_name / nombre: guardar tu nombre (name='...')\n"
             "- set_trato / trato: cómo prefieres que me dirija a ti\n"
             "- add_note / nota: guardar nota sobre ti (key + value)\n"
-            "- remember / momento: guardar momento importante (text='...')"
+            "- remember / momento: guardar momento importante (text='...')\n"
+            "- bond: cuánto nos conocemos (bond_window abre la ventana)"
         )

@@ -51,8 +51,20 @@ def covers_monitor(rect: tuple[int, int, int, int], monitor: tuple[int, int, int
             and rect[2] >= monitor[2] and rect[3] >= monitor[3])
 
 
+def something_full_screen() -> bool:
+    """Does a program other than ERIS have the whole screen (a game, a film, a presentation)?"""
+    program = _front_full_screen()
+    return bool(program) and program[1] != os.getpid()
+
+
 def foreground_fullscreen_program() -> Optional[str]:
     """Name of the full-screen program in front, when it looks like a game (Windows only)."""
+    program = _front_full_screen()
+    return program[0] if program and is_game_program(*program, os.getpid()) else None
+
+
+def _front_full_screen() -> Optional[tuple]:
+    """(name, pid) of the program in front when its window covers the screen; the desktop never counts."""
     if os.name != "nt":
         return None
     try:
@@ -87,8 +99,7 @@ def foreground_fullscreen_program() -> Optional[str]:
         pid = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
         import psutil
-        name = psutil.Process(pid.value).name()
-        return name if is_game_program(name, pid.value, os.getpid()) else None
+        return psutil.Process(pid.value).name(), pid.value
     except Exception:
         return None
 
@@ -132,15 +143,15 @@ class GameModeWatcher:
         from core import voice_clone_client
         _ACTIVE.set()
         print(f"[ERIS] Game mode on ({game}): "
-              f"{voice_clone_client.stop_server()} Speaking with Gemini's voice.")
+              f"{voice_clone_client.stop_server()} A voice of the cloud speaks meanwhile.")
 
     def _leave(self, cfg: dict) -> None:
         from core import voice_clone_client
         _ACTIVE.clear()
         voice_clone_client.touch()  # the idle clock starts again with the reload
         print("[ERIS] Game mode off.")
-        if cfg.get("tts_backend") == "qwen_clone":
-            self._restart(lambda: print("[ERIS] " + voice_clone_client.ensure_server()))
+        if cfg.get("tts_backend") in voice_clone_client.HER_VOICES:
+            self._restart(lambda: print("[ERIS] " + voice_clone_client.prepare(cfg["tts_backend"])))
 
     def start(self) -> None:
         if self._thread is not None and self._thread.is_alive():

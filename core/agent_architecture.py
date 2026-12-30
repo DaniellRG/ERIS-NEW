@@ -353,13 +353,15 @@ def _chat_openrouter(messages: list, tools: list[dict] | None, max_tokens: int) 
 
 def _chat_openai(messages: list, tools: list[dict] | None, max_tokens: int) -> dict | None:
     """GPT through OpenAI's chat/completions. None on any failure (next provider)."""
-    from core.openai_brain import API
+    from core import openai_brain as brain
+    if brain.resting():
+        return None
     model = _openai_model()
-    payload = {"model": model, "max_completion_tokens": max_tokens, "messages": messages}
+    payload = {"model": model, "max_completion_tokens": max(max_tokens, brain.ANSWER_TOKENS), "messages": messages}
     if tools:
         payload["tools"] = tools
     req = urllib.request.Request(
-        f"{API}/chat/completions", data=json.dumps(payload).encode("utf-8"),
+        f"{brain.API}/chat/completions", data=json.dumps(payload).encode("utf-8"),
         headers={"Authorization": f"Bearer {_openai_key()}", "Content-Type": "application/json"},
         method="POST")
     try:
@@ -368,12 +370,15 @@ def _chat_openai(messages: list, tools: list[dict] | None, max_tokens: int) -> d
         r = _normalize_openai_message(data["choices"][0]["message"], "openai")
         r["model"] = model
         r["usage"] = data.get("usage") or {}
+        brain.worked()
         return r
     except urllib.error.HTTPError as e:
         try:
-            detail = e.read().decode("utf-8", "replace")[:200]
+            detail = e.read().decode("utf-8", "replace")
         except Exception:
             detail = ""
+        brain.failed(e.code, detail)
+        detail = detail[:200]
         key = _openai_key()
         if key:
             detail = detail.replace(key, "<key>")
@@ -528,9 +533,11 @@ def _gemini_contents(messages: list) -> tuple[list, str]:
     return contents, "\n\n".join(system)
 
 
-# model -> time until which it is skipped (quota exhausted / not available).
+# model -> time until which it is skipped (not available). A model out of quota rests
+# in core.gemini_quota.
 _GEMINI_COOLDOWN: dict[str, float] = {}
-_GEMINI_SKIP_SECONDS = {429: 3600, 404: 86400}
+_GEMINI_SKIP_SECONDS = {404: 86400}
+_QUOTA_WAIT = 70.0  # a job waits this long for the limit per minute, never for the day's
 
 
 def _gemini_models() -> list[str]:
@@ -547,19 +554,32 @@ def _chat_gemini(messages: list, max_tokens: int, tools: list[dict] | None = Non
 
     Tries the `agent` model chain in order; a model that answers 429 (free-tier
     quota) or 404 is skipped for a while instead of spending a request each call.
+    When every model is only over its limit per minute, it waits for the first one.
     """
+    from core import gemini_quota
     key = _gemini_key()
     if not key:
         return None
-    now = time.time()
-    models = [m for m in _gemini_models() if _GEMINI_COOLDOWN.get(m, 0) <= now]
-    for model in models:
-        result = _gemini_generate(model, key, messages, max_tokens, tools)
-        if isinstance(result, int):
+
+    def back_in(model: str) -> float:
+        return max(_GEMINI_COOLDOWN.get(model, 0), gemini_quota.until(model)) - time.time()
+
+    for waited in (False, True):
+        models = _gemini_models()
+        for model in [m for m in models if back_in(m) <= 0]:
+            result = _gemini_generate(model, key, messages, max_tokens, tools)
+            if not isinstance(result, int):
+                return result
             if result in _GEMINI_SKIP_SECONDS:
                 _GEMINI_COOLDOWN[model] = time.time() + _GEMINI_SKIP_SECONDS[result]
-            continue
-        return result
+            elif result == 429 and not gemini_quota.resting(model):
+                gemini_quota.spent(model)
+        left = min(map(back_in, models), default=0)
+        if waited or not 0 < left <= _QUOTA_WAIT:
+            return None
+        print(f"[agent] Tope por minuto de Gemini: espero {left:.0f} s")
+        if not gemini_quota.wait(left):
+            return None
     return None
 
 
@@ -583,6 +603,13 @@ def _gemini_generate(model: str, key: str, messages: list, max_tokens: int,
         with urllib.request.urlopen(req, timeout=120) as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
+        if e.code == 429:
+            from core import gemini_quota
+            try:
+                why = e.read().decode("utf-8", "replace")
+            except Exception:
+                why = ""
+            gemini_quota.spent(model, why)
         return e.code
     except Exception:
         return None
@@ -636,6 +663,14 @@ def _run_tool(name: str, args: dict, player=None, *, gated: bool = True) -> str:
     # Old name of a merged tool -> the tool that really runs, before the gate.
     from core.tool_aliases import resolve as resolve_alias
     name, args = resolve_alias(name, args)
+    # "~/Desktop" -> the Desktop the owner really sees (OneDrive), before the gate.
+    from core.user_folders import redirect_args
+    args = redirect_args(args, name)
+    from core.known_actions import KNOWN
+    from core.tool_registry import get_tool
+    if name not in KNOWN and get_tool(name) is None:
+        # Nothing would run: do not ask the owner about a tool that does not exist.
+        return f"[ERROR] Herramienta '{name}' no disponible."
     if gated:
         # Gate exactly what the tool will receive (no `or {}`: falsy
         # non-dict params would be assessed as an empty call).
@@ -643,7 +678,6 @@ def _run_tool(name: str, args: dict, player=None, *, gated: bool = True) -> str:
         if denied:
             return denied
     try:
-        from core.tool_registry import get_tool
         func = get_tool(name)
         if func is None:
             return f"[ERROR] Herramienta '{name}' no disponible."

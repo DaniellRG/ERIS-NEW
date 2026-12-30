@@ -10,8 +10,9 @@ import asyncio
 from pathlib import Path
 
 
-from core.gpu_config import configure_gpu
+from core.gpu_config import configure_gpu, configure_windows
 configure_gpu()
+configure_windows()
 
 from core.runtime.hardware import (  # noqa: F401  (T4: moved verbatim)
     HardwareProfiler, build_hardware_context, HW_PROFILE, _gpu_info, HW_CONTEXT_TEXT,
@@ -220,23 +221,26 @@ class ErisLive(
 
 
 def main():
+    # Her code and her packages only change with the owner's yes (core/change_guard.py).
+    from core import change_guard
+    change_guard.install()
+
     # ── QtWebEngine temprano ─────────────────────────────────────────────────
     # Chromium exige importar QtWebEngineWidgets (o setear AA_ShareOpenGLContexts)
     # ANTES de crear la primera QApplication. El wizard/diálogos crean una app
     # tempranamente en el flujo; si se deja para ErisUI, ya existe y el import
-    # falla en Linux. Solo se carga si existe el modelo 3D (VrmAvatar).
+    # falla en Linux. Lo usa el orbe.
     # Los flags de Chromium/Qt ya los gestiona core/gpu_config.py (en Linux
     # QSG_RHI_BACKEND=opengl; NO d3d11 que aborta con "Unsupported Graphics
     # API: 4" en QtWebEngine). Aquí solo se garantiza el orden del import.
-    if (Path(__file__).resolve().parent / "assets" / "vrm" / "Eris.vrm").exists():
-        try:
-            from PyQt6.QtCore import Qt as _QtMain
-            from PyQt6.QtWidgets import QApplication as _QAppMain
-            if _QAppMain.instance() is None:
-                _QAppMain.setAttribute(_QtMain.ApplicationAttribute.AA_ShareOpenGLContexts)
-            import PyQt6.QtWebEngineWidgets  # noqa: F401
-        except Exception as _we_e:
-            print(f"[ERIS] WebEngine skip: {_we_e}")
+    try:
+        from PyQt6.QtCore import Qt as _QtMain
+        from PyQt6.QtWidgets import QApplication as _QAppMain
+        if _QAppMain.instance() is None:
+            _QAppMain.setAttribute(_QtMain.ApplicationAttribute.AA_ShareOpenGLContexts)
+        import PyQt6.QtWebEngineWidgets  # noqa: F401
+    except Exception as _we_e:
+        print(f"[ERIS] WebEngine skip: {_we_e}")
     # ── Handle context menu actions ──────────────────────────────────────────
     if "--eris-action" in sys.argv:
         try:

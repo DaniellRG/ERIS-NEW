@@ -11,7 +11,7 @@ import threading
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton
 
-from core import code_sync
+from core import code_sync, change_guard
 from gui.styles import C
 from gui.widgets.glass import GlassWidget
 
@@ -23,6 +23,14 @@ _BUTTON = f"""
 """
 
 
+def _by_button(do):
+    """He pressed the button: that is his yes to change the code and install what it needs."""
+    def run():
+        with change_guard.approved("update button"):
+            return do()
+    return run
+
+
 class UpdateCard(GlassWidget):
     _done = pyqtSignal(dict)
 
@@ -32,7 +40,7 @@ class UpdateCard(GlassWidget):
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
                             | Qt.WindowType.Tool)
         self.setFixedSize(360, 250)
-        self._update = update or code_sync.update
+        self._update = _by_button(update or code_sync.update)
         self._restart = restart or code_sync.restart
         self._quit_app = quit_app or QApplication.quit
         self._delay = restart_delay_ms
@@ -119,7 +127,7 @@ class UploadCard(GlassWidget):
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
                             | Qt.WindowType.Tool)
         self.setFixedSize(380, 280)
-        self._upload = upload or code_sync.upload
+        self._upload = _by_button(upload or code_sync.upload)
         self.closed.connect(lambda _t: self.close())
         self._done.connect(self._finished)
 

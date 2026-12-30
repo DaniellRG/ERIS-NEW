@@ -22,7 +22,7 @@ import threading
 import time
 import unicodedata
 from collections import deque
-from typing import Callable, Iterator, Optional
+from typing import Any, Callable, Iterator, Optional
 
 import numpy as np
 
@@ -34,6 +34,7 @@ QUICK_FOLLOW_S = 1.2   # he spoke again this soon after his turn ended: it ended
 CUT_NOTE_TTL_S = 30.0  # a cut note older than this is not about his next words
 CHARS_PER_SECOND = 14.0  # about how fast her voice reads Spanish
 FIRST_AUDIO_S = 0.7      # before the first sound of a reply
+NEAR_END_CHARS = 40      # a "sí" with less than this left may answer her question
 
 
 def cut_note(reply: str, elapsed: float) -> str:
@@ -194,6 +195,32 @@ def is_stop_phrase(text: str) -> bool:
             and any(w in _STOP_WORDS for w in words))
 
 
+# A quick "ajá", "sí" or a laugh while she speaks: he is listening, not cutting her
+# (idea: Capri desktop keeps talking over a laugh or a quick yeah).
+_BACKCHANNEL_WORDS = {"si", "aja", "ajam", "aha", "uhum", "mhm", "mm", "mmm", "hm", "hmm",
+                      "claro", "dale", "ok", "okey", "bien", "exacto", "obvio", "ya", "ah",
+                      "oh", "uh", "re", "posta", "sisi", "risas", "risa"}
+_LAUGH_RE = re.compile(r"^(?:j+[aeiou]+)+j*$|^(?:h+a+){2,}h*$")
+
+
+def is_backchannel(text: str) -> bool:
+    """True for at most 3 words of agreement or laughter ("ajá", "sí, sí", "jajaja")."""
+    words = _plain(text or "").replace(".", " ").split()
+    if not words or len(words) > 3:
+        return False
+    return all(w in _BACKCHANNEL_WORDS or _LAUGH_RE.match(w) for w in words)
+
+
+_NO_WORDS = {"no", "nop", "nah", "nones"}
+
+
+def is_short_no(text: str) -> bool:
+    """A bare "no" (at most 3 words): weighed like a "sí", so neither answer is favored."""
+    words = _plain(text or "").replace(".", " ").split()
+    return 0 < len(words) <= 3 and all(w in _NO_WORDS or w in _BACKCHANNEL_WORDS
+                                       for w in words) and any(w in _NO_WORDS for w in words)
+
+
 def _content_words(text: str) -> list[str]:
     return [w for w in _plain(text or "").replace(".", " ").split() if len(w) >= 3]
 
@@ -246,34 +273,71 @@ def split_for_voice(text: str, limit: int = 1500) -> list[str]:
 # The cloned voice drifts (fainter, then noise) on long requests: about 80 s
 # of audio in one request lost most of its level. Short blocks keep it clean.
 VOICE_BLOCK_CHARS = 300
+PCM_SECOND = 48000    # bytes of one second of her voice (24 kHz, 16 bits)
+PAID_AHEAD_S = 6.0    # sound kept ready with a voice paid by the letter
 
 
 class _Stopped(Exception):
     pass
 
 
+SPEAKER_RETRY_WAIT = 1.0  # seconds before opening a speaker that just failed again
+
+
+def open_speaker(opener: Callable[[Any], Any], device: Any, *, sleep: Callable[[float], None] = None):
+    """``opener(device)``, retried once when the device vanished for a moment, then the default output.
+
+    A sound driver that restarts (FxSound, a headset plugged in) makes PortAudio fail with
+    "no driver installed"; the whole reply used to be lost. Other errors are raised as they are."""
+    def portaudio(exc: Exception) -> bool:
+        return type(exc).__name__ == "PortAudioError"
+
+    sleep = sleep or time.sleep
+    try:
+        return opener(device)
+    except Exception as exc:
+        if not portaudio(exc):
+            raise
+        print(f"[ERIS] Speaker failed ({exc}); trying again")
+    sleep(SPEAKER_RETRY_WAIT)
+    try:
+        return opener(device)
+    except Exception as exc:
+        if device is None or not portaudio(exc):
+            raise
+        print(f"[ERIS] Speaker {device} still failing; using the default output")
+    return opener(None)
+
+
 def play_blocks(blocks: list[str], *, feed: Callable[[str, Callable[[bytes], None]], bool],
                 fallback: Callable[[str], bytes], play: Callable[[Iterator[bytes]], None],
-                hush: threading.Event) -> None:
+                hush: threading.Event, ahead: Optional[float] = None) -> None:
     """Speak ``blocks`` as one continuous stream.
 
     A producer thread generates each block (``feed(block, put)``; ``fallback``
     when it delivered nothing) while ``play`` is still playing the previous
-    one, so short blocks leave no pause. ``hush`` stops both.
+    one, so short blocks leave no pause. ``hush`` stops both. With ``ahead`` a
+    block is asked for only when fewer seconds of sound than that wait to be
+    heard: a voice paid by the letter is not paid for what an interruption cuts.
     """
     chunks: "queue.Queue[Optional[bytes]]" = queue.Queue()
     done = threading.Event()
     delivered = [False]  # audio of the current block already queued
+    made, taken = [0], [0]  # bytes queued and handed to the speaker, each counted by one thread
 
     def put(chunk: bytes) -> None:
         if hush.is_set() or done.is_set():
             raise _Stopped()
         delivered[0] = True
+        made[0] += len(chunk)
         chunks.put(chunk)
 
     def produce() -> None:
         try:
             for block in blocks:
+                while ahead is not None and made[0] - taken[0] > ahead * PCM_SECOND:
+                    if hush.wait(0.05) or done.is_set():
+                        return
                 if hush.is_set() or done.is_set():
                     return
                 delivered[0] = False
@@ -293,6 +357,7 @@ def play_blocks(blocks: list[str], *, feed: Callable[[str, Callable[[bytes], Non
                         print(f"[ERIS] Voice fallback failed: {type(exc).__name__}: {exc}")
                         pcm = b""
                     if pcm:
+                        made[0] += len(pcm)
                         chunks.put(pcm)
         finally:
             chunks.put(None)
@@ -305,6 +370,7 @@ def play_blocks(blocks: list[str], *, feed: Callable[[str, Callable[[bytes], Non
                 continue
             if chunk is None or hush.is_set():
                 return
+            taken[0] += len(chunk)
             yield chunk
 
     producer = threading.Thread(target=produce, daemon=True, name="eris-voice-blocks")
@@ -313,6 +379,9 @@ def play_blocks(blocks: list[str], *, feed: Callable[[str, Callable[[bytes], Non
         play(stream())
     finally:
         done.set()
+
+
+_NAMES_HER_RE = re.compile(r"\beris\b", re.IGNORECASE)
 
 
 def _log(line: str) -> None:
@@ -338,9 +407,14 @@ class CascadeVoice:
                  detector: Optional[UtteranceDetector] = None,
                  echo_tail: float = 0.6,
                  interrupt: Optional[Callable[[], None]] = None,
-                 is_owner: Callable[[bytes], Optional[bool]] = lambda audio: None) -> None:
+                 is_owner: Callable[[bytes], Optional[bool]] = lambda audio: None,
+                 near_owner: Callable[[bytes], bool] = lambda audio: False,
+                 stop_work: Optional[Callable[[], None]] = None) -> None:
+        # called when he says "pará" while she works on a request
+        self._stop_work = stop_work
         self._transcribe = transcribe
         self._is_owner = is_owner
+        self._near_owner = near_owner
         self._respond = respond
         self._speak = speak
         self._accept = accept
@@ -354,12 +428,13 @@ class CascadeVoice:
         self._thread: Optional[threading.Thread] = None
         self._interrupt = interrupt
         self._speaking: Optional[str] = None  # reply being spoken now
-        self._barge_queue: "queue.Queue[Optional[tuple[bytes, str]]]" = queue.Queue()
+        self._barge_queue: "queue.Queue[Optional[tuple[bytes, Optional[str]]]]" = queue.Queue()
         self._barge_thread: Optional[threading.Thread] = None
         self._held: Optional[bytes] = None  # heard while she was thinking, answered next
         self._turn_at = 0.0   # when his last turn ended
         self._spoke_at = 0.0  # when she started speaking the current reply
         self._cut: Optional[tuple[str, float]] = None  # (note, when) after he cut her off
+        self.heard_seconds = 0.0  # how long the phrase being judged lasted
 
     def feed_mic(self, pcm: bytes) -> None:
         """Mic audio at 16 kHz int16 (any thread). Ignored while ERIS answers."""
@@ -381,6 +456,8 @@ class CascadeVoice:
                     if began - self._turn_at < QUICK_FOLLOW_S:
                         self._detector.lengthen()  # his turn ended too early
                     self._held = utterance
+                    if self._stop_work is not None and self._barge_thread is not None:
+                        self._barge_queue.put((utterance, None))
                     break
                 return
             if self._busy or time.monotonic() < self._deaf_until or self._is_muted():
@@ -397,13 +474,19 @@ class CascadeVoice:
     def handle(self, audio: bytes) -> Optional[str]:
         """Answer one utterance; return the reply spoken, or None."""
         try:
-            if self._other_voice(audio):
+            other = self._other_voice(audio)
+            if other and not self._near_owner(audio):
                 _log("[ERIS] Heard (ignored, otra voz)")
                 return None
             text = (self._transcribe(audio) or "").strip()
+            if other and not _NAMES_HER_RE.search(text):
+                # close to the limit: the owner calling her by name always gets through
+                _log("[ERIS] Heard (ignored, otra voz)")
+                return None
             if is_phantom(text):
                 return None
             heard = text
+            self.heard_seconds = len(audio) / (2 * SAMPLE_RATE)
             text = self._accept(text)
             if not text:
                 _log(f"[ERIS] Heard (ignored, sin 'Eris'): {heard}")
@@ -417,7 +500,13 @@ class CascadeVoice:
     def _other_voice(self, audio: bytes) -> bool:
         """True only when the voice check is sure this is not the owner."""
         try:
-            return self._is_owner(audio) is False
+            verdict = self._is_owner(audio)
+            if verdict:
+                from core import mic_source
+                source = mic_source.active()
+                if source is not None:
+                    source.heard_owner()
+            return verdict is False
         except Exception:
             return False
 
@@ -428,8 +517,30 @@ class CascadeVoice:
         reply = (self._respond(f"{note}\n{text}" if note else text) or "").strip()
         if not reply:
             return None
+        self._say(reply)
+        return reply
+
+    def announce(self, text: str) -> bool:
+        """Say ``text`` on her own (small talk, an alert) after the turn in progress.
+
+        It goes through the same worker as his turns, so it never talks over a
+        reply, and he can cut it like one. False when the voice is not running.
+        """
+        text = (text or "").strip()
+        if not text or self._thread is None:
+            return False
+        self._queue.put(("announce", text))
+        return True
+
+    def _say(self, reply: str, channel: str = "cascade") -> None:
+        """Speak ``reply``; barge-in listens while it plays.
+
+        ``channel`` is the learning log's: a cut of a line she started on her own
+        judges that line (``presence``), not his last turn.
+        """
         with self._lock:
             self._speaking = reply
+            self._say_channel = channel
             self._spoke_at = time.monotonic()
             self._detector.reset()
         try:
@@ -439,19 +550,36 @@ class CascadeVoice:
                 self._speaking = None
                 # the tail of her own voice is never kept as his words
                 self._deaf_until = time.monotonic() + self._echo_tail
-        return reply
 
-    def _barge(self, audio: bytes, reply: str) -> None:
-        """Judge one utterance heard while ERIS was speaking ``reply``."""
+    def _barge(self, audio: bytes, reply: Optional[str]) -> None:
+        """Judge one utterance heard while ERIS was speaking ``reply``.
+
+        ``reply`` is None when she was working in silence: only a stop phrase counts
+        (anything else stays held and is answered next)."""
+        if reply is None:
+            self._stop_if_asked(audio)
+            return
         try:
             if self._other_voice(audio):
                 return
             text = (self._transcribe(audio) or "").strip()
             if is_phantom(text):
                 return
+            self.heard_seconds = len(audio) / (2 * SAMPLE_RATE)
             if is_stop_phrase(text):
                 if self._cut_if_speaking(reply):
+                    self._learn_cut("stop_phrase", text)
                     self._interrupt()
+                return
+            if is_backchannel(text) or is_short_no(text):
+                # mid-reply he is only listening; near the end it may answer her question
+                if not self._near_end(reply):
+                    if is_backchannel(text):
+                        self._learn_backchannel(text)
+                    return
+                text = self._accept(text)
+                if text:
+                    self._queue.put(text)  # answered after her reply, which goes on
                 return
             if is_echo(text, reply):
                 return
@@ -460,9 +588,28 @@ class CascadeVoice:
                 return
             self._queue.put(text)
             if self._cut_if_speaking(reply):
+                self._learn_cut("barge_in", text)
                 self._interrupt()
         except Exception as exc:
             print(f"[ERIS] Cascade barge-in error: {type(exc).__name__}: {exc}")
+
+    def _stop_if_asked(self, audio: bytes) -> None:
+        try:
+            if self._other_voice(audio) or not is_stop_phrase((self._transcribe(audio) or "").strip()):
+                return
+            with self._lock:
+                if self._held is audio:
+                    self._held = None  # it is an order, not the next question
+                working = self._busy and self._speaking is None
+            if working:
+                _log("[ERIS] ✋ Me pediste que pare lo que estoy haciendo")
+                self._stop_work()
+        except Exception as exc:
+            print(f"[ERIS] Cascade stop error: {type(exc).__name__}: {exc}")
+
+    def say_now(self, line: str) -> None:
+        """A short line in the middle of his turn ("me pongo con eso"), from the turn's own thread."""
+        self._say(line)
 
     def _cut_if_speaking(self, reply: str) -> bool:
         """Note what she got to say, in one step with the check that she still speaks."""
@@ -471,7 +618,35 @@ class CascadeVoice:
                 return False
             now = time.monotonic()
             self._cut = (cut_note(reply, now - self._spoke_at), now)
+            self._cut_after = now - self._spoke_at
             return True
+
+    def _near_end(self, reply: str) -> bool:
+        """She finished ``reply`` or has about ``NEAR_END_CHARS`` of it left."""
+        with self._lock:
+            if self._speaking is not reply:
+                return True
+            elapsed = time.monotonic() - self._spoke_at
+        said = int(max(0.0, elapsed - FIRST_AUDIO_S) * CHARS_PER_SECOND)
+        return len(reply) - said <= NEAR_END_CHARS
+
+    def _learn_backchannel(self, heard: str) -> None:
+        """He was listening: the learning log keeps it as a good sign, not a cut."""
+        try:
+            from core import learning_log
+            learning_log.signal("backchannel", channel=getattr(self, "_say_channel", "cascade"),
+                                detail=heard)
+        except Exception:
+            pass
+
+    def _learn_cut(self, kind: str, heard: str) -> None:
+        """The learning log keeps that he cut this reply, and after how long."""
+        try:
+            from core import learning_log
+            learning_log.signal(kind, channel=getattr(self, "_say_channel", "cascade"),
+                                value=round(getattr(self, "_cut_after", 0.0), 2), detail=heard)
+        except Exception:
+            pass
 
     def start(self) -> None:
         if self._thread is None:
@@ -506,7 +681,13 @@ class CascadeVoice:
             if audio is None:
                 return
             try:
-                if isinstance(audio, str):  # a request heard while she spoke
+                if isinstance(audio, tuple):  # ("announce", text): she speaks on her own
+                    if self._is_muted():
+                        continue
+                    with self._lock:
+                        self._busy = True
+                    self._say(audio[1], channel="presence")
+                elif isinstance(audio, str):  # a request heard while she spoke
                     with self._lock:
                         self._busy = True
                     self._answer(audio)

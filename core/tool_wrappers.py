@@ -333,15 +333,22 @@ def desktop_companion(parameters: dict = None, player=None) -> str:
 def live_reactions(parameters: dict = None, player=None) -> str:
     args = parameters or {}
     try:
-        from actions.live_reactions import live_reactions_toggle, show_reaction, watch_along_toggle
+        from core import game_buddy
         action = args.get("action", "")
+        on = str(args.get("enable", True)).strip().lower() not in ("false", "0", "no")
         if action == "toggle":
-            return live_reactions_toggle(args.get("enable", True))
+            return game_buddy.turn(on)
+        if action == "status":
+            return game_buddy.status()
         if action == "react":
-            return show_reaction(args.get("text", ""), args.get("context", "game"))
+            from gui.widgets import game_bubble
+            text = str(args.get("text") or "").strip()
+            if not text:
+                return "Error: falta el texto que querés mostrar en la pantalla."
+            return f"Mostré «{text}» en la pantalla." if game_bubble.show(text) else "No se pudo mostrar: mi ventana no está abierta."
         if action == "watch_along":
-            if args.get("enable", True) is False:
-                return watch_along_toggle(False)
+            if not on:
+                return game_buddy.turn(False)
             from actions import pc_senses
             return pc_senses.watch(args.get("seconds"), args.get("question", ""))
         if action == "listen":

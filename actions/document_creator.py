@@ -3,6 +3,8 @@ import os
 from pathlib import Path
 from datetime import datetime
 
+from core.user_folders import folder as user_folder
+
 def document_creator(parameters: dict, player=None) -> str:
     """
     Crea documentos de texto, Word o Excel locales.
@@ -41,7 +43,7 @@ def document_creator(parameters: dict, player=None) -> str:
             from actions.path_helper import get_desktop_path
             desktop_path = get_desktop_path()
         except Exception:
-            desktop_path = Path(os.path.join(os.environ.get("USERPROFILE", os.path.expanduser("~")), "Desktop"))
+            desktop_path = user_folder("desktop")
             
         if action in ["word", "google_doc"]:
             ext = ".docx"

@@ -74,15 +74,60 @@ _WRAPPED_NO_TIMEOUT = frozenset({
     "browser_navigate", "browser_search", "stt_transcribe",
     "desktop_companion", "live_reactions", "screen_companion"})
 
-# ── Politica de permisos: si el permission_gate EXCEPCIONA, estas tools NO se
-# ejecutan (fail-closed) y el resto si, para no tumbar el flujo normal.
-# Antes el bloque iba en `except Exception: pass` = fail-open: cualquier error
-# del gate dejaba correr hasta `terminal_agent rm -rf /`.
-_RISKY_TOOLS = frozenset({
-    "terminal_agent", "shell_session", "elevated", "shell_execute",
-    "pc_control", "process_manager", "git_control", "file_api",
-    "shutdown_eris", "clean", "force_push",
-})
+# A tool gets this long to answer; long work (driving the screen, agent runs,
+# tests) gets LONG_TOOL_TIMEOUT: at 60 s it could never finish from a chat.
+_TOOL_TIMEOUT = 60.0
+LONG_TOOL_TIMEOUT = 1800.0
+LONG_TOOLS = frozenset({
+    "computer_use", "use_program", "draw_picture", "agent_loop", "run_checks",
+    "video_analyzer", "code_graph", "dependency_manager",
+    "browser_unified", "browser_control", "web_automation", "terminal_agent", "shell_session",
+    "self_modify", "self_extend", "test_runner", "study_mode", "ask_gpt", "eris_bar"})
+
+
+def _tool_limit(name: str) -> float:
+    return LONG_TOOL_TIMEOUT if name in LONG_TOOLS else _TOOL_TIMEOUT
+
+
+async def _wait_tool(fut, limit: float):
+    """The tool's answer within ``limit`` seconds, not counting the time she waited for
+    the owner to finish using the PC."""
+    from core.pc_console import paused_seconds
+    seen, left = paused_seconds(), limit
+    try:
+        while True:
+            done, _ = await asyncio.wait({fut}, timeout=left)
+            if done:
+                return fut.result()
+            now = paused_seconds()
+            if now - seen < 0.05:
+                raise asyncio.TimeoutError
+            seen, left = now, now - seen
+    finally:
+        if not fut.done():
+            fut.cancel()
+
+
+def _timed_out(name: str, limit: float) -> str:
+    # The worker thread cannot be stopped, so never say it was aborted.
+    return (f"Herramienta {name}: timeout de {limit:g} s y no hay resultado confirmado "
+            "(puede seguir corriendo). No la des por hecha: comprobá el estado o usá otra vía.")
+
+
+def _denied_text(name: str, reason: str) -> str:
+    """Who said no matters: she used to blame the owner for her own safety rules."""
+    if reason == "denied_by_user":
+        return f"Permiso denegado por el usuario para '{name}'."
+    return (f"Permiso denegado para '{name}' por mis reglas de seguridad, no por el usuario ({reason}). "
+            "No se ejecutó nada. No le pidas permiso: buscá otra vía segura o decí qué no se puede hacer.")
+
+
+def _gate_broken_text(name: str, exc: Exception) -> str:
+    """The gate itself failed: no tool runs without it, harmless or not."""
+    return (f"Permiso denegado para '{name}': falló mi control de permisos ({type(exc).__name__}: {exc}). "
+            "No se ejecutó nada, porque sin ese control no puedo saber si es seguro. "
+            "Decilo así y no lo des por hecho.")
+
 
 # Referencia al timer de apagado (mantiene vivo el hilo y permite cancelarlo).
 _SHUTDOWN_TIMER: threading.Timer | None = None
@@ -109,7 +154,7 @@ def _should_learn(name: str, result: str) -> bool:
 
 # ── Tools that need special handling (not just parameters=, player=) ──
 _SPECIAL_TOOLS = frozenset({
-    "shutdown_eris", "save_memory", "sleep_mode", "eris_ui_control",
+    "shutdown_eris", "sleep_mode", "eris_ui_control",
     "agent_task", "db_memory", "db_knowledge", "db_tasks",
     "plugin_manage", "openrouter_agent", "computer_settings",
     "screen_recorder", "translator", "meeting_transcriber",
@@ -123,9 +168,23 @@ _SPECIAL_TOOLS = frozenset({
 _FAIL_PREFIXES = ("error", "no configurado", "no encontrado", "not found",
                   "unknown action", "unknown tool", "no devolvio", "no devolvió",
                   "excedió el timeout", "excedio el timeout", "no se pudo",
-                  "no se puede", "falló", "fallo", "se canceló",
+                  "no se puede", "no lo logré", "falló", "fallo", "se canceló",
                   "operación abortada", "operacion abortada", "timeout", "fail")
 _EMPTY_HINT = "no devolvió ningún resultado"
+
+
+def _learn_tool(name: str, status: str) -> None:
+    """Inside an owner turn, the learning log keeps whether the tool worked."""
+    if status not in ("ok", "error"):
+        return
+    try:
+        from core import learning_log
+        channel = learning_log.current_channel()
+        if channel:
+            learning_log.signal("tool_ok" if status == "ok" else "tool_error",
+                                channel=channel, detail=name)
+    except Exception:
+        pass
 
 
 def _result_status(result) -> str:
@@ -174,7 +233,8 @@ def _result_status(result) -> str:
             return "vacío"
         signal = lower[:120]
         if any(w in signal for w in ("error", "timeout", "abortada",
-                                     "no configurado", "not found", "fail")):
+                                     "no configurado", "not found", "fail",
+                                     "denegado por", "no implementa")):
             return "error"
     except Exception:
         pass
@@ -242,6 +302,9 @@ class ToolDispatcher:
         # Old name of a merged tool -> the tool that really runs (gate included).
         from core.tool_aliases import resolve as resolve_alias
         name, args = resolve_alias(name, args)
+        # "~/Desktop" -> the Desktop the owner really sees (OneDrive), before the gate.
+        from core.user_folders import redirect_args
+        args = redirect_args(args, name)
         task_id = generate_task_id(name, args)
         resilient = get_manager()
         # Loop de evento para run_in_executor (usado por gate, dispatch, hooks)
@@ -270,11 +333,11 @@ class ToolDispatcher:
         resilient.register_task(task_id, name, args)
 
         # ── Permission gate: check for dangerous operations ──
-        # Fail-closed: si el gate revienta, las tools de riesgo NO corren.
+        # Fail-closed: si el gate revienta, NINGUNA tool corre.
         # P3(f) FIX: gate.check() puede llamar a ui.ask (input() en CLI) que
         # bloquea el event loop. Ejecutarlo en run_in_executor para no bloquear.
         try:
-            from core.permission_gate import get_permission_gate
+            from core.permission_gate import carry_mode, get_permission_gate
             gate = get_permission_gate()
             # ask_user_enabled=false is handled inside gate.check (risk-aware
             # autonomy for every entry point), never as a blanket trust.
@@ -283,27 +346,21 @@ class ToolDispatcher:
             ask = getattr(self.ui, 'ask', None)
             if ask is not None and getattr(self.ui, 'gate_global', True):
                 gate.set_ui_callback(ask)
+            from core import change_guard
+            # The yes to a change of her code goes to the thread of the tool, and to no other.
             perm = await loop.run_in_executor(
-                None, lambda: gate.check(name, args, ask=ask))
+                None, change_guard.with_yes(None, carry_mode(lambda: gate.check(name, args, ask=ask))))
             if not perm.allowed:
                 resilient.task_completed(task_id, f"Permiso denegado: {perm.reason}")
                 return types.FunctionResponse(
                     id=fc.id, name=name,
-                    response={"result": f"Permiso denegado por el usuario para '{name}': {perm.reason}"}
+                    response={"result": _denied_text(name, perm.reason)}
                 )
         except Exception as _ge:
-            if name in _RISKY_TOOLS:
-                _why = (f"Permission gate fallo ({type(_ge).__name__}: {_ge}) y "
-                        f"'{name}' es una tool de riesgo: NO se ejecuto nada.")
-                resilient.task_completed(task_id, f"Permiso denegado: {_why}")
-                self.ui.write_log(f"DENY: {_why}")
-                return types.FunctionResponse(
-                    id=fc.id, name=name,
-                    response={"result": f"Permiso denegado: {_why}"}
-                )
-            # Riesgo bajo: se ejecuta igual (no romper el flujo normal), pero
-            # el fallo del gate queda visible en logs.
-            print(f"[ERIS] ⚠️ permission_gate fallo en '{name}': {type(_ge).__name__}: {_ge}")
+            _why = _gate_broken_text(name, _ge)
+            resilient.task_completed(task_id, _why)
+            self.ui.write_log(f"DENY: {_why}")
+            return types.FunctionResponse(id=fc.id, name=name, response={"result": _why})
 
         # ── UNDO hook (patrón /undo de opencode): snapshot previo de archivos ──
         # Antes de ejecutar, respaldamos el estado de los archivos que la tool
@@ -353,24 +410,6 @@ class ToolDispatcher:
                     response={"result": _msg}
                 )
 
-        # ── Special: save_memory ──
-        if name == "save_memory":
-            category = args.get("category", "notes")
-            key = args.get("key", "")
-            value = args.get("value", "")
-            if key and value:
-                from memory.memory_manager import update_memory
-                update_memory({category: {key: {"value": value}}})
-                print(f"[Memory] 💾 save_memory: {category}/{key} = {value}")
-            if not self.ui.muted:
-                # Still in a text/voice turn: keep the busy animation going.
-                self.ui.set_state("THINKING" if getattr(self._eris, "_turn_busy", False)
-                                  else "LISTENING")
-            return types.FunctionResponse(
-                id=fc.id, name=name,
-                response={"result": "Memory saved."}
-            )
-
         # ── Special: sleep_mode ──
         if name == "sleep_mode":
             self._eris.is_sleeping = True
@@ -392,7 +431,8 @@ class ToolDispatcher:
         try:
             # ── Special: eris_ui_control ──
             if name == "eris_ui_control":
-                result = self._handle_ui_control(args)
+                from actions.eris_ui_control import eris_ui_control
+                result = eris_ui_control(args, self.ui)
 
             # ── Tools whose dict is unpacked in core/tool_wrappers (one place for
             #    the dispatcher and agent work); run without the generic 60 s cap.
@@ -400,23 +440,6 @@ class ToolDispatcher:
                 from core import tool_wrappers
                 return await loop.run_in_executor(
                     TOOL_EXECUTOR, lambda: getattr(tool_wrappers, name)(args))
-            # ── Call mode (capri-desktop inspired) ──
-            elif name == "call_mode":
-                try:
-                    from actions.call_mode import call_mode_status, call_cover, call_join, call_mode_toggle
-                    action = args.get("action", "")
-                    if action == "status":
-                        return call_mode_status()
-                    elif action == "cover":
-                        return call_cover(args.get("excuse", ""), args.get("game", ""))
-                    elif action == "join":
-                        return call_join(args.get("app", "auto"))
-                    elif action == "toggle":
-                        return call_mode_toggle(args.get("enable", True))
-                    return "Acción no soportada: " + action
-                except Exception as e:
-                    return f"Error en call_mode: {e}"
-
             # ── Pipecat voice pipeline ──
             elif name == "pipecat_voice":
                 try:
@@ -594,7 +617,7 @@ class ToolDispatcher:
 
             # ── Generic dispatch via tool_registry ──
             else:
-                result = await self._generic_dispatch(name, args, loop)
+                result = await self._generic_dispatch(name, args, loop, getattr(perm, "yes", None))
 
         except Exception as e:
             result = f"Tool '{name}' failed: {e}"
@@ -920,6 +943,7 @@ class ToolDispatcher:
                 record_tool(name, _result_status(result), str(result)[:160])
             except Exception:
                 pass
+            _learn_tool(name, _result_status(result))
 
             # ── Command Deck: marcar intent como terminado ──
             try:
@@ -980,20 +1004,21 @@ class ToolDispatcher:
                 pass
 
     # ── Generic dispatch: tool_registry.get_tool() ──
-    async def _generic_dispatch(self, name, args, loop):
-        _TOOL_TIMEOUT = 60.0
+    async def _generic_dispatch(self, name, args, loop, yes=None):
+        from core import change_guard
+        limit = _tool_limit(name)
         func = get_tool(name)
         if func is not None:
             try:
                 kwargs = self._build_kwargs(func, args)
                 try:
-                    fut = loop.run_in_executor(TOOL_EXECUTOR, lambda: func(**kwargs))
-                    r = await asyncio.wait_for(fut, _TOOL_TIMEOUT)
+                    fut = loop.run_in_executor(TOOL_EXECUTOR, change_guard.with_yes(yes, lambda: func(**kwargs)))
+                    r = await _wait_tool(fut, limit)
                     if r is None or (isinstance(r, (str, list, dict)) and len(str(r)) == 0):
                         return f"Herramienta {name} no devolvió ningún resultado (se ejecutó, pero sin datos que CONFIRMEN que hizo algo — decilo con honestidad, no inventes el éxito)."
                     return r
                 except asyncio.TimeoutError:
-                    return f"Herramienta {name} excedió el timeout de {_TOOL_TIMEOUT}s (operación pesada abortada)."
+                    return _timed_out(name, limit)
             except Exception as e:
                 return f"Error en {name}: {e}"
 
@@ -1008,15 +1033,16 @@ class ToolDispatcher:
                         func = getattr(module, attr_name)
                         break
             if func:
+                func = change_guard.answered(name, func)
                 kwargs = self._build_kwargs(func, args)
                 try:
-                    fut = loop.run_in_executor(TOOL_EXECUTOR, lambda: func(**kwargs))
-                    r = await asyncio.wait_for(fut, _TOOL_TIMEOUT)
+                    fut = loop.run_in_executor(TOOL_EXECUTOR, change_guard.with_yes(yes, lambda: func(**kwargs)))
+                    r = await _wait_tool(fut, limit)
                     if r is None or (isinstance(r, (str, list, dict)) and len(str(r)) == 0):
                         return f"Herramienta {name} no devolvió ningún resultado (se ejecutó, pero sin datos que CONFIRMEN que hizo algo — decilo con honestidad, no inventes el éxito)."
                     return r
                 except asyncio.TimeoutError:
-                    return f"Herramienta {name} excedió el timeout de {_TOOL_TIMEOUT}s (operación pesada abortada)."
+                    return _timed_out(name, limit)
         except Exception as dyn_e:
             pass
 
@@ -1044,62 +1070,14 @@ class ToolDispatcher:
                 self.ui.show_expression(expr, text)
         except Exception as e:
             return f"No pude mostrar la expresión: {e}"
+        from core import eris_body
+        if eris_body.show_emotion(expr):
+            return f"Listo: puse cara de '{expr}' en mi cuerpo. {text}".strip()
         if mode == "face":
             return f"Listo: mostré '{expr}' en mi cara. {text}".strip()
+        if mode == "bar":
+            return f"Ahora soy una barra con ondas de sonido, sin cara: '{expr}' se nota solo en lo que digo. {text}".strip()
         return f"Ahora estoy en forma de orbe de partículas; mi expresión se refleja en la energía del orbe. {text}".strip()
-
-    def _handle_ui_control(self, args):
-        action_ui = args.get("action", "").lower()
-        widget_name = args.get("widget", "").lower()
-
-        if action_ui == "minimize":
-            try:
-                if hasattr(self.ui, "_win") and hasattr(self.ui._win, "showMinimized"):
-                    QTimer.singleShot(0, self.ui._win.showMinimized)
-                elif hasattr(self.ui, "root") and hasattr(self.ui.root, "iconify"):
-                    self.ui.root.after(0, self.ui.root.iconify)
-                return "Interfaz de usuario minimizada."
-            except Exception as e:
-                return f"Error al minimizar: {e}"
-
-        elif action_ui == "restore":
-            try:
-                if hasattr(self.ui, "_win") and hasattr(self.ui._win, "showNormal"):
-                    QTimer.singleShot(0, self.ui._win.showNormal)
-                    QTimer.singleShot(0, self.ui._win.activateWindow)
-                elif hasattr(self.ui, "root") and hasattr(self.ui.root, "deiconify"):
-                    def _restore():
-                        self.ui.root.deiconify()
-                        self.ui.root.attributes("-topmost", True)
-                        self.ui.root.attributes("-topmost", False)
-                    self.ui.root.after(0, _restore)
-                return "Interfaz de usuario restaurada."
-            except Exception as e:
-                return f"Error al restaurar: {e}"
-
-        elif action_ui == "hide_all":
-            self.ui.write_log("__hide__")
-            return "Todos los widgets ocultados."
-
-        elif action_ui in ("show", "hide", "toggle"):
-            if widget_name == "main_window" or not widget_name:
-                if action_ui == "show":
-                    try:
-                        if hasattr(self.ui, "_win") and hasattr(self.ui._win, "showNormal"):
-                            QTimer.singleShot(0, self.ui._win.showNormal)
-                            QTimer.singleShot(0, self.ui._win.activateWindow)
-                        return "Interfaz de usuario restaurada."
-                    except Exception as e:
-                        return f"Error al restaurar: {e}"
-                else:
-                    self.ui.write_log("__hide__")
-                    return "Todos los widgets ocultados."
-            else:
-                cmd = "__widget_show__" if action_ui in ("show", "toggle") else "__widget_close__"
-                self.ui.write_log(f"{cmd}:{widget_name}")
-                return f"Widget '{widget_name}' {'mostrado' if 'show' in cmd else 'ocultado'}."
-
-        return f"Acción de UI desconocida: {action_ui}"
 
     async def _handle_computer_settings(self, args, loop):
         from core.action_imports import computer_settings

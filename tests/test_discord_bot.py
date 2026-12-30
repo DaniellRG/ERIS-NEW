@@ -583,6 +583,21 @@ def test_a_new_call_starts_without_the_old_calls_talk(monkeypatch):
     assert core._brain(("voice", 3)) is not old
 
 
+def test_a_call_that_fails_once_is_tried_again(monkeypatch):
+    vm, _, channel, said = _joining_vm(monkeypatch)
+    monkeypatch.setattr(db, "JOIN_RETRY_WAIT", 0)
+    works, tries = channel.connect, []
+
+    async def connect(cls=None):
+        tries.append(cls)
+        if len(tries) == 1:
+            raise OSError(22, "no resources")
+        return await works(cls)
+    channel.connect = connect
+    run(vm.join(channel))
+    assert len(tries) == 2 and len(said) == 1
+
+
 def test_her_arrival_line_changes_from_call_to_call(monkeypatch):
     vm, core, channel, said = _joining_vm(monkeypatch)
     for _ in range(12):

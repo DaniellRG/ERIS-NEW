@@ -376,7 +376,6 @@ def test_the_gate_asks_the_owner_on_the_phone_and_not_the_desktop(monkeypatch):
     monkeypatch.setattr(pg, "_reload_rules", lambda: {})
     monkeypatch.setattr(pg, "_zona_desc", lambda name, params: None)
     monkeypatch.setattr(pg.PermissionGate, "_log_decision", lambda *a, **k: None)
-    monkeypatch.setattr(pg, "_lab_vm_network", lambda params: None)
     gate = pg.PermissionGate()
     gate.set_ui_callback(lambda q: (_ for _ in ()).throw(AssertionError("desktop asked")))
     api = FakeAPI()
@@ -414,7 +413,6 @@ def test_the_gate_asks_the_phone_even_when_the_desktop_session_is_trusted(monkey
     monkeypatch.setattr(pg, "_reload_rules", lambda: {})
     monkeypatch.setattr(pg, "_zona_desc", lambda name, params: None)
     monkeypatch.setattr(pg.PermissionGate, "_log_decision", lambda *a, **k: None)
-    monkeypatch.setattr(pg, "_lab_vm_network", lambda params: None)
     gate = pg.PermissionGate()
     gate.trust_session("default")
     asked = []

@@ -1,6 +1,8 @@
 """Test runner for Eris."""
 import json
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 def test_runner_tool(parameters: dict = None, player=None) -> str:
@@ -18,17 +20,18 @@ def test_runner_tool(parameters: dict = None, player=None) -> str:
             else:
                 framework = "pytest"
         if framework == "pytest":
-            cmd = "python -m pytest {} --tb=short --no-header".format(path)
+            cmd = [sys.executable, "-m", "pytest", "--tb=short", "--no-header"]
             if verbose:
-                cmd += " -v"
+                cmd += ["-v"]
+            cmd += ["--", path]
         elif framework == "node":
-            cmd = "cd {} && npm test".format(path)
+            cmd = [shutil.which("npm") or "npm", "test"]
         elif framework == "unittest":
-            cmd = "python -m unittest discover -s {}".format(path)
+            cmd = [sys.executable, "-m", "unittest", "discover", f"--start-directory={path}"]
         else:
             return json.dumps({"error": "Unknown framework"})
         try:
-            r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=120)
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=120, cwd=path if framework == "node" else None)
             output = r.stdout + r.stderr
             passed = output.count("PASSED") + output.count("✓") + output.count("passed")
             failed = output.count("FAILED") + output.count("✗") + output.count("failed")

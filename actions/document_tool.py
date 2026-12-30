@@ -1,7 +1,7 @@
 """Tool de documentos: lee, extrae y edita archivos de todo tipo.
 
 Formatos soportados:
-  - PDF  (.pdf)                          via PyPDF2
+  - PDF  (.pdf)                          via pypdf
   - Word (.docx, .docm)                  via python-docx
   - Excel (.xlsx, .xlsm, .xlsb, .xltx)   via openpyxl
   - PowerPoint (.pptx, .pptm, .potx)     via python-pptx
@@ -26,7 +26,7 @@ from datetime import datetime
 from pathlib import Path
 
 try:
-    from PyPDF2 import PdfReader
+    from pypdf import PdfReader
     HAS_PDF = True
 except ImportError:
     HAS_PDF = False
@@ -103,7 +103,7 @@ def _read_text(path, max_chars=_MAX_CHARS):
 
 def _read_pdf(path, max_chars=_MAX_CHARS):
     if not HAS_PDF:
-        return None, "PyPDF2 no instalado"
+        return None, "pypdf no instalado"
     reader = PdfReader(str(path))
     parts = []
     total = 0

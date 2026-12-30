@@ -57,11 +57,11 @@ def test_drag_has_two_points(model):
     assert act["point"] == (100, 50) and act["point2"] == (900, 450)
 
 
-def test_history_and_lessons_reach_the_model(model):
+def test_history_reaches_the_model(model):
     m = model({"action": "done"})
-    sg.next_action("g", png(), 1000, 500, ["paso 1: click -> no se vio el menú"], lessons=["usa Win"])
+    sg.next_action("g", png(), 1000, 500, ["paso 1: click -> no se vio el menú"])
     sent = " ".join(p["text"] for p in m.parts[0] if "text" in p)
-    assert "no se vio el menú" in sent and "usa Win" in sent
+    assert "no se vio el menú" in sent
 
 
 @pytest.mark.parametrize("bad", [
@@ -142,3 +142,35 @@ def test_expect_and_verify_are_about_the_immediate_effect_only(monkeypatch):
     sg.verify("x", b"a", b"b")
     assert "solo esta acción" in prompts[0]
     assert "inmediato" in prompts[1] and "objetivo general" in prompts[1]
+
+
+# strokes and the final check (odd/tasks/eris-real-agent.md S4, S5) -----------
+
+def test_a_stroke_has_every_point_in_pixels(model):
+    model({"action": "stroke", "path": [[0, 0], [500, 500], [1000, 0]]})
+    assert sg.next_action("g", png(), 1000, 500, [])["path"] == [(0, 0), (500, 250), (0, 499)]
+
+
+@pytest.mark.parametrize("path", [None, [], [[1, 1]], "x", [[1, 1], [2000, 1]]])
+def test_a_bad_stroke_is_never_drawn(model, path):
+    model({"action": "stroke", "path": path})
+    with pytest.raises(sg.GroundingError):
+        sg.next_action("g", png(), 1000, 500, [])
+
+
+def test_the_local_models_path_is_swapped_like_its_points():
+    assert json.loads(sg._yx_answer('{"action": "stroke", "path": [[1, 2], [3, 4]]}'))["path"] == [[2, 1], [4, 3]]
+
+
+@pytest.mark.parametrize("ok", [True, False, None])
+def test_the_final_check_answers_yes_no_or_cannot_be_seen(model, ok):
+    m = model({"ok": ok, "why": "w"})
+    assert sg.achieved("dibujar una casa", png(), ["Paso 1"]) == (ok, "w")
+    assert "dibujar una casa" in m.parts[0][0]["text"]
+
+
+@pytest.mark.parametrize("answer", [{}, {"ok": "sí"}])
+def test_an_unclear_final_check_is_an_error(model, answer):
+    model(answer)
+    with pytest.raises(sg.GroundingError):
+        sg.achieved("g", png())

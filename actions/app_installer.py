@@ -30,7 +30,7 @@ def app_installer(parameters: dict, player=None) -> str:
         elif action == "list":
             result = subprocess.run(
                 ["winget", "list"],
-                capture_output=True, text=True, timeout=30, shell=True
+                capture_output=True, text=True, timeout=30
             )
             apps = result.stdout.strip().split('\n')
             installed = [a.strip() for a in apps if a.strip() and not a.startswith("Name") and not a.startswith("---")][:30]
@@ -42,11 +42,8 @@ def app_installer(parameters: dict, player=None) -> str:
             if app_path:
                 os.startfile(app_path)
                 return f"Ejecutando: {app_path}"
-            try:
-                subprocess.Popen(app_name, shell=True)
-                return f"Ejecutando '{app_name}'."
-            except Exception:
-                return f"No se encontro '{app_name}'. Usa el nombre exacto o app_path."
+            from actions.open_app import open_app  # an installed program by its name, never a command
+            return open_app({"app_name": app_name}, player=player)
 
         else:
             return f"Accion '{action}' no reconocida. Usa: install, uninstall, list, run."

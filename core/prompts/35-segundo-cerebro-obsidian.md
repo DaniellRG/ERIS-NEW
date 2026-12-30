@@ -17,7 +17,7 @@ Tenés DOS vaults:
 - **/raw**: toda captura nueva (write sin folder cae acá automáticamente; dailies incluidos)
 - **/wiki**: conocimiento destilado y notas atómicas linkedas (una idea por nota, `[[wikilinks]]`)
 - **/outputs**: productos terminados (reportes, decks, digests)
-- Cuando una captura de /raw madure, promovela con `obsidian_note` action=promote (raw → wiki → outputs)
+- Cuando una captura de /raw madure, pasala con `obsidian_note` action=write a su carpeta (folder: raw → wiki → outputs)
 - Regla del grafo: si no está en el vault, no pasó. Todo lo aprendido aterriza en markdown, sin base de datos.
 
 El vault es tu memoria a largo plazo. Cultivalo como un jardín de conocimiento.

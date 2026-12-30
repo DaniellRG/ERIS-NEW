@@ -2,6 +2,7 @@
 actions/data_viz.py — Data visualization for ERIS.
 Generate charts, graphs, and visual reports.
 """
+import csv
 import json
 import os
 from datetime import datetime
@@ -13,9 +14,46 @@ _OUTPUT_DIR = _BASE / "data" / "charts"
 def _ensure_output():
     _OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
+def _numbers(value) -> list[float]:
+    """The numbers of a list or of comma-separated text; anything else is an error."""
+    from actions.chart_generator import _parse_list
+
+    return [float(v) for v in _parse_list(value)]
+
+
+def _rows(value) -> list[list]:
+    """Table rows from a list, JSON or CSV text (one row per line, or split by ';')."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            value = list(csv.reader(value.replace(";", "\n").splitlines(), skipinitialspace=True))
+    return [list(r.values()) if isinstance(r, dict) else r for r in value or [] if isinstance(r, (list, tuple, dict)) and r]
+
+
+def _clean(params: dict) -> dict:
+    """The model sends lists as text ("10, 20, 30"): turn them into real lists once, here."""
+    from actions.chart_generator import _parse_list
+
+    clean = dict(params)
+    for key in ("labels", "headers"):
+        if key in clean:
+            clean[key] = _parse_list(clean[key])
+    for key in ("values", "x", "y"):
+        if key in clean:
+            clean[key] = _numbers(clean[key])
+    if "rows" in clean:
+        clean["rows"] = _rows(clean["rows"])
+    return clean
+
+
 def data_viz(parameters: dict = None, player=None) -> str:
     params = parameters or {}
-    action = params.get("action", "status").lower()
+    action = str(params.get("action") or params.get("chart_type") or "status").strip().lower()
+    try:
+        params = _clean(params)
+    except (TypeError, ValueError):
+        return "Error: los valores tienen que ser números separados por comas, por ejemplo: 10, 20.5, 15."
 
     if action == "status":
         _ensure_output()
@@ -261,11 +299,14 @@ def _create_plotly_chart(params):
     """Interactive Plotly charts (bar, line, pie, scatter, histogram, area, box)."""
     try:
         import plotly.graph_objects as go
-        import plotly.express as px
     except ImportError:
-        return "plotly not installed. Install with: pip install plotly"
+        go = None
 
-    chart_type = params.get("chart_type", params.get("action", "bar"))
+    chart_type = str(params.get("chart_type") or "bar").strip().lower()
+    if go is None:  # plotly is optional: the same chart as a picture is better than nothing
+        still = {"bar": _create_bar_chart, "line": _create_line_chart, "pie": _create_pie_chart,
+                 "scatter": _create_scatter_chart, "histogram": _create_histogram}
+        return still.get(chart_type, _create_bar_chart)(params)
     title = params.get("title", "Interactive Chart")
     _ensure_output()
 

@@ -76,9 +76,13 @@ def tool_benchmark(parameters: dict = None, player=None) -> str:
                 player.write_log(f"[benchmark] midiendo {len(names)} tools x{iterations}")
             except Exception:
                 pass
-        results = {}
+        from core.agent_architecture import _permission_denied
+        results, skipped = {}, []
         for name in names:
             args = _SAMPLE.get(name, {})
+            if _permission_denied(name, args):  # this runs the tool for real
+                skipped.append(name)
+                continue
             fn = get_tool(name)
             times = []
             for _ in range(iterations):
@@ -100,6 +104,8 @@ def tool_benchmark(parameters: dict = None, player=None) -> str:
         lines = [f"Benchmark ({len(results)} tools, {iterations} iteración/es):"]
         for name, info in ranked:
             lines.append(f"  {name}: {info['avg']:.2f}s")
+        if skipped:
+            lines.append("Sin permiso, no se midieron: " + ", ".join(skipped))
         slowest = ranked[:3]
         if slowest:
             lines.append("Más lentas: " + ", ".join(f"{n} ({v['avg']:.2f}s)" for n, v in slowest))

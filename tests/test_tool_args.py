@@ -107,11 +107,11 @@ def test_stt_transcribe_runs_the_async_transcriber(monkeypatch):
 
 def test_desktop_companion_and_reactions_dispatch_by_action(monkeypatch):
     import actions.desktop_companion as dc
-    import actions.live_reactions as lr
+    from gui.widgets import game_bubble
     monkeypatch.setattr(dc, "head_pat", lambda: "mimos")
-    monkeypatch.setattr(lr, "show_reaction", lambda text, context: f"{text}@{context}")
+    monkeypatch.setattr(game_bubble, "show", lambda text: True)
     assert tw.desktop_companion({"action": "head_pat"}) == "mimos"
-    assert tw.live_reactions({"action": "react", "text": "jaja"}) == "jaja@game"
+    assert tw.live_reactions({"action": "react", "text": "jaja"}) == "Mostré «jaja» en la pantalla."
     assert tw.desktop_companion({"action": "nada"}) == "Acción no soportada: nada"
 
 
@@ -145,12 +145,6 @@ def test_task_engine_lists_and_shows_tasks(tmp_path, monkeypatch):
     assert "ordenar fotos" in tw.task_engine({"action": "status", "task_id": "task_1"})
     assert "No encontré" in tw.task_engine({"action": "status", "task_id": "nope"})
     assert "agent_loop" in tw.task_engine({"action": "create"})
-
-
-def test_vm_snapshot_restore_declares_the_snapshot_it_reads():
-    from core.tool_declarations import TOOL_DECLARATIONS
-    decl = next(d for d in TOOL_DECLARATIONS if d["name"] == "vm_snapshot_restore")
-    assert "snapshot" in decl["parameters"]["properties"]
 
 
 def test_a_parameters_argument_wins_even_when_it_is_not_first():

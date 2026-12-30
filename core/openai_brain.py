@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from pathlib import Path
 
 KEYS_PATH = Path(__file__).resolve().parent.parent / "config" / "api_keys.json"
@@ -18,6 +19,55 @@ API = "https://api.openai.com/v1"
 _NOT_CHAT = re.compile(r"realtime|transcribe|tts|audio|image|embedding|whisper|dall-e|"
                        r"moderation|search|davinci|babbage|instruct|codex")
 _CHAT = re.compile(r"^(gpt-|chatgpt-|o\d)")
+
+
+# What GPT thinks is counted in its answer too: with the few tokens the free models get,
+# it came back empty after thinking (and paid). OpenAI's guide says to leave 25,000.
+ANSWER_TOKENS = 25_000
+
+REST = 600.0  # after a cause only the owner can fix; meanwhile the free models do the work
+_TROUBLE = {
+    "credit": ("La API de GPT no tiene saldo, así que este trabajo lo sigo con Gemini. "
+               "Se carga en platform.openai.com, en Billing."),
+    "key": "OpenAI rechazó la clave de GPT, así que este trabajo lo sigo con Gemini. Revisala en platform.openai.com.",
+}
+_rest_until = 0.0
+_told = ""
+_notifier = None
+
+
+def set_notifier(fn) -> None:
+    global _notifier
+    _notifier = fn
+
+
+def failed(code: int, detail: str) -> None:
+    """Rest and tell the owner once when GPT stopped for a cause only they can fix."""
+    global _rest_until, _told
+    if code == 401:
+        cause = "key"
+    elif code in (402, 429) and re.search(r"credit_balance|insufficient_quota|billing", detail):
+        cause = "credit"
+    else:
+        return
+    _rest_until = time.monotonic() + REST
+    if cause == _told:
+        return
+    _told = cause
+    try:
+        if _notifier is not None:
+            _notifier(_TROUBLE[cause])
+    except Exception as exc:
+        print(f"[ERIS] GPT notice failed: {exc}")
+
+
+def worked() -> None:
+    global _rest_until, _told
+    _rest_until, _told = 0.0, ""
+
+
+def resting() -> bool:
+    return time.monotonic() < _rest_until
 
 
 class OpenAIError(Exception):

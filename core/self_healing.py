@@ -32,6 +32,7 @@ class SelfHealingSystem:
         self._lock = threading.Lock()
         self._running = False
         self._thread = None
+        self.last_proposal = ""
 
     def _load_state(self) -> dict:
         try:
@@ -122,6 +123,15 @@ class SelfHealingSystem:
                 content += "\n"
                 fixed = True
             if fixed:
+                from core import change_guard
+                if change_guard.is_own_code(file_path) and not change_guard.allowed():
+                    try:
+                        compile(content, str(file_path), "exec")
+                    except (SyntaxError, ValueError):
+                        return False
+                    self.last_proposal = change_guard.propose_edit(file_path, content, "cerrar lo que quedó abierto (no compilaba)")
+                    self._log_learning("proposed_fix", str(file_path))
+                    return False
                 Path(file_path).write_text(content, encoding="utf-8")
                 ok, msg = self.check_syntax(file_path)
                 if ok:
@@ -532,6 +542,9 @@ def attempt_basic_fix(
     path = Path(file_path)
     if not path.exists() or path.suffix != ".py":
         return False
+    from core import change_guard
+    if change_guard.is_own_code(path) and not change_guard.allowed():
+        return False  # an import that fails is told, never commented out by herself
 
     backup_path = path.with_suffix(f".py.bak_{int(time.time())}")
 

@@ -263,19 +263,15 @@ def _stt_size() -> str:
 
 
 class Transcriber:
-    """faster-whisper on CPU (the GPU has no CUDA libraries), loaded once."""
-
-    def __init__(self):
-        self._model = None
-        self._lock = threading.Lock()
+    """A voice note's words (``core/speech_text.py``, the same ear as the PC voice)."""
 
     def __call__(self, path: str) -> str:
-        with self._lock:
-            if self._model is None:
-                from faster_whisper import WhisperModel
-                self._model = WhisperModel(_stt_size(), device="cpu", compute_type="int8")
-            segments, _info = self._model.transcribe(path, language="es", beam_size=1, vad_filter=True)
-            return " ".join(s.text.strip() for s in segments).strip()
+        import numpy as np
+        from faster_whisper import decode_audio
+
+        from core import speech_text
+        audio = decode_audio(path, sampling_rate=speech_text.RATE)
+        return speech_text.transcribe((np.clip(audio, -1, 1) * 32767).astype(np.int16).tobytes())
 
 
 def _ffmpeg() -> str:
@@ -358,7 +354,7 @@ class Brain:
             from core.tool_dispatcher import ToolDispatcher
             self._loop = asyncio.new_event_loop()
             self._chat = GeminiTextChat(tool_dispatcher=ToolDispatcher(RemoteHost(self._ask)),
-                                        recall_memories=True)
+                                        recall_memories=True, learning_channel="telegram")
             try:
                 self._chat.refresh_system_prompt(extra=_ADDITION)
             except Exception:
@@ -366,7 +362,8 @@ class Brain:
 
     def __call__(self, text: str) -> str:
         self._ensure()
-        return self._loop.run_until_complete(self._chat.chat(text))
+        from core.gemini_text_chat import in_plain_words
+        return in_plain_words(self._loop.run_until_complete(self._chat.chat(text)))
 
 
 # ── photos ───────────────────────────────────────────────────────────────────
@@ -677,6 +674,24 @@ def stop() -> str:
 
 def running() -> bool:
     return _CHANNEL is not None and _CHANNEL.running()
+
+
+def send_file(path) -> str:
+    """Send the owner one file of this PC, as it is."""
+    from pathlib import Path
+    who, token = owner(), get_token()
+    if not who or not token:
+        return "Telegram no está vinculado todavía (python scripts/telegram_pair.py)."
+    api = _CHANNEL.api if _CHANNEL is not None else BotAPI(token)
+    name = Path(path).name
+    try:
+        with open(path, "rb") as file:
+            api.call("sendDocument", files={"document": (name, file)}, http_timeout=180, chat_id=who[1])
+        return f"Mandé {name} a tu Telegram."
+    except OSError as e:
+        return f"No pude leer {name}: {type(e).__name__}"
+    except TelegramError as e:
+        return f"No pude mandar {name}: {e}"
 
 
 def notify(text: str) -> str:

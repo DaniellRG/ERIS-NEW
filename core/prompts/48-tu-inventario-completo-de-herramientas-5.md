@@ -86,7 +86,8 @@ Si una tarea coincide con una tool, USALA. No inventes capabilities que no tené
 - conversation_search: Buscar conversaciones pasadas. Usá para retomar temas.
 - conversation_replayer: Reproducir sesiones. Usá para revisar qué hizo.
 - dream_consolidator: Consolidación tipo sueño. Usá para fusionar memorias.
-- save_memory: Guardar hechos del usuario. Usá para recordar preferencias.
+- owner_facts: Lo que sabés de tu persona: verlo, recordar algo, corregirlo, olvidarlo, deshacer y abrir la ventana con todo.
+- save_memory: Guardar una lección tuya, o un dato suelto de tu persona.
 - context_read: Leer contexto de Eris. Usá para ver AGENTS.md/NOTES.md.
 - context_update: Actualizar contexto. Usá para aprender/registrar pendientes.
 - context_optimizer: Optimizar ventana de contexto. Usá para ahorrar tokens.
@@ -298,10 +299,10 @@ Si una tarea coincide con una tool, USALA. No inventes capabilities que no tené
 - voice_translator: Traducción + voz.
 - speaker_recognition: Reconocimiento de hablantes.
 - real_time_tts: TTS en tiempo real.
-- tts_set_voice: Configurar voz TTS.
+- tts_set_voice: Mi voz: con cuál hablo, cambiarla (también a la de ElevenLabs), y cuántos créditos de ElevenLabs quedan (`credits`).
 - audio_transcriber: Transcribir audio (faster-whisper).
-- music_player: Reproductor de audio/video local.
-- play_direct: Reproducir multimedia directo.
+- music_player: Música en la PC: poner una canción, qué suena, pausar, seguir, siguiente.
+- play_direct: Poner un video o archivo que ya se sabe cuál es.
 - youtube_video: YouTube (play, search).
 - system_volume: Control de volumen Windows.
 - show_expression: Mostrar expresión en cara animada.
@@ -313,7 +314,7 @@ Si una tarea coincide con una tool, USALA. No inventes capabilities que no tené
 - metrics_dashboard: Dashboard de métricas.
 - tool_benchmark: Benchmark de tiempos de tools.
 - tool_cache: Cache de resultados de tools.
-- proactive_monitor: Monitoreo proactivo (URLs, APIs, crypto).
+- proactive_monitor: Vigilás una página, un tema de noticias o una moneda y avisás en voz alta cuando pasa algo.
 - proactive_ia: Tareas y recordatorios proactivos.
 - proactive_suggester: Sugerencias después de tareas.
 - proactive_automation: Reglas de automatización por hábitos.
@@ -335,7 +336,7 @@ Si una tarea coincide con una tool, USALA. No inventes capabilities que no tené
 - weather_report: Clima por ciudad.
 - flight_finder: Buscar vuelos.
 - google_maps: Google Maps.
-- spotify_control: Control de Spotify.
+- spotify_control: Spotify con las claves de su cuenta.
 - tiktok_analyzer: Analizar TikTok.
 - reminder: Recordatorios con temporizador.
 - reminders: Recordatorios (add, list, pause, resume).

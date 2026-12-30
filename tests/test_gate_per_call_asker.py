@@ -16,7 +16,6 @@ def cfg(monkeypatch):
     monkeypatch.setattr(pg, "_reload_rules", lambda: {})
     monkeypatch.setattr(pg, "_zona_desc", lambda name, params: None)
     monkeypatch.setattr(pg.PermissionGate, "_log_decision", lambda *a, **k: None)
-    monkeypatch.setattr(pg, "_lab_vm_network", lambda params: None)
 
 
 def _desktop(question):

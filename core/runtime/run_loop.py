@@ -46,10 +46,8 @@ class RunLoopMixin:
             print("[ERIS] Sin API key de Gemini: chat por texto deshabilitado (usá openrouter_api_key).")
             self.ui.write_log("SYS: Sin API key de Gemini. Configurá openrouter_api_key para chat por texto.")
             return
-        client = genai.Client(
-            api_key=_api_key,
-            http_options={"api_version": "v1beta"}
-        )
+        from core.model_config import gemini_client
+        client = gemini_client(_api_key)
 
         reconnect_delay   = 1.0
         consecutive_fails = 0

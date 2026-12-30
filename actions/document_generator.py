@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 from datetime import datetime
 
+from core.user_folders import folder as user_folder, free_path
+
 try:
     from docx import Document
     from docx.shared import Pt, Inches, Cm, RGBColor
@@ -309,14 +311,14 @@ def _resolve_output_dir(path_raw: str) -> Path:
                 from actions.path_helper import get_desktop_path
                 desk = Path(get_desktop_path())
             except Exception:
-                desk = Path.home() / "Desktop"
+                desk = user_folder("desktop")
             p = desk / path_raw
         return p
     try:
         from actions.path_helper import get_desktop_path
         desk = Path(get_desktop_path())
     except Exception:
-        desk = Path.home() / "Desktop"
+        desk = user_folder("desktop")
     return desk / "ERIS_Documentos"
 
 
@@ -332,7 +334,7 @@ def _convert_to_pdf(parameters: dict) -> str:
         return f"Error: Solo soporto .docx, no {src.suffix}"
     output_dir = Path(output) if output else src.parent
     output_dir.mkdir(parents=True, exist_ok=True)
-    pdf_path = output_dir / (src.stem + ".pdf")
+    pdf_path = free_path(output_dir / (src.stem + ".pdf"))
     return _do_convert_to_pdf(src, output_dir, pdf_path.name)
 
 

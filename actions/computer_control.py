@@ -5,6 +5,7 @@ import os
 import time
 import math
 import random
+import re
 import subprocess
 import json
 try:
@@ -259,7 +260,7 @@ def computer_control(parameters: dict, player=None) -> str:
     url = parameters.get("url", "")
     description = parameters.get("description", "")
     field = parameters.get("field", "")
-    clear_first = parameters.get("clear_first", True)
+    clear_first = parameters.get("clear_first", False)  # what he wrote is not hers to erase
     smooth = parameters.get("smooth", True)
 
     if not action:
@@ -371,8 +372,7 @@ def computer_control(parameters: dict, player=None) -> str:
             pyautogui.hotkey("ctrl", "y")
             return "Rehacer ejecutado."
         elif action == "save":
-            pyautogui.hotkey("ctrl", "s")
-            return "Guardado (Ctrl+S)."
+            return _save()
         elif action == "enter":
             pyautogui.press("enter")
             return "Enter presionado."
@@ -418,6 +418,31 @@ def computer_control(parameters: dict, player=None) -> str:
         return "Error en computer_control: {}".format(str(e)[:100])
 
 
+# What each program's window is called, in Spanish and English.
+_WINDOW_NAMES = {
+    "notepad.exe": ("bloc de notas", "notepad"),
+    "calc.exe": ("calculadora", "calculator"),
+    "cmd.exe": ("símbolo del sistema", "command prompt", "cmd.exe"),
+    "powershell.exe": ("powershell",),
+    "winword.exe": ("word",),
+    "write.exe": ("wordpad",),
+    "excel.exe": ("excel",),
+    "mspaint.exe": ("paint",),
+    "explorer.exe": ("explorador de archivos", "file explorer"),
+}
+
+
+def _window_id(window):
+    return getattr(window, "_hWnd", None) or id(window)
+
+
+def _window_names(exe: str, app_name: str):
+    """Pattern matching the titles of this app's windows, by whole words."""
+    stem = os.path.basename(exe).lower().removesuffix(".exe")
+    names = _WINDOW_NAMES.get(exe.lower()) or (stem, app_name.lower().strip())
+    return re.compile("|".join(r"(?<!\w){}(?!\w)".format(re.escape(n)) for n in names if n), re.I)
+
+
 def _open_app_and_type(app_name: str, text: str) -> str:
     if not app_name:
         return "Error: Necesito el nombre de la app (ej: 'notepad', 'bloc de notas')."
@@ -438,6 +463,7 @@ def _open_app_and_type(app_name: str, text: str) -> str:
     }
 
     exe = app_map.get(app_name.lower().strip(), app_name)
+    before = {_window_id(w) for w in gw.getAllWindows()}
     try:
         subprocess.Popen(exe, shell=False)
     except Exception:
@@ -446,25 +472,17 @@ def _open_app_and_type(app_name: str, text: str) -> str:
         except Exception as e:
             return f"No pude abrir '{app_name}': {str(e)[:80]}"
 
-    # Wait for window to appear and focus it
-    keywords = [exe.replace(".exe", "").lower(), app_name.lower(),
-                "bloc de notas", "notepad", "sin título", "calculadora", "paint",
-                "word", "excel", "powershell", "símbolo"]
-
+    # Only a window of this app: another open document is never written. The
+    # window that just opened wins; one that was already there (an app that
+    # reuses its window) counts after ~2 s without a new one.
+    names = _window_names(exe, app_name)
     time.sleep(0.5)
     for attempt in range(15):
         time.sleep(0.3)
-        all_wins = gw.getAllWindows()
-        target = None
-        for w in all_wins:
-            if not w.visible or not w.title:
-                continue
-            for kw in keywords:
-                if kw in w.title.lower():
-                    target = w
-                    break
-            if target:
-                break
+        found = [w for w in gw.getAllWindows() if w.visible and w.title and names.search(w.title)]
+        target = next((w for w in found if _window_id(w) not in before), None)
+        if target is None and found and attempt >= 6:
+            target = found[0]
         if target:
             # Into that window even if the owner clicked elsewhere (UIA), or refused.
             from core import background_input
@@ -473,11 +491,20 @@ def _open_app_and_type(app_name: str, text: str) -> str:
             except Exception as e:
                 ok, how = False, str(e)[:120]
             if ok:
-                return "Abierto '{}' y escrito el texto en la ventana.".format(app_name)
+                return "Abierto '{}' y escrito el texto en la ventana.".format(app_name) + _shown(how, target.title)
             return "Abrí '{}' pero no escribí: {}.".format(app_name, how)
 
     # The window never showed up: typing now would land in another window.
     return "Abrí '{}' pero no encontré su ventana, así que no escribí nada.".format(app_name)
+
+
+def _shown(how: str, window: str) -> str:
+    """After keys in a program without a text box: what it shows now."""
+    if how != "keys":
+        return ""
+    from core import background_input
+    says = background_input.window_says(window)
+    return " Ahora la ventana muestra: {}".format(says) if says else ""
 
 
 def _type_into_window(window: str, text: str, clear_first: bool = False) -> str:
@@ -488,15 +515,15 @@ def _type_into_window(window: str, text: str, clear_first: bool = False) -> str:
     ok, how = background_input.write_to_window(window, text, append=not clear_first)
     if not ok:
         return "No escribí en '{}': {}.".format(window, how)
-    return "Texto escrito en '{}': '{}'.".format(window, text[:50] + ("..." if len(text) > 50 else ""))
+    return ("Texto escrito en '{}': '{}'.".format(window, text[:50] + ("..." if len(text) > 50 else ""))
+            + _shown(how, window))
 
 
 def _type_text(text: str, clear_first: bool = False) -> str:
     if not text:
         return "Error: No se proporciono texto."
     if clear_first:
-        pyautogui.hotkey("ctrl", "a")
-        time.sleep(0.05)
+        _select_field()
     pyperclip.copy(text)
     time.sleep(0.03)
     pyautogui.hotkey("ctrl", "v")
@@ -596,9 +623,30 @@ def _screenshot(save_path: str = "") -> str:
     return "Screenshot guardada en: {}".format(save_path)
 
 
-def _clear_field() -> str:
-    pyautogui.hotkey("ctrl", "a")
+def _select_field() -> None:
+    """All the text of the focused field; Ctrl+A opens a file in a Spanish Notepad."""
+    pyautogui.hotkey("ctrl", "home")
+    pyautogui.hotkey("ctrl", "shift", "end")
     time.sleep(0.05)
+
+
+def _save() -> str:
+    """Save what is in front from its own menu, and say only what is known."""
+    from core import background_input
+    from core.program_ui import Window
+    try:
+        saved = Window(background_input.foreground_hwnd()).save()
+    except Exception:
+        saved = None
+    if saved is None:
+        pyautogui.hotkey("ctrl", "s")
+        return "Apreté Ctrl+S, pero no pude comprobar que quedó guardado."
+    return "Guardado desde el menú del programa." if saved else \
+        "El programa pide un nombre para guardar el archivo: todavía no está guardado (seguí con use_program)."
+
+
+def _clear_field() -> str:
+    _select_field()
     pyautogui.press("delete")
     return "Campo limpiado."
 

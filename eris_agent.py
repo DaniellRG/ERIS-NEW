@@ -2,14 +2,14 @@
 """
 ERIS AGENT — Lightweight client for remote devices.
 
-Connects to central Eris Server (ZimaOS) and:
+Connects to central Eris Server and:
   1. Receives audio stream → reproduces locally via pacat
   2. Captures microphone    → sends to server via WebSocket
   3. Executes commands      → file ops, system control, etc.
 
 Usage:
-  python eris_agent.py --host 100.69.172.124 --port 8765 --device-id "mi-pc-trabajo"
-  python eris_agent.py --host 100.69.172.124  (auto-detect device-id)
+  python eris_agent.py --host <server-address> --port 8765 --device-id "mi-pc-trabajo"
+  python eris_agent.py --host <server-address>  (auto-detect device-id)
 """
 
 import sys, os, argparse, json, time, socket, threading, asyncio

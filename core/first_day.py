@@ -2,10 +2,12 @@
 
 The first-start dialog (``gui/first_day_dialog.py``) asks the person's name and
 what they do or need; ``welcome`` keeps both on this PC only: the name in
-long-term memory and the relationship memory, the answers as her first
-memories in the vault (memory recall reads them).
+long-term memory and the relationship memory, the answers as the first things
+she knows about them (`core.owner_facts`).
 """
 from __future__ import annotations
+
+import re
 
 from core import owner
 
@@ -31,8 +33,7 @@ def welcome(name: str, about: str = "") -> None:
     from actions import relationship
     relationship.set_user_name(name)
 
-    facts = [f"La persona con la que vivo en esta PC se llama {name}."]
-    if about:
-        facts.append(f"El primer día me contó a qué se dedica y en qué quiere ayuda: {about}")
-    from core import memory_tags
-    memory_tags.save(facts, [])
+    from core import owner_facts
+    for said in re.split(r"(?<=[.!?])\s+", about):
+        if said:
+            owner_facts.add(f"El primer día contó: {said}", "quien", said=said)

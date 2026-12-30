@@ -1,4 +1,7 @@
-"""ERIS side of the cloned voice: launch the local voice server and play its audio.
+"""Her own voice: the cloned one, said by a local server, or the owner's of ElevenLabs.
+
+With ``tts_backend`` "elevenlabs" ``stream_pcm`` asks core/eleven_voice.py first and the
+server stays unloaded; it is loaded when ElevenLabs cannot speak for a while.
 
 The server (tools/voice_clone_server.py) runs in its own Python environment with
 CUDA torch and faster-qwen3-tts; ERIS never imports those. Settings live in
@@ -21,6 +24,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import threading
 import time
@@ -29,6 +33,7 @@ from typing import Callable, Iterable, Iterator, Optional
 
 BASE = Path(__file__).resolve().parent.parent
 SERVER_SCRIPT = BASE / "tools" / "voice_clone_server.py"
+HER_VOICES = ("qwen_clone", "elevenlabs")  # the values of tts_backend said through this module
 _STATE_FILE = BASE / "memory" / "voice_clone_server.json"
 _LIFECYCLE_LOCK = threading.RLock()
 _SHUTTING_DOWN = threading.Event()
@@ -111,6 +116,20 @@ def _server_alive() -> bool:
 def stream_pcm(text: str, chunk_bytes: int = 4800) -> Iterator[bytes]:
     """Open the request now (raises VoiceCloneUnavailable) and return a PCM chunk iterator.
 
+    ElevenLabs goes first when the owner chose it; what it cannot say, this PC does.
+    """
+    from core import eleven_voice
+    if eleven_voice.usable():
+        try:
+            return eleven_voice.stream_pcm(_fit(text))
+        except eleven_voice.Unavailable:
+            pass
+    return stream_cloned(text, chunk_bytes)
+
+
+def stream_cloned(text: str, chunk_bytes: int = 4800) -> Iterator[bytes]:
+    """The cloned voice of this PC.
+
     In game mode (core.game_mode) the voice server is stopped to free the GPU:
     Gemini's voice says the text instead.
     """
@@ -180,6 +199,15 @@ def _play_with_sounddevice(chunks: Iterable[bytes]) -> None:
     with sd.RawOutputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16", device=device) as out:
         for chunk in chunks:
             out.write(chunk)
+
+
+def play_sample(pcm: bytes) -> None:
+    """A phrase out loud for the buttons of Settings, by the way her voice goes on this system."""
+    if os.name != "nt" and shutil.which("pacat"):
+        subprocess.run(["pacat", "--rate=24000", "--format=S16LE", "--channels=1"], input=pcm,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=True)
+    else:
+        _play_with_sounddevice([pcm])
 
 
 class _Counted:
@@ -545,10 +573,30 @@ def stop_if_idle(limit_s: float, now: Optional[float] = None) -> Optional[str]:
         return result
 
 
+def prepare(backend: Optional[str] = None) -> str:
+    """Get ready the voice the owner chose: at the start, after a change and after a game."""
+    from core import eleven_voice
+    if (backend or _config().get("tts_backend")) not in HER_VOICES:
+        return ""
+    if not eleven_voice.usable():
+        return ensure_server()
+    stop_server()
+    _IDLE_STOPPED.set()  # ``wake`` loads it if ElevenLabs cannot speak
+    return "Hablo con la voz de ElevenLabs; la de esta PC queda sin cargar, de repuesto."
+
+
+def prepare_later(backend: Optional[str] = None) -> None:
+    """``prepare`` without making anybody wait (stopping the server can take seconds)."""
+    def job() -> None:
+        if said := prepare(backend):
+            print("[ERIS] " + said)
+    _in_background(job)
+
+
 def wake() -> bool:
     """Start the server again in the background after an idle stop (True when started)."""
-    from core import game_mode
-    if game_mode.active() or _SHUTTING_DOWN.is_set():
+    from core import eleven_voice, game_mode
+    if eleven_voice.usable() or game_mode.active() or _SHUTTING_DOWN.is_set():
         return False
     with _WAKE_LOCK:
         if not _IDLE_STOPPED.is_set():

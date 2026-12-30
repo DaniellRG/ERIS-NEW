@@ -4,19 +4,20 @@ gui/widgets/floating.py — ERIS's small always-on-top orb.
 
 FloatingOrb: frameless, always on top, draggable. It shows ERIS's own
 particle orb (ParticleOrb, the same design as always); one click unfolds four
-petals (chat, mute, files, terminal), a double click opens the main window,
-and outside the orb clicks pass through to what is below it.
+petals (chat, mute, files, terminal), a double click writes to her, the right
+button opens her menu (look_menu.py), and outside the orb clicks pass through to what is below it.
 """
 from __future__ import annotations
 
 import math
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer
+from PyQt6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QRegion
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from gui.styles import C
-from gui.widgets.orb import ParticleOrb, WebGLOrb
+from gui.widgets import float_place
+from gui.widgets.orb import NoOrb, ParticleOrb, WebGLOrb
 
 
 class FloatingOrb(QWidget):
@@ -24,7 +25,7 @@ class FloatingOrb(QWidget):
 
     Drag it anywhere. One click unfolds four petals around it (chat, mute,
     files, terminal); another click, or leaving it with the mouse, folds them.
-    A double click opens the main window. Outside the orb (and the open
+    A double click writes to her, the right button opens her menu. Outside the orb (and the open
     petals) clicks pass through to whatever is below it.
     """
 
@@ -38,7 +39,8 @@ class FloatingOrb(QWidget):
     _R_OUT = 1.92       # and end here when fully open (sphere.html R_OUT)
     _LEAVE_MS = 1200    # fold this long after the mouse leaves
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, asleep: bool = False):
+        """``asleep``: the sphere itself is made the first time the orb is shown."""
         super().__init__(parent)
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -61,8 +63,8 @@ class FloatingOrb(QWidget):
         self._drag_pos = None
         self._drag_start = None
         self._visible = False
-        self._placed = False
-        self.show_main_callback = None
+        self._carried = False
+        self.write_callback = self.menu_callback = None
         self.petal_callback = None
 
         self._anim = QTimer(self)
@@ -76,7 +78,12 @@ class FloatingOrb(QWidget):
         self._leave_timer.setSingleShot(True)
         self._leave_timer.setInterval(self._LEAVE_MS)
         self._leave_timer.timeout.connect(self._on_leave_timeout)
-        self._orb = self._make_orb()
+        self._put_orb(NoOrb(self) if asleep else self._make_orb())
+        self._update_mask()
+
+    def _put_orb(self, orb):
+        self._orb = orb
+        side = self.width()
         self._orb.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._orb.setMinimumSize(0, 0)
         if self._page_petals():
@@ -84,7 +91,14 @@ class FloatingOrb(QWidget):
         else:
             offset = (side - self._ORB) // 2
             self._orb.setGeometry(offset, offset, self._ORB, self._ORB)
-        self._update_mask()
+
+    def _wake(self):
+        """The first time it is seen: the sphere takes the place that was kept for it."""
+        kept = self._orb
+        self._put_orb(self._make_orb())
+        self._orb.set_state(kept._state)
+        self._orb.show()
+        kept.deleteLater()
 
     def _make_orb(self):
         """ERIS's usual particle sphere; the painted orb if Chromium fails."""
@@ -138,7 +152,7 @@ class FloatingOrb(QWidget):
             r = int(self._ring()[1] * 1.08) + 4
         else:
             r = int(self._R * 1.15)
-        self.setMask(QRegion(int(c.x()) - r, int(c.y()) - r, 2 * r, 2 * r, QRegion.RegionType.Ellipse))
+        float_place.cut(self, QRegion(int(c.x()) - r, int(c.y()) - r, 2 * r, 2 * r, QRegion.RegionType.Ellipse))
 
     # ── petals ────────────────────────────────────────────────────────────
     @property
@@ -175,9 +189,10 @@ class FloatingOrb(QWidget):
             self.petal_callback(name)
         return name
 
-    def open_main(self):
-        if self.show_main_callback:
-            self.show_main_callback()
+    def seen(self) -> QRect:
+        """The sphere, without the room its petals take around it."""
+        side = (self.width() - self._ORB) // 2
+        return QRect(side, side, self._ORB, self._ORB)
 
     # ── mouse ─────────────────────────────────────────────────────────────
     def mousePressEvent(self, e):
@@ -185,12 +200,17 @@ class FloatingOrb(QWidget):
             self._drag_pos = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
             self._drag_start = e.globalPosition().toPoint()
         elif e.button() == Qt.MouseButton.RightButton:
-            self.open_main()
+            if self.menu_callback:
+                self.menu_callback(e.globalPosition().toPoint())
 
     def mouseMoveEvent(self, e):
         if e.buttons() & Qt.MouseButton.LeftButton and self._drag_pos is not None:
-            self.move(e.globalPosition().toPoint() - self._drag_pos)
-            self._placed = True
+            at = e.globalPosition().toPoint()
+            if (at - self._drag_start).manhattanLength() >= 10 and float_place.system_carries(self):
+                self._drag_pos = self._drag_start = None
+                return
+            self.move(at - self._drag_pos)
+            self._carried = True
             return
         hover = self.petal_at(e.position())
         if hover != self._hover:
@@ -206,13 +226,17 @@ class FloatingOrb(QWidget):
                     self._click_timer.start()  # a double click cancels it
                 else:
                     self.activate_at(e.position())
+            if self._carried:
+                self._carried = False
+                float_place.keep(self, "orb", self.seen())
         self._drag_pos = None
         self._drag_start = None
 
     def mouseDoubleClickEvent(self, e):
         if self.on_orb(e.position()):
             self._click_timer.stop()
-            self.open_main()
+            if self.write_callback:
+                self.write_callback()
 
     def enterEvent(self, e):
         self._leave_timer.stop()
@@ -251,10 +275,17 @@ class FloatingOrb(QWidget):
             if (step > 0 and self._progress >= self._target) or (step < 0 and self._progress <= self._target):
                 self._progress = self._target
             self._update_mask()
+            if not self._progress:
+                QTimer.singleShot(300, self._cut_again)  # her page draws the last petals a moment later
         self._level *= 0.9
         if self._progress == self._target and self._page_petals():
             self._anim.stop()  # nothing left to animate here; the page draws the rest
         self.update()
+
+    def _cut_again(self):
+        if not self._progress and float_place.leaves_traces():
+            self.clearMask()
+            self._update_mask()
 
     def showEvent(self, e):
         self._anim.start()
@@ -306,10 +337,10 @@ class FloatingOrb(QWidget):
     # ── show / hide ───────────────────────────────────────────────────────
     def show_float(self):
         self._visible = True
-        if not self._placed:
-            screen = QApplication.primaryScreen().availableGeometry()
-            self.move(screen.right() - self.width() - 20, screen.top() + screen.height() // 3)
-            self._placed = True
+        if isinstance(self._orb, NoOrb):
+            self._wake()
+        if not self.isVisible():
+            float_place.put(self, "orb", self.seen())
         if hasattr(self._orb, "set_paused"):
             self._orb.set_paused(False)
         self.show()

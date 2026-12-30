@@ -10,6 +10,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from core.user_folders import folder as user_folder
+
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 SCRIPTS_DIR = os.path.join(DATA_DIR, "generated_scripts")
 INDEX_FILE = os.path.join(DATA_DIR, "generated_scripts_index.json")
@@ -30,7 +32,7 @@ def _resolve_output_path(file_path: str, language: str) -> str:
             from actions.path_helper import get_desktop_path
             desk = Path(get_desktop_path())
         except Exception:
-            desk = Path.home() / "Desktop"
+            desk = user_folder("desktop")
         ext_map = {"python": ".py", "powershell": ".ps1", "batch": ".bat"}
         ext = ext_map.get(language, ".py")
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")

@@ -11,6 +11,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from core.user_folders import folder as user_folder
+
 from core.platform_compat import run_flags
 try:
     import imageio_ffmpeg
@@ -85,7 +87,7 @@ def _get_desktop() -> Path:
         from actions.path_helper import get_desktop_path
         return Path(get_desktop_path())
     except Exception:
-        return Path.home() / "Desktop"
+        return user_folder("desktop")
 
 
 def _generate_melody_ssml(lyrics: str, genero: str, estilo_voz: str) -> str:

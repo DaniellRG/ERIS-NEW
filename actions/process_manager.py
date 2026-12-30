@@ -6,6 +6,8 @@ import subprocess
 import time
 from datetime import datetime
 
+from core.shell_text import ps as _text
+
 try:
     import psutil
     HAS_PSUTIL = True
@@ -317,7 +319,7 @@ def process_manager(parameters: dict, player=None) -> str:
                 result = subprocess.run(
                     ["powershell", "-Command",
                      f'New-ItemProperty -Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" '
-                     f'-Name "{name}" -Value "{command}" -PropertyType String -Force'],
+                     f'-Name {_text(name)} -Value {_text(command)} -PropertyType String -Force'],
                     capture_output=True, text=True, timeout=10
                 )
                 if result.returncode == 0:
@@ -338,7 +340,7 @@ def process_manager(parameters: dict, player=None) -> str:
                 result = subprocess.run(
                     ["powershell", "-Command",
                      f'Remove-ItemProperty -Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" '
-                     f'-Name "{name}" -Force'],
+                     f'-Name {_text(name)} -Force'],
                     capture_output=True, text=True, timeout=10
                 )
                 if result.returncode == 0:

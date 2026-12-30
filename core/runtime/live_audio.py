@@ -39,6 +39,7 @@ from core.runtime.helpers import _run_self_improvement
 from core.runtime.helpers import _store_episode
 from core.runtime.sound import sd
 from core.tool_declarations import LIVE_TOOL_DECLARATIONS
+from core.voice_clone_client import HER_VOICES
 from google.genai import types
 
 # Set at runtime (see the module docstring).
@@ -215,7 +216,9 @@ class LiveAudioMixin:
                                 # Show window from tray
                                 try:
                                     def _show():
-                                        self.ui.show_and_activate()
+                                        from core import bar_desk
+                                        if not bar_desk.chosen():  # the bar is always in sight
+                                            self.ui.show_and_activate()
                                         tray = self.ui.tray_icon
                                         if tray is not None:
                                             tray.showMessage("ERIS", "Estoy aqui. Dime.", tray.icon(), 3000)
@@ -544,7 +547,7 @@ class LiveAudioMixin:
 
                     if response.data:
                         if not self._stop_requested.is_set():
-                            if _cached_tts_backend not in ("fish", "kokoro", "pykokoro", "edge", "sapi", "qwen_clone"):
+                            if _cached_tts_backend not in ("fish", "kokoro", "pykokoro", "edge", "sapi", *HER_VOICES):
                                 self.audio_in_queue.put_nowait(response.data)
                                 self._last_audio_ts = time.time()
 
@@ -589,10 +592,10 @@ class LiveAudioMixin:
                                 if frag:
                                     out_buf.append(frag)
                                     self.ui.stream_eris_chunk(frag)
-                                    if _cached_tts_backend == "qwen_clone" and self._stop_requested.is_set():
+                                    if _cached_tts_backend in HER_VOICES and self._stop_requested.is_set():
                                         if _clone_spk is not None:
                                             _clone_spk.cancel()  # stopped: drop what was not said
-                                    elif _cached_tts_backend == "qwen_clone":
+                                    elif _cached_tts_backend in HER_VOICES:
                                         try:
                                             if _clone_spk is None:
                                                 _clone_spk = self._make_clone_speaker()
@@ -841,14 +844,14 @@ class LiveAudioMixin:
                                             self._turn_done_event.set()
                                 threading.Thread(target=_kokoro_play, daemon=True).start()
                                 print(f"[ERIS] 🎙️ {_cached_tts_backend}: {out_full[:60]}...")
-                            # ── Cloned voice: stream the local Qwen3-TTS server into the player ──
-                            elif _cached_tts_backend == "qwen_clone" and _stopped_turn:
+                            # ── Her own voice (cloned or ElevenLabs), streamed into the player ──
+                            elif _cached_tts_backend in HER_VOICES and _stopped_turn:
                                 if _clone_spk is not None:
                                     _clone_spk.cancel()  # stopped: never flush the rest
                                 _clone_spk = None
                                 if self._turn_done_event:
                                     self._turn_done_event.set()
-                            elif _cached_tts_backend == "qwen_clone":
+                            elif _cached_tts_backend in HER_VOICES:
                                 try:
                                     if _clone_spk is None:
                                         _clone_spk = self._make_clone_speaker()
@@ -859,7 +862,7 @@ class LiveAudioMixin:
                                         self._turn_done_event.set()
                                 _clone_spk = None
                                 if out_full.strip():
-                                    print(f"[ERIS] 🎙️ voz clonada: {out_full[:60]}...")
+                                    print(f"[ERIS] 🎙️ {_cached_tts_backend}: {out_full[:60]}...")
                             # ── SAPI local (Windows, 100% offline): sintetizar con Windows SAPI ──
                             elif _cached_tts_backend == "sapi" and out_full.strip():
                                 def _sapi_play(_txt=out_full):

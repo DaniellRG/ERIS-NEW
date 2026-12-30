@@ -107,6 +107,10 @@ def auto_install_package(package_name: str, reason: str = "") -> dict:
     if package_name.lower() in dangerous:
         return {"error": "Paquete del sistema, no se puede instalar"}
     
+    from core import change_guard
+    waits = change_guard.packages_need_yes([package_name], reason)
+    if waits:
+        return {"status": "necesita_aprobacion", "detail": waits}
     try:
         result = subprocess.run(
             [sys.executable, "-m", "pip", "install", package_name],

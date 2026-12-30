@@ -116,28 +116,17 @@ def _deliver_linux(title: str, message: str, priority: str, silent: bool) -> boo
 def _deliver_windows(title: str, message: str, priority: str, silent: bool) -> bool:
     """Envía notificación toast en Windows."""
     try:
-        ps_script = """
+        from core.shell_text import ps, xml
+        toast = (f'<toast><visual><binding template="ToastGeneric"><text>{xml(title)}</text><text>{xml(message)}</text>'
+                 '</binding></visual><audio src="ms-winsoundevent:Notification.Default"/></toast>')
+        ps_script = f"""
 [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
 [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom, ContentType = WindowsRuntime] | Out-Null
-
-$template = @"
-<toast>
-    <visual>
-        <binding template="ToastGeneric">
-            <text>{title}</text>
-            <text>{message}</text>
-        </binding>
-    </visual>
-    <audio src="ms-winsoundevent:Notification.Default"/>
-</toast>
-"@
-
 $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
-$xml.LoadXml($template)
-
+$xml.LoadXml({ps(toast)})
 $toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("ERIS").Show($toast)
-""".format(title=title.replace("'", "''"), message=message.replace("'", "''"))
+"""
 
         result = subprocess.run(
             ["powershell", "-Command", ps_script],

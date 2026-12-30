@@ -192,7 +192,7 @@ def _looks_like_action_request(text: str) -> bool:
 #: Señales de CONSULTA (información), complementarias a `_EXEC_STEMS`.
 _QUERY_CUES = (
     "que es", "como se", "como funciona", "cual es", "cuales son", "donde esta",
-    "para que sirve", "por que", "explicame", "explica", "contame", "conta ",
+    "para que sirve", "por que", "explicame", "explica",
     "resumime", "resumen de", "dame un resumen", "buscame informacion",
     "busca informacion", "noticias", "clima", "precio", "cotizacion",
     "definicion", "significa", "diferencia entre", "compara", "analiza",

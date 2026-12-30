@@ -328,7 +328,7 @@ def test_a_secret_in_an_unpushed_commit_is_never_pushed(fpcs):
 
 @pytest.mark.parametrize("secret", [
     "sk-svcacct-" + "A" * 30, "gho_" + "a" * 36, "ghs_" + "a" * 36, "gsk_" + "a" * 40,
-    "AKIA" + "ABCDEFGHIJKLMNOP", "xoxb-1234567890-abcdefghij", "ya29." + "a" * 30,
+    "sk_" + "a1" * 24, "AKIA" + "ABCDEFGHIJKLMNOP", "xoxb-1234567890-abcdefghij", "ya29." + "a" * 30,
     "Nz" + "a" * 22 + "." + "b" * 6 + "." + "c" * 27, "OD" + "a" * 22 + "." + "b" * 6 + "." + "c" * 27,
 ])
 def test_common_key_shapes_are_caught(secret):

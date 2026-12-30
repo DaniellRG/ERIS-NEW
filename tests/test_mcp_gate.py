@@ -133,6 +133,13 @@ def test_with_token_wrong_or_missing_token_is_401(server):
 
 
 @pytest.mark.parametrize("server", ["s3cret"], indirect=True)
+def test_a_refused_request_always_gets_its_answer(server):
+    # Windows resets a connection closed with unread data: the client saw an abort, not the 401
+    big = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"x": "y" * 300_000}}
+    assert [_post(server, big, token="nope")[0] for _ in range(8)] == [401] * 8
+
+
+@pytest.mark.parametrize("server", ["s3cret"], indirect=True)
 def test_with_token_call_goes_through_the_gate(server, tool, monkeypatch):
     gate = _Gate(allowed=False)
     _use_gate(monkeypatch, gate)

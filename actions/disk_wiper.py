@@ -1,6 +1,7 @@
 import os
 import sys
 import random
+import re
 import hashlib
 import string
 import json
@@ -230,10 +231,18 @@ def _wipe_disk(parameters: dict):
     return f"Disk {drive} wiped ({passes} passes, method: {method})"
 
 
+def _letter(drive) -> str:
+    """Only the letter of a drive ever reaches PowerShell."""
+    found = re.fullmatch(r"\s*([A-Za-z]):?[\\/]*\s*", str(drive))
+    if not found:
+        raise ValueError(f"no es una unidad: {str(drive)[:40]}")
+    return found[1]
+
+
 def _get_drive_size(drive):
     ps_cmd = (
-        f"(Get-PSDrive -Name {drive.strip(':\\')} -ErrorAction SilentlyContinue).Free + "
-        f"(Get-PSDrive -Name {drive.strip(':\\')} -ErrorAction SilentlyContinue).Used"
+        f"(Get-PSDrive -Name {_letter(drive)} -ErrorAction SilentlyContinue).Free + "
+        f"(Get-PSDrive -Name {_letter(drive)} -ErrorAction SilentlyContinue).Used"
     )
     try:
         result = subprocess.run(
@@ -251,7 +260,7 @@ def _disk_info(parameters: dict):
     drive = parameters.get("drive", os.path.splitdrive(os.getcwd())[0])
 
     ps_cmd = (
-        f"Get-PSDrive -Name {drive.strip(':\\\\')} -ErrorAction SilentlyContinue | "
+        f"Get-PSDrive -Name {_letter(drive)} -ErrorAction SilentlyContinue | "
         f"Select-Object Name, @{{N='Used';E={{$_.Used}}}}, @{{N='Free';E={{$_.Free}}}}, "
         f"Root, Provider | ConvertTo-Json -Compress"
     )

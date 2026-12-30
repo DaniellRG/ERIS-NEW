@@ -87,7 +87,7 @@ Servidores expuestos (todos en 127.0.0.1):
 Puerto	Servicio	Autenticación	Estado
 8765	mobile_server (health + /chat)	Bearer token	✅ Seguro
 8080	api_server (REST)	Bearer token	✅ Seguro
-8766	WebSocket	Bearer token	✅ Seguro
+8766	WebSocket	Solo 127.0.0.1; rechaza navegadores	✅ Seguro
 8888	Web dashboard	Bearer token	✅ Seguro
 NUNCA exponer estos puertos a 0.0.0.0 o a la red local sin autenticación.
 Token de seguridad:

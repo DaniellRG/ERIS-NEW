@@ -58,7 +58,7 @@ def test_a_hung_or_overloaded_gemini_model_hands_the_turn_to_the_next(monkeypatc
 
 
 def test_an_empty_gemini_reply_is_an_error_and_is_not_kept(monkeypatch):
-    chat, _ = _gemini(monkeypatch, {"m1": "", "m2": "no"})
+    chat, _ = _gemini(monkeypatch, {"m1": "", "m2": ""})
     out = asyncio.run(chat._chat_gemini("cambiá la música"))
     assert out.startswith("Error de Gemini")
     assert [getattr(m, "role", None) for m in chat._history] == ["user"]

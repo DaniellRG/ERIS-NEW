@@ -260,6 +260,7 @@ _SECRET = re.compile(
     r"|[MNO][A-Za-z0-9_-]{23,27}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}"  # Discord
     r"|\d{5,}:[A-Za-z0-9_-]{20,}"  # Telegram
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"
+    r"|\bsk_[A-Za-z0-9]{30,}"  # ElevenLabs
     r"|gsk_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|ya29\.[0-9A-Za-z_-]{20,}")
 _FAKE_SECRETS = {"123456789:AAH-abcdefghijklmnopqrstuvwxyz_0123"}  # test fixture token
 

@@ -124,8 +124,10 @@ def _execute(data: dict, inputs: dict, player=None) -> str:
                 t2.setdefault("retries", global_retries)
                 sub_steps.append(t2)
             results = {}
+            from core.permission_gate import carry_mode
+            run_step = carry_mode(_run_step)
             with ThreadPoolExecutor(max_workers=min(len(tasks), 4)) as pool:
-                futures = {pool.submit(_run_step, t, ctx): idx for idx, t in enumerate(sub_steps)}
+                futures = {pool.submit(run_step, t, ctx): idx for idx, t in enumerate(sub_steps)}
                 for fut in as_completed(futures):
                     idx = futures[fut]
                     try:

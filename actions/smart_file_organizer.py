@@ -4,6 +4,8 @@ import hashlib
 import shutil
 from pathlib import Path
 
+from core.user_folders import folder as user_folder
+
 def get_file_md5(file_path: Path) -> str:
     """Calcula el hash MD5 de un archivo para detectar duplicados reales."""
     hash_md5 = hashlib.md5()
@@ -24,7 +26,7 @@ def smart_file_organizer(parameters: dict, player=None) -> str:
     
     if not target_dir_str:
         # Por defecto, usar la carpeta de descargas del usuario en Windows o Escritorio
-        target_dir_str = str(Path.home() / "Downloads")
+        target_dir_str = str(user_folder("downloads"))
         
     target_path = Path(target_dir_str).resolve()
     if not target_path.exists() or not target_path.is_dir():

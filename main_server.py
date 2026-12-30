@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-ERIS SERVER MODE — headless deployment for ZimaOS/Docker.
+ERIS SERVER MODE — headless deployment for Docker.
 
 Runs Eris without Qt event loop block (no app.exec_).
 All interaction via HTTP API (8080), WebSocket chat (8765),
@@ -17,6 +17,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 print("[MAIN-SERVER] Initializing server mode...")
 
 def main():
+    # Her code and her packages only change with the owner's yes (core/change_guard.py).
+    from core import change_guard
+    change_guard.install()
+
     # 1) Setup single instance (Linux fallback to PID file)
     _pidfile = os.path.join(os.path.dirname(__file__), "data", "eris_server.pid")
     os.makedirs(os.path.dirname(_pidfile), exist_ok=True)
@@ -55,10 +59,10 @@ def main():
 
     # 4) Identity restore
     try:
-        from core.identity_persistence import restore_latest
-        restore_result = restore_latest()
+        from core.identity_persistence import repair
+        restore_result = repair()
         if restore_result.get("files_restored", 0) > 0:
-            print(f"[MAIN-SERVER] Identity restaurada: {restore_result['files_restored']} archivos")
+            print(f"[MAIN-SERVER] Identity: {restore_result['files_restored']} archivos recuperados")
     except Exception as e:
         print(f"[MAIN-SERVER] Identity skip: {str(e)[:60]}")
 
@@ -72,7 +76,7 @@ def main():
     from actions.api_server import api_server
     from actions.mobile_server import start as mobile_start
 
-    # API REST server (port 8081 on server to avoid ZimaOS conflict on 8080)
+    # API REST server (port 8081 on a server)
     if api_server:
         server_port = int(os.environ.get("ERIS_API_PORT", "8081"))
         try:
@@ -84,7 +88,7 @@ def main():
     # Mobile server (port 8765, chat + health)
     try:
         mobile_start(port=8765)
-        print("[MAIN] Health/Chat endpoint in http://0.0.0.0:8765")
+        print("[MAIN] Health/Chat endpoint in http://127.0.0.1:8765")
     except Exception as e:
         print(f"[MAIN] Mobile server error: {e}")
 
@@ -186,9 +190,10 @@ def main():
         async def _ws_serve():
             async with _ws_lib.serve(
                 handle_client, "127.0.0.1", 8766,
-                ping_interval=20, ping_timeout=10
+                ping_interval=20, ping_timeout=10,
+                origins=[None],  # her agents, never a page of the browser
             ):
-                print("[MAIN-SERVER] WebSocket server en :8766 (ws://0.0.0.0:8766)")
+                print("[MAIN-SERVER] WebSocket server en :8766 (ws://127.0.0.1:8766)")
                 async def _audio_broadcaster():
                     while True:
                         try:

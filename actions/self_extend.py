@@ -21,6 +21,8 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
+from core import change_guard
+
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 ACTIONS_DIR = PROJECT_DIR / "actions"
 CORE_DIR = PROJECT_DIR / "core"
@@ -171,6 +173,7 @@ def _verify() -> tuple[bool, dict]:
     return ok, {"output": out[:2000]}
 
 
+@change_guard.needs_yes("self_extend", {"implement", "register", "extend", "revert"}, "cambiar las herramientas que creó ella")
 def self_extend(parameters: dict = None, player=None) -> str:
     params = parameters or {}
     action = str(params.get("action") or "status").lower().strip()

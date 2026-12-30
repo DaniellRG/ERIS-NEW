@@ -35,6 +35,10 @@ from google.genai import types
 from pathlib import Path
 
 
+_QUOTA_WAIT = ("Dame unos segundos, que ya sigo.", "Bancame un momentito y te contesto.",
+               "Un segundito, que estoy tomando aire.", "Esperame unos segundos, no me fui.")
+
+
 class TextRouterMixin:
     def _remember(self, text: str, cap: int = 24, max_len: int = 600):
         """Acumula interacciones recientes para reinyectarlas al reconectar.
@@ -184,7 +188,9 @@ class TextRouterMixin:
 
         # ── Núcleo emocional sentiente: appraisal del mensaje + orbe teñido ──
         try:
+            from core import eris_body
             from core.emotional_core import appraise_user_text, get_orb_color
+            eris_body.heard(text)
             appraise_user_text(text)
             try:
                 from core.observer import user_active
@@ -201,34 +207,6 @@ class TextRouterMixin:
                 self.ui.set_orb_emotional_color(_orb[0], _orb[1], _orb[2])
         except Exception:
             pass
-
-        # ── ActionDetector: ejecutar acciones concretas directamente ──
-        try:
-            from core.action_detector import get_action_detector
-            from agents.tool_executor import get_tool_executor
-            detector = get_action_detector()
-            action = detector.detect(text)
-            if action and action.get("confidence", 0) >= 0.8:
-                executor = get_tool_executor()
-                tool_name = action["tool"]
-                params = action["params"]
-                if executor.can_execute(tool_name):
-                    if self.ui:
-                        self.ui.set_state("THINKING")
-                        self.ui.write_log(f"SYS: ejecutando {tool_name}...")
-                    result = executor.execute(tool_name, params)
-                    if self.ui:
-                        self.ui.write_log(f"SYS: {tool_name} → {result[:200]}")
-                    # La respuesta se muestra en el chat
-                    if hasattr(self, '_gemini_text_chat') and self._gemini_text_chat:
-                        threading.Thread(
-                            target=self._gemini_chat_sync,
-                            args=(f"[Resultado de {tool_name}]: {result}\n\nRespondé al usuario con este resultado.",),
-                            daemon=True,
-                        ).start()
-                    return
-        except Exception as _ad_err:
-            print(f"[ActionDetector] error: {_ad_err}")
 
         # ── Multi-agente: ONLY intercept very specific code creation requests ──
         # Everything else goes to Gemini Live which handles open_app, web_search, etc.
@@ -520,16 +498,37 @@ class TextRouterMixin:
         """Get response from Gemini text API with tools. Returns text only."""
         # _turn_busy keeps the orb's busy animation on while tools run
         # (the dispatcher used to switch it back to LISTENING after each tool).
+        from core.cascade_voice import is_stop_phrase
+        if getattr(self, "_turn_busy", False) and is_stop_phrase(text):
+            from core import work_stop
+            work_stop.request()  # the running turn stops at its next step and says so
+            return ""
         self._turn_busy = True
+        from core import eris_body, face_cues
+        eris_body.turn_started()  # her body thinks, works and celebrates with the turn
+        face_cues.heard(text)     # and her drawn face answers a greeting at once
         try:
             return self._gemini_turn(text)
         finally:
             self._turn_busy = False
+            eris_body.turn_ended()
+
+    def _quota_note(self, seconds: float) -> None:
+        """She waits for Gemini's limit per minute: told, so it does not look like silence."""
+        self.ui.write_log(f"[ESPERA] Gemini pide {seconds:.0f} s de pausa (cupo por minuto).")
+        from core import learning_log
+        voice = getattr(self, "_cascade_voice_obj", None)
+        if (voice is not None and learning_log.current_channel() == "cascade"
+                and not getattr(self.ui, "muted", False)):
+            from core.variety import pick
+            voice.say_now(pick("quota_wait", _QUOTA_WAIT))
+            self.ui.set_state("THINKING")
 
     def _gemini_turn(self, text: str) -> str:
         try:
             self.ui.set_state("THINKING")
             self.ui.write_log(f"Tú: {text}")
+            self._gemini_text_chat.on_quota_wait = self._quota_note
             loop = asyncio.new_event_loop()
             try:
                 # Real system prompt (memory/RAG/personality), refreshed at most
@@ -555,8 +554,12 @@ class TextRouterMixin:
             finally:
                 loop.close()
             if response:
+                from core.gemini_text_chat import in_plain_words, no_answer
+                failed, response = no_answer(response), in_plain_words(response)
                 self.ui.write_log(f"ERIS: {response}")
                 self.ui.set_state("LISTENING")
+                if failed:  # nothing worth keeping
+                    return response
                 self._persist_chat_history()
                 try:
                     from core import obsidian_distill
@@ -578,7 +581,8 @@ class TextRouterMixin:
         if response:
             try:
                 from core.audio_config import get_config as _vc_cfg
-                if _vc_cfg().get("tts_backend") == "qwen_clone":
+                from core.voice_clone_client import HER_VOICES
+                if _vc_cfg().get("tts_backend") in HER_VOICES:
                     # Same player as a voice reply: it moves the orb's waves, sets the
                     # speaking state and falls back to Edge block by block.
                     self._cascade_speak(response)
@@ -640,7 +644,8 @@ class TextRouterMixin:
                 api_key = get_api_key()
                 if not api_key:
                     return "No hay API key de Gemini configurada para analizar audio."
-                client = genai.Client(api_key=api_key)
+                from core.model_config import gemini_client as _gemini_client
+                client = _gemini_client(api_key)
                 from core.model_config import get_model
                 resp = client.models.generate_content(
                     model=get_model("vision"),

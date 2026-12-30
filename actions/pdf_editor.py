@@ -3,8 +3,10 @@ import os
 import tempfile
 from pathlib import Path
 
+from core.user_folders import folder as user_folder
+
 try:
-    from PyPDF2 import PdfReader, PdfWriter
+    from pypdf import PdfReader, PdfWriter
 except ImportError:
     PdfReader = None  # type: ignore[assignment,misc]
     PdfWriter = None  # type: ignore[assignment,misc]
@@ -28,7 +30,7 @@ def _normalize_params(parameters: dict | None) -> dict:
 def pdf_editor(parameters: dict = None, player=None) -> str:
     """Dispatcher: enruta por action a la función correcta (read/merge/split/fill/info)."""
     if not _pypdf_ok():
-        return "Error: PyPDF2 no está instalado. Ejecuta: pip install PyPDF2"
+        return "Error: pypdf no está instalado. Ejecuta: pip install pypdf"
     params = _normalize_params(parameters)
     action = str(params.get("action", "read")).lower().strip()
     if action in ("read", "leer"):
@@ -49,7 +51,7 @@ def pdf_editor(parameters: dict = None, player=None) -> str:
 def _get_pdf_path(path: str) -> str:
     if os.path.isfile(path):
         return path
-    home = Path.home() / "Documents"
+    home = user_folder("documents")
     for f in home.rglob(path):
         return str(f)
     return path
@@ -58,7 +60,7 @@ def _get_pdf_path(path: str) -> str:
 def read_pdf(parameters: dict = None, player=None) -> str:
     """Extrae texto de un PDF."""
     if not _pypdf_ok():
-        return "Error: PyPDF2 no está instalado. Ejecuta: pip install PyPDF2"
+        return "Error: pypdf no está instalado. Ejecuta: pip install pypdf"
     params = parameters or {}
     path = _get_pdf_path(params.get("path", ""))
     if not os.path.isfile(path):
@@ -84,7 +86,7 @@ def read_pdf(parameters: dict = None, player=None) -> str:
 def merge_pdfs(parameters: dict = None, player=None) -> str:
     """Fusiona varios PDFs en uno."""
     if not _pypdf_ok():
-        return "Error: PyPDF2 no está instalado. Ejecuta: pip install PyPDF2"
+        return "Error: pypdf no está instalado. Ejecuta: pip install pypdf"
     params = parameters or {}
     files = params.get("files", "")
     output = params.get("output", "fusionado.pdf")
@@ -108,7 +110,7 @@ def merge_pdfs(parameters: dict = None, player=None) -> str:
             for page in reader.pages:
                 writer.add_page(page)
 
-        out_path = os.path.join(os.path.dirname(resolved[0]) if len(resolved) == 1 else str(Path.home() / "Documents"), output)
+        out_path = os.path.join(os.path.dirname(resolved[0]) if len(resolved) == 1 else str(user_folder("documents")), output)
         with open(out_path, "wb") as f:
             writer.write(f)
         return f"PDFs fusionados: {out_path} ({len(writer.pages)} paginas)"
@@ -119,7 +121,7 @@ def merge_pdfs(parameters: dict = None, player=None) -> str:
 def split_pdf(parameters: dict = None, player=None) -> str:
     """Divide un PDF en páginas o rangos."""
     if not _pypdf_ok():
-        return "Error: PyPDF2 no está instalado. Ejecuta: pip install PyPDF2"
+        return "Error: pypdf no está instalado. Ejecuta: pip install pypdf"
     params = parameters or {}
     path = _get_pdf_path(params.get("path", ""))
     if not os.path.isfile(path):
@@ -161,7 +163,7 @@ def split_pdf(parameters: dict = None, player=None) -> str:
 def pdf_info(parameters: dict = None, player=None) -> str:
     """Muestra metadatos del PDF."""
     if not _pypdf_ok():
-        return "Error: PyPDF2 no está instalado. Ejecuta: pip install PyPDF2"
+        return "Error: pypdf no está instalado. Ejecuta: pip install pypdf"
     params = parameters or {}
     path = _get_pdf_path(params.get("path", ""))
     if not os.path.isfile(path):
@@ -188,7 +190,7 @@ def pdf_info(parameters: dict = None, player=None) -> str:
 def fill_form(parameters: dict = None, player=None) -> str:
     """Rellena campos de un PDF."""
     if not _pypdf_ok():
-        return "Error: PyPDF2 no está instalado. Ejecuta: pip install PyPDF2"
+        return "Error: pypdf no está instalado. Ejecuta: pip install pypdf"
     params = parameters or {}
     path = _get_pdf_path(params.get("path", ""))
     if not os.path.isfile(path):
@@ -284,7 +286,7 @@ def extract_images(parameters: dict = None, player=None) -> str:
 def add_signature(parameters: dict = None, player=None) -> str:
     """Agrega una firma/imagen a una página."""
     if not _pypdf_ok():
-        return "Error: PyPDF2 no está instalado. Ejecuta: pip install PyPDF2"
+        return "Error: pypdf no está instalado. Ejecuta: pip install pypdf"
     params = parameters or {}
     pdf_path = _get_pdf_path(params.get("path", ""))
     sig_path = params.get("signature", "")
@@ -300,28 +302,26 @@ def add_signature(parameters: dict = None, player=None) -> str:
     width = int(params.get("width", "150"))
 
     try:
-        from PyPDF2.generic import AnnotationBuilder
+        from pypdf import Transformation
         from PIL import Image
         import io
 
-        with Image.open(sig_path) as img:
-            h = int(img.height * (width / img.width))
+        with Image.open(sig_path) as img:  # the signature as a one-page PDF, laid over the page
+            picture = img.convert("RGBA")
+            paper = Image.new("RGB", picture.size, "white")
+            paper.paste(picture, mask=picture)
             sig_bytes = io.BytesIO()
-            img_resized = img.resize((width, h))
-            img_resized.save(sig_bytes, format="PNG")
-            sig_bytes.seek(0)
+            paper.save(sig_bytes, format="PDF")
+        signature = PdfReader(sig_bytes).pages[0]
+        place = Transformation().scale(width / float(signature.mediabox.width)).translate(x, y)
 
         reader = PdfReader(pdf_path)
         writer = PdfWriter()
 
         for i, page in enumerate(reader.pages):
+            added = writer.add_page(page)
             if i == page_num:
-                annotation = AnnotationBuilder.image(
-                    rect=(x, y, x + width, y + h),
-                    stream=sig_bytes.read(),
-                )
-                page.add_annotation(annotation)
-            writer.add_page(page)
+                added.merge_transformed_page(signature, place)
 
         base = os.path.splitext(pdf_path)[0]
         out_path = f"{base}_firmado.pdf"

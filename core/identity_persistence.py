@@ -2,6 +2,11 @@
 core/identity_persistence.py — Persistencia de identidad para Eris
 
 Consolida y protege la identidad de Eris entre reinicios.
+
+A start calls ``repair``: only a file that is missing or cannot be read comes back,
+from the newest copy that can. It used to put the last copy over everything at every
+start, and that copy was weeks old: her goals and what she had grown were lost each
+time. ``backup_if_due`` keeps a daily copy, the last ``KEEP_BACKUPS`` of them.
 """
 import json
 import shutil
@@ -13,6 +18,8 @@ _MEMORY = _BASE / "memory"
 _DATA = _BASE / "data"
 _IDENTITY_FILE = _MEMORY / "identity.json"
 _BACKUP_DIR = _MEMORY / "identity_backups"
+BACKUP_EVERY_S = 24 * 3600
+KEEP_BACKUPS = 7
 
 # Archivos que componen la identidad de Eris
 IDENTITY_FILES = [
@@ -58,6 +65,51 @@ def _save_identity(identity: dict):
     _IDENTITY_FILE.write_text(json.dumps(identity, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+def _readable(path: Path) -> bool:
+    try:
+        json.loads(path.read_text(encoding="utf-8"))
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _backups() -> list:
+    """Newest first."""
+    return sorted((d for d in _BACKUP_DIR.glob("backup_*") if d.is_dir()), reverse=True) if _BACKUP_DIR.exists() else []
+
+
+def repair() -> dict:
+    """Bring back only the files that are missing or broken."""
+    restored = 0
+    for rel_path in IDENTITY_FILES:
+        dst = _BASE / rel_path
+        if _readable(dst):
+            continue
+        good = next((d / dst.name for d in _backups() if _readable(d / dst.name)), None)
+        if good is None:
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if dst.exists():
+            shutil.copy2(str(dst), str(dst) + ".broken")
+        shutil.copy2(str(good), str(dst))
+        restored += 1
+    return {"status": "reparado", "files_restored": restored}
+
+
+def backup_if_due() -> bool:
+    """A copy a day; the oldest ones go."""
+    try:
+        age = (datetime.now() - datetime.fromisoformat(_load_identity()["last_backup"])).total_seconds()
+    except (KeyError, TypeError, ValueError):
+        age = None
+    if age is not None and 0 <= age < BACKUP_EVERY_S:
+        return False
+    save_identity()
+    for old in _backups()[KEEP_BACKUPS:]:
+        shutil.rmtree(old, ignore_errors=True)
+    return True
+
+
 def save_identity() -> dict:
     """Guarda un backup completo de la identidad de Eris."""
     _BACKUP_DIR.mkdir(parents=True, exist_ok=True)
@@ -68,7 +120,7 @@ def save_identity() -> dict:
     backed_up = 0
     for rel_path in IDENTITY_FILES:
         src = _BASE / rel_path
-        if src.exists():
+        if _readable(src):  # a broken file never becomes a copy
             dst = backup_dir / Path(rel_path).name
             shutil.copy2(str(src), str(dst))
             backed_up += 1

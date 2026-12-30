@@ -90,7 +90,11 @@ def _messages(parts: list) -> list[dict]:
     return messages
 
 
-def ask(parts: list, json_mode: bool = False) -> tuple[str | None, str | None]:
+def without_thoughts(text) -> str:
+    return _THINK.sub("", str(text or "")).strip()
+
+
+def ask(parts: list, json_mode: bool = False, temperature: float = 0.1) -> tuple[str | None, str | None]:
     """Ask the local vision model. (answer, None) or (None, why)."""
     cfg = _config()
     if not cfg["enabled"]:
@@ -100,13 +104,26 @@ def ask(parts: list, json_mode: bool = False) -> tuple[str | None, str | None]:
         return None, "visión local: no hay nada que mirar"
     if not _server_ready():
         return None, "visión local: Ollama no está instalado o no arrancó"
+    message, why = chat(messages, json_mode=json_mode, temperature=temperature)
+    if message is None:
+        return None, why
+    answer = without_thoughts(message.get("content"))
+    return (answer, None) if answer else (None, f"visión local: {cfg['model']} no devolvió texto")
+
+
+def chat(messages: list[dict], tools: list[dict] | None = None, json_mode: bool = False,
+         temperature: float = 0.1, num_ctx: int | None = None) -> tuple[dict | None, str | None]:
+    """One request to the model once Ollama is up: (its message, None) or (None, why)."""
+    cfg = _config()
     try:
         import requests
     except ImportError as e:
         return None, f"visión local: falta requests ({e})"
     payload = {"model": cfg["model"], "messages": messages, "stream": False,
                "keep_alive": KEEP_ALIVE,
-               "options": {"temperature": 0.1, "num_ctx": cfg["num_ctx"]}}
+               "options": {"temperature": temperature, "num_ctx": num_ctx or cfg["num_ctx"]}}
+    if tools:
+        payload["tools"] = tools
     if json_mode:
         payload["format"] = "json"
     try:
@@ -118,11 +135,9 @@ def ask(parts: list, json_mode: bool = False) -> tuple[str | None, str | None]:
     if resp.status_code != 200:
         return None, f"visión local: Ollama respondió HTTP {resp.status_code}"
     try:
-        content = (resp.json().get("message") or {}).get("content") or ""
+        return resp.json().get("message") or {}, None
     except Exception:
         return None, "visión local: respuesta ilegible de Ollama"
-    answer = _THINK.sub("", content).strip()
-    return (answer, None) if answer else (None, f"visión local: {cfg['model']} no devolvió texto")
 
 
 def with_fallback(remote, parts: list, json_mode: bool = False) -> tuple[str | None, str | None]:

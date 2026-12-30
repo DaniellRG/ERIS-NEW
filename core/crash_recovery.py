@@ -18,6 +18,7 @@ _LOG_FILE = _MEMORY / "crash_recovery_log.json"
 
 MAX_RESTARTS_PER_HOUR = 5
 MONITOR_INTERVAL = 30
+_ENTRIES = ("main.py", "run.py", "boot.py")
 
 
 def _load_state() -> dict:
@@ -56,30 +57,35 @@ def _log(action: str, details: str):
 
 
 def check_eris_running() -> dict:
-    """Verifica si Eris esta corriendo (python.exe o pythonw.exe)."""
-    try:
-        pids = []
-        for exe in ("python.exe", "pythonw.exe"):
-            result = subprocess.run(
-                ["tasklist", "/FI", "IMAGENAME eq " + exe, "/FO", "CSV"],
-                capture_output=True, text=True, timeout=10
-            )
-            lines = result.stdout.strip().split("\n")
-            for l in lines:
-                parts = l.split(",")
-                if len(parts) >= 2 and exe in l.lower():
-                    pid = parts[1].strip('"')
-                    if pid.isdigit() and pid not in pids:
-                        pids.append(pid)
+    """The ERIS of this folder among the running programs. ``running`` is None when it cannot tell.
 
-        return {
-            "running": len(pids) > 0,
-            "eris_processes": len(pids),
-            "pids": pids,
-            "timestamp": datetime.now().isoformat(),
-        }
+    It used to read ``tasklist`` for any python.exe: with none open, the Spanish answer could not
+    be decoded, that counted as a crash and ERIS opened a second copy of herself.
+    """
+    import psutil
+    try:
+        pids = [p.info["pid"] for p in psutil.process_iter(["pid", "cmdline"]) if _is_eris(p)]
     except Exception as e:
-        return {"running": False, "error": str(e)}
+        return {"running": None, "error": str(e)}
+    return {
+        "running": len(pids) > 0,
+        "eris_processes": len(pids),
+        "pids": pids,
+        "timestamp": datetime.now().isoformat(),
+    }
+
+
+def _is_eris(process) -> bool:
+    for arg in process.info.get("cmdline") or []:
+        path = Path(arg)
+        if path.name in _ENTRIES:
+            if path.is_absolute():
+                return path.parent == _BASE
+            try:
+                return Path(process.cwd()) == _BASE
+            except Exception:
+                return False
+    return False
 
 
 def restart_eris() -> dict:

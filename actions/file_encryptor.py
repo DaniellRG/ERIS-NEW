@@ -1,10 +1,10 @@
 import os
 import json
 import hashlib
-import hmac
-import secrets
 from pathlib import Path
 from datetime import datetime
+
+from core import secret_box
 
 DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "encrypted_files.json"
 
@@ -31,12 +31,6 @@ def file_encryptor(parameters: dict, player=None) -> str:
     else:
         return "Acciones: encrypt, decrypt, folder, list, info, status"
 
-def _derive_key(password, salt=None):
-    if salt is None:
-        salt = secrets.token_bytes(16)
-    key = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 200000)
-    return key, salt
-
 def _encrypt_file(filepath, password):
     if not filepath:
         return "¿Qué archivo querés encriptar?"
@@ -44,29 +38,22 @@ def _encrypt_file(filepath, password):
         return "Necesitás una contraseña para encriptar."
 
     path = Path(filepath).expanduser()
-    if not path.exists():
+    if not path.is_file():
         return f"No encontré: {filepath}"
 
     try:
-        key, salt = _derive_key(password)
-        output_path = path.with_suffix(path.suffix + ".enc")
-
-        with open(path, "rb") as f:
-            data = f.read()
-
-        encrypted = bytearray()
-        for i, byte in enumerate(data):
-            encrypted.append(byte ^ key[i % len(key)])
-
-        with open(output_path, "wb") as f:
-            f.write(salt)
-            f.write(bytes(encrypted))
-
-        _log_encrypted(filepath, str(output_path), "encrypt")
-
-        return f"🔐 Archivo encriptado: {path.name} → {output_path.name}"
+        made = secret_box.seal_file(path, path.with_name(path.name + ".enc"), password)
+        _log_encrypted(filepath, str(made), "encrypt")
+        return (f"🔐 Archivo encriptado: {path.name} → {made.name}\n"
+                "El original sigue ahí sin cifrar. Si se pierde la contraseña, no hay forma de abrir el cifrado.")
     except Exception as e:
         return f"Error al encriptar: {e}"
+
+def _old_way(path, password):
+    """Files made before 2026-12-29: a repeated XOR, with nothing that tells a wrong password."""
+    raw = path.read_bytes()
+    key = hashlib.pbkdf2_hmac("sha256", password.encode(), raw[:16], 200000)
+    return bytes(byte ^ key[i % len(key)] for i, byte in enumerate(raw[16:]))
 
 def _decrypt_file(filepath, password):
     if not filepath:
@@ -75,31 +62,23 @@ def _decrypt_file(filepath, password):
         return "Necesitás la contraseña."
 
     path = Path(filepath).expanduser()
-    if not path.exists():
+    if not path.is_file():
         return f"No encontré: {filepath}"
 
     try:
-        with open(path, "rb") as f:
-            salt = f.read(16)
-            encrypted_data = f.read()
-
-        key, _ = _derive_key(password, salt)
-
-        if path.suffix == ".enc":
-            output_path = path.with_suffix("")
+        target = path.with_suffix("") if path.suffix == ".enc" else path.with_name(path.name + ".dec")
+        note = ""
+        if secret_box.is_sealed_file(path):
+            made = secret_box.unseal_file(path, target, password)
         else:
-            output_path = path.with_suffix(path.suffix + ".dec")
-
-        decrypted = bytearray()
-        for i, byte in enumerate(encrypted_data):
-            decrypted.append(byte ^ key[i % len(key)])
-
-        with open(output_path, "wb") as f:
-            f.write(bytes(decrypted))
-
-        _log_encrypted(filepath, str(output_path), "decrypt")
-
-        return f"🔓 Archivo desencriptado: {path.name} → {output_path.name}"
+            made = secret_box.free_path(target)
+            made.write_bytes(_old_way(path, password))
+            note = ("\nEs del formato viejo, que era débil y no avisa si la contraseña está mal: abrilo para ver si está bien. "
+                    "No toqué el cifrado; si querés uno seguro, encriptalo de nuevo.")
+        _log_encrypted(filepath, str(made), "decrypt")
+        return f"🔓 Archivo desencriptado: {path.name} → {made.name}{note}"
+    except secret_box.Wrong as e:
+        return f"Error al desencriptar: {e}. No escribí nada."
     except Exception as e:
         return f"Error al desencriptar: {e}"
 

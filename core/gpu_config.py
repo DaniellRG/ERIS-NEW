@@ -1,3 +1,4 @@
+import ctypes
 import os
 import json
 import sys
@@ -28,6 +29,34 @@ def _detect_capable_platform():
         return False
     except Exception:
         return False
+
+
+def _can_load(library: str) -> bool:
+    try:
+        ctypes.CDLL(library)
+        return True
+    except OSError:
+        return False
+
+
+def configure_windows(env=None) -> bool:
+    """On a Linux session with Wayland, talk to the screen through XWayland.
+
+    Wayland lets no program place its own windows, and every look of Eris is a window she
+    carries, places and remembers. Without XWayland, or without the library Qt needs for it
+    (Qt ends the program when it is missing), nothing changes. ``QT_QPA_PLATFORM`` set by
+    hand always wins. Call it before the QApplication.
+    """
+    env = os.environ if env is None else env
+    if not sys.platform.startswith("linux") or env.get("QT_QPA_PLATFORM"):
+        return False
+    if not env.get("WAYLAND_DISPLAY") or not env.get("DISPLAY"):
+        return False
+    if not _can_load("libxcb-cursor.so.0"):
+        print("[ERIS] Falta xcb-util-cursor (libxcb-cursor0): sin eso Eris no puede recordar su lugar en Wayland.")
+        return False
+    env["QT_QPA_PLATFORM"] = "xcb"
+    return True
 
 
 def configure_gpu():

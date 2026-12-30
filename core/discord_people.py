@@ -19,6 +19,7 @@ PEOPLE_PATH = BASE / "data" / "discord_people.json"
 MAX_TALKS = 6     # exchanges kept per person
 MAX_LINE = 200    # characters kept of each line
 MAX_NAMES = 5
+MAX_FACTS = 12    # things learned about each person
 
 
 def _cut(text: str) -> str:
@@ -81,10 +82,36 @@ class People:
             except OSError:
                 pass
 
+    def learn(self, user_id, fact: str = "", nickname: str = "") -> bool:
+        """Keep something learned about this person; False when it was known."""
+        fact, nickname = _cut(fact), _cut(nickname)[:30]
+        with self._lock:
+            data = self._load()
+            stamp = datetime.now().isoformat(timespec="minutes")
+            person = data.get(str(user_id)) or {"first_seen": stamp, "last_seen": stamp, "times": 0,
+                                                "names": [], "talks": []}
+            facts = person.get("facts", [])
+            new = bool(fact) and fact.lower() not in {f.lower() for f in facts}
+            if new:
+                person["facts"] = (facts + [fact])[-MAX_FACTS:]
+            if nickname and person.get("nickname") != nickname:
+                person["nickname"], new = nickname, True
+            if not new:
+                return False
+            data[str(user_id)] = person
+            try:
+                self._save(data)
+            except OSError:
+                return False
+            return True
+
+    def nickname(self, user_id) -> str:
+        return str((self.get(user_id) or {}).get("nickname") or "")
+
     def recall(self, user_id, now: datetime | None = None) -> str:
         """A short note about this person for the brain; "" for a stranger."""
         person = self.get(user_id)
-        if not person or not person.get("talks"):
+        if not person or not (person.get("talks") or person.get("facts")):
             return ""
         now = now or datetime.now()
         name = person.get("name") or "esta persona"
@@ -97,8 +124,10 @@ class People:
         lines = [f"[LO QUE RECORDÁS DE {name}"
                  + (f" (también se hizo llamar {', '.join(others)})" if others else "")
                  + f": lo conocés desde {first}, charlaron {person.get('times', 0)} veces, "
-                 f"la última {_ago(last, now)}. Lo último que hablaron:"]
-        for talk in person["talks"]:
+                 f"la última {_ago(last, now)}.", "Lo último que hablaron:"]
+        if facts := person.get("facts"):
+            lines.insert(1, "Lo que sabés de esa persona: " + "; ".join(facts) + ".")
+        for talk in person.get("talks", []):
             lines.append(f"- {talk.get('when', '')[:10]} dijo: {talk.get('said', '')} | "
                          f"vos: {talk.get('reply', '')}")
         lines.append("Son charlas de otros días: no los saques como tema ni los recites; "

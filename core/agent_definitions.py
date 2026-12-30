@@ -86,7 +86,7 @@ AGENT_DEFINITIONS = {
     "study": {
         "name": 'StudiesAgent',
         "description": 'Estudios y aprendizaje: explica conceptos, resume material, arma planes de estudio, genera quizzes y flashcards, guarda notas de estudio.',
-        "keywords": ['explica', 'explicame', 'explicá', 'qué es', 'que es', 'que son', 'explicar', 'define', 'sobre', 'acerca de', 'contame', 'estudiar', 'estudio', 'aprender', 'aprendizaje', 'plan de estudio', 'plan de estudios', 'cronograma', 'resume', 'resumi', 'resumen', 'sintetiza', 'quiz', 'flashcard', 'repaso', 'examen', 'evaluame', 'autoevaluaci', 'anota', 'anotá', 'apunte', 'nota de estudio', 'material de estudio', 'tesis', 'materia', 'facultad', 'universidad', 'clase', 'carrera'],
+        "keywords": ['explica', 'explicame', 'explicá', 'qué es', 'que es', 'que son', 'explicar', 'define', 'sobre', 'acerca de', 'estudiar', 'estudio', 'aprender', 'aprendizaje', 'plan de estudio', 'plan de estudios', 'cronograma', 'resume', 'resumi', 'resumen', 'sintetiza', 'quiz', 'flashcard', 'repaso', 'examen', 'evaluame', 'autoevaluaci', 'anota', 'anotá', 'apunte', 'nota de estudio', 'material de estudio', 'tesis', 'materia', 'facultad', 'universidad', 'clase', 'carrera'],
         "penalty_keywords": ['spotify', 'youtube', 'virus', 'email', 'calendario', 'pantalla', 'screenshot', 'volumen', 'abrir app', 'musica', 'video', 'instalá', 'instala', 'apagá', 'apaga', 'mail', 'archivo', 'carpeta', 'compilá', 'compila', 'script'],
         "tools": ['web_search', 'super_search', 'deep_research', 'webfetch', 'file_api', 'file_manager', 'save_memory', 'db_tasks', 'task_scheduler', 'reminders', 'document_creator', 'document_generator', 'pdf_generator'],
         "handler": 'agents.studies_agent.handle_studies',

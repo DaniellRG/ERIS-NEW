@@ -32,12 +32,14 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
+from core.user_folders import folder as user_folder
+
 import requests
 from bs4 import BeautifulSoup
 
 _BASE_DIR = Path(__file__).resolve().parent.parent
 _MEMORY_FILE = _BASE_DIR / "data" / "web_designer_memory.json"
-_DEFAULT_OUT = Path.home() / "Desktop" / "ERIS_web"
+_DEFAULT_OUT = user_folder("desktop") / "ERIS_web"
 
 _HEADERS = {
     "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -1437,33 +1439,66 @@ def _preview(folder, player=None):
 _SERVERS = {}
 
 
-def _serve(folder, port, player=None):
-    folder = str(Path(folder).resolve())
-    if not Path(folder).exists():
+def _too_much(folder: Path) -> bool:
+    """Folders that hold more than a page: a whole disk, his home, ERIS with her keys."""
+    home, eris = Path.home().resolve(), Path(__file__).resolve().parent.parent
+    private = [home, eris, eris / "config", eris / "data", eris / "memory", eris / "vault"]
+    return folder == Path(folder.anchor) or any(place == folder or place.is_relative_to(folder) for place in private) or any(
+        folder.is_relative_to(place) for place in private[2:])
+
+
+def _serve(folder, port, player=None, lan=False):
+    folder = Path(folder).resolve()
+    if not folder.is_dir():
         return "Carpeta no encontrada: {}".format(folder)
+    if _too_much(folder):
+        return "Esa carpeta tiene más que una página ({}). Decime la carpeta de la página.".format(folder)
     import http.server
     import functools
     import threading
 
+    from core.security.local_web import LOOPBACK, host_ok
+
     if port in _SERVERS:
         return "Ya hay un servidor en el puerto {}".format(port)
 
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=folder)
+    class Page(http.server.SimpleHTTPRequestHandler):
+        """The files of the page: no list of the folder, no hidden files, nothing a link takes out of it."""
+
+        def send_head(self):
+            inside = Path(self.translate_path(self.path)).resolve()
+            if (not lan and not host_ok(self.headers.get("Host"))) or not inside.is_relative_to(folder) or any(
+                    part.startswith(".") for part in inside.relative_to(folder).parts):
+                self.send_error(404)
+                return None
+            return super().send_head()
+
+        def list_directory(self, path):
+            self.send_error(404)
+            return None
+
+        def log_message(self, *args):
+            pass
+
+    handler = functools.partial(Page, directory=str(folder))
     try:
-        httpd = http.server.ThreadingHTTPServer(("0.0.0.0", port), handler)
+        httpd = http.server.ThreadingHTTPServer(("0.0.0.0" if lan else LOOPBACK, port), handler)
     except OSError as e:
         return "No se pudo levantar el servidor en el puerto {}: {}".format(port, str(e)[:100])
     t = threading.Thread(target=httpd.serve_forever, daemon=True)
     t.start()
     _SERVERS[port] = httpd
-    return ("Servidor activo en: http://127.0.0.1:{}  (folder: {})\n"
-            "Accesible desde tu móvil con: http://<IP-local>:{}".format(port, folder, port))
+    said = "Servidor activo en: http://127.0.0.1:{}  (folder: {})\n".format(port, folder)
+    if lan:
+        return said + "Lo ve cualquiera de tu red: http://<IP-local>:{}. Cerralo con stop cuando termines.".format(port)
+    return said + "Solo lo ve esta PC. Para abrirlo desde el celular pedímelo (lan)."
 
 
 def _stop_servers():
     for port, httpd in list(_SERVERS.items()):
         try:
             httpd.shutdown()
+            httpd.server_close()
         except Exception:
             pass
     _SERVERS.clear()
@@ -1517,10 +1552,10 @@ def web_designer(parameters: dict, player=None) -> str:
 
     if action in ("serve", "servir"):
         folder = parameters.get("folder") or parameters.get("carpeta")
-        port = int(parameters.get("port") or 8899)
+        port = int(parameters.get("port") or 8898)
         if not folder:
             return "Necesito el parámetro 'folder'."
-        return _serve(folder, port, player)
+        return _serve(folder, port, player, lan=str(parameters.get("lan", "")).lower() in ("true", "1", "si", "sí", "yes"))
 
     if action == "stop":
         _stop_servers()

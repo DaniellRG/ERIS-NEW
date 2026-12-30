@@ -7,7 +7,6 @@ import urllib.parse
 import urllib.request
 import json
 import re
-import time
 from pathlib import Path
 
 _HISTORY_FILE = Path(__file__).resolve().parent.parent / "data" / "youtube_history.json"
@@ -22,18 +21,10 @@ def youtube_video(parameters: dict, response=None, player=None) -> str:
     video_id = params.get("video_id", "").strip()
     count = int(params.get("count") or 5)
 
-    if action == "play":
-        return _play_search(query, player)
-    elif action == "play_direct":
-        return _play_direct(query or url or video_id, player)
-    elif action == "play_url":
-        return _play_url(url, player)
-    elif action == "play_id":
-        return _play_id(video_id, player)
+    if action in ("play", "play_direct", "play_url", "play_id", "search_and_play"):
+        return _play(query, url, video_id, player)
     elif action == "search":
         return _search_videos(query, count)
-    elif action == "search_and_play":
-        return _search_and_play(query, player)
     elif action == "playlist":
         return _play_playlist(query, count, player)
     elif action == "add_to_playlist":
@@ -53,19 +44,19 @@ def youtube_video(parameters: dict, response=None, player=None) -> str:
     elif action == "open":
         return _open_youtube()
     elif action == "pause":
-        return _pause_video()
+        return _control("pause")
     elif action == "resume":
-        return _resume_video()
+        return _control("play")
     elif action == "fullscreen":
         return _toggle_fullscreen()
     elif action == "mute":
         return _toggle_mute()
     elif action == "next_video":
-        return _next_video()
+        return _control("next")
     elif action == "prev_video":
-        return _prev_video()
+        return _control("previous")
     elif action == "stop":
-        return _stop_video()
+        return _control("stop")
     return (
         "Acciones: play (buscar y reproducir), play_url (URL directa), "
         "play_id (por ID), search (buscar), search_and_play (buscar y reproducir el mejor), "
@@ -78,97 +69,20 @@ def youtube_video(parameters: dict, response=None, player=None) -> str:
     )
 
 
-def _play_search(query: str, player=None) -> str:
-    if not query:
-        return "Error: especifica que buscar en YouTube"
-    encoded = urllib.parse.quote(query)
-    url = "https://www.youtube.com/results?search_query={}&sp=EgIQAQ%3D%3D".format(encoded)
-    webbrowser.open(url)
-    _log_history("play_search", query, url)
-    _track_open_tab("YouTube: " + query[:40], url)
-    if player:
-        player.write_log("YouTube: buscando '{}'".format(query[:40]))
-    return "Abriendo YouTube: '{}'".format(query[:60])
-
-
-def _play_direct(target: str, player=None) -> str:
-    if not target:
-        return "Error: especifica URL, video_id, o nombre del video"
-    target = target.strip()
-
-    video_id = _extract_video_id(target)
+def _play(query: str = "", url: str = "", video_id: str = "", player=None) -> str:
+    """Put a video on; "Suena" only when the PC says it does (core.pc_music)."""
+    from core import pc_music
+    link = query if query.startswith("http") else url
+    video_id = video_id or _extract_video_id(link)
     if video_id:
-        play_url = "https://www.youtube.com/watch?v={}".format(video_id)
-        webbrowser.open(play_url)
-        _log_history("play_direct", target, play_url)
-        _track_open_tab("YouTube: " + target[:40], play_url)
-        if player:
-            player.write_log("YouTube: reproduciendo directamente")
-        return "Reproduciendo directamente: {}".format(play_url[:80])
-
-    if target.startswith("http"):
-        webbrowser.open(target)
-        _log_history("play_direct", target, target)
-        _track_open_tab("YouTube: " + target[:40], target)
-        if player:
-            player.write_log("YouTube: reproduciendo URL directa")
-        return "Reproduciendo URL directa: {}".format(target[:80])
-
-    try:
-        encoded = urllib.parse.quote(target)
-        search_url = "https://www.youtube.com/results?search_query={}".format(encoded)
-        req = urllib.request.Request(search_url, headers={
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-            "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
-        })
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            html = resp.read().decode("utf-8", errors="ignore")
-        videos = _parse_search_results(html)
-        if videos:
-            best = videos[0]
-            play_url = "https://www.youtube.com/watch?v={}".format(best["id"])
-            webbrowser.open(play_url)
-            _log_history("play_direct", target, play_url)
-            _track_open_tab("YouTube: " + target[:40], play_url)
-            if player:
-                player.write_log("YouTube: '{}' -> {}".format(target[:30], best["title"][:30]))
-            return "Reproduciendo: '{}' de {} ({})".format(
-                best["title"][:40], best.get("channel", "?")[:20], best.get("views", "?"))
-    except Exception:
-        pass
-
-    webbrowser.open("https://www.youtube.com/results?search_query={}".format(urllib.parse.quote(target)))
-    return "Buscando '{}' en YouTube".format(target[:50])
-
-
-def _play_url(url: str, player=None) -> str:
-    if not url:
-        return "Error: especifica la URL del video"
-    video_id = _extract_video_id(url)
-    if video_id:
-        play_url = "https://www.youtube.com/watch?v={}".format(video_id)
-    elif url.startswith("http"):
-        play_url = url
-    else:
-        return "URL invalida: '{}'".format(url[:50])
-    webbrowser.open(play_url)
-    _log_history("play_url", play_url, play_url)
-    _track_open_tab("YouTube Video", play_url)
+        link = "https://www.youtube.com/watch?v={}".format(video_id)
+    if not link and not query:
+        return "Error: especifica que video poner (nombre, URL o video_id)"
+    said = pc_music.play_link(link) if link else pc_music.play(query)
+    _log_history("play", query or link, link)
     if player:
-        player.write_log("YouTube: reproduciendo video")
-    return "Reproduciendo: {}".format(play_url[:80])
-
-
-def _play_id(video_id: str, player=None) -> str:
-    if not video_id:
-        return "Error: especifica el video_id"
-    url = "https://www.youtube.com/watch?v={}".format(video_id)
-    webbrowser.open(url)
-    _log_history("play_id", video_id, url)
-    _track_open_tab("YouTube Video", url)
-    if player:
-        player.write_log("YouTube: video {}".format(video_id))
-    return "Reproduciendo video: {}".format(video_id)
+        player.write_log("YouTube: " + said[:80])
+    return said
 
 
 def _search_videos(query: str, count: int = 5) -> str:
@@ -200,46 +114,6 @@ def _search_videos(query: str, count: int = 5) -> str:
         return "Busqueda abierta en YouTube (error de red)"
 
 
-def _search_and_play(query: str, player=None) -> str:
-    if not query:
-        return "Error: especifica que buscar"
-    try:
-        encoded = urllib.parse.quote(query)
-        url = "https://www.youtube.com/results?search_query={}".format(encoded)
-        req = urllib.request.Request(url, headers={
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-            "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
-        })
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            html = resp.read().decode("utf-8", errors="ignore")
-        videos = _parse_search_results(html)
-        if videos:
-            best = videos[0]
-            play_url = "https://www.youtube.com/watch?v={}".format(best["id"])
-            webbrowser.open(play_url)
-            _log_history("search_and_play", query, play_url)
-            _track_open_tab("YouTube: " + query[:40], play_url)
-            if player:
-                player.write_log("YouTube: '{}' -> {}".format(query[:30], best["title"][:30]))
-            lines = ["═══ REPRODUCIENDO ═══", ""]
-            lines.append("  Titulo: {}".format(best["title"][:55]))
-            lines.append("  Canal: {}".format(best.get("channel", "?")[:30]))
-            lines.append("  Vistas: {}".format(best.get("views", "?")))
-            lines.append("  Duracion: {}".format(best.get("duration", "?")))
-            lines.append("  URL: {}".format(play_url))
-            if len(videos) > 1:
-                lines.append("")
-                lines.append("  Otros resultados:")
-                for v in videos[1:4]:
-                    lines.append("    - {} (ID: {})".format(v["title"][:45], v["id"]))
-            return "\n".join(lines)
-        webbrowser.open("https://www.youtube.com/results?search_query={}".format(encoded))
-        return "Busqueda abierta en YouTube: '{}'".format(query[:50])
-    except Exception:
-        webbrowser.open("https://www.youtube.com/results?search_query={}".format(urllib.parse.quote(query)))
-        return "Busqueda abierta en YouTube"
-
-
 def _play_playlist(query: str, count: int = 5, player=None) -> str:
     if not query:
         return "Error: especifica que buscar para la playlist"
@@ -265,10 +139,9 @@ def _play_playlist(query: str, count: int = 5, player=None) -> str:
         _save_playlist(playlist)
         if playlist:
             play_url = "https://www.youtube.com/watch?v={}".format(playlist[0]["id"])
-            webbrowser.open(play_url)
-            _track_open_tab("Playlist: " + query[:40], play_url)
+            from core import pc_music
             lines.append("")
-            lines.append("Reproduciendo primero de {} videos.".format(len(playlist)))
+            lines.append(pc_music.play_link(play_url, playlist[0]["title"]))
             lines.append("Usa next_video para el siguiente.")
         return "\n".join(lines)
     except Exception:
@@ -379,16 +252,9 @@ def _batch_info(query: str, count: int = 3) -> str:
         return "Error: {}".format(str(e)[:60])
 
 
-def _pause_video() -> str:
-    pyautogui = __import__("pyautogui")
-    pyautogui.press("k")
-    return "Video pausado."
-
-
-def _resume_video() -> str:
-    pyautogui = __import__("pyautogui")
-    pyautogui.press("k")
-    return "Video reanudado."
+def _control(order: str) -> str:
+    from core import pc_music
+    return pc_music.control(order)
 
 
 def _toggle_fullscreen() -> str:
@@ -401,25 +267,6 @@ def _toggle_mute() -> str:
     pyautogui = __import__("pyautogui")
     pyautogui.press("m")
     return "Silencio alternado."
-
-
-def _next_video() -> str:
-    pyautogui = __import__("pyautogui")
-    pyautogui.hotkey("shift", "n")
-    return "Siguiente video."
-
-
-def _prev_video() -> str:
-    pyautogui = __import__("pyautogui")
-    pyautogui.hotkey("shift", "p")
-    return "Video anterior."
-
-
-def _stop_video() -> str:
-    pyautogui = __import__("pyautogui")
-    pyautogui.press("k")
-    pyautogui.press("k")
-    return "Video detenido."
 
 
 def _get_trending() -> str:

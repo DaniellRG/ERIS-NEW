@@ -59,6 +59,21 @@ def _detect_running_calls() -> list[str]:
     return running
 
 
+def call_mode(parameters: dict = None, player=None) -> str:
+    """Which call apps are open, or a message for when the owner steps away."""
+    params = parameters or {}
+    action = str(params.get("action") or "status").strip().lower()
+    if action == "status":
+        return call_mode_status()
+    if action == "cover":
+        return call_cover(params.get("excuse", ""), params.get("game", ""))
+    if action == "join":
+        return call_join(params.get("app") or "auto")
+    if action == "toggle":
+        return call_mode_toggle(params.get("enable", True))
+    return f"Acción no soportada: {action}. Acciones: status, cover."
+
+
 def call_mode_status() -> str:
     """Check which call apps are running."""
     running = _detect_running_calls()

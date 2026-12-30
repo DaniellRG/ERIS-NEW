@@ -12,9 +12,13 @@ a completed run with at least ``RUN_MIN_STEPS`` steps and ``RUN_MIN_TOOLS``
 different tools that worked becomes ``run-<task_id>``, with its goal, its steps
 and the tools that worked. A run whose goal is close to an earlier run proposal
 (any status) is skipped, and at most ``RUN_MAX_PER_REFRESH`` are drafted at once.
+
+Lessons from watching other AIs work (``core.ai_watch``, kind ``ai_lesson``)
+arrive through ``add_lesson``: same pending state, same owner approval.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -75,6 +79,8 @@ def _default_slug(instinct: dict) -> str:
 def _render(slug: str, proposal: dict) -> str:
     if proposal.get("kind") == "agent_run":
         return _render_run(slug, proposal)
+    if proposal.get("kind") == "ai_lesson":
+        return _render_lesson(slug, proposal)
     trigger, action = proposal["trigger"], proposal["action"]
     tags: list[str] = []
     for word in _words(f"{trigger} {action}"):
@@ -235,6 +241,79 @@ def _refresh_runs() -> list[dict]:
     return created
 
 
+def _render_lesson(slug: str, proposal: dict) -> str:
+    tags: list[str] = []
+    for word in _words(proposal["trigger"]):
+        if word not in tags:
+            tags.append(word)
+    description = _clean(f"Aprendido mirando a {proposal['source']}: {proposal['trigger']}", 240)
+    lines = [
+        "---",
+        f"name: {slug}",
+        f"description: {json.dumps(description, ensure_ascii=False)}",
+        f"tags: [{', '.join(['aprendido', *tags[:6]])}]",
+        "---",
+        f"# {slug}",
+        "",
+        "## Cuándo usarla",
+        proposal["trigger"],
+        "",
+        "## Pasos que funcionaron",
+        *[f"{i}. {s}" for i, s in enumerate(proposal.get("steps") or [], 1)],
+        "",
+    ]
+    if proposal.get("action"):
+        lines += ["## Por qué", proposal["action"], ""]
+    lines += [
+        "## Evidencia",
+        f"- Lo vi hacer a {proposal['source']} en una sesión del {proposal.get('run_date') or '?'}.",
+        "",
+        "Propuesta por ERIS mirando cómo trabaja otra IA en esta PC; instalada solo con aprobación del dueño.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def _lesson_slug(trigger: str, pid: str) -> str:
+    words = [w for w in _words(trigger) if w not in ("cuando", "redacted", "usuario", "email")][:5]
+    slug = ("aprendido-" + "-".join(words))[:60].rstrip("-") if words else ""
+    if not _SLUG_RE.match(slug):
+        slug = "aprendido-" + pid[-12:]
+    return slug
+
+
+def add_lesson(trigger: str, steps: list, why: str = "", source: str = "", date: str = "") -> Optional[dict]:
+    """Stage a lesson seen in another AI's session as a pending proposal.
+
+    None when it is malformed, already proposed, or close to an earlier lesson
+    (any status). Nothing is installed until the owner approves it."""
+    from core.ai_watch import redact  # every caller's text is scrubbed again here
+    trigger = _clean(redact(trigger))
+    steps = [_clean(redact(s), 240) for s in steps or [] if str(s or "").strip()][:12]
+    why, source, date = redact(why), redact(source), redact(date)
+    if len(trigger) < 8 or not steps:
+        return None
+    pid = "ai-" + hashlib.sha1(trigger.lower().encode("utf-8")).hexdigest()[:12]
+    with _LOCK:
+        path = _path(pid)
+        known = [p for p in list_proposals() if p.get("kind") == "ai_lesson"]
+        if path is None or path.exists() or any(_similar(trigger, p.get("trigger", "")) for p in known):
+            return None
+        proposal = {
+            "id": pid, "kind": "ai_lesson", "status": "pending", "created": _inst._now_iso(),
+            "run_date": _clean(date, 10), "source": _clean(source, 40) or "otra IA",
+            "trigger": trigger, "action": _clean(why), "steps": steps,
+        }
+        proposal["slug"] = _lesson_slug(trigger, pid)
+        proposal["content"] = _render(proposal["slug"], proposal)
+        try:
+            _save(proposal)
+        except Exception as exc:
+            _inst._log(f"skill_proposals: no se pudo proponer {pid}: {exc}")
+            return None
+        return proposal
+
+
 def refresh() -> list[dict]:
     """Stage a pending proposal for every mature active instinct without one,
     and for successful agent_loop runs (see module docstring)."""
@@ -351,5 +430,6 @@ def pending_hint() -> str:
     if not count:
         return ""
     return (f"[PROPUESTAS DE SKILL] Hay {count} propuesta(s) de skill aprendidas de tus "
-            "correcciones o de tareas que terminé bien, esperando aprobación "
+            "correcciones, de tareas que terminé bien o de lo que vi hacer a otras IA, "
+            "esperando aprobación "
             "(herramienta skill_proposals, action=list).")

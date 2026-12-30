@@ -2,7 +2,7 @@
 server_forge.py — Crear y levantar servidores/APIs locales propios (diseño §8).
 
 Eris expone algo PROPIO (una API chica, un servicio local) usando solo la
-biblioteca estándar, siguiendo el patrón de `core/vrm_server.py` y
+biblioteca estándar, siguiendo el patrón de
 `core/opencode_bridge.py`. Para CONSUMIR APIs externas se usa lo que ya existe
 (web/ConnectorHub); esto es para exponer.
 

@@ -18,11 +18,11 @@ from pathlib import Path
 from datetime import datetime
 
 
-def _run(cmd: str, timeout: int = 15) -> str:
-    """Run command safely."""
+def _run(cmd: list, timeout: int = 15) -> str:
+    """Run a program with its arguments. Never a shell: anyone can name a Wi-Fi."""
     try:
         r = subprocess.run(
-            cmd, shell=True, capture_output=True, text=True,
+            cmd, capture_output=True, text=True,
             timeout=timeout, encoding="utf-8", errors="replace"
         )
         return r.stdout.strip()
@@ -216,20 +216,20 @@ def _extract_wifi_passwords() -> list:
     results = []
 
     # Method 1: netsh (primary)
-    output = _run("netsh wlan show profiles")
-    profiles = re.findall(r"All User Profile\s*:\s*(.*)", output)
+    output = _run(["netsh", "wlan", "show", "profiles"])
+    profiles = re.findall(r"(?:All User Profile|Perfil de todos los usuarios)\s*:\s*(.*)", output)
 
     for profile in profiles:
         name = profile.strip()
-        detail = _run(f'netsh wlan show profile name="{name}" key=clear')
-        key_match = re.search(r"Key Content\s*:\s*(.*)", detail)
+        detail = _run(["netsh", "wlan", "show", "profile", f"name={name}", "key=clear"])
+        key_match = re.search(r"(?:Key Content|Contenido de la clave)\s*:\s*(.*)", detail)
         password = key_match.group(1).strip() if key_match else None
         auth = ""
-        auth_match = re.search(r"Authentication\s*:\s*(.*)", detail)
+        auth_match = re.search(r"(?:Authentication|Autenticaci.n)\s*:\s*(.*)", detail)
         if auth_match:
             auth = auth_match.group(1).strip()
         enc = ""
-        enc_match = re.search(r"Encryption\s*:\s*(.*)", detail)
+        enc_match = re.search(r"(?:Encryption|Cifrado)\s*:\s*(.*)", detail)
         if enc_match:
             enc = enc_match.group(1).strip()
 
@@ -243,8 +243,8 @@ def _extract_wifi_passwords() -> list:
 
     # Method 2: Registry extraction (backup method if netsh fails)
     if not results or all(r["password"] in (None, "", "(no-key-or-open)") for r in results):
-        reg_output = _run('reg query "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\NetworkList\\Signatures" /s')
-        reg_profiles = _run('reg query "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\NetworkList\\Profiles" /s')
+        reg_output = _run(["reg", "query", r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList\Signatures", "/s"])
+        reg_profiles = _run(["reg", "query", r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList\Profiles", "/s"])
 
         # Method 3: wlanapi.dll direct (lowest level)
         # This would require native code, skip to method 4
@@ -261,7 +261,7 @@ def _extract_windows_creds() -> list:
     results = []
 
     # Method 1: cmdkey
-    output = _run("cmdkey /list")
+    output = _run(["cmdkey", "/list"])
     current = {}
     for line in output.split("\n"):
         line = line.strip()
@@ -293,7 +293,7 @@ def _extract_windows_creds() -> list:
                     })
 
     # Method 3: VSC (Volume Shadow Copy) - check if available
-    shadow = _run("vssadmin list shadows")
+    shadow = _run(["vssadmin", "list", "shadows"])
     if "No items found" not in shadow and shadow:
         results.append({
             "target": "Volume Shadow Copy available",
@@ -581,7 +581,7 @@ def credential_recovery(parameters: dict, player=None) -> str:
         ssid = parameters.get("ssid", "")
         if not ssid:
             return "Error: Se requiere 'ssid'."
-        detail = _run(f'netsh wlan show profile name="{ssid}" key=clear')
+        detail = _run(["netsh", "wlan", "show", "profile", f"name={ssid}", "key=clear"])
         result = f"**📶 WiFi Detail: {ssid}**\n\n"
         for line in detail.split("\n"):
             line = line.strip()

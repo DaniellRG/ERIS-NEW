@@ -173,7 +173,7 @@ def test_tool_is_registered_and_declared():
     from core.tool_declarations import TOOL_DECLARATIONS
     from actions.skill_proposals import skill_proposals
     from core.tool_registry import get_tool
-    assert get_tool("skill_proposals") is skill_proposals
+    assert get_tool("skill_proposals").__wrapped__ is skill_proposals
     assert any(d["name"] == "skill_proposals" for d in TOOL_DECLARATIONS)
 
 

@@ -5,6 +5,7 @@ Run tests, lint, generate reports, and manage commit hooks.
 import json
 import os
 import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -23,9 +24,9 @@ def _save_state(state):
     _STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
     _STATE_FILE.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
 
-def _run_cmd(cmd, timeout=120):
+def _run_cmd(cmd: list, timeout=120):
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, shell=True, cwd=str(_BASE))
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=str(_BASE))
         return result.stdout.strip(), result.stderr.strip(), result.returncode
     except subprocess.TimeoutExpired:
         return "", "Command timed out", 1
@@ -88,7 +89,7 @@ def ci_cd(parameters: dict = None, player=None) -> str:
         return _install_hooks()
 
     elif action == "git_status":
-        stdout, stderr, code = _run_cmd("git status --short")
+        stdout, stderr, code = _run_cmd(["git", "status", "--short"])
         if code != 0:
             return "Not a git repository or git not available."
         lines = ["Git Status:"]
@@ -100,13 +101,13 @@ def ci_cd(parameters: dict = None, player=None) -> str:
         return "\n".join(lines)
 
     elif action == "git_log":
-        stdout, stderr, code = _run_cmd("git log --oneline -10")
+        stdout, stderr, code = _run_cmd(["git", "log", "--oneline", "-10"])
         if code != 0:
             return "Not a git repository."
         return f"Recent Commits:\n{stdout}" if stdout else "No commits yet."
 
     elif action == "git_diff":
-        stdout, stderr, code = _run_cmd("git diff --stat")
+        stdout, stderr, code = _run_cmd(["git", "diff", "--stat"])
         if code != 0:
             return "Not a git repository."
         return f"Diff:\n{stdout}" if stdout else "No changes."
@@ -136,9 +137,9 @@ def ci_cd(parameters: dict = None, player=None) -> str:
 def _run_tests(params):
     test_file = params.get("file", "test_all.py")
     test_path = _BASE / test_file
-    if not test_path.exists():
+    if not test_path.exists() or not test_path.resolve().is_relative_to(_BASE.resolve()):
         return f"Test file not found: {test_file}"
-    stdout, stderr, code = _run_cmd(f"python {test_file}", timeout=300)
+    stdout, stderr, code = _run_cmd([sys.executable, str(test_path)], timeout=300)
     success = code == 0
     output = stdout if stdout else stderr
     return f"Tests {'PASSED' if success else 'FAILED'} (exit {code}):\n{output[-500:]}"
@@ -146,7 +147,7 @@ def _run_tests(params):
 
 def _run_lint(params):
     target = params.get("target", ".")
-    stdout, stderr, code = _run_cmd(f"python -m py_compile main.py 2>&1 || true")
+    stdout, stderr, code = _run_cmd([sys.executable, "-m", "py_compile", "main.py"])
     errors = [l for l in (stdout + stderr).split("\n") if "Error" in l or "error" in l]
     if not errors:
         return "Lint: No syntax errors found in main.py"
@@ -156,7 +157,7 @@ def _run_lint(params):
 def _run_typecheck(params):
     try:
         import mypy
-        stdout, stderr, code = _run_cmd("python -m mypy --ignore-missing-imports main.py", timeout=120)
+        stdout, stderr, code = _run_cmd(["python", "-m", "mypy", "--ignore-missing-imports", "main.py"], timeout=120)
         return f"Typecheck:\n{stdout[:500]}"
     except ImportError:
         return "mypy not installed. Install with: pip install mypy"

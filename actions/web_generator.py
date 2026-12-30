@@ -12,6 +12,8 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
+from core.user_folders import folder as user_folder
+
 _BASE_DIR = Path(__file__).resolve().parent.parent
 _MEMORY_FILE = _BASE_DIR / "data" / "web_generator_memory.json"
 
@@ -493,7 +495,7 @@ def web_generator(parameters: dict, player=None) -> str:
         if not folder:
             ts = datetime.now().strftime("%Y%m%d_%H%M%S")
             safe_title = "".join(c if c.isalnum() or c in " _-" else "_" for c in title)[:30]
-            folder = str(Path.home() / "Desktop" / f"{safe_title}_{ts}")
+            folder = str(user_folder("desktop") / f"{safe_title}_{ts}")
 
         folder = os.path.abspath(folder)
         os.makedirs(folder, exist_ok=True)

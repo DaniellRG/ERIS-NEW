@@ -15,6 +15,8 @@ import time
 import sys
 from pathlib import Path
 
+from core import change_guard
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 MAX_OUTPUT = 50_000
 _IS_WIN = os.name == "nt"
@@ -174,6 +176,7 @@ class ShellSession:
         if not allowed:
             return f"Comando denegado por seguridad: {reason}"
 
+        change_guard.check_command(command, self.cwd)
         sep = ";" if self.shell != "cmd" else "&"
         with self._lock:
             try:
@@ -219,6 +222,7 @@ class ShellSession:
 
     def run_streaming(self, command: str, timeout: int = 60, callback=None) -> str:
         """Execute with streaming output. callback(line) called for each line."""
+        change_guard.check_command(command, self.cwd)
         sep = ";" if self.shell != "cmd" else "&"
         with self._lock:
             try:

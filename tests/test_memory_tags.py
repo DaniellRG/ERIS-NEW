@@ -7,12 +7,13 @@ questions for later ([SEGUIMIENTO: ...]); the tags never reach the chat.
 from __future__ import annotations
 
 import asyncio
+import datetime
 import json
 import time
 
 import pytest
 
-from core import memory_tags, presence, turn_notes
+from core import memory_tags, owner_facts, presence, turn_notes
 from core.turn_notes import ReplyMemory
 
 
@@ -73,14 +74,15 @@ def test_a_reply_that_was_only_a_tag_still_says_something():
 def store(tmp_path, monkeypatch):
     monkeypatch.setattr(memory_tags, "FOLLOWUPS_PATH", tmp_path / "followups.json")
     monkeypatch.setattr(memory_tags, "_vault_dir", lambda: tmp_path / "vault")
+    monkeypatch.setattr(owner_facts, "PATH", tmp_path / "about_owner.json")
+    monkeypatch.setattr(owner_facts, "_OLD", {})
     return tmp_path
 
 
-def test_save_writes_the_memory_to_the_vault_and_keeps_the_question(store):
+def test_save_keeps_the_memory_with_the_others_and_the_question(store):
     now = time.mktime((2026, 12, 21, 21, 30, 0, 0, 0, -1))
     memory_tags.save(["Daniel tiene examen el martes"], ["¿Cómo te fue en el examen?"], now=now)
-    note = (store / "vault" / "Recuerdos" / "2026-12-21.md").read_text(encoding="utf-8")
-    assert "Daniel tiene examen el martes" in note and "21:30" in note
+    assert [(f.text, f.day) for f in owner_facts.everything()] == [("Daniel tiene examen el martes", "2026-12-21")]
     kept = json.loads((store / "followups.json").read_text(encoding="utf-8"))
     assert [k["text"] for k in kept] == ["¿Cómo te fue en el examen?"]
 
@@ -149,3 +151,17 @@ def test_the_chat_drops_a_repeated_opening(monkeypatch):
     chat, _ = _chat(monkeypatch, "Listo, Soul. Ahora va una de cumbia para levantar.", False)
     chat._replies.add("Listo, Soul. Pongo algo tranqui para arrancar la noche.")
     assert asyncio.run(chat.chat("otra")) == "Ahora va una de cumbia para levantar."
+
+
+def test_a_question_about_a_day_waits_until_that_day_is_over(store):
+    told = datetime.datetime(2026, 12, 26, 20, 0).timestamp()
+    memory_tags.save([], ["¿Cómo te fue en el examen?"], now=told, about="2027-01-20")
+    memory_tags.save([], ["¿Terminaste el libro?"], now=told)
+
+    def asked(*moment):
+        due = memory_tags.due_followup(datetime.datetime(*moment).timestamp())
+        return due["text"] if due else None
+    assert asked(2026, 12, 27, 9) == "¿Terminaste el libro?"      # not the exam, which is weeks away
+    assert asked(2027, 1, 20, 18) is None                         # today: it may not be over
+    assert asked(2027, 1, 21, 9) == "¿Cómo te fue en el examen?"  # older than 14 days, but fresh news
+    assert asked(2027, 2, 10, 9) is None

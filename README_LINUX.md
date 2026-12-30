@@ -111,7 +111,7 @@ El proyecto tiene **una sola carpeta de código fuente activa**: `ERIS-NEW/`. El
 │   ├── config/            # Configuración (api_keys.json, etc.)
 │   ├── memory/            # Estado de memoria, evolución, backups
 │   ├── data/              # Conocimiento, prompts, métricas
-│   ├── assets/            # Recursos (face.png, vrm, etc.)
+│   ├── assets/            # Recursos (face.png, etc.)
 │   ├── skills/            # 5 skills
 │   ├── libraries/         # Librerias ERIS (eris_evolution, eris_tools)
 │   ├── tests/             # Suite de tests (177 PASS)

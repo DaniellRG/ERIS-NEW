@@ -56,3 +56,26 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+# Third-party skill: cloudflare/security-audit-skill
+
+`security-audit` is copied from the `skills/security-audit` directory of
+https://github.com/cloudflare/security-audit-skill, pinned to commit
+`ff8913ca900023b4b50b7d0db54fb9c321d7d29f` (2026-12-17). Its MIT license is in
+`security-audit/LICENSE`.
+
+Differences from upstream:
+
+- SKILL.md gained a Spanish `tags:` line in its frontmatter.
+- The `*.test.*` files were not copied.
+- `delegate/` was not copied. Its runner starts other AI command-line programs
+  and hands them the whole environment, API keys included. The steps of
+  `DELEGATION.md` and `UNIT-REVIEW.md` that name `delegate/` do not work here.
+- `.gitattributes` keeps LF line endings, which the scripts need.
+
+The scripts need Node.js. ERIS does not run them on her own. Only
+`deps/scan-deps.cjs` uses the network, and only with `--yes`: it sends package
+names and versions to OSV and the package registries. Ask the owner first.
+
+To update it, review the new commit as untrusted content, copy it with the same
+exclusions, and change the commit above.

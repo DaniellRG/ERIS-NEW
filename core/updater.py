@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import tempfile
 import threading
 import urllib.request
@@ -23,6 +24,7 @@ import urllib.error
 import zipfile
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 _BASE_DIR = Path(__file__).resolve().parent.parent
 _VERSION_FILE = _BASE_DIR / "core" / "version.py"
@@ -30,7 +32,9 @@ _API_CONFIG = _BASE_DIR / "config" / "api_keys.json"
 _HISTORY_FILE = _BASE_DIR / "data" / "update_history.json"
 
 # Directorios y archivos que NUNCA se sobrescriben durante un update
-_PROTECTED_DIRS = {".venv", "backups", "data", "config", "__pycache__"}
+_PROTECTED_DIRS = {".venv", ".venv-linux", ".git", "backups", "data", "config", "memory", "vault", "__pycache__"}
+_MAX_ZIP = 500 * 1024 * 1024
+_MAX_OPEN = 2 * 1024 * 1024 * 1024
 _PROTECTED_FILES = {"eris.log", "eris_state.json", "api_keys.json"}
 
 
@@ -97,11 +101,13 @@ def check_for_update(parameters: dict = None, player=None) -> dict | None:
     assets = data.get("assets", [])
     download_url = ""
     size_bytes = 0
+    digest = ""
     for asset in assets:
         name = asset.get("name", "").lower()
         if name.endswith(".zip"):
             download_url = asset.get("browser_download_url", "")
             size_bytes = asset.get("size", 0)
+            digest = str(asset.get("digest") or "")
             break
 
     if not download_url:
@@ -115,18 +121,61 @@ def check_for_update(parameters: dict = None, player=None) -> dict | None:
         "notes": notes[:500],
         "url": download_url,
         "size_mb": size_mb,
+        "sha256": digest.removeprefix("sha256:") if digest.startswith("sha256:") else "",
     }
+
+
+def _official(url: str, repo: str | None) -> bool:
+    """Only a file of a release of the configured repo, on GitHub and with https."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    return bool(repo and re.fullmatch(r"[\w.-]+/[\w.-]+", repo) and parts.scheme == "https" and parts.netloc == "github.com"
+                and "/.." not in parts.path and "%" not in parts.path and not parts.query
+                and parts.path.lower().startswith(f"/{repo}/releases/download/".lower()))
+
+
+def _open(url: str, timeout: int):
+    """Open an address of GitHub; a redirect may only end in GitHub too, with https."""
+    resp = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "ERIS-Updater/1.0"}), timeout=timeout)
+    end = urlsplit(resp.geturl())
+    if end.scheme != "https" or not (end.hostname == "github.com" or str(end.hostname).endswith(".githubusercontent.com")):
+        resp.close()
+        raise ValueError(f"la descarga terminó en otro sitio: {end.hostname}")
+    return resp
 
 
 def _download_sha256(url: str) -> str | None:
     """Download SHA-256 hash from a .sha256 file next to the ZIP URL."""
-    sha_url = url + ".sha256"
     try:
-        req = urllib.request.Request(sha_url, headers={"User-Agent": "ERIS-Updater/1.0"})
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return resp.read().decode("utf-8").strip().split()[0]
+        with _open(url + ".sha256", 10) as resp:
+            found = resp.read(1024).decode("ascii").split()[0].lower()
+            return found if re.fullmatch(r"[0-9a-f]{64}", found) else None
     except Exception:
         return None
+
+
+def _extract(zip_path: str, extract_dir: str) -> None:
+    """Take the ZIP apart, only when every name stays inside and it is not a bomb."""
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        infos = zf.infolist()
+        if len(infos) > 50_000 or sum(i.file_size for i in infos) > _MAX_OPEN:
+            raise ValueError("el ZIP es demasiado grande")
+        for info in infos:
+            name = info.filename.replace("\\", "/")
+            if name.startswith("/") or ":" in name or ".." in name.split("/") or stat.S_ISLNK(info.external_attr >> 16):
+                raise ValueError(f"el ZIP tiene una ruta que sale de su carpeta: {info.filename[:80]}")
+        zf.extractall(extract_dir)
+
+
+def _put_back(done: list) -> None:
+    """Undo what was copied, last one first: the file from the backup, or nothing where there was nothing."""
+    for target, kept in reversed(done):
+        if kept:
+            shutil.copy2(kept, target)
+        else:
+            Path(target).unlink(missing_ok=True)
 
 
 def _verify_sha256(file_path: str, expected: str) -> bool:
@@ -189,6 +238,8 @@ def rollback(timestamp: str = "") -> tuple[bool, str]:
         return False, "No hay directorio de backups."
 
     if timestamp:
+        if not re.fullmatch(r"[\w-]+", timestamp):
+            return False, "Ese backup no existe."
         backup_dir = backup_base / f"update_backup_{timestamp}"
     else:
         backups = sorted(backup_base.glob("update_backup_*"), reverse=True)
@@ -225,7 +276,7 @@ def restart_app() -> None:
     os.execl(python, python, script)
 
 
-def apply_update(url: str, *, auto_restart: bool = False) -> tuple[bool, str]:
+def apply_update(url: str, *, auto_restart: bool = False, sha256: str = "") -> tuple[bool, str]:
     """
     Descarga el ZIP de actualizacion, verifica SHA-256, hace backup y aplica los cambios.
     Preserva config/, data/, .venv/, y archivos protegidos.
@@ -237,44 +288,40 @@ def apply_update(url: str, *, auto_restart: bool = False) -> tuple[bool, str]:
     if _is_busy():
         return False, "ERIS está ejecutando comandos. Esperá a que termine antes de actualizar."
 
-    repo = _get_repo()
-    if not repo and not url.startswith("http"):
-        return False, "No hay repo de actualizacion configurado en api_keys.json."
+    if not _official(url, _get_repo()):
+        return False, "Solo instalo versiones publicadas en los releases del repo configurado (update_github_repo), por https."
 
     tmp_dir = None
+    done: list = []
     try:
-        # Descargar ZIP
         tmp_dir = tempfile.mkdtemp(prefix="eris_update_")
         zip_path = os.path.join(tmp_dir, "update.zip")
+        size = 0
+        with _open(url, 120) as resp, open(zip_path, "wb") as f:
+            while chunk := resp.read(65536):
+                size += len(chunk)
+                if size > _MAX_ZIP:
+                    return False, "La descarga es demasiado grande para ser una version de ERIS."
+                f.write(chunk)
 
-        req = urllib.request.Request(url, headers={"User-Agent": "ERIS-Updater/1.0"})
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            with open(zip_path, "wb") as f:
-                while True:
-                    chunk = resp.read(8192)
-                    if not chunk:
-                        break
-                    f.write(chunk)
+        # Sin huella no se instala: la del archivo .sha256 del release y la que da GitHub, todas las que haya.
+        expected = [h for h in (_download_sha256(url), sha256.lower()) if h]
+        if not expected:
+            return False, "El release no trae la huella SHA-256 del ZIP: no lo instalo."
+        if not all(_verify_sha256(zip_path, h) for h in expected):
+            return False, "La verificacion SHA-256 del ZIP descargado fallo. La descarga puede estar corrupta o no es oficial."
 
-        # Verificar SHA-256 si está disponible
-        expected_hash = _download_sha256(url)
-        if expected_hash:
-            if not _verify_sha256(zip_path, expected_hash):
-                return False, "La verificacion SHA-256 del ZIP descargado fallo. La descarga puede estar corrupta o no es oficial."
-        else:
-            import logging
-            logging.getLogger("updater").warning("No se pudo verificar SHA-256 (sin archivo .sha256 en el release)")
-
-        # Extraer ZIP
         extract_dir = os.path.join(tmp_dir, "extracted")
-        with zipfile.ZipFile(zip_path, "r") as zf:
-            zf.extractall(extract_dir)
+        _extract(zip_path, extract_dir)
 
         # Encontrar el directorio raiz del proyecto dentro del ZIP
         project_root = extract_dir
         entries = os.listdir(extract_dir)
         if len(entries) == 1 and os.path.isdir(os.path.join(extract_dir, entries[0])):
             project_root = os.path.join(extract_dir, entries[0])
+
+        if not os.path.isfile(os.path.join(project_root, "core", "version.py")):
+            return False, "El ZIP no es una version de ERIS."
 
         # Backup de archivos que se van a sobrescribir
         backup_dir = str(_BASE_DIR / "backups" / f"update_backup_{_timestamp()}")
@@ -287,11 +334,11 @@ def apply_update(url: str, *, auto_restart: bool = False) -> tuple[bool, str]:
         for dirpath, dirnames, filenames in os.walk(project_root):
             rel_dir = os.path.relpath(dirpath, project_root)
             top_dir = rel_dir.split(os.sep)[0] if rel_dir != "." else ""
-            if top_dir in _PROTECTED_DIRS:
+            if top_dir.lower() in _PROTECTED_DIRS:
                 continue
 
             for filename in filenames:
-                if filename in _PROTECTED_FILES:
+                if filename.lower() in _PROTECTED_FILES:
                     skipped_count += 1
                     continue
 
@@ -301,18 +348,21 @@ def apply_update(url: str, *, auto_restart: bool = False) -> tuple[bool, str]:
 
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
 
+                backup_path = ""
                 if os.path.exists(dst):
                     backup_path = os.path.join(backup_dir, dst_rel)
                     os.makedirs(os.path.dirname(backup_path), exist_ok=True)
                     shutil.copy2(dst, backup_path)
 
+                done.append((dst, backup_path))
                 shutil.copy2(src, dst)
                 updated_count += 1
 
         # Verificar integridad post-actualizacion
         integrity_issues = _verify_integrity()
         if integrity_issues:
-            return False, f"Actualizacion completada pero con errores de integridad: {'; '.join(integrity_issues)}. Usa rollback() para restaurar."
+            _put_back(done)
+            return False, f"La version nueva venia mal ({'; '.join(integrity_issues)}): volvi a la anterior."
 
         msg = f"Actualizacion aplicada: {updated_count} archivos actualizados, {skipped_count} protegidos preservados. Backup en: {backup_dir}"
 
@@ -329,7 +379,8 @@ def apply_update(url: str, *, auto_restart: bool = False) -> tuple[bool, str]:
     except zipfile.BadZipFile:
         return False, "El archivo descargado no es un ZIP valido."
     except Exception as e:
-        return False, f"Error aplicando actualizacion: {e}"
+        _put_back(done)
+        return False, f"Error aplicando actualizacion: {e}. " + ("Volvi a la version anterior." if done else "No cambie nada.")
     finally:
         if tmp_dir and os.path.exists(tmp_dir):
             try:
@@ -476,8 +527,14 @@ def eris_updater(parameters: dict = None, player=None) -> str:
             return f"ERIS v{ver} ya está actualizado. No hay nada que descargar."
         if not info.get("url"):
             return "No se encontró URL de descarga en el release."
+        from core import change_guard
+        if not change_guard.allowed():
+            return change_guard.propose_call("eris_updater", {"action": "update", "version": info["version"]},
+                                         f"actualizar su código de la versión {info['current']} a la {info['version']}")
+        if params.get("version") and str(params["version"]) != str(info["version"]):
+            return f"Error: la versión publicada ahora es {info['version']}, no la {params['version']} que aprobaste."
         _record_history("update_start", f"Descargando v{info['version']}", info["current"], info["version"])
-        success, msg = apply_update(info["url"])
+        success, msg = apply_update(info["url"], sha256=info.get("sha256", ""))
         if success:
             _record_history("update_complete", msg, info["current"], info["version"])
         else:
@@ -486,6 +543,10 @@ def eris_updater(parameters: dict = None, player=None) -> str:
 
     elif action == "rollback":
         timestamp = str(params.get("timestamp", "")).strip()
+        from core import change_guard
+        if not change_guard.allowed():
+            return change_guard.propose_call("eris_updater", {"action": "rollback", "timestamp": timestamp},
+                                         "volver su código a la copia anterior a la última actualización")
         success, msg = rollback(timestamp)
         if success:
             _record_history("rollback", msg)
