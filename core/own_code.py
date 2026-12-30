@@ -18,15 +18,23 @@ from pathlib import Path
 
 BASE = Path(__file__).resolve().parent.parent
 
-# What each PC keeps inside the repo, and documents: not code.
-_NOT_CODE = {"data", "memory", "vault", "logs", "backups", "graphify-out", "__pycache__", ".pytest_cache",
-             "desktop", "documents", "eris_workspace", "eris_scripts", "snapshots", "build", "dist"}
-_PER_PC = re.compile(r"(config/[^/]+\.json|skills/(evolution_learning|synced)(/.*)?|core/sub_agent_registry\.json|"
-                     r"actions/(custom_(?!registry|tools)[^/]*\.json|data(/.*)?)|.*\.log(\.\d+)?|(.*/)?__pycache__(/.*)?)")
+# What each PC keeps inside the repo, and what she makes for him: not code.
+_NOT_CODE = {"data", "memory", "vault", "logs", "backups", "desktop", "documents", "eris_workspace", "eris_scripts",
+             "snapshots", "build", "dist", "reports", "research_notes", "voices", "models", "obsidian_vault"}
+_CACHES = {"__pycache__", "node_modules", ".pytest_cache", ".ruff_cache", "graphify-out"}
+_PER_PC = re.compile(r"skills/(evolution_learning|synced)(/.*)?|skills/skills_index\.\w+|core/sub_agent_registry\.(json|tmp)|"
+                     r"actions/(custom_(?!registry|tools)[^/]*\.json|data(/.*)?)|mobile/eris_mobile\.config\.json|"
+                     r"\.atl/[^/]*\.cache\.json|.*\.log(\.\d+)?")
+# Not programs, but they decide what she may do or what is always in her prompt.
+_DECIDES = {"config/tool_risk.json", "config/standing_permissions.json", "config/zone_policy.json",
+            "memory/change_proposals.json", "memory/evolved_prompt_rules.json"}
+_MEMORY_CODE = {"memory/__init__.py", "memory/memory_manager.py", "memory/config_manager.py"}
+_ORDERS = ("requirements", "agents.md", "claude.md", "dockerfile")  # root files that somebody obeys
 # A new one of these in docs/ is a document, whatever wrote it.
 _PLAIN = {".txt", ".md", ".rst", ".doc", ".docx", ".odt", ".pdf", ".csv", ".xls", ".xlsx", ".ods", ".ppt", ".pptx"}
 _CODE_SUFFIXES = {".py", ".pyw", ".pyi", ".pyd", ".pth", ".sh", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".js",
-                  ".dll", ".exe", ".so", ".toml", ".cfg", ".ini", ".yml", ".yaml"}
+                  ".dll", ".exe", ".so", ".toml", ".cfg", ".ini", ".yml", ".yaml", ".bash", ".cjs", ".mjs", ".ts",
+                  ".html", ".htm", ".css", ".qss", ".service"}
 
 # Tools about her own code: the actions that change it, None for all of them.
 OWN_TOOLS = {
@@ -184,19 +192,34 @@ def is_output(key: str) -> bool:
 def is_code(place: str | Path, cwd: Path | None = None) -> bool:
     """A file or folder of her source tree, there already or not."""
     rel = inside(place, cwd)
-    if rel is None:
-        return False
-    parts = clean_parts(rel)
+    return rel is not None and is_hers(rel, BASE)
+
+
+def is_hers(rel: Path, base: Path) -> bool:
+    """The one answer to "is this her own code", for a place inside her folder ``base``.
+    ``core/change_guard.py`` asks it in every write of the process: no imports, no slow work."""
+    parts = [p.lower() for p in clean_parts(rel)]
     if not parts:
         return True
-    if parts[0].lower() in _NOT_CODE or _PER_PC.fullmatch("/".join(parts)):
+    name, top, suffix = "/".join(parts), parts[0], os.path.splitext(parts[-1])[1]
+    if name in _DECIDES:
+        return True
+    if _CACHES & set(parts) or _PER_PC.fullmatch(name):
         return False
-    if parts[0].lower() == "docs" and Path(parts[-1]).suffix.lower() in _PLAIN and not (BASE / rel).exists():
+    if top == "memory":  # two of her modules live between her memories
+        return name in _MEMORY_CODE
+    if top in _NOT_CODE:
         return False
-    if len(parts) > 1 and (parts[0] == ".git" or (BASE / parts[0]).is_dir()):
+    if top == "config" and len(parts) > 1:  # settings; core/rule_files.py looks after them
+        return suffix in _CODE_SUFFIXES
+    # A new document, and the text of a new skill, are not code; the ones that are there already are.
+    if (top == "docs" and suffix in _PLAIN or name.startswith("skills/user_created/") and suffix not in _CODE_SUFFIXES) \
+            and not (base / rel).exists():
+        return False
+    if len(parts) > 1 and (top == ".git" or (base / parts[0]).is_dir()):
         return True
     # The root, or a folder that is not there yet: a document there is not code.
-    return (BASE / rel).exists() or Path(parts[-1]).suffix.lower() in _CODE_SUFFIXES
+    return (base / rel).exists() or suffix in _CODE_SUFFIXES or parts[-1].startswith(_ORDERS)
 
 
 def _values(value, key: str = ""):

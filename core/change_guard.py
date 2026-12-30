@@ -34,6 +34,8 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
+from core import own_code
+
 BASE = Path(__file__).resolve().parent.parent
 STORE = BASE / "memory" / "change_proposals.json"
 MAX_PENDING = 40
@@ -51,19 +53,6 @@ class NotApproved(PermissionError):
 
 # ── what is her code ──
 
-_CODE_DIRS = {"actions", "agents", "agent", "core", "gui", "tools", "scripts", "skills", "tests", "libraries", "deploy",
-              ".git", ".github", "assets", "face_designs", "mobile", "plugins"}
-_CODE_SUFFIXES = {".py", ".pyw", ".pyi", ".pyd", ".so", ".dll", ".exe", ".sh", ".bash", ".bat", ".cmd", ".ps1", ".js",
-                  ".cjs", ".mjs", ".ts", ".html", ".htm", ".css", ".qss", ".toml", ".cfg", ".ini", ".service"}
-_ROOT_FILES = {"agents.md", "claude.md", "readme.md", "dockerfile", "dockerfile.server", "docker-compose.yml",
-               ".gitignore", ".pre-commit-config.yaml", "pkgbuild"}
-# Not code, but they decide what she may do or what is always in her prompt.
-_ALSO = {"config/tool_risk.json", "config/standing_permissions.json", "config/zone_policy.json",
-         "actions/custom_tools.json", "actions/custom_registry.json",
-         "memory/change_proposals.json", "memory/evolved_prompt_rules.json", "core/prompt.txt"}
-_SKIP_PARTS = {"__pycache__", "node_modules", ".pytest_cache", ".ruff_cache", "graphify-out"}
-
-
 def _relative(path) -> str | None:
     """The path inside the ERIS folder with "/", or None."""
     if isinstance(path, int):
@@ -79,24 +68,10 @@ def _relative(path) -> str | None:
 
 
 def is_own_code(path) -> bool:
-    """Is this file part of ERIS herself (her code, her prompt, her own limits)?"""
+    """Is this file part of ERIS herself (her code, her prompt, her own limits)? The rule is the
+    one of the permission gate (``own_code.is_hers``), so the two never disagree."""
     rel = _relative(path)
-    if rel is None:
-        return False
-    if not rel or rel.lower() in _ALSO:
-        return True
-    parts = rel.lower().split("/")
-    if _SKIP_PARTS & set(parts) or parts[0] in (".venv", ".venv-linux", "venv"):
-        return False
-    name = parts[-1]
-    # Windows drops them, and "file.py::$DATA" is the same file
-    suffix = os.path.splitext(name.split(":")[0].rstrip(". "))[1]
-    code = suffix in _CODE_SUFFIXES or name.startswith("requirements")
-    if len(parts) == 1:
-        return code or name in _ROOT_FILES or name in _CODE_DIRS
-    if parts[0] == ".git" or rel.lower().startswith(("core/prompts", "skills/builtin")):
-        return True
-    return parts[0] in _CODE_DIRS and (code or not suffix and (BASE / rel).is_dir())
+    return rel is not None and own_code.is_hers(Path(rel), BASE)
 
 
 # ── his yes ──
