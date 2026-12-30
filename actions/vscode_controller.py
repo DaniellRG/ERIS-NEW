@@ -6,11 +6,13 @@ y puede lanzar live-server + file watcher para feedback visual en tiempo real.
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 
 from core.platform_compat import run_flags
+from core.shell_text import ps as _text
 _BASE_DIR = Path(__file__).resolve().parent.parent
 _WATCHERS = {}
 _LIVE_SERVERS = {}
@@ -183,8 +185,7 @@ def _start_live_server(folder: str, port: int, player=None) -> str:
 
     try:
         proc = subprocess.Popen(
-            ["powershell", "-NoProfile", "-Command",
-             f"python -m http.server {port} --directory '{folder}'"],
+            [sys.executable, "-m", "http.server", str(int(port)), "--bind", "127.0.0.1", "--directory", folder],
             creationflags=run_flags(),
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
@@ -229,7 +230,7 @@ def _start_watcher(folder: str, command: str, player=None) -> str:
 
     watcher_script = f"""
 $watcher = New-Object FileSystemWatcher
-$watcher.Path = '{folder}'
+$watcher.Path = {_text(folder)}
 $watcher.IncludeSubdirectories = $true
 $watcher.EnableRaisingEvents = $true
 $action = {{ 
@@ -243,7 +244,7 @@ $action = {{
 Register-ObjectEvent $watcher "Changed" -Action $action | Out-Null
 Register-ObjectEvent $watcher "Created" -Action $action | Out-Null
 Register-ObjectEvent $watcher "Deleted" -Action $action | Out-Null
-Write-Host "Watcher iniciado en: {folder}"
+Write-Host ("Watcher iniciado en: " + {_text(folder)})
 while($true) {{ Start-Sleep -Seconds 60 }}
 """
     try:

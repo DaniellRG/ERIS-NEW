@@ -254,6 +254,9 @@ def _quarantine(parameters: dict):
     pid = parameters.get("pid", "")
     if not pid:
         return "'pid' parameter required."
+    if not str(pid).strip().isdigit():
+        return "Error: 'pid' tiene que ser un número."
+    pid = int(pid)
 
     ps_cmd = (
         f"Stop-Process -Id {pid} -Force -ErrorAction SilentlyContinue; "

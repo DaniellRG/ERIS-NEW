@@ -5,6 +5,8 @@ Uses ERIS's own tools (self_edit, code_analyzer, git_control, terminal_agent, et
 """
 import ast
 import os
+import re
+import shlex
 import subprocess
 import sys
 import time
@@ -204,7 +206,7 @@ def _git_flow(message: str, player=None) -> str:
 
         # commit
         msg = message or f"ERIS auto-commit {time.strftime('%Y-%m-%d %H:%M')}"
-        r3 = _run_cmd(f'git commit -m "{msg}"', str(_PROJECT_DIR))
+        r3 = _run_cmd(["git", "commit", "-m", msg], str(_PROJECT_DIR))
         results.append(f"Commit: {r3}")
 
         # push
@@ -275,14 +277,14 @@ def _github_push(token: str, repo_name: str, message: str, player=None) -> str:
                 return f"Error GitHub API ({e.code}): {e.read().decode()[:300]}"
 
         # Set remote
-        _run_cmd(f'git remote remove origin', str(_PROJECT_DIR), check=False)
-        _run_cmd(f'git remote add origin {clone_url}', str(_PROJECT_DIR))
+        _run_cmd('git remote remove origin', str(_PROJECT_DIR), check=False)
+        _run_cmd(["git", "remote", "add", "origin", clone_url], str(_PROJECT_DIR))
         results.append(f"Remote: {clone_url}")
 
         # Add and commit
         _run_cmd("git add -A", str(_PROJECT_DIR))
         msg = message or f"ERIS full push {time.strftime('%Y-%m-%d %H:%M')}"
-        _run_cmd(f'git commit -m "{msg}"', str(_PROJECT_DIR), check=False)
+        _run_cmd(["git", "commit", "-m", msg], str(_PROJECT_DIR), check=False)
 
         # Force push
         r = _run_cmd("git push --force origin main", str(_PROJECT_DIR))
@@ -390,6 +392,8 @@ def _rewrite_git_history(email: str, name: str, remove_keys: str, player=None) -
         # Change author if email provided
         if email:
             name_filter = name or "ERIS"
+            if not re.fullmatch(r"[\w.+-]+@[\w.-]+", email) or not re.fullmatch(r"[\w .'-]+", name_filter):
+                return "Error: el nombre o el correo del autor tienen caracteres que git no acepta aquí."
             expr = (
                 f'GIT_AUTHOR_NAME="$GIT_AUTHOR_NAME" '
                 f'GIT_AUTHOR_EMAIL="$GIT_AUTHOR_EMAIL" '
@@ -397,7 +401,7 @@ def _rewrite_git_history(email: str, name: str, remove_keys: str, player=None) -
                 f'GIT_AUTHOR_NAME="{name_filter}"; GIT_AUTHOR_EMAIL="{email}"; '
                 f'GIT_COMMITTER_NAME="{name_filter}"; GIT_COMMITTER_EMAIL="{email}"; fi'
             )
-            r = _run_cmd(f'git filter-branch -f --env-filter "{expr}" -- --all', str(_PROJECT_DIR), timeout=120)
+            r = _run_cmd(["git", "filter-branch", "-f", "--env-filter", expr, "--", "--all"], str(_PROJECT_DIR), timeout=120)
             results.append(f"Author rewrite: {r[:200]}")
 
         # Remove API keys from history
@@ -413,7 +417,8 @@ def _rewrite_git_history(email: str, name: str, remove_keys: str, player=None) -
                     results.append(f"Removed {pattern}: {r[:200]}")
                 elif pattern:
                     r = _run_cmd(
-                        f'git filter-branch -f --prune-empty --index-filter "git rm --cached --ignore-unmatch {pattern}" -- --all',
+                        ["git", "filter-branch", "-f", "--prune-empty", "--index-filter",
+                         f"git rm --cached --ignore-unmatch -- {shlex.quote(pattern)}", "--", "--all"],
                         str(_PROJECT_DIR),
                         timeout=120,
                     )
@@ -526,8 +531,9 @@ def _py_compile(path: Path) -> bool:
         return False
 
 
-def _run_cmd(cmd: str, cwd: str, check: bool = True, timeout: int = 30, input_data: str = None) -> str:
-    """Run a shell command and return output."""
+def _run_cmd(cmd: str | list, cwd: str, check: bool = True, timeout: int = 30, input_data: str = None) -> str:
+    """Run a program without a shell. A str is a fixed order; anything from outside goes in a list."""
+    cmd = shlex.split(cmd) if isinstance(cmd, str) else cmd
     try:
         result = subprocess.run(
             cmd,
@@ -536,7 +542,6 @@ def _run_cmd(cmd: str, cwd: str, check: bool = True, timeout: int = 30, input_da
             text=True,
             timeout=timeout,
             input=input_data,
-            shell=True,
         )
         output = (result.stdout or "") + (result.stderr or "")
         return output.strip()[:1000]

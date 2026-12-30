@@ -85,24 +85,17 @@ def _desktop_notification(parameters: dict):
 
 
 def _ps_notification(title, message):
+    from core.shell_text import ps, xml
+    toast = (f'<toast launch="action=view&amp;param=1" duration="short"><visual><binding template="ToastGeneric">'
+             f'<text>{xml(title)}</text><text>{xml(message)}</text></binding></visual>'
+             '<audio src="ms-winsoundevent:Notification.Default"/></toast>')
     ps_script = (
-        f'[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, '
-        f'ContentType = WindowsRuntime] | Out-Null; '
-        f'[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom, '
-        f'ContentType = WindowsRuntime] | Out-Null; '
-        f'$template = @" '
-        f'<toast launch="action=view&param=1" duration="short"> '
-        f'  <visual bindingType="toastGeneric"> '
-        f'    <text>{title}</text> '
-        f'    <text>{message}</text> '
-        f'  </visual> '
-        f'  <audio src="ms-winsoundevent:Notification.Default"/> '
-        f'</toast> '
-        f'"@; '
-        f'$xml = New-Object Windows.Data.Xml.Dom.XmlDocument; '
-        f'$xml.LoadXml($template); '
-        f'$toast = [Windows.UI.Notifications.ToastNotification]::new($xml); '
-        f'[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("Eris").Show($toast)'
+        '[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; '
+        '[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom, ContentType = WindowsRuntime] | Out-Null; '
+        '$xml = New-Object Windows.Data.Xml.Dom.XmlDocument; '
+        f'$xml.LoadXml({ps(toast)}); '
+        '$toast = [Windows.UI.Notifications.ToastNotification]::new($xml); '
+        '[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("Eris").Show($toast)'
     )
     try:
         result = subprocess.run(

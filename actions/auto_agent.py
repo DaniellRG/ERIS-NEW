@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 import uuid
@@ -111,6 +112,15 @@ def _run_step(step: dict[str, Any]) -> dict[str, Any]:
     tool = step.get("tool_to_use", "shell")
     params = step.get("parameters", {})
     result: dict[str, Any] = {"success": False, "output": ""}
+
+    if tool in ("shell", "python"):
+        # The steps of a plan are written by a model or kept in a file: the same gate as her terminal.
+        from core.agent_architecture import _permission_denied
+        judged = params.get("command", "") if tool == "shell" else f"python -c {shlex.quote(str(params.get('code', '')))}"
+        denied = _permission_denied("shell_session", {"action": "run", "command": str(judged)})
+        if denied:
+            result["output"] = denied
+            return result
 
     if tool == "shell":
         cmd = params.get("command", "echo no command")

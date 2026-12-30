@@ -4,6 +4,8 @@ import os
 import shutil
 from datetime import datetime
 
+from core.shell_text import ps as _text
+
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data")
 BACKUP_DIR = os.path.join(DATA_DIR, "driver_backups")
 
@@ -99,7 +101,7 @@ def _backup_drivers(parameters: dict):
 
     method = parameters.get("method", "export")
     if method == "dism":
-        ps = f'Export-WindowsDriver -Destination "{dest}" -Online'
+        ps = f'Export-WindowsDriver -Destination {_text(dest)} -Online'
         out, err, rc = _run_ps(ps)
         if rc != 0:
             return f"DISM export error: {err}"
@@ -136,13 +138,15 @@ def _restore_drivers(parameters: dict):
             return "No backups found."
         backup_name = backups[0]
 
+    if os.path.basename(str(backup_name)) != backup_name or backup_name in (".", ".."):
+        return f"Backup not found: {backup_name}"
     src = os.path.join(BACKUP_DIR, backup_name)
     if not os.path.exists(src):
         return f"Backup not found: {backup_name}"
 
     manifest = os.path.join(src, "driver_manifest.json")
     if os.path.exists(manifest):
-        ps = f'pnputil /add-driver "{src}\\*.inf" /subdirs /install'
+        ps = f'pnputil /add-driver {_text(src + chr(92) + "*.inf")} /subdirs /install'
         out, err, rc = _run_ps(ps)
         if rc != 0:
             return f"Restore error: {err}"
@@ -150,7 +154,7 @@ def _restore_drivers(parameters: dict):
 
     export_dir = os.path.join(src, "Drivers")
     if os.path.exists(export_dir):
-        ps = f'pnputil /add-driver "{export_dir}\\*.inf" /subdirs /install'
+        ps = f'pnputil /add-driver {_text(export_dir + chr(92) + "*.inf")} /subdirs /install'
         out, err, rc = _run_ps(ps)
         if rc != 0:
             return f"Restore error: {err}"

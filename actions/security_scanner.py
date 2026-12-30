@@ -19,6 +19,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from core.shell_text import ps as _text
 
 from core.user_folders import folder as user_folder
 
@@ -441,7 +442,7 @@ def _scan_usb_drives() -> list[dict]:
             # Quick scan for suspicious files
             try:
                 ps_script = f"""
-                Get-ChildItem -Path "{drive}" -Recurse -File | Where-Object {{
+                Get-ChildItem -LiteralPath {_text(drive)} -Recurse -File | Where-Object {{
                     $ext = $_.Extension.ToLower()
                     $ext -in @('.exe', '.bat', '.cmd', '.vbs', '.ps1', '.scr', '.pif', '.js')
                 }} | Select-Object -First 20 FullName, Length, LastWriteTime | Format-List
@@ -486,7 +487,7 @@ def _quick_scan() -> dict:
         # Check for suspicious files
         try:
             ps_script = f"""
-            Get-ChildItem -Path "{loc}" -File | Where-Object {{
+            Get-ChildItem -LiteralPath {_text(loc)} -File | Where-Object {{
                 $ext = $_.Extension.ToLower()
                 $ext -in @('.exe', '.bat', '.cmd', '.vbs', '.ps1', '.scr', '.pif', '.js', '.wsf')
             }} | Select-Object -First 10 FullName, Length, LastWriteTime | Format-List

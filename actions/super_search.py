@@ -34,6 +34,8 @@ from pathlib import Path
 from datetime import datetime, timedelta
 from typing import Any
 
+from core.shell_text import ps as _text
+
 _OS = "Linux" if sys.platform.startswith("linux") else "Windows"
 
 # ── Timeouts per strategy (seconds) ───────────────────────────────────────────
@@ -109,7 +111,7 @@ def _search_windows_index(name: str, extension: str = "", max_results: int = 20)
         name_escaped = name.replace("'", "''")
         
         query = f"""
-        SELECT TOP {max_results} System.ItemPathDisplay, System.Size, System.DateModified
+        SELECT TOP {int(max_results)} System.ItemPathDisplay, System.Size, System.DateModified
         FROM SystemIndex
         WHERE System.FileName LIKE '%{name_escaped}%'
         """
@@ -125,7 +127,7 @@ def _search_windows_index(name: str, extension: str = "", max_results: int = 20)
             $conn = New-Object -ComObject ADODB.Connection
             $rs = New-Object -ComObject ADODB.Recordset
             $conn.Open("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';")
-            $rs.Open("{query}", $conn)
+            $rs.Open({_text(query)}, $conn)
             while (-not $rs.EOF) {{
                 $path = $rs.Fields.Item("System.ItemPathDisplay").Value
                 $size = $rs.Fields.Item("System.Size").Value
@@ -181,10 +183,10 @@ def _search_powershell(name: str, extension: str = "", path: str = "",
         
         ps_script = f"""
         $ErrorActionPreference = 'SilentlyContinue'
-        $results = Get-ChildItem -Path "{search_path}" -Filter "{filter_str}" -Recurse -File -ErrorAction SilentlyContinue
+        $results = Get-ChildItem -LiteralPath {_text(search_path)} -Filter {_text(filter_str)} -Recurse -File -ErrorAction SilentlyContinue
         $count = 0
         foreach ($f in $results) {{
-            if ($count -ge {max_results}) {{ break }}
+            if ($count -ge {int(max_results)}) {{ break }}
             $size = $f.Length
             $mod = $f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
             Write-Output "$($f.FullName)|$size|$mod"
@@ -196,11 +198,11 @@ def _search_powershell(name: str, extension: str = "", path: str = "",
         if modified_after:
             ps_script = f"""
             $ErrorActionPreference = 'SilentlyContinue'
-            $cutoff = [datetime]"{modified_after}"
-            $results = Get-ChildItem -Path "{search_path}" -Filter "{filter_str}" -Recurse -File -ErrorAction SilentlyContinue | Where-Object {{ $_.LastWriteTime -gt $cutoff }}
+            $cutoff = [datetime]{_text(modified_after)}
+            $results = Get-ChildItem -LiteralPath {_text(search_path)} -Filter {_text(filter_str)} -Recurse -File -ErrorAction SilentlyContinue | Where-Object {{ $_.LastWriteTime -gt $cutoff }}
             $count = 0
             foreach ($f in $results) {{
-                if ($count -ge {max_results}) {{ break }}
+                if ($count -ge {int(max_results)}) {{ break }}
                 $size = $f.Length
                 $mod = $f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
                 Write-Output "$($f.FullName)|$size|$mod"
@@ -222,10 +224,10 @@ def _search_powershell(name: str, extension: str = "", path: str = "",
             
             ps_script = f"""
             $ErrorActionPreference = 'SilentlyContinue'
-            $results = Get-ChildItem -Path "{search_path}" -Filter "{filter_str}" -Recurse -File -ErrorAction SilentlyContinue | Where-Object {{ {size_filter} }}
+            $results = Get-ChildItem -LiteralPath {_text(search_path)} -Filter {_text(filter_str)} -Recurse -File -ErrorAction SilentlyContinue | Where-Object {{ {size_filter} }}
             $count = 0
             foreach ($f in $results) {{
-                if ($count -ge {max_results}) {{ break }}
+                if ($count -ge {int(max_results)}) {{ break }}
                 $size = $f.Length
                 $mod = $f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
                 Write-Output "$($f.FullName)|$size|$mod"
@@ -273,7 +275,10 @@ def _search_cmd(name: str, extension: str = "", path: str = "",
         if not name and not extension:
             search_pattern = "*"
         
-        cmd = ["cmd", "/c", f'dir /s /b "{search_path}\\{search_pattern}"']
+        target = f"{search_path}\\{search_pattern}"
+        if re.search(r'["%\x00-\x1f]', target):  # cmd would read more than a name in it
+            return []
+        cmd = f'cmd /d /s /c "dir /s /b "{target}""'
         output = _run_cmd(cmd, timeout=_TIMEOUT_CMD)
         
         count = 0
@@ -403,10 +408,10 @@ def _search_special_dirs(name: str, extension: str = "", max_results: int = 20) 
             
             ps_script = f"""
             $ErrorActionPreference = 'SilentlyContinue'
-            $results = Get-ChildItem -Path "{dir_path}" -Filter "{filter_str}" -Recurse -File -Depth 3 -ErrorAction SilentlyContinue
+            $results = Get-ChildItem -LiteralPath {_text(dir_path)} -Filter {_text(filter_str)} -Recurse -File -Depth 3 -ErrorAction SilentlyContinue
             $count = 0
             foreach ($f in $results) {{
-                if ($count -ge {max_results}) {{ break }}
+                if ($count -ge {int(max_results)}) {{ break }}
                 $size = $f.Length
                 $mod = $f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
                 Write-Output "$($f.FullName)|$size|$mod"
@@ -456,7 +461,7 @@ def _search_content(query: str, path: str = "", extension: str = "",
         
         ps_script = f"""
         $ErrorActionPreference = 'SilentlyContinue'
-        $results = Select-String -Path "{search_path}\\{filter_str}" -Pattern "{query}" -CaseSensitive:$false -List | Select-Object -First {max_results}
+        $results = Select-String -Path {_text(search_path + chr(92) + filter_str)} -Pattern {_text(query)} -CaseSensitive:$false -List | Select-Object -First {int(max_results)}
         foreach ($r in $results) {{
             $line = $r.LineNumber
             $path = $r.Path

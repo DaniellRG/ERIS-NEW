@@ -51,6 +51,7 @@ def get_master_volume() -> int:
 
 def set_brightness(percent: int) -> bool:
     """Ajusta el brillo de pantalla usando WMI via PowerShell (0-100)."""
+    percent = max(0, min(100, int(percent)))
     try:
         cmd = f"powershell -Command \"(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1,{percent})\""
         subprocess.run(cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)

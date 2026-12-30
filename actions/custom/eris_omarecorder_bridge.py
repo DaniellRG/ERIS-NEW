@@ -34,8 +34,8 @@ def record_local(params: dict):
         # Simulación de grabación local en entorno Linux (wf-recorder/pulse)
         try:
             # Comando de ejemplo para grabar con ffmpeg/pulse en Linux
-            command = f'ffmpeg -f pulse -i default -t {seconds} {output}'
-            subprocess.run(command, shell=True, check=True)
+            command = ['ffmpeg', '-f', 'pulse', '-i', 'default', '-t', str(float(seconds)), str(output)]
+            subprocess.run(command, check=True)
             print(f'Grabación guardada en {output}')
             return output
         except Exception as e:
