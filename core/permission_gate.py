@@ -12,9 +12,13 @@ before executing them. Supports:
 
 Integration: tool_dispatcher calls gate before executing dangerous tools.
 
+What the gate does not recognise asks (`core/known_actions.py` says what is known),
+and a check that cannot be made counts as a risk: it never means "safe".
+
 F5b (2026-10-13): este gate es el ÁRBITRO ÚNICO de riesgo. Resuelve, en orden de
 precedencia: config/tool_risk.json (override declarativo del dueño) >
-data/permission_rules.json (reglas del usuario) > heurística por tool/comando.
+data/permission_rules.json (reglas del usuario) > heurística por tool/comando >
+core/known_actions.py > lo desconocido pregunta.
 El Custodio (`guard_check`) sigue adelante con sus bloqueos duros de patrón.
 """
 from __future__ import annotations
@@ -28,6 +32,8 @@ from pathlib import Path
 from typing import Optional, Callable
 from enum import Enum
 from dataclasses import dataclass, field
+
+from core import known_actions as known
 
 _BASE = Path(__file__).resolve().parent.parent
 _DATA_DIR = _BASE / "data"
@@ -43,13 +49,21 @@ _tool_risk_cache: dict = {}
 _tool_risk_mtime: float = 0.0
 
 # F4 (2026-10-14): política de ZONAS (diseño §6). `protegida` (SO, datos
-# personales, red de casa) SIEMPRE pide OK; import opcional para no romper si
-# el módulo faltara (en ese caso no hay zona evaluada, fail-safe en el resto).
+# personales, red de casa) SIEMPRE pide OK. Without the module no zone can be
+# judged, so every call counts as protected (`_zona_desc`).
 try:
     from core.zone_policy import evaluar_zona as _evaluar_zona, texto_de as _zona_texto
 except Exception:  # pragma: no cover
     _evaluar_zona = None
     _zona_texto = None
+
+
+def _read_rules(path: Path) -> dict:
+    """The owner's rules in this file. An unreadable one raises: it may hold a denial."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data and not isinstance(data, dict):
+        raise ValueError(f"{path.name}: se esperaba un objeto")
+    return data or {}
 
 
 def _reload_tool_risk() -> dict:
@@ -58,38 +72,31 @@ def _reload_tool_risk() -> dict:
     Formato: {"tool": "safe|ask|deny", "tool.action": "..."}. Arranca vacío:
     sin archivo, el gate hereda el comportamiento actual (permission_rules.json
     + heurística). Es la vía para marcar riesgo por tool SIN tocar las 510
-    declaraciones."""
+    declaraciones. Raises when the file is there and cannot be read."""
     global _tool_risk_cache, _tool_risk_mtime
-    try:
-        if _TOOL_RISK.exists():
-            m = _TOOL_RISK.stat().st_mtime
-            if m != _tool_risk_mtime:
-                _tool_risk_cache = json.loads(_TOOL_RISK.read_text(encoding="utf-8")) or {}
-                _tool_risk_mtime = m
-            return _tool_risk_cache
-        if _tool_risk_mtime:
-            # El archivo se borró: invalidar la caché.
-            _tool_risk_cache, _tool_risk_mtime = {}, 0.0
-    except Exception:
-        pass
+    if _TOOL_RISK.exists():
+        m = _TOOL_RISK.stat().st_mtime
+        if m != _tool_risk_mtime:
+            _tool_risk_cache = _read_rules(_TOOL_RISK)
+            _tool_risk_mtime = m
+    elif _tool_risk_mtime:
+        # El archivo se borró: invalidar la caché.
+        _tool_risk_cache, _tool_risk_mtime = {}, 0.0
     return _tool_risk_cache
 
 
 def _reload_rules() -> dict:
     """Lee data/permission_rules.json (cacheado por mtime).
-    Formato: {"tool": "allow|ask|deny", "tool.action": "...", "*": "..."}."""
+    Formato: {"tool": "allow|ask|deny", "tool.action": "...", "*": "..."}.
+    Raises when the file is there and cannot be read."""
     global _rules_cache, _rules_mtime
-    try:
-        if _PERMISSION_RULES.exists():
-            m = _PERMISSION_RULES.stat().st_mtime
-            if m != _rules_mtime:
-                raw = json.loads(_PERMISSION_RULES.read_text(encoding="utf-8"))
-                _rules_cache = raw if isinstance(raw, dict) else {}
-                _rules_mtime = m
-            return _rules_cache
-    except Exception:
-        pass
-    return {}
+    if not _PERMISSION_RULES.exists():
+        return {}
+    m = _PERMISSION_RULES.stat().st_mtime
+    if m != _rules_mtime:
+        _rules_cache = _read_rules(_PERMISSION_RULES)
+        _rules_mtime = m
+    return _rules_cache
 
 # Risky command patterns
 DANGEROUS_COMMANDS = [
@@ -144,7 +151,6 @@ DANGEROUS_TOOLS = {
 # from `command`/`cmd`/`script`: tool -> (actions that run it or None = any,
 # persistent = the command is stored and runs later unattended).
 _SHELL_COMMAND_TOOLS = {
-    "shell_executor": (None, False),
     "terminal_commands": (None, False),
     "ssh_remote": (None, False),
     "pentest_lab": (None, False),
@@ -155,6 +161,15 @@ _SHELL_COMMAND_TOOLS = {
     "task_scheduler": (None, True),
     "cron_scheduler": (None, True),
 }
+
+# The calls of those tools that do run the command they are given and nothing else:
+# only there a read-only command makes the call safe (`auto_agent execute` with a
+# harmless `command` next to it runs its plan, not the command).
+_RUNS_THE_COMMAND = {("terminal_commands", "exec"), ("ssh_remote", "exec"), ("devops_pipeline", "run_command")}
+
+# Tools that are a terminal, and their actions that start something by its name.
+_SHELL_TOOLS = ("terminal_agent", "shell_session", "shell_executor")
+_SHELL_LAUNCH = {"open", "win_r", "preview"}
 
 # Tools that always need confirmation (riesgo alto intrínseco, sin importar args)
 ALWAYS_CONFIRM = {"elevated", "shell_execute", "shutdown_eris"}
@@ -181,13 +196,34 @@ def _dangerous_command(cmd: str) -> str | None:
     return None
 
 
+# Options that turn a read-only command into one that writes, deletes or runs something.
+_UNSAFE_OPTIONS = {
+    "git": re.compile(r"\s(--output|--ext-diff|--textconv|--exec|-O)"),
+    "man": re.compile(r"\s-"),
+    "less": re.compile(r"\s[-+]"),
+    "more": re.compile(r"\s[-+]"),
+    "tree": re.compile(r"\s-\w*o|\s--output"),
+    "file": re.compile(r"\s-\w*C|\s--compile"),
+    "top": re.compile(r"\s\S"),
+    "env": re.compile(r"\s\S"),       # `env X` runs X
+    "hostname": re.compile(r"\s\S"),  # `hostname X` renames the PC
+    "date": re.compile(r"\s(?!\+|/t\b)\S"),
+}
+_GIT_BRANCH_READS = re.compile(r"git branch(\s+(-a|-r|-v|-vv|--all|--remotes|--list|--show-current))*")
+
+
 def _is_safe_command(cmd: str) -> bool:
     """True si el comando es de solo lectura y no tiene operadores ni expansión."""
     c = (cmd or "").strip()
     if not c:
         return False
-    # Operadores de shell, redirecciones, sustitución o expansión → no seguro.
-    if re.search(r"[;&|><`$]", c):
+    # Operadores de shell, redirecciones, sustitución, expansión u otra línea → no seguro.
+    if re.search(r"[;&|><`$()\r\n]", c):
+        return False
+    options = _UNSAFE_OPTIONS.get(c.split()[0])
+    if options and options.search(c):
+        return False
+    if c.startswith("git branch") and not _GIT_BRANCH_READS.fullmatch(c):
         return False
     tokens = c.split()
     if not tokens:
@@ -220,15 +256,14 @@ def _zona_desc(tool_name: str, params: dict) -> str | None:
 
     F4 (diseño §6): SO, datos personales y red de casa. La evaluación es la
     misma política (`core/zone_policy.py`) que usa el motor de barreras, así que
-    ambos caminos coinciden por construcción.
+    ambos caminos coinciden por construcción. A zone that cannot be judged
+    counts as protected.
     """
-    if _evaluar_zona is None:
-        return None
     try:
         texto = _zona_texto(tool_name, params)
         z = _evaluar_zona(texto)
-    except Exception:
-        return None
+    except Exception as exc:
+        return f"no pude comprobar si toca una zona protegida ({type(exc).__name__})"
     if z.get("zona") == "protegida":
         motivo = z.get("motivo") or "zona protegida"
         match = z.get("match") or ""
@@ -279,6 +314,18 @@ def is_unattended() -> bool:
     return bool(getattr(_RUN_MODE, "unattended", False))
 
 
+def carry_mode(func: Callable) -> Callable:
+    """``func`` for another thread, unattended when the caller is: the mode is per
+    thread, and one started without it would ask and wait for an absent owner."""
+    if not is_unattended():
+        return func
+
+    def run(*args, **kwargs):
+        with unattended_mode():
+            return func(*args, **kwargs)
+    return run
+
+
 class PermissionResult:
     def __init__(self, allowed: bool, reason: str = "", by_user: bool = True):
         self.allowed = allowed
@@ -325,10 +372,102 @@ _DESTRUCTIVE = {
     "system_monitor": {"kill": "high"},
     "security_scanner": dict.fromkeys(("delete", "eliminar", "quarantine", "cuarentena"), "high"),
     "backup_system": {"delete": "high"},
-    "app_installer": {"run": "high"},
     "mcp_tool": {"connect_standard": "high"},
     "skill_system": {"load_plugin": "high"},
 }
+
+
+# What a question shows of the call, so the owner knows what he is allowing.
+_TARGET_KEYS = ("path", "drive", "pid", "app_name", "app_path", "command", "server", "receiver", "contact",
+                "to", "chat_id", "number", "url", "name", "file", "source", "query", "goal", "plan_id",
+                "script_id", "package", "code")
+_SECRET_KEY = re.compile(r"pass|contrase|clave|secret|token|master|credential|api_?key|^key$|^pin$", re.I)
+
+# Files Windows or an interpreter would run.
+_RUNNABLE = {".exe", ".com", ".scr", ".pif", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse",
+             ".wsf", ".wsh", ".hta", ".msi", ".msix", ".appx", ".reg", ".lnk", ".url", ".cpl", ".dll", ".jar",
+             ".py", ".pyw", ".sh", ".desktop", ".appimage", ".scf", ".inf", ".msc"}
+_OUTPUT_KEYS = ("output", "output_path", "output_file", "out", "save_path", "dest", "destination")
+_PLACE_KEYS = ("path", "file_path", "file", "filename", "source", "src", "target", "app_path", "url")
+
+
+# Tools that paste their parameters into a shell command: their reading actions
+# are harmless only while no parameter carries a command or an option of its own.
+_SHELL_BUILT = {"changelog_generator", "docker_manager", "docker_deploy", "dep_vuln_scanner", "devops_pipeline",
+                "ci_cd", "test_runner", "coverage_reporter", "contextual_control", "security_shield",
+                "self_protection", "app_installer"}
+_SHELL_WORDS = re.compile(r"[;&|<>`$\"'^%(){}\r\n]|^\s*-")
+
+
+def _target(params: dict) -> str:
+    return next((" ".join(str(params[k]).split())[:120] for k in _TARGET_KEYS if params.get(k)), "")
+
+
+def _runnable(place) -> bool:
+    # Windows ignores spaces and dots at the end of a name.
+    return Path(str(place).strip(" \t\r\n\"'").rstrip(" .")).suffix.lower() in _RUNNABLE
+
+
+def _exists(place) -> bool:
+    """The file is there already, wherever a tool would look for it; in doubt, yes."""
+    try:
+        from actions.file_controller import resolve_path
+        from core.user_folders import folder
+        text = str(place).strip()
+        if Path(resolve_path(text)).exists():
+            return True
+        return any((folder(kind) / text).exists() for kind in ("desktop", "documents", "downloads", "pictures"))
+    except Exception:
+        return True
+
+
+def _hidden_risk(tool_name: str, action: str, params: dict) -> tuple[str, str] | None:
+    """(risk, description) of what a call known as harmless would still do because of
+    its parameters: carry a command, run a program, write one, or put a new document
+    over one the owner already has."""
+    if tool_name in _SHELL_BUILT:
+        for value in params.values():
+            if isinstance(value, (str, list, tuple, dict)) and _SHELL_WORDS.search(str(value)):
+                return "high", f"Un parámetro de {tool_name} lleva un comando: {str(value)[:80]}"
+    if tool_name == "workflow_engine" and "__" in str(params.get("condition") or ""):
+        return "high", f"La condición del flujo lleva código: {str(params['condition'])[:80]}"
+    if action.startswith("open") or action in ("launch", "play_file"):
+        for key in _PLACE_KEYS:
+            if params.get(key) and _runnable(params[key]):
+                return "medium", f"Abrir un programa: {params[key]}"
+    creates = action.startswith(("create", "write", "generate", "make", "export", "excel_create", "word_create",
+                                 "pptx_create")) or action in ("word", "excel", "powerpoint", "text")
+    keys = _OUTPUT_KEYS + (("path", "file_path", "filename") if creates else ())
+    for key in keys:
+        place = params.get(key)
+        if not isinstance(place, str) or not place.strip():
+            continue
+        if _runnable(place):
+            return "medium", f"Escribir un archivo que se puede ejecutar: {place}"
+        if _exists(place) and not _is_folder(place):
+            return "medium", f"Sobreescribir: {place}"
+    return None
+
+
+def _is_folder(place) -> bool:
+    try:
+        from actions.file_controller import resolve_path
+        return Path(resolve_path(str(place).strip())).is_dir()
+    except Exception:
+        return False
+
+
+def _shell_text(params: dict) -> tuple[str, str]:
+    """(everything a terminal call could run, only its `target`)."""
+    def words(value) -> str:
+        return " ".join(map(str, value)) if isinstance(value, (list, tuple)) else str(value or "")
+    target = words(params.get("target")).strip()
+    texts = [words(params.get(k)) for k in ("command", "cmd", "script")]
+    return "\n".join(t for t in (*texts, target) if t.strip()), target
+
+
+def _truthy(value) -> bool:
+    return value is True or str(value or "").strip().lower() in ("true", "1", "yes", "si", "sí")
 
 
 class PermissionGate:
@@ -374,35 +513,30 @@ class PermissionGate:
 
     def _match_rule(self, tool_name: str, params: dict) -> str | None:
         """Resuelve la regla explícita más específica para esta llamada."""
-        try:
-            rules = _reload_rules()
-            action = params.get("action") if isinstance(params, dict) else None
-            ordered = [tool_name]
-            if action:
-                ordered.append(f"{tool_name}.{action}")
-            for key in ordered:
-                if key in rules:
-                    return rules[key]
-            return rules.get("*")
-        except Exception:
-            return None
+        rules = _reload_rules()
+        for key in (tool_name, *self._action_keys(tool_name, params)):
+            if key in rules:
+                return rules[key]
+        return rules.get("*")
+
+    @staticmethod
+    def _action_keys(tool_name: str, params: dict) -> list[str]:
+        """`tool.action` as written and as the tool reads it ("RUN " is "run")."""
+        raw = params.get("action") if isinstance(params, dict) else None
+        names = [str(raw)] if raw else []
+        read = known.action_of(tool_name, params if isinstance(params, dict) else {})
+        if read and read not in names:
+            names.append(read)
+        return [f"{tool_name}.{name}" for name in names]
 
     def _match_tool_risk(self, tool_name: str, params: dict) -> str | None:
         """Resuelve la regla de config/tool_risk.json más específica (owner override)."""
-        try:
-            rules = _reload_tool_risk()
-            action = params.get("action") if isinstance(params, dict) else None
-            keys = []
-            if action:
-                keys.append(f"{tool_name}.{action}")
-            keys.append(tool_name)
-            for key in keys:
-                val = rules.get(key)
-                if isinstance(val, str) and val.strip():
-                    return val.strip().lower()
-            return None
-        except Exception:
-            return None
+        rules = _reload_tool_risk()
+        for key in (*self._action_keys(tool_name, params), tool_name):
+            val = rules.get(key)
+            if isinstance(val, str) and val.strip():
+                return val.strip().lower()
+        return None
 
     def assess_risk(self, tool_name: str, params: dict) -> tuple[bool, str, str]:
         """
@@ -410,6 +544,15 @@ class PermissionGate:
         Returns: (needs_confirmation, risk_level, description)
         risk_level: safe, low, medium, high, critical
         """
+        # An old name of a merged tool is judged as the tool that really runs.
+        from core.tool_aliases import resolve as resolve_alias
+        tool_name, params = resolve_alias(tool_name, params)
+        try:
+            return self._assess(tool_name, params, known.action_of(tool_name, params))
+        except Exception as exc:
+            return True, "high", f"No pude comprobar el riesgo de {tool_name} ({type(exc).__name__}: {exc})"
+
+    def _assess(self, tool_name: str, params: dict, action: str) -> tuple[bool, str, str]:
         # ── 0) Override del dueño (config/tool_risk.json): MÁXIMA prioridad. ──
         #    Precedencia final: tool_risk.json > permission_rules.json > heurística.
         risk_rule = self._match_tool_risk(tool_name, params)
@@ -441,11 +584,8 @@ class PermissionGate:
 
         # ── 0.7) Standing permissions (config/standing_permissions.json): the
         #    owner decided once whether a push/install/delete may run unattended.
-        try:
-            from core.standing_permissions import standing_decision
-            standing = standing_decision(tool_name, params)
-        except Exception:
-            standing = None
+        from core.standing_permissions import standing_decision
+        standing = standing_decision(tool_name, params)
         if standing:
             decision, standing_desc = standing
             if decision == "allow":
@@ -498,79 +638,74 @@ class PermissionGate:
         # ── Shell: evaluar el COMANDO concreto, no toda la tool ──
         # (antes terminal_agent/shell_session iban a ALWAYS_CONFIRM → hasta 'ls'
         #  pedía confirmación y el chequeo por comando quedaba código muerto)
-        if tool_name in ("terminal_agent", "shell_session"):
-            cmd = params.get("command", "") or params.get("cmd", "")
-            if not isinstance(cmd, str) or not cmd.strip():
-                return False, "safe", ""
-            desc = _dangerous_command(cmd)
-            if desc:
-                return True, "high", f"{desc}: {cmd[:80]}"
-            if _is_safe_command(cmd):
-                return False, "safe", ""
-            return True, "medium", f"Comando shell a confirmar: {cmd[:80]}"
+        level = known.level_of(tool_name, params)
+        if tool_name in _SHELL_TOOLS:
+            cmd, target = _shell_text(params)
+            if level == known.HIGH or _truthy(params.get("elevated")) or _truthy(params.get("admin")):
+                return True, "high", f"Ejecutar como admin: {cmd[:80]}"
+            if cmd and level != known.UNKNOWN:
+                desc = _dangerous_command(cmd)
+                if desc:
+                    return True, "high", f"{desc}: {cmd[:80]}"
+                if _is_safe_command(cmd) and not target and action not in _SHELL_LAUNCH:
+                    return False, "safe", ""
+                return True, "medium", f"Comando shell a confirmar: {cmd[:80]}"
 
         # ── Other tools that run a raw shell command: same per-command rule.
         #    Scheduling a command (it runs later, unattended) is always high.
         if tool_name in _SHELL_COMMAND_TOOLS:
             actions, persistent = _SHELL_COMMAND_TOOLS[tool_name]
-            action = str(params.get("action", "")).strip().lower()
-            cmd = params.get("command") or params.get("cmd") or params.get("script") or ""
-            if tool_name == "devops_pipeline" and action in ("git_reset", "git_merge"):
-                return True, "medium", f"devops_pipeline {action}"
-            if isinstance(cmd, str) and cmd.strip() and (actions is None or action in actions):
+            cmd, _ = _shell_text(params)
+            if cmd and (actions is None or action in actions):
                 if persistent:
                     return True, "high", f"Programar comando shell ({tool_name}): {cmd[:80]}"
                 desc = _dangerous_command(cmd)
                 if desc:
                     return True, "high", f"{desc} ({tool_name}): {cmd[:80]}"
-                if _is_safe_command(cmd):
+                if (tool_name, action) in _RUNS_THE_COMMAND and _is_safe_command(cmd):
                     return False, "safe", ""
-                return True, "medium", f"Comando shell ({tool_name}): {cmd[:80]}"
+                if level not in (known.HIGH, known.UNKNOWN):
+                    return True, "medium", f"Comando shell ({tool_name}): {cmd[:80]}"
 
         # ── pc_control: solo energía/sesión es crítico ──
         if tool_name == "pc_control":
-            action = str(params.get("action", "")).lower()
-            if action in ("shutdown", "reboot", "restart", "poweroff", "halt",
-                          "suspend", "hibernate", "logoff"):
+            if level == known.HIGH:
                 return True, "high", f"Control de energía: {action}"
-            if action in ("wifi_off", "apagar wifi", "bluetooth_off", "apagar bluetooth"):
+            if level == known.ASK:
                 return True, "medium", f"Deja la PC sin esa conexión: {action}"
-            return False, "safe", ""
 
         # ── Tools whose own "confirm" the model could fill in by itself ──
-        level = _DESTRUCTIVE.get(tool_name, {}).get(str(params.get("action") or "").strip().lower())
-        if level:
-            target = next((params[k] for k in ("path", "drive", "name", "pid", "app_name", "app_path", "command", "server")
-                           if params.get(k)), "")
-            return True, level, f"{tool_name} {params.get('action')}: {target}"
+        destroys = _DESTRUCTIVE.get(tool_name, {}).get(action)
+        if destroys:
+            return True, destroys, f"{tool_name} {action}: {_target(params)}"
 
         # ── process_manager: matar procesos pide confirmación ──
         if tool_name == "process_manager":
-            action = str(params.get("action", "")).lower()
             if action in ("kill", "killall", "terminate", "stop", "end"):
                 target = params.get("pid", "") or params.get("name", "") or params.get("process", "")
                 return True, "high", f"Terminar proceso: {target}"
-            return False, "safe", ""
+            if action == "startup":
+                sub_action = str(params.get("sub_action") or "list").strip().lower()
+                if sub_action != "list":
+                    return True, "high", f"Cambiar lo que arranca con la PC: {sub_action} {_target(params)}".rstrip()
+                return False, "safe", ""
 
         # ── git_control: force/filter alto, push/reset medio ──
         if tool_name == "git_control":
-            action = str(params.get("action", "")).lower()
-            if action in ("force_push", "filter_branch"):
+            if level == known.HIGH:
                 return True, "high", f"Git {action}"
-            if action in ("push", "commit", "reset", "reset_hard", "clean"):
+            if level == known.ASK or action == "reset_hard":
                 return True, "medium", f"Git {action}"
-            return False, "safe", ""
 
         # ── code_graph: build rewrites graphify-out/; every lookup only reads ──
         if tool_name == "code_graph":
-            if str(params.get("action", "")).strip().lower() == "build":
+            if action == "build":
                 return True, "medium", "Construir el grafo de código (escribe graphify-out/ en el workspace)"
-            return False, "safe", ""
 
         # ── The owner's real mouse: medium, so his autonomy mode lets her work (she
         # stops when he moves the mouse and never types passwords). Unattended runs
         # and goals that spend, destroy or touch credentials stay high.
-        if tool_name == "use_program" and str(params.get("action") or "").strip().lower() in (
+        if tool_name == "use_program" and action in (
                 "guide", "guia", "ver", "list", "listar", "lista", "forget", "olvidar"):
             return False, "safe", ""  # only what she knows about programs
         on_pc = tool_name in ("use_program", "computer_use")
@@ -584,23 +719,23 @@ class PermissionGate:
 
         # ── ask_gpt: a question changes nothing; a job writes in a folder, in Codex's sandbox ──
         if tool_name == "ask_gpt":
-            g_action = str(params.get("action") or ("work" if params.get("goal") else "ask")).strip().lower()
-            if g_action == "work":
+            if (action or ("work" if params.get("goal") else "ask")) == "work":
                 where = params.get("folder") or "una carpeta nueva en Documentos/GPT"
                 return True, "medium", f"Dejar que GPT trabaje solo en {where}"
-            return False, "safe", ""
 
         # ── eris_bar: a file leaves this PC only for the owner's own phone; the rest is his bar ──
         if tool_name == "eris_bar":
-            if str(params.get("action") or "").strip().lower() == "to_phone":
+            if action == "to_phone":
                 return True, "medium", f"Mandar a tu Telegram {params.get('path') or 'un archivo'}"
-            return False, "safe", ""
 
         # ── skill_proposals: only approve installs a skill ──
         if tool_name == "skill_proposals":
-            if str(params.get("action", "")).strip().lower() == "approve":
+            if action == "approve":
                 return True, "medium", "Instalar una skill propuesta en skills/user_created/"
-            return False, "safe", ""
+
+        # ── telegram_bot: his own chat is free; any other person is not ──
+        if tool_name == "telegram_bot" and action == "send_message" and params.get("chat_id"):
+            return True, "medium", f"Escribir por Telegram a otro chat: {params['chat_id']}"
 
         # Tools destructivas (borran/fuerzan) → SIEMPRE alto: siguen pidiendo OK
         # aunque el riesgo medio se auto-permita, sosteniendo "no se borra sin
@@ -609,21 +744,28 @@ class PermissionGate:
         if tool_name in ("delete", "clean", "force_push"):
             return True, "high", DANGEROUS_TOOLS.get(tool_name, f"Tool destructiva: {tool_name}")
         # El resto de tools de riesgo (write/overwrite, con snapshot de undo) → medio.
-        if tool_name in DANGEROUS_TOOLS:
+        if tool_name in DANGEROUS_TOOLS and (tool_name not in known.KNOWN or level == known.ASK):
             return True, "medium", DANGEROUS_TOOLS[tool_name]
 
-        # Check file overwrite risk
+        # ── Files: a new one runs; what is already there, or a program, asks ──
         if tool_name in ("file_editor", "file_controller", "file_api"):
-            action = params.get("action", "")
+            path = params.get("path", "") or params.get("file", "")
             if action == "delete":
-                path = params.get("path", "") or params.get("file", "")
                 return True, "high", f"Eliminar: {path}"
-            if action == "write":
-                path = params.get("path", "") or params.get("file", "")
-                if path and Path(path).exists():
-                    return True, "medium", f"Sobreescribir: {path}"
+            if action in ("write", "create_file") and level != known.UNKNOWN and path:
+                hidden = _hidden_risk(tool_name, action, {"path": str(path)})
+                return (True, *hidden) if hidden else (False, "safe", "")
 
-        return False, "safe", ""
+        # ── The rest: what `core/known_actions.py` says; the unknown always asks ──
+        what = f"{tool_name} {action}".strip()
+        if level == known.SAFE:
+            hidden = _hidden_risk(tool_name, action, params)
+            return (True, *hidden) if hidden else (False, "safe", "")
+        if level == known.UNKNOWN:
+            which = f"la acción '{action}' de {tool_name}" if tool_name in known.KNOWN and action else \
+                f"cómo se usa {tool_name} sin acción" if tool_name in known.KNOWN else f"la herramienta {tool_name}"
+            return True, "high", f"No reconozco {which}, así que no sé qué puede hacer: {_target(params)}".rstrip(": ")
+        return True, "high" if level == known.HIGH else "medium", f"{what}: {_target(params)}".rstrip(": ")
 
     def check(self, tool_name: str, params: dict, user: str = "default",
               ask: Callable | None = None) -> PermissionResult:
@@ -634,6 +776,8 @@ class PermissionGate:
         ``ask`` asks the person who made this call (a remote channel's owner);
         when given it replaces the desktop dialog for this call only.
         """
+        from core.tool_aliases import resolve as resolve_alias
+        tool_name, params = resolve_alias(tool_name, params)
         callback = ask or self._ui_callback
         # Zona protegida (F4, diseño §6): SIEMPRE pide OK, ni la sesión de
         # confianza la evade. Sin UI → fail-closed.
@@ -714,7 +858,8 @@ class PermissionGate:
                 log = json.loads(_PERMISSION_LOG.read_text(encoding="utf-8"))
             log.append({
                 "tool": tool_name,
-                "params_preview": str(params)[:200],
+                "params_preview": str({k: "***" if _SECRET_KEY.search(str(k)) else v
+                                       for k, v in params.items()})[:200],
                 "allowed": allowed,
                 "reason": reason,
                 "time": time.strftime("%Y-%m-%d %H:%M:%S"),

@@ -169,6 +169,8 @@ def classify_effect(tool_name: str, params) -> dict | None:
     if (tool_name == "autonomy" and action in ("install", "auto_repair")) or \
             (tool_name == "dependency_manager" and action in ("install", "auto")):
         return {"effect": "install", "venv": _in_project_venv(), "proven": True}
+    if tool_name in ("app_installer", "program_manager") and action in ("install", "uninstall", "update"):
+        return {"effect": "install", "venv": False, "proven": True}
     if tool_name in ("delete", "clean") or \
             (tool_name in _FILE_TOOLS and action in _DELETE_ACTIONS):
         return {"effect": "delete", "proven": True}

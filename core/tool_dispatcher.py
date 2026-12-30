@@ -122,15 +122,12 @@ def _denied_text(name: str, reason: str) -> str:
             "No se ejecutó nada. No le pidas permiso: buscá otra vía segura o decí qué no se puede hacer.")
 
 
-# ── Politica de permisos: si el permission_gate EXCEPCIONA, estas tools NO se
-# ejecutan (fail-closed) y el resto si, para no tumbar el flujo normal.
-# Antes el bloque iba en `except Exception: pass` = fail-open: cualquier error
-# del gate dejaba correr hasta `terminal_agent rm -rf /`.
-_RISKY_TOOLS = frozenset({
-    "terminal_agent", "shell_session", "elevated", "shell_execute",
-    "pc_control", "process_manager", "git_control", "file_api",
-    "shutdown_eris", "clean", "force_push",
-})
+def _gate_broken_text(name: str, exc: Exception) -> str:
+    """The gate itself failed: no tool runs without it, harmless or not."""
+    return (f"Permiso denegado para '{name}': falló mi control de permisos ({type(exc).__name__}: {exc}). "
+            "No se ejecutó nada, porque sin ese control no puedo saber si es seguro. "
+            "Decilo así y no lo des por hecho.")
+
 
 # Referencia al timer de apagado (mantiene vivo el hilo y permite cancelarlo).
 _SHUTDOWN_TIMER: threading.Timer | None = None
@@ -336,11 +333,11 @@ class ToolDispatcher:
         resilient.register_task(task_id, name, args)
 
         # ── Permission gate: check for dangerous operations ──
-        # Fail-closed: si el gate revienta, las tools de riesgo NO corren.
+        # Fail-closed: si el gate revienta, NINGUNA tool corre.
         # P3(f) FIX: gate.check() puede llamar a ui.ask (input() en CLI) que
         # bloquea el event loop. Ejecutarlo en run_in_executor para no bloquear.
         try:
-            from core.permission_gate import get_permission_gate
+            from core.permission_gate import carry_mode, get_permission_gate
             gate = get_permission_gate()
             # ask_user_enabled=false is handled inside gate.check (risk-aware
             # autonomy for every entry point), never as a blanket trust.
@@ -350,7 +347,7 @@ class ToolDispatcher:
             if ask is not None and getattr(self.ui, 'gate_global', True):
                 gate.set_ui_callback(ask)
             perm = await loop.run_in_executor(
-                None, lambda: gate.check(name, args, ask=ask))
+                None, carry_mode(lambda: gate.check(name, args, ask=ask)))
             if not perm.allowed:
                 resilient.task_completed(task_id, f"Permiso denegado: {perm.reason}")
                 return types.FunctionResponse(
@@ -358,18 +355,10 @@ class ToolDispatcher:
                     response={"result": _denied_text(name, perm.reason)}
                 )
         except Exception as _ge:
-            if name in _RISKY_TOOLS:
-                _why = (f"Permission gate fallo ({type(_ge).__name__}: {_ge}) y "
-                        f"'{name}' es una tool de riesgo: NO se ejecuto nada.")
-                resilient.task_completed(task_id, f"Permiso denegado: {_why}")
-                self.ui.write_log(f"DENY: {_why}")
-                return types.FunctionResponse(
-                    id=fc.id, name=name,
-                    response={"result": f"Permiso denegado: {_why}"}
-                )
-            # Riesgo bajo: se ejecuta igual (no romper el flujo normal), pero
-            # el fallo del gate queda visible en logs.
-            print(f"[ERIS] ⚠️ permission_gate fallo en '{name}': {type(_ge).__name__}: {_ge}")
+            _why = _gate_broken_text(name, _ge)
+            resilient.task_completed(task_id, _why)
+            self.ui.write_log(f"DENY: {_why}")
+            return types.FunctionResponse(id=fc.id, name=name, response={"result": _why})
 
         # ── UNDO hook (patrón /undo de opencode): snapshot previo de archivos ──
         # Antes de ejecutar, respaldamos el estado de los archivos que la tool

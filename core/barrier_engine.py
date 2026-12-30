@@ -1076,6 +1076,11 @@ def _evidencia_de(cap: dict, spec: dict, uso: dict | None) -> list[dict]:
             t = get_tool(nombre)
             checks.append({"nombre": "tool registrada", "ok": callable(t), "detalle": nombre})
             if callable(t):
+                from core.agent_architecture import _permission_denied
+                denied = _permission_denied(nombre, {"action": "status"})
+                if denied:
+                    checks.append({"nombre": "tool responde status", "ok": False, "detalle": denied[:200]})
+                    return checks
                 out = str(t({"action": "status"}))
                 checks.append({"nombre": "tool responde status", "ok": bool(out.strip()),
                                "detalle": out[:200]})

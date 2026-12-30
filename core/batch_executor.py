@@ -174,9 +174,11 @@ def execute_batch(
 
     # Ejecutar paralelas
     if parallel_calls:
+        from core.permission_gate import carry_mode
+        run_one = carry_mode(_execute_single)
         with ThreadPoolExecutor(max_workers=min(len(parallel_calls), max_workers)) as executor:
             futures = {
-                executor.submit(_execute_single, c["name"], c.get("arguments", {}), player): c
+                executor.submit(run_one, c["name"], c.get("arguments", {}), player): c
                 for c in parallel_calls
             }
             for future in as_completed(futures, timeout=timeout):

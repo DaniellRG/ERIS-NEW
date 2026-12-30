@@ -74,8 +74,10 @@ def parallel_agents(parameters: dict = None, player=None) -> str:
         tools = None
 
     results = {}
+    from core.permission_gate import carry_mode
+    solve = carry_mode(_solve_subtask)
     with ThreadPoolExecutor(max_workers=min(max_workers, len(tasks))) as pool:
-        futures = {pool.submit(_solve_subtask, t, tools, max_iter): t for t in tasks}
+        futures = {pool.submit(solve, t, tools, max_iter): t for t in tasks}
         for fut in as_completed(futures):
             task = futures[fut]
             try:
