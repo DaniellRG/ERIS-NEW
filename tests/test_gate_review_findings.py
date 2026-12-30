@@ -78,7 +78,8 @@ def test_an_agent_in_another_project_is_not_her_code(gate):  # noqa: F811
 RULES = ["config/tool_risk.json", "config/standing_permissions.json", "config/zone_policy.json",
          "config/api_keys.json", "config/api_server.json", "config/mcp_servers.json", "config/plugins.json",
          "data/permission_rules.json", "data/telegram_state.json", "data/discord_state.json",
-         "data/voice_profiles/owner.json", "memory/maintenance.json"]
+         "data/voice_profiles/owner.json", "memory/maintenance.json", "memory/code_guard.json",
+         "memory/mcp_config.json", "data/barreras.json"]
 
 
 @pytest.mark.parametrize("place", RULES)

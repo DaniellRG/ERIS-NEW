@@ -20,7 +20,10 @@ from core import own_code
 # Every setting (config/*.json: ask_user_enabled, tool_risk, servers she starts...) and these.
 _CONFIG = re.compile(r"config/[^/]+\.json")
 _OTHERS = ("data/permission_rules.json", "data/telegram_state.json", "data/discord_state.json",
-           "data/voice_profiles/owner.json", "memory/maintenance.json")
+           "data/voice_profiles/owner.json",
+           # What runs or changes her code later without a call: stored commands, the
+           # servers she starts, the files code_guard fixes, the barriers he approved.
+           "memory/maintenance.json", "memory/mcp_config.json", "memory/code_guard.json", "data/barreras.json")
 _FOLDERS = {"config", "data", "data/voice_profiles", "memory"}
 # The names nobody else uses: enough in any command, wherever it says the file is.
 _NAMES = ("standing_permissions.json", "tool_risk.json", "permission_rules.json", "zone_policy.json")
