@@ -9,6 +9,8 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
+from core.security.safe_get import safe_get, why_not
+
 _BASE = Path(__file__).resolve().parent.parent
 _HISTORY_FILE = _BASE / "data" / "scrape_history.json"
 
@@ -107,10 +109,9 @@ def web_scraper(parameters: dict = None, player=None) -> str:
 
 def _fetch_url(url, params):
     try:
-        import requests
         timeout = int(params.get("timeout", 10))
         headers = {"User-Agent": "ERIS-WebScraper/2.0"}
-        resp = requests.get(url, timeout=timeout, headers=headers, allow_redirects=True)
+        resp = safe_get(url, timeout=timeout, headers=headers)
         content_type = resp.headers.get("Content-Type", "")
 
         result = {
@@ -145,10 +146,9 @@ def _fetch_url(url, params):
 
 def _extract_content(url, selector, params):
     try:
-        import requests
         from bs4 import BeautifulSoup
 
-        resp = requests.get(url, timeout=10, headers={"User-Agent": "ERIS-WebScraper/2.0"})
+        resp = safe_get(url, timeout=10, headers={"User-Agent": "ERIS-WebScraper/2.0"})
         soup = BeautifulSoup(resp.text, "html.parser")
 
         if selector:
@@ -181,10 +181,9 @@ def _extract_content(url, selector, params):
 
 def _extract_links(url):
     try:
-        import requests
         from bs4 import BeautifulSoup
 
-        resp = requests.get(url, timeout=10, headers={"User-Agent": "ERIS-WebScraper/2.0"})
+        resp = safe_get(url, timeout=10, headers={"User-Agent": "ERIS-WebScraper/2.0"})
         soup = BeautifulSoup(resp.text, "html.parser")
         base_domain = urlparse(url).netloc
 
@@ -215,10 +214,9 @@ def _extract_links(url):
 
 def _extract_images(url):
     try:
-        import requests
         from bs4 import BeautifulSoup
 
-        resp = requests.get(url, timeout=10, headers={"User-Agent": "ERIS-WebScraper/2.0"})
+        resp = safe_get(url, timeout=10, headers={"User-Agent": "ERIS-WebScraper/2.0"})
         soup = BeautifulSoup(resp.text, "html.parser")
 
         images = []
@@ -242,10 +240,9 @@ def _extract_images(url):
 
 def _extract_text(url, params):
     try:
-        import requests
         from bs4 import BeautifulSoup
 
-        resp = requests.get(url, timeout=10, headers={"User-Agent": "ERIS-WebScraper/2.0"})
+        resp = safe_get(url, timeout=10, headers={"User-Agent": "ERIS-WebScraper/2.0"})
         soup = BeautifulSoup(resp.text, "html.parser")
 
         for tag in soup(["script", "style", "nav", "footer", "header"]):
@@ -266,10 +263,9 @@ def _extract_text(url, params):
 
 def _extract_metadata(url):
     try:
-        import requests
         from bs4 import BeautifulSoup
 
-        resp = requests.get(url, timeout=10, headers={"User-Agent": "ERIS-WebScraper/2.0"})
+        resp = safe_get(url, timeout=10, headers={"User-Agent": "ERIS-WebScraper/2.0"})
         soup = BeautifulSoup(resp.text, "html.parser")
 
         meta = {
@@ -312,12 +308,11 @@ def _extract_metadata(url):
 
 def _search(query, params):
     try:
-        import requests
         from bs4 import BeautifulSoup
 
         num = int(params.get("num", 5))
         search_url = f"https://html.duckduckgo.com/html/?q={query.replace(' ', '+')}"
-        resp = requests.get(search_url, timeout=10, headers={"User-Agent": "ERIS-WebScraper/2.0"})
+        resp = safe_get(search_url, timeout=10, headers={"User-Agent": "ERIS-WebScraper/2.0"})
         soup = BeautifulSoup(resp.text, "html.parser")
 
         results = []
@@ -342,8 +337,7 @@ def _batch_fetch(urls, params):
     results = []
     for url in urls[:10]:
         try:
-            import requests
-            resp = requests.get(url, timeout=10, headers={"User-Agent": "ERIS-WebScraper/2.0"})
+            resp = safe_get(url, timeout=10, headers={"User-Agent": "ERIS-WebScraper/2.0"})
             results.append({"url": url, "status": resp.status_code, "size": len(resp.content)})
         except Exception as e:
             results.append({"url": url, "error": str(e)[:60]})
@@ -354,9 +348,23 @@ def _js_render(url, params):
     try:
         from playwright.sync_api import sync_playwright
 
+        why = why_not(url)
+        if why:
+            return f"JS render error: {why}"
+
+        def only_the_internet(route):
+            """Every request of the page, also its redirects and what its scripts ask for."""
+            asked = route.request.url
+            if asked.startswith(("data:", "blob:")) or not why_not(asked):
+                route.continue_()
+            else:
+                route.abort()
+
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
-            page = browser.new_page()
+            page = browser.new_context(service_workers="block").new_page()
+            page.route("**/*", only_the_internet)
+            page.route_web_socket("**/*", lambda ws: ws.close())
             page.goto(url, timeout=int(params.get("timeout", 30)) * 1000)
             page.wait_for_load_state("networkidle")
 
