@@ -2222,16 +2222,16 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "data_encryption",
-        "description": "Cifrado de datos y archivos: cifrar/descifrar texto o archivos con AES, gestionar claves y verificar hashes. Acciones: encrypt (cifrar text), decrypt (descifrar text), encrypt_file, decrypt_file, list_encrypted, generate_key, hash_data (calcular hash), verify, status.",
+        "description": "Cifrado real (AES-256-GCM) de textos y archivos con una clave de esta PC que guarda Windows, o con una contraseña (password). Lo cifrado queda en data/encrypted; el original no se borra. Acciones: encrypt (cifrar text), decrypt (descifrar por name), encrypt_file, decrypt_file, list_encrypted, generate_key (clave nueva para lo próximo; lo viejo se sigue abriendo), backup_keys y restore_keys (copia de las claves cerrada con password), hash_data, verify, status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "encrypt, decrypt, encrypt_file, decrypt_file, list_encrypted, generate_key, hash_data, verify, status"},
-                "text": {"type": "STRING", "description": "Texto a cifrar/descifrar o a verificar hash"},
-                "filepath": {"type": "STRING", "description": "Ruta del archivo a cifrar/descifrar"},
-                "name": {"type": "STRING", "description": "Nombre del dato/clave (para encrypt/generate_key/keys)"},
+                "action": {"type": "STRING", "description": "encrypt, decrypt, encrypt_file, decrypt_file, list_encrypted, generate_key, backup_keys, restore_keys, hash_data, verify, status"},
+                "text": {"type": "STRING", "description": "Texto a cifrar o a resumir (hash_data)"},
+                "filepath": {"type": "STRING", "description": "Ruta del archivo a cifrar, o de la copia de claves (restore_keys)"},
+                "name": {"type": "STRING", "description": "Nombre del dato cifrado"},
                 "output": {"type": "STRING", "description": "Ruta de salida del archivo descifrado"},
-                "key": {"type": "STRING", "description": "Nueva clave (para generate_key)"},
+                "password": {"type": "STRING", "description": "Contraseña del dueño: opcional para cifrar, obligatoria para backup_keys y restore_keys"},
                 "algorithm": {"type": "STRING", "description": "Algoritmo de hash: sha256, md5, sha1 (default sha256)"},
             },
             "required": ["action"],
@@ -3262,7 +3262,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "file_encryptor",
-        "description": "Cifra y descifra archivos con contrasena. Acciones: encrypt (cifrar archivo: path/file + password/key), decrypt (descifrar), status.",
+        "description": "Cifra y descifra archivos con contraseña (AES-256-GCM). El original no se borra y nada se pisa. Sin la contraseña no hay forma de abrirlos. Acciones: encrypt (cifrar archivo: path/file + password/key), decrypt (descifrar, también los viejos), status.",
         "parameters": {
             "type": "OBJECT",
             "properties": {

@@ -51,6 +51,7 @@ data/self_healing_state.json
 # ===== Proteccion de secretos (NUNCA al repo) =====
 **/api_keys.json
 config/encryption_key.json
+config/encryption_keys.json
 config/*spotify*
 **/.spotify_cache*
 /.cache
