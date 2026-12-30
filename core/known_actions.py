@@ -93,7 +93,7 @@ game_companion: - analyze help
 image_analyzer: - analyze compare
 morning_brief: - brief weather news tasks
 screen_vision: - describe find read
-security_scanner: - status quick_scan full_scan scan_file scan_folder scan_usb check_threats / / quarantine cuarentena delete eliminar
+security_scanner: - status estado scan quick_scan rapido full_scan full completo scan_file scan_folder folder usb threats amenazas analyze analizar heuristic scan_usb check_threats / / quarantine cuarentena delete eliminar
 vision_guardian: - enable disable status check_now analyze monitor
 eris_guardian: - status scan monitor start stop journal propose updates / fix
 emotional_state: - status adjust
@@ -363,7 +363,7 @@ changelog_generator: - status generate since_tag
 page_summarizer: - summarize_url summarize_text summarize_video search_and_summarize fetch_page fetch_transcript batch history
 office_docs: - help excel_create excel_read word_create word_read pptx_create / excel_write
 system_volume: - get set up down mute unmute toggle_mute devices set_device
-screen_control: - brightness_get brightness_set
+screen_control: - brightness_get get brightness brightness_set set brightness_up brightness_down up down
 wolfram_alpha: *
 reflection: *
 skill_recommender: *
@@ -416,7 +416,7 @@ rutinas_diarias: - inbox matutino plan metricas vault cierre todas
 video_edit: create_project extract_clip apply_template add_captions export list_clips get_clip list_projects / delete_clip
 video_clip_tool: create_clip_from_video batch_create_clips analyze_video list_clips get_clip_info / delete_clip
 web_search: - search news images
-rag_engine: - index search status stats
+rag_engine: - index search status stats recall recuerdos
 browser_auto: - open screenshot scrape links close / click type evaluate
 browser_cdp: - snapshot find navigate read status close / attach click_ax fill_ax evaluate
 browser_unified: - navigate back forward reload text html links meta scroll hover wait screenshot pdf tabs play status / click fill type select check key js upload save clear_cookies

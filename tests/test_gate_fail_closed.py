@@ -116,6 +116,7 @@ def test_with_nobody_to_ask_the_unknown_does_not_run(gate):
     ("file_controller", {"action": "read", "path": "x"}), ("git_control", {"action": "status"}),
     ("terminal_agent", {"command": "git status"}), ("search_info", {"query": "x"}),
     ("memory_search", {"query": "x"}),
+    ("rag_engine", {"action": "recall", "query": "x"}),  # her own agents ask it this way
 ], ids=lambda v: str(v)[:45])
 def test_every_day_use_does_not_ask(gate, tool, params):
     result, asked = ask_count(gate, tool, params)
@@ -324,3 +325,12 @@ def test_the_dispatcher_keeps_unattended_mode(monkeypatch):
     with pg.unattended_mode():
         asyncio.run(td.ToolDispatcher(host).execute(types.FunctionCall(name="goals", args={})))
     assert seen == [True]
+
+
+def test_an_agent_asking_for_a_tool_that_does_not_exist_does_not_bother_him(monkeypatch):
+    from core import agent_architecture as aa, tool_registry
+    asked = []
+    monkeypatch.setattr(aa, "_permission_denied", lambda name, args: asked.append(name) or "[PERMISO DENEGADO]")
+    assert "no disponible" in aa._run_tool("a_tool_nobody_wrote", {}) and asked == []
+    monkeypatch.setattr(tool_registry, "get_tool", lambda name: lambda parameters=None: "hecho")
+    assert "DENEGADO" in aa._run_tool("a_tool_nobody_classified", {}) and asked == ["a_tool_nobody_classified"]
