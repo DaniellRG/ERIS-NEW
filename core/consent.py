@@ -39,6 +39,9 @@ def is_yes(answer) -> bool:
     text = "".join(c for c in unicodedata.normalize("NFKD", answer.lower()) if not unicodedata.combining(c))
     text = _PHRASES.sub("yes", text)
     words = [re.sub(r"^s+i+$", "si", word) for word in re.findall(r"[^\W_]+", text.replace("'", ""))]
+    # The English shortcut is also the Spanish conjunction "and".
+    if "y" in words:
+        return words == ["y"]
     if "podes" in words or "puedes" in words:  # "sí, podés"
         words = [w for w in words if w not in ("podes", "puedes")] if words[0] in _YES else ["?"]
     soft = [w for w in words if w in _SOFT]

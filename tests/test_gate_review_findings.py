@@ -183,7 +183,7 @@ YES = [True, "sí", "si", "Sí.", "SÍ!", "siii", "s", "dale", "dale, hacelo", "
        "y", "yes please", "yeah", "sure", "go ahead", "do it", "approve", "allow it", "yes, do it",
        "sí, borralo", "si, borralo", "sí podés", "sí, podés", "sí, instalalo", "dale, instalala", "bueno", "listo",
        "Bueno, dale", "listo, hacelo", "bueno, Eris", "si por favor", "si dale", "sí, eso", "sí eliminalos", "si, eris"]
-NO = [False, None, "", " ", "skip", "no", "No.", "n", "no quiero", "nunca", "cancelá", "cancela", "jamás", "ni loco",
+NO = ["y eso", "Y ahora", "y gracias", "y, ahora", "y qué", "y si", False, None, "", " ", "skip", "no", "No.", "n", "no quiero", "nunca", "cancelá", "cancela", "jamás", "ni loco",
       "ni en pedo", "para", "pará", "basta", "dejalo", "mejor no", "sí... no, mejor no", "claro que no", "no, dale",
       "sí pero no borres nada", "ok cancelar", "si no queda otra", "quizás", "no sé", "después", "esperá", "mm",
       "¿sí?", "si?", "qué hace?", "ok?", "quiero", "por favor", "gracias", "never", "don't", "do not do it", "nope",
@@ -213,7 +213,8 @@ def test_the_question_says_how_to_answer(gate):  # noqa: F811
     assert "¿Ejecutar? (sí / no)" in asked[0]
 
 
-@pytest.mark.parametrize("typed, allowed", [("sí", True), ("dale", True), ("no quiero", False), ("", False)])
+@pytest.mark.parametrize("typed, allowed", [("sí", True), ("dale", True), ("no quiero", False), ("", False),
+                                           ("y ahora", False), ("y eso", False), ("y", True)])
 def test_the_terminal_reads_the_answer_the_same_way(monkeypatch, typed, allowed):
     import eris_cli
     host = next(v for v in vars(eris_cli).values() if isinstance(v, type) and "ask" in vars(v))

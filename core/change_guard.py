@@ -28,6 +28,7 @@ import copy
 import functools
 import hashlib
 import inspect
+import json
 import os
 import re
 import shlex
@@ -283,19 +284,42 @@ def set_notifier(fn) -> None:
     _notifier = fn
 
 
+@contextlib.contextmanager
+def _transaction():
+    """Serialize all writers across threads and processes, even as STORE is replaced."""
+    with _LOCK:
+        with approved("proposal lock"):
+            STORE.parent.mkdir(parents=True, exist_ok=True)
+            handle = STORE.with_suffix(".lock").open("a+b")
+        with handle:
+            if os.name == "nt":
+                import msvcrt
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX)
+            yield  # Closing the handle releases the lock, including on process exit.
+
+
 def _load() -> dict:
-    from core import safe_json
+    # A read error must never reset the sequence or resurrect an old approval.
     try:
-        data = safe_json.load(STORE)
-    except OSError:
-        data = {}
-    return data if isinstance(data.get("items"), list) else {"next": int(data.get("next") or 1), "items": []}
+        data = json.loads(STORE.read_text(encoding="utf-8-sig"))
+        if isinstance(data, dict) and isinstance(data.get("items"), list) and isinstance(data.get("next"), int):
+            return data
+    except FileNotFoundError:
+        return {"next": 1, "items": []}
+    except ValueError:
+        pass
+    raise OSError("Invalid proposal store")
 
 
 def _save(data: dict) -> None:
     from core import safe_json
-    closed = [p for p in data["items"] if p["state"] != "pending"][-60:]
-    data["items"] = sorted(closed + [p for p in data["items"] if p["state"] == "pending"], key=lambda p: p["id"])
+    active = {"pending", "running"}
+    closed = [p for p in data["items"] if p["state"] not in active][-60:]
+    data["items"] = sorted(closed + [p for p in data["items"] if p["state"] in active], key=lambda p: p["id"])
     STORE.parent.mkdir(parents=True, exist_ok=True)
     with approved("proposal store"):
         safe_json.save(STORE, data)
@@ -312,9 +336,12 @@ def _digest(value) -> str:
 
 def _propose(kind: str, title: str, detail: str, what: dict) -> str:
     print_key = _digest((kind, sorted((k, repr(v)) for k, v in what.items())))
-    with _LOCK:
+    with _transaction():
         data = _load()
-        known = next((p for p in data["items"] if p["print"] == print_key and p["state"] in ("pending", "rejected")), None)
+        known = next((p for p in data["items"] if p["print"] == print_key and p["state"] in ("pending", "running", "rejected")), None)
+        if known is not None and known["state"] == "running":
+            return f"{MARK} El cambio {known['id']} ya se inició. No lo repetí."
+        created = known is None
         if known is not None and known["state"] == "rejected":
             return f"{MARK} No hice nada: ya me dijiste que no a este cambio ({title})."
         if known is None:
@@ -328,8 +355,9 @@ def _propose(kind: str, title: str, detail: str, what: dict) -> str:
                 _save(data)
             except OSError as e:
                 return f"{MARK} No hice nada, y tampoco pude guardar la propuesta ({type(e).__name__}): {title}"
-            _tell(f"Cambio {known['id']}: {known['title']}. No hice nada todavía: decime «aprobá el cambio "
-                  f"{known['id']}» o «rechazá el cambio {known['id']}».")
+    if created:
+        _tell(f"Cambio {known['id']}: {known['title']}. No hice nada todavía: decime «aprobá el cambio "
+              f"{known['id']}» o «rechazá el cambio {known['id']}».")
     return (f"{MARK} No hice nada todavía. Quedó como cambio {known['id']}: {known['title']}. Contale al dueño qué cambia "
             f"y por qué, y esperá a que diga «aprobá el cambio {known['id']}» (self_modify action=approve id={known['id']}).")
 
@@ -433,21 +461,28 @@ def approve(number) -> str:
     if not (he_approved(number) or allowed()):
         return (f"No hice nada: el sí tiene que decirlo el dueño, con sus palabras y el número («aprobá el cambio {number}»). "
                 f"Contale qué hace: {item['title']}.")
-    _close(number, "running")
+    try:
+        if not _transition(item, "running"):
+            return f"No hay ningún cambio {number} esperando." + _waiting()
+    except OSError:
+        return f"No hice nada: no pude guardar la aprobación del cambio {number}."
     try:
         with approved(f"change {number}"):
-            ok, said = _RUN[item["kind"]](item["what"])
+            ok, said = _RUN[item["kind"]](copy.deepcopy(item["what"]))
     except Exception as e:
         ok, said = False, f"{type(e).__name__}: {e}"
-    _close(number, "done" if ok else "failed", said)
+    try:
+        _transition(item, "done" if ok else "failed", said)
+    except OSError:
+        return f"Cambio {number}: {said}. No pude guardar el resultado. No lo repetiré."
     return f"Cambio {number} {'hecho' if ok else 'no se pudo hacer'}: {item['title']}.\n{said}"
 
 
 def reject(number) -> str:
     number = _number(number)
-    if not any(p["id"] == number for p in pending()):
+    item = next((p for p in pending() if p["id"] == number), None)
+    if item is None or not _transition(item, "rejected"):
         return f"No hay ningún cambio {number} esperando." + _waiting()
-    _close(number, "rejected")
     return f"Cambio {number} descartado: no lo vuelvo a proponer igual."
 
 
@@ -481,13 +516,17 @@ def _number(value) -> int:
     return int(found.group()) if found else -1
 
 
-def _close(number: int, state: str, result: str = "") -> None:
-    with _LOCK:
+def _transition(item: dict, state: str, result: str = "") -> bool:
+    """Compare the confirmed snapshot and persist its replacement before returning."""
+    with _transaction():
         data = _load()
-        for p in data["items"]:
-            if p["id"] == number:
-                p.update(state=state, closed=datetime.now().isoformat(timespec="seconds"), result=str(result)[:1000])
+        current = next((p for p in data["items"] if p["id"] == item["id"]), None)
+        if current != item:
+            return False
+        current.update(state=state, closed=datetime.now().isoformat(timespec="seconds"), result=str(result)[:1000])
         _save(data)
+        item.update(current)
+        return True
 
 
 def _run_edit(what: dict):
