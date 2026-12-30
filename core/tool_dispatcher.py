@@ -346,8 +346,10 @@ class ToolDispatcher:
             ask = getattr(self.ui, 'ask', None)
             if ask is not None and getattr(self.ui, 'gate_global', True):
                 gate.set_ui_callback(ask)
+            from core import change_guard
+            # The yes to a change of her code goes to the thread of the tool, and to no other.
             perm = await loop.run_in_executor(
-                None, carry_mode(lambda: gate.check(name, args, ask=ask)))
+                None, change_guard.with_yes(None, carry_mode(lambda: gate.check(name, args, ask=ask))))
             if not perm.allowed:
                 resilient.task_completed(task_id, f"Permiso denegado: {perm.reason}")
                 return types.FunctionResponse(
@@ -615,7 +617,7 @@ class ToolDispatcher:
 
             # ── Generic dispatch via tool_registry ──
             else:
-                result = await self._generic_dispatch(name, args, loop)
+                result = await self._generic_dispatch(name, args, loop, getattr(perm, "yes", None))
 
         except Exception as e:
             result = f"Tool '{name}' failed: {e}"
@@ -1002,14 +1004,15 @@ class ToolDispatcher:
                 pass
 
     # ── Generic dispatch: tool_registry.get_tool() ──
-    async def _generic_dispatch(self, name, args, loop):
+    async def _generic_dispatch(self, name, args, loop, yes=None):
+        from core import change_guard
         limit = _tool_limit(name)
         func = get_tool(name)
         if func is not None:
             try:
                 kwargs = self._build_kwargs(func, args)
                 try:
-                    fut = loop.run_in_executor(TOOL_EXECUTOR, lambda: func(**kwargs))
+                    fut = loop.run_in_executor(TOOL_EXECUTOR, change_guard.with_yes(yes, lambda: func(**kwargs)))
                     r = await _wait_tool(fut, limit)
                     if r is None or (isinstance(r, (str, list, dict)) and len(str(r)) == 0):
                         return f"Herramienta {name} no devolvió ningún resultado (se ejecutó, pero sin datos que CONFIRMEN que hizo algo — decilo con honestidad, no inventes el éxito)."
@@ -1030,9 +1033,10 @@ class ToolDispatcher:
                         func = getattr(module, attr_name)
                         break
             if func:
+                func = change_guard.answered(name, func)
                 kwargs = self._build_kwargs(func, args)
                 try:
-                    fut = loop.run_in_executor(TOOL_EXECUTOR, lambda: func(**kwargs))
+                    fut = loop.run_in_executor(TOOL_EXECUTOR, change_guard.with_yes(yes, lambda: func(**kwargs)))
                     r = await _wait_tool(fut, limit)
                     if r is None or (isinstance(r, (str, list, dict)) and len(str(r)) == 0):
                         return f"Herramienta {name} no devolvió ningún resultado (se ejecutó, pero sin datos que CONFIRMEN que hizo algo — decilo con honestidad, no inventes el éxito)."

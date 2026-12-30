@@ -86,7 +86,7 @@ self_awareness: - analyze_code analyze_prompts analyze_conversations status repo
 self_edit: read_file list_files list_backups journal / edit_file append_file create_file restore_backup
 self_improvement_loop: - scan list_suggestions list_applied report
 undo: list stats / - undo
-self_modify: - read_first status analyze self_improve / / apply modify add_function add_import rollback
+self_modify: - read_first status analyze self_improve proposals reject / / approve apply modify add_function add_import rollback
 visual_click: / *
 document_rag: index query agentic_query stats list ingest index_episodic compact_episodic index_vault / delete clear
 game_companion: - analyze help
@@ -151,7 +151,7 @@ api_server: - status list_keys log stats test stop / start revoke_key / create_k
 browser_extension: - status start stop tabs active_tab open_url navigate get_page screenshot_tab highlight / close_tab get_history search_history bookmarks execute_js
 calendar_manager: - list today tomorrow week create update search reminders export status / delete
 clipboard_manager: - list search get copy pin unpin snippet snippets export stats status / paste delete clear
-data_encryption: - status list_encrypted hash_data verify encrypt / encrypt_file decrypt_file generate_key / decrypt
+data_encryption: - status list_encrypted hash_data verify encrypt / encrypt_file decrypt_file generate_key backup_keys / restore_keys decrypt
 federated_learning: - status train predict patterns evaluate history export_model / import_model reset
 flow_recorder: - list start stop save info status duplicate / play add_step edit delete
 multi_user: - list create switch current info update preferences export stats / delete merge import

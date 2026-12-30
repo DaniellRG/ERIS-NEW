@@ -2212,6 +2212,8 @@ class GeminiTextChat:
         # No dispatcher (e.g. the agentic controller's chat): ask the gate.
         from core.agent_architecture import _permission_denied
         denied = _permission_denied(name, args or {})
+        from core import change_guard
+        yes = change_guard.take_yes()  # for the thread that runs the tool
         if denied:
             return denied
 
@@ -2222,7 +2224,7 @@ class GeminiTextChat:
             func = get_tool(name)
             if func:
                 loop = asyncio.get_event_loop()
-                result = await loop.run_in_executor(None, lambda: func(parameters=args))
+                result = await loop.run_in_executor(None, change_guard.with_yes(yes, lambda: func(parameters=args)))
                 return str(result)
         except Exception as e:
             print(f"[GeminiText] Registry exec error: {e}")
@@ -2238,8 +2240,9 @@ class GeminiTextChat:
                 func = getattr(mod, f"{name}_tool", None) or getattr(mod, "run", getattr(mod, "execute", None))
                 if func:
                     import asyncio
+                    func = change_guard.answered(name, func)
                     loop = asyncio.get_event_loop()
-                    result = await loop.run_in_executor(None, lambda: func(parameters=args))
+                    result = await loop.run_in_executor(None, change_guard.with_yes(yes, lambda: func(parameters=args)))
                     return str(result)
         except Exception as e:
             print(f"[GeminiText] Direct exec error: {e}")

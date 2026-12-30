@@ -33,6 +33,7 @@ from typing import Optional, Callable
 from enum import Enum
 from dataclasses import dataclass, field
 
+from core import change_guard
 from core import known_actions as known
 from core import consent
 from core import own_code
@@ -324,7 +325,39 @@ class PermissionResult:
         self.allowed = allowed
         self.reason = reason
         self.by_user = by_user
+        self.yes = None  # change_guard.Yes: the owner said yes to this very change of her code
         self.time = time.time()
+
+
+def _needs_his_yes(tool_name: str, params: dict) -> str:
+    """What only he decides (her code, packages) in this call; '' when nothing, or in doubt."""
+    try:
+        return change_guard.call_needs(tool_name, params)
+    except Exception:
+        return ""
+
+
+def _says(needs: str) -> str:
+    return f"\nEsto incluye: {needs[:300]}" if needs else ""
+
+
+def _answer(ok: bool, tool_name: str, params: dict, needs: str) -> PermissionResult:
+    """What the owner answered. His yes to a change that the question told him about goes
+    with the call, so ``core/change_guard.py`` does not ask him again."""
+    result = PermissionResult(ok, "user" if ok else "denied_by_user")
+    if ok and needs:
+        result.yes = change_guard.Yes(tool_name, params)
+        change_guard.hand_yes(result.yes)
+    return result
+
+
+def _keep_change(tool_name: str, params: dict, title: str) -> str:
+    """Nobody to ask: a change of her code stays as a proposal, and the refusal says so."""
+    try:
+        kept = change_guard.keep_call(tool_name, params, title)
+    except Exception as exc:
+        kept = f"Tampoco pude guardar la propuesta ({type(exc).__name__})."
+    return f"\n{kept}" if kept else ""
 
 
 # Reasons that mean the owner himself answered the question.
@@ -704,6 +737,14 @@ class PermissionGate:
                 return True, "medium", f"Deja la PC sin esa conexión: {action}"
 
         # ── Her own code: the owner decides each change (dry_run writes and runs it too) ──
+        if tool_name == "self_modify" and action == "approve":
+            if change_guard.he_approved(change_guard._number(params.get("id"))):
+                return False, "safe", ""  # in his own words, in this turn
+            return True, "high", f"Aprobar un cambio que espera tu sí: {change_guard.about_change(params.get('id')) or 'ninguno'}"
+        if tool_name == "data_encryption" and action == "restore_keys":
+            if change_guard.he_asked_for_the_keys():
+                return False, "safe", ""
+            return True, "high", f"Reemplazar las claves de cifrado por las de una copia: {params.get('filepath') or ''}"
         if tool_name == "self_modify" and level == known.HIGH:
             why = f" ({' '.join(str(params['reason']).split())[:120]})" if params.get("reason") else ""
             return True, "high", f"Cambiar el código de ERIS: {action} {params.get('file') or 'el último cambio'}{why}"
@@ -811,6 +852,7 @@ class PermissionGate:
         when given it replaces the desktop dialog for this call only.
         """
         from core.tool_aliases import resolve as resolve_alias
+        change_guard.take_yes()  # a yes that nobody used is not for this call
         tool_name, params = resolve_alias(tool_name, params)
         callback = ask or self._ui_callback
         # Zona protegida (F4, diseño §6): SIEMPRE pide OK, ni la sesión de
@@ -822,19 +864,20 @@ class PermissionGate:
         if zona:
             if autonomous:
                 self._log_decision(tool_name, params, False, "zona_protegida_autonomous")
-                return PermissionResult(False, f"{refused}: zona protegida: {zona}")
+                return PermissionResult(False, f"{refused}: zona protegida: {zona}{_keep_change(tool_name, params, zona)}")
             if callback:
                 try:
+                    needs = _needs_his_yes(tool_name, params)
                     allowed = _coerce_allowed(callback(
-                        f"[ZONA PROTEGIDA] {zona}\n\nTool: {tool_name}\n¿Ejecutar? (sí / no)"))
+                        f"[ZONA PROTEGIDA] {zona}{_says(needs)}\n\nTool: {tool_name}\n¿Ejecutar? (sí / no)"))
                     self._log_decision(tool_name, params, allowed,
                                        "zona_protegida_user" if allowed else "zona_protegida_denied")
-                    return PermissionResult(allowed, "user" if allowed else "denied_by_user")
+                    return _answer(allowed, tool_name, params, needs)
                 except Exception:
                     self._log_decision(tool_name, params, False, "zona_protegida_callback_error")
                     return PermissionResult(False, "callback_error")
             self._log_decision(tool_name, params, False, "zona_protegida_no_ui")
-            return PermissionResult(False, f"deny_no_ui: {zona}")
+            return PermissionResult(False, f"deny_no_ui: {zona}{_keep_change(tool_name, params, zona)}")
 
         needs_confirm, risk, desc = self.assess_risk(tool_name, params)
 
@@ -859,18 +902,19 @@ class PermissionGate:
                 self._log_decision(tool_name, params, True, "autonomous_medium")
                 return PermissionResult(True, "autonomous_medium")
             self._log_decision(tool_name, params, False, "autonomous_high_risk")
-            return PermissionResult(False, f"{refused}: riesgo {risk}: {desc}")
+            return PermissionResult(False, f"{refused}: riesgo {risk}: {desc}{_keep_change(tool_name, params, desc)}")
 
         # ── Autonomía segura (fix 2026-11-12): medio/crítico SIEMPRE piden
         # confirmación al usuario cuando hay UI. Sin UI → fail-closed.
         # Solo bajo (safe) se auto-aprueba sin diálogo.
         if callback and risk in ("medium", "high", "critical"):
             try:
-                question = f"[RIESGO {risk.upper()}] {desc}\n\nTool: {tool_name}\n¿Ejecutar? (sí / no)"
+                needs = _needs_his_yes(tool_name, params)
+                question = f"[RIESGO {risk.upper()}] {desc}{_says(needs)}\n\nTool: {tool_name}\n¿Ejecutar? (sí / no)"
                 resp = callback(question)
                 ok = _coerce_allowed(resp)
                 self._log_decision(tool_name, params, ok, "user" if ok else "user_no")
-                return PermissionResult(ok, "user" if ok else "denied_by_user")
+                return _answer(ok, tool_name, params, needs)
             except Exception:
                 self._log_decision(tool_name, params, False, "callback_error")
                 return PermissionResult(False, "callback_error")
@@ -878,7 +922,7 @@ class PermissionGate:
         # Sin UI: medio/alto/crítico → fail-closed (nunca se ejecuta solo).
         if risk in ("medium", "high", "critical"):
             self._log_decision(tool_name, params, False, "no_ui_high_risk")
-            return PermissionResult(False, f"deny_no_ui: {desc}")
+            return PermissionResult(False, f"deny_no_ui: {desc}{_keep_change(tool_name, params, desc)}")
 
         # Bajo/safe: permitir autónomamente.
         self._log_decision(tool_name, params, True, "auto_allow_low")

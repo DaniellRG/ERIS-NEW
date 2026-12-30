@@ -15,12 +15,16 @@ answer nothing happens. Three layers, from the clear one to the net:
    that part is best effort and the permission gate still judges the command.
 
 His yes is read from his own words of the turn that is running, never from a parameter
-the model fills in. An approved proposal runs exactly what was kept.
+the model fills in, or is the answer he gave to the question of the permission gate. An
+approved proposal runs exactly what was kept, and a yes of the gate (``Yes``) serves one
+time, for the same tool with the same parameters, in the thread that runs it: what that
+tool starts (another tool, a thread, a later call) needs a yes of its own.
 """
 from __future__ import annotations
 
 import contextlib
 import contextvars
+import copy
 import functools
 import hashlib
 import inspect
@@ -30,6 +34,7 @@ import shlex
 import subprocess
 import sys
 import threading
+import time
 import unicodedata
 from datetime import datetime
 from pathlib import Path
@@ -42,8 +47,10 @@ MAX_PENDING = 40
 MARK = "[NECESITA TU SÍ]"
 
 _LOCK = threading.RLock()
-_ALLOWED: contextvars.ContextVar[str] = contextvars.ContextVar("eris_own_code_allowed", default="")
+_ALLOWED: contextvars.ContextVar[_Grant | None] = contextvars.ContextVar("eris_own_code_allowed", default=None)
 _stopped = threading.local()
+_handed = threading.local()  # the yes that waits for the next tool call of this thread
+YES_LASTS_S = 60
 _notifier = None
 
 
@@ -76,18 +83,93 @@ def is_own_code(path) -> bool:
 
 # ── his yes ──
 
+class _Grant:
+    """He said yes to what runs now, in this thread, until it ends (a copied context keeps nothing)."""
+
+    def __init__(self, why: str):
+        self.why, self.alive, self.thread = why, True, threading.get_ident()
+
+
 def allowed() -> bool:
-    return bool(_ALLOWED.get())
+    grant = _ALLOWED.get()
+    return grant is not None and grant.alive and grant.thread == threading.get_ident()
 
 
 @contextlib.contextmanager
 def approved(why: str):
     """What runs inside was approved by the owner: a proposal he accepted, or a button he pressed."""
-    token = _ALLOWED.set(why or "owner")
+    grant = _Grant(why or "owner")
+    token = _ALLOWED.set(grant)
+    try:
+        yield
+    finally:
+        grant.alive = False
+        _ALLOWED.reset(token)
+
+
+@contextlib.contextmanager
+def _without_yes():
+    token = _ALLOWED.set(None)
     try:
         yield
     finally:
         _ALLOWED.reset(token)
+
+
+class Yes:
+    """The owner answered yes to the question of the gate about this exact call."""
+
+    def __init__(self, tool: str, params: dict):
+        self.tool, self.params = tool, copy.deepcopy(params)
+        self._until, self._used = time.monotonic() + YES_LASTS_S, threading.Lock()
+
+    def serves(self, tool: str, signature, args, kwargs) -> bool:
+        """True once, when the call is the approved one."""
+        if tool != self.tool or time.monotonic() > self._until or not _same_call(self.params, signature, args, kwargs):
+            return False
+        return self._used.acquire(blocking=False)
+
+
+def _call_params(signature, args, kwargs) -> tuple[dict, bool]:
+    """(what the call asks for, whether the tool takes it as one dict)."""
+    try:
+        bound = dict(signature.bind(*args, **kwargs).arguments)
+    except TypeError:
+        bound = {}
+    whole = next((bound[k] for k in ("parameters", "params") if isinstance(bound.get(k), dict)), None)
+    if whole is not None:
+        return whole, True
+    return {k: v for k, v in bound.items() if isinstance(v, (str, int, float, bool, list, dict))}, False
+
+
+def _same_call(approved_params: dict, signature, args, kwargs) -> bool:
+    given, whole = _call_params(signature, args, kwargs)
+    if whole:
+        return given == approved_params
+    # A tool with named arguments gets only the ones it knows (core/tool_args.py).
+    return given == {k: v for k, v in approved_params.items() if k in signature.parameters and v is not None}
+
+
+def hand_yes(yes: Yes | None) -> None:
+    """Leave his yes for the next tool call of this thread."""
+    _handed.yes = yes
+
+
+def take_yes() -> Yes | None:
+    """The yes that waited in this thread, which is left without it."""
+    yes, _handed.yes = getattr(_handed, "yes", None), None
+    return yes
+
+
+def with_yes(yes: Yes | None, fn):
+    """``fn`` for another thread, with the yes the owner gave to that call."""
+    def run(*args, **kwargs):
+        hand_yes(yes)
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            take_yes()
+    return run
 
 
 def _fold(text) -> str:
@@ -140,6 +222,57 @@ def he_asked_to_install(packages) -> bool:
             if all(n in said or n.replace("-", "_") in said or n.replace("_", "-") in said for n in names):
                 return True
     return False
+
+
+_ASKS_KEYS = re.compile(r"\b(restaur|recuper|import)(a|ar|ame|alas|arlas|es)\b[^.;]{0,40}\b(claves?|llaves?)\b")
+_NOT_ASKING = re.compile(r"\b(no|nunca|ni|sin|como|cuando|que pasa)\b[^,.;]{0,25}\b(restaur|recuper|import)")
+
+
+def he_asked_for_the_keys() -> bool:
+    """«Restaurá las claves» is his yes to put a copy of the encryption keys back."""
+    return any(_ASKS_KEYS.search(w) and not _NOT_ASKING.search(w) for w in _his_words())
+
+
+# ── what a call needs, for the permission gate ──
+
+# Tools that install programs or packages without a command among their parameters.
+_INSTALLERS = {"autonomy": {"install", "auto_repair"}, "dependency_manager": {"install", "auto"},
+               "app_installer": {"install", "uninstall"}, "code_analyzer": {"fix"}}
+
+
+def call_needs(tool: str, params: dict) -> str:
+    """What this call does that only the owner decides (her code, packages), or ''."""
+    from core import known_actions as known
+    action = known.action_of(tool, params).replace(" ", "_")
+    if tool == "self_modify" and action == "approve":
+        return about_change(params.get("id"))
+    if tool not in own_code._REMOTE:
+        where = params.get("cwd") or params.get("workdir")
+        for text in own_code.command_texts(tool, params):
+            with _without_yes():
+                why = command_needs(text, where)
+            if why:
+                return why
+    if action in _INSTALLERS.get(tool, ()):
+        return f"instalar o quitar programas: {params.get('package') or params.get('app_name') or params.get('name') or ''}".rstrip(": ")
+    if own_code.changes(tool, action, params, known.level_of(tool, params) == known.SAFE):
+        return "cambiar el código de ERIS"
+    return ""
+
+
+def about_change(number) -> str:
+    item = next((p for p in pending() if p["id"] == _number(number)), None)
+    return f"cambio {item['id']}: {item['title']}" if item else ""
+
+
+def keep_call(tool: str, params: dict, title: str) -> str:
+    """Nobody can say yes now: the change waits as a proposal, without running. '' when there is nothing to keep."""
+    if tool == "self_modify" and str(params.get("action") or "").strip().lower() == "approve":
+        return ""
+    from core.permission_gate import _SECRET_KEY
+    if not call_needs(tool, params) or any(_SECRET_KEY.search(k) for k, _ in own_code._values(params)):
+        return ""
+    return propose_call(tool, copy.deepcopy(params), title)
 
 
 # ── proposals ──
@@ -297,7 +430,7 @@ def approve(number) -> str:
     item = next((p for p in pending() if p["id"] == number), None)
     if item is None:
         return f"No hay ningún cambio {number} esperando." + _waiting()
-    if not he_approved(number):
+    if not (he_approved(number) or allowed()):
         return (f"No hice nada: el sí tiene que decirlo el dueño, con sus palabras y el número («aprobá el cambio {number}»). "
                 f"Contale qué hace: {item['title']}.")
     _close(number, "running")
@@ -389,7 +522,11 @@ def _run_call(what: dict):
     fn = get_tool(what["tool"])
     if fn is None:
         return False, f"La herramienta {what['tool']} no está disponible."
-    said = str(fn(**build_kwargs(fn, what["params"])))
+    hand_yes(Yes(what["tool"], what["params"]))
+    try:
+        said = str(fn(**build_kwargs(fn, what["params"])))
+    finally:
+        take_yes()
     return _result_status(said) == "ok", said[:3000]
 
 
@@ -405,7 +542,8 @@ _RUN = {"rule": _run_rule, "edit": _run_edit, "packages": _run_packages, "call":
 # ── tools stopped by the net ──
 
 def answered(name: str, fn):
-    """The tool, with an honest answer when the net stopped it: many tools swallow the error."""
+    """The tool, run with his yes when he gave it to this very call, and with an honest
+    answer when the net stopped it: many tools swallow the error."""
     if fn is None or inspect.iscoroutinefunction(fn) or not callable(fn):
         return fn
     try:
@@ -415,10 +553,13 @@ def answered(name: str, fn):
 
     @functools.wraps(fn)
     def tool(*args, **kwargs):
+        yes = take_yes()
+        mine = yes is not None and yes.serves(name, signature, args, kwargs)
         outer, _stopped.what = getattr(_stopped, "what", None), []
         try:
             try:
-                result = fn(*args, **kwargs)
+                with approved(f"yes to {name}") if mine else _without_yes():
+                    result = fn(*args, **kwargs)
             except NotApproved:
                 result = ""
             stopped = list(dict.fromkeys(_stopped.what))
@@ -426,13 +567,7 @@ def answered(name: str, fn):
             _stopped.what = outer
         if not stopped or MARK in str(result):
             return result
-        try:
-            bound = dict(signature.bind(*args, **kwargs).arguments)
-        except TypeError:
-            bound = {}
-        params = next((bound[k] for k in ("parameters", "params") if isinstance(bound.get(k), dict)), None)
-        if params is None:
-            params = {k: v for k, v in bound.items() if isinstance(v, (str, int, float, bool, list, dict))}
+        params, _ = _call_params(signature, args, kwargs)
         said = propose_call(name, params, f"{name} {params.get('action') or ''}: {'; '.join(stopped)}"[:200])
         return f"{said}\n(Lo que la herramienta contestó no vale como hecho: {str(result)[:300]})" if result else said
     return tool
@@ -613,10 +748,10 @@ def _hook(event: str, args) -> None:
                 return
         elif not (isinstance(flags, int) and flags & _WRITE_FLAGS):
             return
-        if not _ALLOWED.get() and is_own_code(args[0]):
+        if not allowed() and is_own_code(args[0]):
             _stop(f"cambiar {_relative(args[0])}")
     elif event in _EVENTS:
-        if _ALLOWED.get():
+        if allowed():
             return
         for i in _EVENTS[event]:
             if i < len(args) and is_own_code(args[i]):
